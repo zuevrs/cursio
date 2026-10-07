@@ -1,0 +1,1302 @@
+//! The rail on the screen: a pill of glass at the edge with a circle for each
+//! agent, and a card that opens beside it for the one that was picked.
+//!
+//! What the windows show is `RailState`; what the user does in them comes
+//! back as `RailEvent`s, which the shell answers (it is the one that knows
+//! the panes). `Host` is the shell's part: it keeps the state, and opens,
+//! moves and closes the two windows as the agents come and go.
+
+use crate::assets;
+use crate::field::{Field, FieldEvent};
+use crate::menu::Kind as MenuKind;
+use crate::panel::{self, Look as PanelLook, Native, Shape};
+use crate::rail::{
+    self, ACTIVITY, Agent, BUTTON, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, GAP, HEADER,
+    INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION,
+    Show, Side, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
+};
+use crate::shell::Shell;
+use crate::summon::Frame;
+use crate::theme::Theme;
+use crate::workspace::{glyph, round_button};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::AppContext as _;
+use gpui_kit::{
+    AnyWindowHandle, App, ClickEvent, Context, Entity,
+    EventEmitter, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement,
+    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
+    Transformation, Window, WindowId, div, hsla, percentage, px, transparent_black, white,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How round the card's corners are.
+const RADIUS: f64 = 22.0;
+
+/// What the user did in the rail.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RailEvent {
+    /// A circle: its card is shown, or put away when it is the one shown.
+    Pick(Key),
+    /// The card's own close button.
+    Close,
+    /// Show the pane in Cursio's window.
+    Reveal(Key),
+    Reply(Key, String),
+    /// An option of the menu the agent shows was picked.
+    Choose(Key, usize),
+    /// Esc, sent to the agent: stop what you are doing.
+    Interrupt(Key),
+    /// The user has seen what the agent said.
+    Clear(Key),
+    Flip,
+    Dismiss,
+    /// The round button: bring Cursio's window.
+    ShowCursio,
+}
+
+/// What the rail's windows show.
+pub struct RailState {
+    pub theme: Theme,
+    pub mono: SharedString,
+    pub agents: Vec<Agent>,
+    pub card: Option<Card>,
+    pub side: Side,
+}
+
+impl EventEmitter<RailEvent> for RailState {}
+
+fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
+    state.update(cx, |_, cx| cx.emit(event));
+}
+
+/// The colour that says how an agent is.
+pub fn tone(look: Look, theme: &Theme) -> Hsla {
+    match look {
+        Look::Working => theme.accent,
+        Look::Waiting => hsla(28.0 / 360.0, 0.95, 0.58, 1.0),
+        Look::Done => hsla(145.0 / 360.0, 0.62, 0.46, 1.0),
+        Look::Error => theme.danger,
+        Look::Idle => theme.text_faint,
+    }
+}
+
+fn wave(delta: f32) -> f32 {
+    1.0 - (delta * 2.0 - 1.0).abs()
+}
+
+// ---- the pill ------------------------------------------------------------
+
+pub struct Pill {
+    state: Entity<RailState>,
+    /// When the rings began to move: where they are in their turn follows
+    /// from how long ago that was.
+    since: Instant,
+    /// Whether the rings are being moved. They move a step at a time, a few
+    /// times a second: a ring that asked the window for every frame there is
+    /// would cost the app more than all the rest of it.
+    ticking: bool,
+    _watch: Subscription,
+}
+
+/// How often the rings move: the system's own spinner moves as often, and a
+/// ring that moved more often would cost more than it shows.
+const TICK: Duration = Duration::from_millis(80);
+
+/// How long a ring takes to turn, and to breathe once.
+const TURN: Duration = Duration::from_millis(1100);
+const BREATH: Duration = Duration::from_millis(1500);
+
+impl Pill {
+    pub fn new(state: Entity<RailState>, cx: &mut Context<Self>) -> Self {
+        let watch = cx.observe(&state, |this, _, cx| {
+            this.keep_moving(cx);
+            cx.notify();
+        });
+        let mut this = Pill { state, since: Instant::now(), ticking: false, _watch: watch };
+        this.keep_moving(cx);
+        this
+    }
+
+    /// Whether any ring has something to show by moving.
+    fn moving(&self, cx: &App) -> bool {
+        self.state.read(cx).agents.iter().any(|agent| matches!(agent.look, Look::Working | Look::Waiting))
+    }
+
+    /// Starts the rings if there are some that move and they are still, and
+    /// lets them stop when there are none.
+    fn keep_moving(&mut self, cx: &mut Context<Self>) {
+        if self.ticking || !self.moving(cx) {
+            return;
+        }
+        self.ticking = true;
+        self.since = Instant::now();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let go = this.update(cx, |this, cx| {
+                    if !this.moving(cx) {
+                        this.ticking = false;
+                        return false;
+                    }
+                    cx.notify();
+                    true
+                });
+                if !go.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+/// How far into a turn of `period` the time is: from 0 to 1.
+fn turn_of(clock: Duration, period: Duration) -> f32 {
+    (clock.as_millis() % period.as_millis()) as f32 / period.as_millis() as f32
+}
+
+/// The same, in whole twelfths: a ring that turns does it in steps.
+fn step_of(clock: Duration, period: Duration) -> f32 {
+    (turn_of(clock, period) * 12.0).floor() / 12.0
+}
+
+/// The circle of an agent. A ring says how it is: one that turns for work,
+/// one that breathes for a question, a still one for what is over.
+fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duration) -> Stateful<gpui_kit::Div> {
+    let tone = tone(agent.look, &theme);
+    let size = DOT as f32;
+    let mut circle = div()
+        .id(("agent", ix))
+        .relative()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.card_focus_border } else { theme.card_border })
+        .bg(if selected { theme.pill_active } else { theme.chip })
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if agent.look == Look::Idle { theme.text_dim } else { theme.text })
+        .child(SharedString::from(agent.monogram()));
+    match agent.look {
+        Look::Working => {
+            circle = circle
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(px(size))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(tone.opacity(0.22)),
+                )
+                .child(
+                    gpui_kit::svg()
+                        .path(assets::ARC)
+                        .size(px(size))
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .text_color(tone)
+                        .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN)))),
+                );
+        }
+        Look::Waiting => {
+            circle = circle.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size(px(size))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(tone)
+                    .opacity(0.4 + 0.6 * wave(turn_of(clock, BREATH))),
+            );
+        }
+        Look::Done | Look::Error => {
+            circle = circle.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size(px(size))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(tone.opacity(0.9)),
+            );
+        }
+        Look::Idle => {}
+    }
+    circle
+}
+
+fn tool(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    round_button(id, icon, theme, 24.0)
+}
+
+impl Render for Pill {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let theme = state.theme;
+        let agents = state.agents.clone();
+        let open = state.card.as_ref().map(|card| card.agent.key.clone());
+        let tally = Tally::of(&agents);
+        let (shown, more) = rail::seats(agents.len());
+        let pill = self.state.clone();
+        let clock = self.since.elapsed();
+
+        let top = div()
+            .id("cursio")
+            .relative()
+            .size(px(BUTTON as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(theme.card_border)
+            .bg(theme.card)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.pill_hover))
+            .on_click({
+                let pill = pill.clone();
+                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::ShowCursio, cx)
+            })
+            .child(glyph(assets::CURSIO, 20.0, theme.text))
+            .when(tally.urgent() > 0, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(-3.0))
+                        .right(px(-3.0))
+                        .min_w(px(17.0))
+                        .h(px(17.0))
+                        .px(px(4.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(tone(Look::Waiting, &theme))
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(white())
+                        .child(SharedString::from(tally.urgent().to_string())),
+                )
+            });
+
+        let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
+            let key = agent.key.clone();
+            let selected = open.as_ref() == Some(&key);
+            let pill = pill.clone();
+            circle(ix, agent, selected, theme, clock).on_click(move |_: &ClickEvent, _, cx| {
+                emit(&pill, RailEvent::Pick(key.clone()), cx)
+            })
+        });
+
+        let rest = div()
+            .size(px(DOT as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(theme.chip)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.text_dim)
+            .child(SharedString::from(format!("+{more}")));
+
+        let tools = div()
+            .h(px(TOOLS as f32))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_end()
+            .gap(px(4.0))
+            .child(
+                tool("rail-flip", assets::SWAP, theme).on_click({
+                    let pill = pill.clone();
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Flip, cx)
+                }),
+            )
+            .child(
+                tool("rail-dismiss", assets::CLOSE, theme).on_click({
+                    let pill = pill.clone();
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Dismiss, cx)
+                }),
+            );
+
+        let capsule = div()
+            .w(px(PILL_WIDTH as f32))
+            .h(px(rail::pill_height(agents.len()) as f32))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .py(px(PILL_PAD as f32 - 1.0))
+            .rounded_full()
+            .border_1()
+            .border_color(theme.card_border)
+            .bg(theme.card)
+            .when(shown > 0, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(DOT_GAP as f32))
+                        .mb(px(DOT_GAP as f32))
+                        .children(circles)
+                        .when(more > 0, |this| this.child(rest)),
+                )
+                .child(div().flex_1())
+                .child(div().w(px(18.0)).h(px(1.0)).mb(px(5.0)).bg(theme.card_border))
+            })
+            .child(tools);
+
+        div()
+            .size_full()
+            .p(px(PAD as f32))
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(GAP as f32))
+                    .child(top)
+                    .child(capsule),
+            )
+    }
+}
+
+// ---- the card ------------------------------------------------------------
+
+pub struct CardView {
+    state: Entity<RailState>,
+    field: Entity<Field>,
+    /// The agent the field was made ready for.
+    prepared: Option<Key>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl CardView {
+    pub fn new(state: Entity<RailState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let theme = state.read(cx).theme;
+        let field = cx.new(|cx| Field::new("Reply", theme, 12.5, cx));
+        let subscriptions = vec![
+            cx.observe(&state, |this, _, cx| this.prepare(cx)),
+            cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
+        ];
+        let mut this = CardView { state, field, prepared: None, _subscriptions: subscriptions };
+        this.prepare(cx);
+        cx.defer_in(window, |this, window, cx| {
+            let focus = this.field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        this
+    }
+
+    /// Readies the reply for the agent that is shown: what was typed for
+    /// another is not for this one.
+    fn prepare(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let theme = state.theme;
+        let Some(card) = &state.card else {
+            self.prepared = None;
+            cx.notify();
+            return;
+        };
+        let key = card.agent.key.clone();
+        let placeholder = format!("Reply to {}", card.agent.title());
+        if self.prepared.as_ref() != Some(&key) {
+            self.prepared = Some(key);
+            self.field.update(cx, |field, cx| {
+                field.clear(cx);
+                field.set_placeholder(placeholder, cx);
+            });
+        }
+        self.field.update(cx, |field, cx| field.set_theme(theme, cx));
+        cx.notify();
+    }
+
+    /// Types in the reply, as the input method would.
+    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.type_text(text, cx));
+    }
+
+    /// Typing needs the keyboard, and a panel that does not bring the app
+    /// does not get it by itself: the click in the reply brings the app, and
+    /// notes who had the keyboard, for it to be given back when the card goes.
+    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            // A test has no system window, and nothing to bring.
+            if crate::macos::native(window).is_none() {
+                return;
+            }
+            crate::macos::remember_front();
+        }
+        cx.activate(true);
+        window.activate_window();
+        let focus = self.field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+
+    }
+
+    fn send(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).card.as_ref().map(|card| card.agent.key.clone()) else {
+            return;
+        };
+        let text = self.field.read(cx).text().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        self.field.update(cx, |field, cx| field.clear(cx));
+        emit(&self.state, RailEvent::Reply(key, text), cx);
+    }
+}
+
+fn bubble(text: String, theme: Theme, tint: Option<Hsla>, lines: usize) -> gpui_kit::Div {
+    // What `rail::bubble_height` counted: the padding, and the lines.
+    div()
+        .w_full()
+        .flex_none()
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(14.0))
+        .border_1()
+        .border_color(tint.map_or(transparent_black(), |tint| tint.opacity(0.45)))
+        .bg(tint.map_or(theme.chip, |tint| tint.opacity(0.14)))
+        .text_size(px(12.5))
+        .line_height(px(LINE as f32))
+        .text_color(theme.text)
+        .line_clamp(lines)
+        .child(SharedString::from(text))
+}
+
+fn label(text: &'static str, theme: Theme) -> gpui_kit::Div {
+    div()
+        .h(px(LABEL as f32))
+        .text_size(px(10.5))
+        .line_height(px(LABEL as f32))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_faint)
+        .child(text)
+}
+
+fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(FOOTER as f32))
+        .px(px(11.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .rounded_full()
+        .bg(theme.chip)
+        .border_1()
+        .border_color(theme.card_border)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.text_dim)
+        .child(glyph(icon, 12.0, theme.text_dim))
+        .child(text)
+}
+
+impl Render for CardView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let theme = state.theme;
+        let mono = state.mono.clone();
+        let Some(card) = state.card.clone() else {
+            return div().size_full().into_any_element();
+        };
+        let agent = card.agent.clone();
+        let key = agent.key.clone();
+        let tone = tone(agent.look, &theme);
+        let has_text = !self.field.read(cx).text().trim().is_empty();
+        let pill = self.state.clone();
+
+        let sub = {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(machine) = agent.machine() {
+                parts.push(machine.to_string());
+            }
+            if let Some(place) = &agent.place {
+                parts.push(place.clone());
+            }
+            // A seat is what it is called; what it is goes in the line under.
+            if agent.seat.is_some() {
+                parts.push(agent.name.clone());
+            }
+            if agent.look != Look::Idle || agent.for_secs >= 60 {
+                parts.push(rail::brief(agent.for_secs));
+            }
+            if agent.guessed {
+                parts.push("quiet".to_string());
+            }
+            parts.join(" \u{b7} ")
+        };
+
+        let header = div()
+            .h(px(HEADER as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .size(px(34.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_2()
+                    .border_color(tone.opacity(0.85))
+                    .bg(theme.chip)
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(agent.monogram())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(14.0))
+                            .line_height(px(20.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(SharedString::from(agent.title().to_string())),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(sub)),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(22.0))
+                    .px(px(9.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded_full()
+                    .bg(tone.opacity(0.16))
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tone)
+                    .child(div().size(px(6.0)).rounded_full().bg(tone))
+                    .child(agent.look.word()),
+            )
+            .child(round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
+                let pill = pill.clone();
+                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Close, cx)
+            }));
+
+        let said = agent.message.clone().filter(|_| agent.look != Look::Working);
+        let mut body = div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(px(rail::BLOCK as f32));
+        if let Some(task) = &agent.task {
+            body = body.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(label("ASKED", theme))
+                    .child(bubble(task.clone(), theme, None, 3)),
+            );
+        }
+        if let Some(said) = said {
+            body = body.child(bubble(said, theme, Some(tone), 3));
+        }
+        if let Some(activity) = &agent.activity {
+            body = body.child(
+                div()
+                    .h(px(ACTIVITY as f32))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .child(glyph(assets::ZAP, 12.0, theme.text_faint))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .line_height(px(16.0))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(activity.clone())),
+                    ),
+            );
+        }
+        match &card.menu {
+            Some(menu) => {
+                if let Some(question) = &menu.question {
+                    body = body.child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.5))
+                            .line_height(px(LINE as f32))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .line_clamp(2)
+                            .child(SharedString::from(question.clone())),
+                    );
+                }
+                let options = menu.options.iter().enumerate().map(|(ix, option)| {
+                    let cursor = menu.cursor == Some(ix);
+                    let pill = pill.clone();
+                    let key = key.clone();
+                    div()
+                        .id(("option", ix))
+                        .h(px(OPTION as f32))
+                        .px(px(10.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .rounded(px(12.0))
+                        .border_1()
+                        .border_color(if cursor { tone.opacity(0.8) } else { theme.card_border })
+                        .bg(theme.chip)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            emit(&pill, RailEvent::Choose(key.clone(), ix), cx)
+                        })
+                        .child(
+                            div()
+                                .size(px(20.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(tone.opacity(0.2))
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tone)
+                                .child(SharedString::from(match menu.kind {
+                                    MenuKind::List | MenuKind::Row => (ix + 1).to_string(),
+                                    MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.5))
+                                .text_color(theme.text)
+                                .child(SharedString::from(option.clone())),
+                        )
+                });
+                body = body.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .gap(px(OPTION_GAP as f32))
+                        .children(options),
+                );
+            }
+            None if !card.tail.is_empty() => {
+                body = body.child(
+                    div()
+                        .w_full()
+                        .h(px((TAIL_PAD + TAIL_LINE * card.tail.len() as f64) as f32))
+                        .flex_none()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .justify_end()
+                        .px(px(10.0))
+                        .py(px((TAIL_PAD / 2.0) as f32))
+                        .rounded(px(12.0))
+                        .bg(theme.chip)
+                        .font_family(mono)
+                        .text_size(px(11.0))
+                        .line_height(px(TAIL_LINE as f32))
+                        .text_color(theme.text_dim)
+                        .children(card.tail.iter().map(|line| {
+                            div()
+                                .h(px(TAIL_LINE as f32))
+                                .flex_none()
+                                .truncate()
+                                .child(SharedString::from(line.clone()))
+                        })),
+                );
+            }
+            None => {}
+        }
+
+        let reply = div()
+            .h(px(REPLY as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(14.0))
+            .pr(px(5.0))
+            .rounded_full()
+            .border_1()
+            .border_color(theme.card_border)
+            .bg(theme.chip)
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(window, cx)))
+            .child(div().flex_1().min_w_0().child(self.field.clone()))
+            .child(
+                div()
+                    .id("rail-send")
+                    .size(px(28.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(if has_text { theme.accent } else { theme.pill_hover })
+                    .when(has_text, |this| this.cursor_pointer())
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send(cx)))
+                    .child(glyph(assets::SEND, 14.0, if has_text { white() } else { theme.text_faint })),
+            );
+
+        let working = agent.look == Look::Working;
+        let over = matches!(agent.look, Look::Done | Look::Error);
+        let footer = div()
+            .h(px(FOOTER as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(action("rail-open", assets::OPEN, "Open in Cursio", theme).on_click({
+                let (pill, key) = (pill.clone(), key.clone());
+                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
+            }))
+            .when(working || agent.look == Look::Waiting, |this| {
+                this.child(action("rail-stop", assets::STOP, "Stop", theme).on_click({
+                    let (pill, key) = (pill.clone(), key.clone());
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
+                }))
+            })
+            .when(over, |this| {
+                this.child(action("rail-seen", assets::CHECK, "Seen", theme).on_click({
+                    let (pill, key) = (pill.clone(), key.clone());
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
+                }))
+            })
+            .child(div().flex_1())
+            .child(
+                div()
+                    .text_size(px(10.5))
+                    .text_color(theme.text_faint)
+                    .child("esc closes"),
+            );
+
+        div()
+            .size_full()
+            .p(px(PAD as f32))
+            .key_context("RailCard")
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
+                "enter" => {
+                    cx.stop_propagation();
+                    this.send(cx);
+                }
+                "escape" => {
+                    cx.stop_propagation();
+                    emit(&this.state, RailEvent::Close, cx);
+                }
+                _ => {}
+            }))
+            .child(
+                div()
+                    .size_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .gap(px(SECTION as f32))
+                    .p(px(INSET as f32))
+                    .rounded(px(RADIUS as f32))
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .bg(theme.card)
+                    .text_color(theme.text)
+                    .child(header)
+                    .child(body)
+                    .child(reply)
+                    .child(footer),
+            )
+            .into_any_element()
+    }
+}
+
+// ---- keeping the windows -------------------------------------------------
+
+thread_local! {
+    /// The windows that are the rail's, so that the app does not wait for
+    /// them when the last window of Cursio is closed.
+    static PANELS: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
+}
+
+/// Whether a window is one of the rail's.
+pub fn is_panel(id: WindowId) -> bool {
+    PANELS.with(|panels| panels.borrow().contains(&id))
+}
+
+/// One of the two windows.
+struct Panel {
+    handle: AnyWindowHandle,
+    view: gpui_kit::AnyEntity,
+    id: WindowId,
+    native: Option<Rc<Native>>,
+    /// Where it is now: a new move starts from here.
+    at: Rc<RefCell<PanelLook>>,
+    /// Where it is going, which asking for again changes nothing of.
+    target: PanelLook,
+    /// How much of it shows: it fades in as it arrives.
+    alpha: Rc<Cell<f64>>,
+    motion: Option<Task<()>>,
+}
+
+/// How long a step of a move takes, and how many a move has.
+const STEP: Duration = Duration::from_millis(15);
+const STEPS: usize = 9;
+
+/// How far a panel comes from when it appears.
+const SLIDE: f64 = 26.0;
+
+/// The shell's part of the rail.
+pub struct Host {
+    pub state: Entity<RailState>,
+    pill: Option<Panel>,
+    card: Option<Panel>,
+    pub show: Show,
+    pub side: Side,
+    dismissed: Dismissal,
+    /// A test: windows open only where there is no real screen to put them on.
+    panels_allowed: bool,
+    scripted: bool,
+    dark: bool,
+}
+
+/// The shapes of the pill's glass, for `n` agents.
+pub fn pill_shapes(n: usize) -> Vec<Shape> {
+    vec![
+        Shape {
+            x: PAD + (PILL_WIDTH - BUTTON) / 2.0,
+            y: PAD,
+            w: BUTTON,
+            h: BUTTON,
+            radius: BUTTON / 2.0,
+        },
+        Shape {
+            x: PAD,
+            y: PAD + BUTTON + GAP,
+            w: PILL_WIDTH,
+            h: rail::pill_height(n),
+            radius: PILL_WIDTH / 2.0,
+        },
+    ]
+}
+
+/// The shape of the card's glass, in a window of this size.
+pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
+    vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
+}
+
+/// Where the rail's pieces are for the given agents and card: the pill's look
+/// and, when a card is open, the card's.
+pub fn looks(
+    area: Frame,
+    side: Side,
+    agents: &[Agent],
+    card: Option<&Card>,
+) -> (PanelLook, Option<PanelLook>) {
+    let size = rail::rail_size(agents.len());
+    let frame = rail::rail_frame(area, size, side);
+    let pill = PanelLook { frame, shapes: pill_shapes(agents.len()) };
+    let card = card.map(|card| {
+        let at = agents
+            .iter()
+            .position(|agent| agent.key == card.agent.key)
+            .map_or(0, |at| at.min(rail::seats(agents.len()).0.saturating_sub(1)));
+        let size = (CARD_WIDTH, rail::card_height(card));
+        let frame = rail::card_frame(area, frame, size, side, rail::dot_level(frame, at));
+        PanelLook { frame, shapes: card_shapes((frame.w, frame.h)) }
+    });
+    (pill, card)
+}
+
+impl Host {
+    pub fn new(
+        theme: Theme,
+        mono: SharedString,
+        show: Show,
+        side: Side,
+        scripted: bool,
+        cx: &mut App,
+    ) -> Host {
+        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side });
+        Host {
+            state,
+            pill: None,
+            card: None,
+            show,
+            side,
+            dismissed: Dismissal::none(),
+            // A scripted run on a real screen must not put windows on it; one
+            // that has no screen (the offscreen build) may.
+            panels_allowed: !scripted || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_RAIL_PANELS").is_some(),
+            scripted,
+            dark: theme.appearance == crate::theme::Appearance::Dark,
+        }
+    }
+
+    pub fn dismiss(&mut self, urgent: usize) {
+        self.dismissed = Dismissal::at(urgent);
+    }
+
+    /// The user asked for the rail: it stays until they send it away again.
+    pub fn undismiss(&mut self) {
+        self.dismissed = Dismissal::none();
+    }
+
+    pub fn visible(&self) -> bool {
+        self.pill.is_some()
+    }
+
+    /// Whether the rail is on: not turned off, and not sent away.
+    pub fn enabled(&self) -> bool {
+        self.show != Show::Never && !self.dismissed.is_set()
+    }
+
+    /// The windows have the colours of Cursio's window: when the user switches
+    /// between light and dark, they follow.
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut App) {
+        let dark = theme.appearance == crate::theme::Appearance::Dark;
+        if dark == self.dark {
+            return;
+        }
+        self.dark = dark;
+        self.state.update(cx, |state, cx| {
+            state.theme = theme;
+            cx.notify();
+        });
+        for panel in [&self.pill, &self.card].into_iter().flatten() {
+            if let Some(native) = &panel.native {
+                native.tint(self.dark);
+            }
+        }
+    }
+
+    /// Whether the rail is to be on the screen, given how things are.
+    pub fn wanted(&mut self, agents: &[Agent], window_in_front: bool) -> bool {
+        let urgent = Tally::of(agents).urgent();
+        let dismissed = self.dismissed.holds(urgent);
+        rail::wanted(self.show, agents.len(), window_in_front, dismissed)
+    }
+
+    /// Puts what the windows show in order, and the windows with it: opened
+    /// when there is something to show, moved when what they show changed
+    /// size, closed when there is nothing more to say.
+    pub fn sync(
+        &mut self,
+        agents: Vec<Agent>,
+        card: Option<Card>,
+        wanted: bool,
+        cx: &mut Context<Shell>,
+    ) {
+        let card = card.filter(|_| wanted);
+        let side = self.side;
+        self.state.update(cx, |state, cx| {
+            if state.agents != agents || state.card != card || state.side != side {
+                state.agents = agents.clone();
+                state.card = card.clone();
+                state.side = side;
+                cx.notify();
+            }
+        });
+        if !wanted || !self.panels_allowed {
+            self.close(true, cx);
+            self.close_card(true, cx);
+            return;
+        }
+        let (area, ceiling) = panel::area(self.scripted);
+        let (pill, card_look) = looks(area, self.side, &agents, card.as_ref());
+        self.place_pill(pill, ceiling, cx);
+        match card_look {
+            Some(look) => self.place_card(look, ceiling, cx),
+            None => self.close_card(true, cx),
+        }
+    }
+
+    /// Opens a window that does not take the keyboard: the card is for
+    /// whoever has it to look at, and takes it only when the reply is clicked.
+    fn open<V: Render>(
+        &mut self,
+        start: &PanelLook,
+        ceiling: f64,
+        cx: &mut Context<Shell>,
+        build: impl FnOnce(Entity<RailState>, &mut Window, &mut App) -> Entity<V>,
+    ) -> Option<Panel> {
+        let state = self.state.clone();
+        let natives: Rc<RefCell<Option<Native>>> = Rc::new(RefCell::new(None));
+        let options = panel::options(start.frame, ceiling, false);
+        let made = {
+            let natives = natives.clone();
+            panel::open(options, &start.shapes, self.dark, cx, move |window, cx| {
+                if let Some(native) = Native::of(window) {
+                    // Nothing of it shows until it is in place.
+                    native.fade(0.0);
+                    *natives.borrow_mut() = Some(native);
+                }
+                build(state, window, cx)
+            })
+        };
+        match made {
+            Ok((handle, view)) => {
+                let id = handle.window_id();
+
+                PANELS.with(|panels| panels.borrow_mut().insert(id));
+                let native = natives.borrow_mut().take().map(Rc::new);
+                Some(Panel {
+                    handle,
+                    view: view.into_any(),
+                    id,
+                    native,
+                    at: Rc::new(RefCell::new(start.clone())),
+                    target: start.clone(),
+                    alpha: Rc::new(Cell::new(0.0)),
+                    motion: None,
+                })
+            }
+            Err(error) => {
+                eprintln!("cursio: could not open the rail: {error:#}");
+                None
+            }
+        }
+    }
+
+    /// Where a panel comes from: the edge it is next to, `SLIDE` out of its
+    /// place.
+    fn look_at_edge(&self, look: &PanelLook, toward: Side) -> PanelLook {
+        let push = match toward {
+            Side::Right => SLIDE,
+            Side::Left => -SLIDE,
+        };
+        PanelLook { frame: Frame { x: look.frame.x + push, ..look.frame }, shapes: look.shapes.clone() }
+    }
+
+    /// A window that cannot be moved by the system (a test has none) is
+    /// opened again when what it shows needs another size.
+    fn outgrown(panel: &Option<Panel>, look: &PanelLook) -> bool {
+        panel.as_ref().is_some_and(|panel| {
+            let at = panel.at.borrow();
+            panel.native.is_none() && (at.frame.w != look.frame.w || at.frame.h != look.frame.h)
+        })
+    }
+
+    fn place_pill(&mut self, look: PanelLook, ceiling: f64, cx: &mut Context<Shell>) {
+        if Self::outgrown(&self.pill, &look) {
+            self.close(false, cx);
+        }
+        if self.pill.is_none() {
+            let start = self.look_at_edge(&look, self.side);
+            self.pill = self.open(&start, ceiling, cx, |state, _, cx| {
+                cx.new(|cx| Pill::new(state, cx))
+            });
+            let Some(panel) = &mut self.pill else {
+                return;
+            };
+            Self::glide(panel, look, cx);
+            return;
+        }
+        if let Some(panel) = &mut self.pill {
+            Self::glide(panel, look, cx);
+        }
+    }
+
+    fn place_card(&mut self, look: PanelLook, ceiling: f64, cx: &mut Context<Shell>) {
+        if Self::outgrown(&self.card, &look) {
+            self.close_card(false, cx);
+        }
+        if self.card.is_none() {
+            // It comes out of the rail: from a little nearer to it.
+            let start = self.look_at_edge(&look, self.side);
+            self.card = self.open(&start, ceiling, cx, |state, window, cx| {
+                cx.new(|cx| CardView::new(state, window, cx))
+            });
+            let Some(panel) = &mut self.card else {
+                return;
+            };
+            Self::glide(panel, look, cx);
+            return;
+        }
+        if let Some(panel) = &mut self.card {
+            Self::glide(panel, look, cx);
+        }
+    }
+
+    /// Brings a panel to where it is to be, with the window moved by the
+    /// system between two updates of the app. A panel that is asked to go
+    /// where it is already going is left to get there; one that is not yet
+    /// fully there fades in on the way.
+    fn glide(panel: &mut Panel, to: PanelLook, cx: &mut Context<Shell>) {
+        let first = panel.alpha.get() < 1.0;
+        let going = panel.target == to;
+        panel.target = to.clone();
+        let Some(native) = panel.native.clone() else {
+            // No system window to move: a test, which is told where things are.
+            *panel.at.borrow_mut() = to;
+            panel.alpha.set(1.0);
+            return;
+        };
+        if going && panel.motion.is_some() {
+            return;
+        }
+        let from = panel.at.borrow().clone();
+        if from == to && !first {
+            return;
+        }
+        let steps = panel::glide(&from, &to, STEPS);
+        let (at, alpha) = (panel.at.clone(), panel.alpha.clone());
+        let started = alpha.get();
+        panel.motion = Some(cx.spawn(async move |_, cx| {
+            let count = steps.len();
+            for (ix, look) in steps.into_iter().enumerate() {
+                cx.background_executor().timer(STEP).await;
+                native.show(&look);
+                if started < 1.0 {
+                    let now = started + (1.0 - started) * (ix + 1) as f64 / count as f64;
+                    native.fade(now);
+                    alpha.set(now);
+                }
+                *at.borrow_mut() = look;
+            }
+        }));
+    }
+
+    fn take(panel: Option<Panel>, cx: &mut Context<Shell>, animated: bool, toward: Option<Side>) {
+        let Some(panel) = panel else {
+            return;
+        };
+        let Panel { handle, id, native, at, .. } = panel;
+        let done = move |cx: &mut gpui_kit::AsyncApp| {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            PANELS.with(|panels| panels.borrow_mut().remove(&id));
+        };
+        match native {
+            Some(native) if animated => {
+                cx.spawn(async move |_, cx| {
+                    let from = at.borrow().clone();
+                    // It goes the way it came, fading.
+                    let push = match toward {
+                        Some(Side::Left) => -SLIDE,
+                        Some(Side::Right) => SLIDE,
+                        None => 0.0,
+                    };
+                    let to = PanelLook {
+                        frame: Frame { x: from.frame.x + push, ..from.frame },
+                        shapes: from.shapes.clone(),
+                    };
+                    let steps = panel::glide(&from, &to, 7);
+                    let count = steps.len();
+                    for (ix, look) in steps.into_iter().enumerate() {
+                        cx.background_executor().timer(STEP).await;
+                        native.show(&look);
+                        native.fade(1.0 - (ix + 1) as f64 / count as f64);
+                    }
+                    native.forget();
+                    done(cx);
+                })
+                .detach();
+            }
+            Some(native) => {
+                native.forget();
+                cx.spawn(async move |_, cx| done(cx)).detach();
+            }
+            None => {
+                cx.spawn(async move |_, cx| done(cx)).detach();
+            }
+        }
+    }
+
+    /// Puts the pill away.
+    pub fn close(&mut self, animated: bool, cx: &mut Context<Shell>) {
+        let toward = Some(self.side);
+        Self::take(self.pill.take(), cx, animated, toward);
+    }
+
+    pub fn close_card(&mut self, animated: bool, cx: &mut Context<Shell>) {
+        let toward = Some(self.side);
+        Self::take(self.card.take(), cx, animated, toward);
+    }
+
+    /// The window handles, for a screenshot in a test.
+    pub fn pill_handle(&self) -> Option<AnyWindowHandle> {
+        self.pill.as_ref().map(|panel| panel.handle)
+    }
+
+    pub fn card_handle(&self) -> Option<AnyWindowHandle> {
+        self.card.as_ref().map(|panel| panel.handle)
+    }
+
+    /// The card's view, for a test to type into.
+    pub fn card_view(&self) -> Option<Entity<CardView>> {
+        self.card.as_ref()?.view.clone().downcast::<CardView>().ok()
+    }
+
+    /// The numbers the system knows the windows by.
+    #[cfg(not(feature = "offscreen"))]
+    pub fn pill_number(&self) -> Option<u32> {
+        self.pill.as_ref()?.native.as_ref()?.number()
+    }
+
+    #[cfg(not(feature = "offscreen"))]
+    pub fn card_number(&self) -> Option<u32> {
+        self.card.as_ref()?.native.as_ref()?.number()
+    }
+
+    /// Where the pill is, or is going.
+    pub fn pill_frame(&self) -> Option<Frame> {
+        self.pill.as_ref().map(|panel| panel.at.borrow().frame)
+    }
+
+    pub fn card_frame(&self) -> Option<Frame> {
+        self.card.as_ref().map(|panel| panel.at.borrow().frame)
+    }
+}

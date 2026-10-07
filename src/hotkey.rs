@@ -1,0 +1,459 @@
+//! The shortcut that brings the window from anywhere, as it is written in the
+//! config (`ctrl-alt-w`), and the macOS call that makes it global.
+//!
+//! Keys are named by where they sit on a US keyboard, which is what the
+//! system means by a key code: the shortcut is the same key under any
+//! layout. The key that is W on a US keyboard is "ц" on a Russian one, and
+//! `ctrl-alt-w` answers to it there too.
+
+pub const CMD: u32 = 0x0100;
+pub const SHIFT: u32 = 0x0200;
+pub const ALT: u32 = 0x0800;
+pub const CTRL: u32 = 0x1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotkey {
+    /// The system's virtual key code.
+    pub code: u32,
+    /// Carbon's modifier bits.
+    pub modifiers: u32,
+}
+
+/// The name in the config, the key code, and how the key is written.
+const KEYS: &[(&str, u32, &str)] = &[
+    ("a", 0x00, "A"),
+    ("s", 0x01, "S"),
+    ("d", 0x02, "D"),
+    ("f", 0x03, "F"),
+    ("h", 0x04, "H"),
+    ("g", 0x05, "G"),
+    ("z", 0x06, "Z"),
+    ("x", 0x07, "X"),
+    ("c", 0x08, "C"),
+    ("v", 0x09, "V"),
+    ("b", 0x0B, "B"),
+    ("q", 0x0C, "Q"),
+    ("w", 0x0D, "W"),
+    ("e", 0x0E, "E"),
+    ("r", 0x0F, "R"),
+    ("y", 0x10, "Y"),
+    ("t", 0x11, "T"),
+    ("1", 0x12, "1"),
+    ("2", 0x13, "2"),
+    ("3", 0x14, "3"),
+    ("4", 0x15, "4"),
+    ("6", 0x16, "6"),
+    ("5", 0x17, "5"),
+    ("=", 0x18, "="),
+    ("9", 0x19, "9"),
+    ("7", 0x1A, "7"),
+    ("minus", 0x1B, "-"),
+    ("8", 0x1C, "8"),
+    ("0", 0x1D, "0"),
+    ("]", 0x1E, "]"),
+    ("o", 0x1F, "O"),
+    ("u", 0x20, "U"),
+    ("[", 0x21, "["),
+    ("i", 0x22, "I"),
+    ("p", 0x23, "P"),
+    ("return", 0x24, "↩"),
+    ("l", 0x25, "L"),
+    ("j", 0x26, "J"),
+    ("'", 0x27, "'"),
+    ("k", 0x28, "K"),
+    (";", 0x29, ";"),
+    ("\\", 0x2A, "\\"),
+    (",", 0x2B, ","),
+    ("/", 0x2C, "/"),
+    ("n", 0x2D, "N"),
+    ("m", 0x2E, "M"),
+    (".", 0x2F, "."),
+    ("tab", 0x30, "⇥"),
+    ("space", 0x31, "Space"),
+    ("`", 0x32, "`"),
+    ("backspace", 0x33, "⌫"),
+    ("escape", 0x35, "⎋"),
+    ("f1", 0x7A, "F1"),
+    ("f2", 0x78, "F2"),
+    ("f3", 0x63, "F3"),
+    ("f4", 0x76, "F4"),
+    ("f5", 0x60, "F5"),
+    ("f6", 0x61, "F6"),
+    ("f7", 0x62, "F7"),
+    ("f8", 0x64, "F8"),
+    ("f9", 0x65, "F9"),
+    ("f10", 0x6D, "F10"),
+    ("f11", 0x67, "F11"),
+    ("f12", 0x6F, "F12"),
+    ("f13", 0x69, "F13"),
+    ("f14", 0x6B, "F14"),
+    ("f15", 0x71, "F15"),
+    ("f16", 0x6A, "F16"),
+    ("f17", 0x40, "F17"),
+    ("f18", 0x4F, "F18"),
+    ("f19", 0x50, "F19"),
+    ("f20", 0x5A, "F20"),
+    ("home", 0x73, "↖"),
+    ("pageup", 0x74, "⇞"),
+    ("delete", 0x75, "⌦"),
+    ("end", 0x77, "↘"),
+    ("pagedown", 0x79, "⇟"),
+    ("left", 0x7B, "←"),
+    ("right", 0x7C, "→"),
+    ("down", 0x7D, "↓"),
+    ("up", 0x7E, "↑"),
+];
+
+/// Other names for the same keys.
+const ALIASES: &[(&str, &str)] = &[
+    ("enter", "return"),
+    ("esc", "escape"),
+    ("backtick", "`"),
+    ("grave", "`"),
+    ("equal", "="),
+    ("equals", "="),
+    ("comma", ","),
+    ("period", "."),
+    ("dot", "."),
+    ("slash", "/"),
+    ("backslash", "\\"),
+    ("semicolon", ";"),
+    ("quote", "'"),
+    ("lbracket", "["),
+    ("rbracket", "]"),
+    ("del", "delete"),
+    ("forwarddelete", "delete"),
+    ("bksp", "backspace"),
+    ("pgup", "pageup"),
+    ("pgdn", "pagedown"),
+];
+
+fn modifier(word: &str) -> Option<u32> {
+    match word {
+        "ctrl" | "control" => Some(CTRL),
+        "alt" | "option" | "opt" => Some(ALT),
+        "shift" => Some(SHIFT),
+        "cmd" | "command" | "super" | "meta" => Some(CMD),
+        _ => None,
+    }
+}
+
+/// Reads `ctrl-alt-w`, `cmd-shift-space`, `f12`.
+pub fn parse(spec: &str) -> Result<Hotkey, String> {
+    let words: Vec<String> = spec
+        .split(['-', '+'])
+        .map(|word| word.trim().to_lowercase())
+        .collect();
+    let (key, held) = words.split_last().expect("split gives at least one piece");
+    if key.is_empty() {
+        return Err(if spec.trim().is_empty() {
+            "no key is given".to_string()
+        } else {
+            format!("`{spec}` ends without a key (a minus sign is written `minus`)")
+        });
+    }
+    let name = ALIASES
+        .iter()
+        .find(|(alias, _)| alias == key)
+        .map_or(key.as_str(), |(_, name)| name);
+    let Some(&(_, code, _)) = KEYS.iter().find(|(known, ..)| *known == name) else {
+        return Err(format!("`{key}` is not a key Cursio knows"));
+    };
+    let mut modifiers = 0;
+    for word in held {
+        match modifier(word) {
+            Some(bit) => modifiers |= bit,
+            None => {
+                return Err(format!(
+                    "`{word}` is not a modifier (ctrl, alt, shift or cmd)"
+                ));
+            }
+        }
+    }
+    let function_key = name.starts_with('f') && name.len() > 1 && name[1..].chars().all(|c| c.is_ascii_digit());
+    // Shift alone only types capital letters, and alt alone special
+    // characters: such a shortcut would take them from every program.
+    if modifiers & (CMD | CTRL) == 0 && !function_key {
+        return Err(format!(
+            "`{spec}` would take ordinary typing from every program; add ctrl or cmd"
+        ));
+    }
+    Ok(Hotkey { code, modifiers })
+}
+
+impl Hotkey {
+    /// How it is written on a Mac: ⌃⌥W.
+    pub fn describe(&self) -> String {
+        let mut out = String::new();
+        for (bit, glyph) in [(CTRL, '⌃'), (ALT, '⌥'), (SHIFT, '⇧'), (CMD, '⌘')] {
+            if self.modifiers & bit != 0 {
+                out.push(glyph);
+            }
+        }
+        let label = KEYS
+            .iter()
+            .find(|(_, code, _)| *code == self.code)
+            .map_or("?", |(_, _, label)| label);
+        out.push_str(label);
+        out
+    }
+
+    /// The key as a menu shows it next to an item, when it can be one
+    /// character: `w`.
+    pub fn menu_key(&self) -> Option<char> {
+        let (name, ..) = KEYS.iter().find(|(_, code, _)| *code == self.code)?;
+        let mut chars = name.chars();
+        let first = chars.next()?;
+        (chars.next().is_none() && first != '\\').then_some(first)
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use carbon::{Registration, register};
+
+/// Which of the shortcuts Cursio has registered is meant. The system is told
+/// apart by these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// Show or hide the window.
+    Window = 1,
+    /// Dictate.
+    Voice = 2,
+}
+
+/// The system's own way to listen for a key everywhere. It needs no
+/// permission: the system tells us only about these combinations.
+#[cfg(target_os = "macos")]
+mod carbon {
+    use super::{Hotkey, Slot};
+    use std::ffi::c_void;
+    use std::sync::{Mutex, Once};
+
+    #[repr(C)]
+    struct EventTypeSpec {
+        event_class: u32,
+        event_kind: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct EventHotKeyId {
+        signature: u32,
+        id: u32,
+    }
+
+    type Handler = extern "C" fn(next: *mut c_void, event: *mut c_void, user: *mut c_void) -> i32;
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn GetApplicationEventTarget() -> *mut c_void;
+        fn InstallEventHandler(
+            target: *mut c_void,
+            handler: Handler,
+            count: u32,
+            types: *const EventTypeSpec,
+            user: *mut c_void,
+            out: *mut *mut c_void,
+        ) -> i32;
+        fn RegisterEventHotKey(
+            code: u32,
+            modifiers: u32,
+            id: EventHotKeyId,
+            target: *mut c_void,
+            options: u32,
+            out: *mut *mut c_void,
+        ) -> i32;
+        fn UnregisterEventHotKey(reference: *mut c_void) -> i32;
+        fn GetEventKind(event: *mut c_void) -> u32;
+        fn GetEventParameter(
+            event: *mut c_void,
+            name: u32,
+            wanted: u32,
+            actual: *mut u32,
+            size: usize,
+            actual_size: *mut usize,
+            data: *mut c_void,
+        ) -> i32;
+    }
+
+    /// 'keyb'
+    const CLASS_KEYBOARD: u32 = 0x6B65_7962;
+    const KIND_HOT_KEY_PRESSED: u32 = 5;
+    const KIND_HOT_KEY_RELEASED: u32 = 6;
+    /// '----', the direct parameter of an event.
+    const PARAM_DIRECT: u32 = 0x2D2D_2D2D;
+    /// 'hkid'
+    const TYPE_HOT_KEY_ID: u32 = 0x686B_6964;
+    /// 'Cursio'
+    const SIGNATURE: u32 = 0x5769_6E67;
+
+    static INSTALLED: Once = Once::new();
+    type Callback = fn(bool);
+    /// What to call for each slot: with `true` when its key goes down, and
+    /// with `false` when it comes up.
+    static CALLBACKS: Mutex<[Option<Callback>; 3]> = Mutex::new([None; 3]);
+
+    extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _user: *mut c_void) -> i32 {
+        let mut id = EventHotKeyId { signature: 0, id: 0 };
+        // SAFETY: `id` is as large as the parameter asked for.
+        let status = unsafe {
+            GetEventParameter(
+                event,
+                PARAM_DIRECT,
+                TYPE_HOT_KEY_ID,
+                std::ptr::null_mut(),
+                size_of::<EventHotKeyId>(),
+                std::ptr::null_mut(),
+                (&mut id as *mut EventHotKeyId).cast(),
+            )
+        };
+        if status == 0 && id.signature == SIGNATURE {
+            // SAFETY: the event is the one the system is handing over.
+            let kind = unsafe { GetEventKind(event) };
+            let callback = CALLBACKS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(id.id as usize)
+                .copied()
+                .flatten();
+            if let Some(callback) = callback {
+                match kind {
+                    KIND_HOT_KEY_PRESSED => callback(true),
+                    KIND_HOT_KEY_RELEASED => callback(false),
+                    _ => {}
+                }
+            }
+        }
+        // noErr: handled.
+        0
+    }
+
+    /// A shortcut that is registered, until this is dropped.
+    pub struct Registration {
+        reference: *mut c_void,
+    }
+
+    impl Drop for Registration {
+        fn drop(&mut self) {
+            // SAFETY: the reference came from RegisterEventHotKey.
+            unsafe {
+                UnregisterEventHotKey(self.reference);
+            }
+        }
+    }
+
+    /// Asks the system to call `on_key` (on the main thread, from its event
+    /// loop) whenever the combination goes down (with `true`) or comes up
+    /// (with `false`), whoever has the keyboard.
+    pub fn register(slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<Registration, String> {
+        CALLBACKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())[slot as usize] = Some(on_key);
+        let mut failure = 0;
+        INSTALLED.call_once(|| {
+            let specs = [
+                EventTypeSpec {
+                    event_class: CLASS_KEYBOARD,
+                    event_kind: KIND_HOT_KEY_PRESSED,
+                },
+                EventTypeSpec {
+                    event_class: CLASS_KEYBOARD,
+                    event_kind: KIND_HOT_KEY_RELEASED,
+                },
+            ];
+            // SAFETY: the handler is a plain function that lives forever.
+            failure = unsafe {
+                InstallEventHandler(
+                    GetApplicationEventTarget(),
+                    pressed,
+                    specs.len() as u32,
+                    specs.as_ptr(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+        });
+        if failure != 0 {
+            return Err(format!("the system would not listen for keys (error {failure})"));
+        }
+        let mut reference: *mut c_void = std::ptr::null_mut();
+        // SAFETY: the arguments are what the call documents.
+        let status = unsafe {
+            RegisterEventHotKey(
+                hotkey.code,
+                hotkey.modifiers,
+                EventHotKeyId { signature: SIGNATURE, id: slot as u32 },
+                GetApplicationEventTarget(),
+                0,
+                &mut reference,
+            )
+        };
+        match status {
+            0 if !reference.is_null() => Ok(Registration { reference }),
+            -9878 => Err("another program already uses that shortcut".to_string()),
+            other => Err(format!("the system refused the shortcut (error {other})")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shortcut_is_modifiers_and_a_key() {
+        assert_eq!(
+            parse("ctrl-alt-w"),
+            Ok(Hotkey { code: 0x0D, modifiers: CTRL | ALT })
+        );
+        assert_eq!(
+            parse("Cmd+Shift+Space"),
+            Ok(Hotkey { code: 0x31, modifiers: CMD | SHIFT })
+        );
+        // Modifiers have several names, in any order.
+        assert_eq!(parse("option-control-w"), parse("ctrl-alt-w"));
+        assert_eq!(parse("command-ctrl-enter").unwrap().code, 0x24);
+    }
+
+    #[test]
+    fn punctuation_has_names_and_a_minus_is_not_a_separator() {
+        assert_eq!(parse("ctrl-backtick").unwrap().code, 0x32);
+        assert_eq!(parse("ctrl-`").unwrap().code, 0x32);
+        assert_eq!(parse("ctrl-alt-minus").unwrap().code, 0x1B);
+        assert_eq!(parse("ctrl-alt-semicolon").unwrap().code, 0x29);
+        assert!(parse("ctrl--").is_err());
+    }
+
+    #[test]
+    fn function_keys_need_no_modifier() {
+        assert_eq!(parse("f12"), Ok(Hotkey { code: 0x6F, modifiers: 0 }));
+        assert_eq!(parse("F5").unwrap().code, 0x60);
+        assert!(parse("ctrl-f12").is_ok());
+    }
+
+    #[test]
+    fn a_shortcut_that_would_take_typing_is_refused() {
+        assert!(parse("w").unwrap_err().contains("ordinary typing"));
+        assert!(parse("shift-w").is_err());
+        assert!(parse("alt-w").is_err());
+        assert!(parse("alt-shift-space").is_err());
+        assert!(parse("ctrl-alt-w").is_ok());
+        assert!(parse("cmd-w").is_ok());
+    }
+
+    #[test]
+    fn what_is_wrong_is_said() {
+        assert_eq!(parse(""), Err("no key is given".to_string()));
+        assert!(parse("ctrl-").unwrap_err().contains("without a key"));
+        assert!(parse("hyper-w").unwrap_err().contains("not a modifier"));
+        assert!(parse("ctrl-alt-www").unwrap_err().contains("not a key"));
+    }
+
+    #[test]
+    fn it_is_written_as_on_a_mac() {
+        assert_eq!(parse("ctrl-alt-w").unwrap().describe(), "⌃⌥W");
+        assert_eq!(parse("cmd-shift-space").unwrap().describe(), "⇧⌘Space");
+        assert_eq!(parse("f12").unwrap().describe(), "F12");
+        assert_eq!(parse("ctrl-alt-w").unwrap().menu_key(), Some('w'));
+        assert_eq!(parse("ctrl-space").unwrap().menu_key(), None);
+        assert_eq!(parse("ctrl-backslash").unwrap().menu_key(), None);
+    }
+}

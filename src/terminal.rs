@@ -1,0 +1,662 @@
+//! One terminal: the screen of a program that runs in the session server.
+//! The parsing and the screen are `alacritty_terminal`; this is the glue that
+//! runs it inside GPUI and talks to the server about it.
+
+use crate::notify::{self, Activity};
+use crate::osc::Notice;
+use crate::procinfo::{home, is_shell};
+use crate::session::{GridSize, Incoming, Proxy, Session, Sink};
+use crate::theme::TermPalette;
+use crate::wire::{AgentState, PaneStatus, Request, Spawn};
+use alacritty_terminal::event::Event as PtyEvent;
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
+use futures::StreamExt as _;
+use futures::channel::mpsc::unbounded;
+use gpui_kit::{ClipboardItem, Context, EventEmitter, Task};
+use std::borrow::Cow;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+pub enum TerminalEvent {
+    /// The title or the foreground program changed.
+    Title,
+    Bell,
+    /// The program asked for a notification of its own.
+    Notice(Notice),
+    /// The program that was in the foreground has ended, and the shell is
+    /// back: how long it ran.
+    Finished { program: String, took: Duration },
+    /// The shell ended, with its exit code.
+    Exited(i32),
+    /// An agent in the pane said how it is (or has stopped saying): what it
+    /// said before is `was`; the new word is in `Terminal::status`.
+    Status { was: Option<AgentState> },
+}
+
+impl EventEmitter<TerminalEvent> for Terminal {}
+
+/// Whether the program is running yet.
+enum Link {
+    /// Waiting to be told how big the pane is, so that the shell starts at
+    /// the right size and never sees a resize.
+    Waiting { cwd: Option<PathBuf>, input: Option<String> },
+    Live,
+}
+
+pub struct Terminal {
+    pub term: Arc<FairMutex<Term<Proxy>>>,
+    session: Session,
+    id: u32,
+    sink: Arc<Sink>,
+    link: Link,
+    wake_pending: Arc<AtomicBool>,
+    scrollback: usize,
+    pub palette: TermPalette,
+
+    /// Set by the program with an escape sequence.
+    pub title: Option<String>,
+    /// Name of the program in the foreground, and where it is.
+    pub process: Option<String>,
+    pub cwd: Option<PathBuf>,
+    pub exited: Option<i32>,
+    /// The session server went away.
+    pub lost: bool,
+    /// The connection to the session server broke, and is being picked up
+    /// again.
+    pub reconnecting: bool,
+    pub bell: Option<Instant>,
+    /// What an agent in the pane last said about itself.
+    pub status: Option<PaneStatus>,
+    /// Since when it has been so.
+    status_since: Option<Instant>,
+    /// The last word the user has moved on from, by answering in the pane.
+    settled: u64,
+    /// When the program that is in the foreground started, if it is not the
+    /// shell.
+    running_since: Option<Instant>,
+    /// When the program printed, to tell that it has stopped.
+    activity: Activity,
+    /// When this terminal began to be watched.
+    born: Instant,
+
+    cols: u16,
+    rows: u16,
+    cell_w: f32,
+    cell_h: f32,
+    /// The size the server was last told.
+    sent: Option<(u16, u16, u16, u16)>,
+    sync_until: Option<Instant>,
+    _sync_timer: Option<Task<()>>,
+    /// Starts the shell of a pane nobody has looked at yet.
+    _grace: Option<Task<()>>,
+    _pump: Task<()>,
+}
+
+impl Terminal {
+    /// A new shell, to be started as soon as the pane knows its size.
+    pub fn spawn(
+        session: &Session,
+        id: u32,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        scrollback: usize,
+        palette: TermPalette,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let initial = cwd.clone();
+        let mut this = Terminal::build(session, id, 80, 24, scrollback, palette, cx);
+        this.cwd = initial;
+        this.link = Link::Waiting { cwd, input };
+        // A pane on screen learns its size within a frame. One that is never
+        // painted (a tab in the background, a window that is hidden) must not
+        // stay dead for it: it starts at a default size, and grows into its
+        // place when it is first seen.
+        this._grace = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let _ = this.update(cx, |this, _| this.launch());
+        }));
+        this
+    }
+
+    /// A pane the server is already running: its screen is sent over.
+    pub fn attach(
+        session: &Session,
+        info: &crate::wire::PaneInfo,
+        palette: TermPalette,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Terminal::build(
+            session,
+            info.id,
+            info.cols,
+            info.rows,
+            info.scrollback,
+            palette,
+            cx,
+        );
+        this.process = Some(info.process.clone());
+        this.status = info.status.clone();
+        this.status_since = info.status.is_some().then(Instant::now);
+        this.running_since = (!is_shell(&info.process)).then(Instant::now);
+        this.cwd = info.cwd.clone().map(PathBuf::from);
+        session.request(&Request::Attach {
+            pane: info.id,
+            cols: 0,
+            rows: 0,
+            cell_w: 0,
+            cell_h: 0,
+        });
+        this.link = Link::Live;
+        this
+    }
+
+    fn build(
+        session: &Session,
+        id: u32,
+        cols: u16,
+        rows: u16,
+        scrollback: usize,
+        palette: TermPalette,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (tx, mut rx) = unbounded();
+        let wake_pending = Arc::new(AtomicBool::new(false));
+        let proxy = Proxy::new(tx, wake_pending.clone());
+        let config = Config {
+            scrolling_history: scrollback,
+            osc52: Osc52::OnlyCopy,
+            ..Config::default()
+        };
+        let term = Term::new(
+            config,
+            &GridSize {
+                cols: cols as usize,
+                rows: rows as usize,
+            },
+            proxy.clone(),
+        );
+        let term = Arc::new(FairMutex::new(term));
+        let sink = Sink::new(term.clone(), proxy);
+        session.register(id, sink.clone());
+
+        let pump = cx.spawn(async move |this, cx| {
+            while let Some(first) = rx.next().await {
+                let mut batch = vec![first];
+                // A burst of output arrives as many small reads. Waiting a
+                // moment folds them into one redraw.
+                cx.background_executor()
+                    .timer(Duration::from_millis(3))
+                    .await;
+                while let Ok(event) = rx.try_recv() {
+                    batch.push(event);
+                }
+                if this
+                    .update(cx, |this, cx| this.handle_events(batch, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        Terminal {
+            term,
+            session: session.clone(),
+            id,
+            sink,
+            link: Link::Live,
+            wake_pending,
+            scrollback,
+            palette,
+            title: None,
+            process: None,
+            cwd: None,
+            exited: None,
+            lost: false,
+            reconnecting: false,
+            bell: None,
+            status: None,
+            status_since: None,
+            settled: 0,
+            running_since: None,
+            activity: Activity::default(),
+            born: Instant::now(),
+            cols,
+            rows,
+            cell_w: 8.0,
+            cell_h: 16.0,
+            sent: None,
+            sync_until: None,
+            _sync_timer: None,
+            _grace: None,
+            _pump: pump,
+        }
+    }
+
+    /// Ends the program for good. Dropping the terminal only lets go of it.
+    pub fn close(&self) {
+        self.session.request(&Request::Close { pane: self.id });
+    }
+
+    fn handle_events(&mut self, events: Vec<Incoming>, cx: &mut Context<Self>) {
+        for event in events {
+            match event {
+                Incoming::Pty(PtyEvent::Wakeup) => {
+                    self.wake_pending.store(false, Ordering::Release);
+                    self.activity.output(Instant::now());
+                }
+                Incoming::Pty(PtyEvent::Title(title)) => {
+                    self.title = Some(title);
+                    cx.emit(TerminalEvent::Title);
+                }
+                Incoming::Pty(PtyEvent::ResetTitle) => {
+                    self.title = None;
+                    cx.emit(TerminalEvent::Title);
+                }
+                Incoming::Pty(PtyEvent::Bell) => {
+                    self.bell = Some(Instant::now());
+                    self.activity.said();
+                    cx.emit(TerminalEvent::Bell);
+                }
+                Incoming::Notice(notice) => {
+                    self.activity.said();
+                    cx.emit(TerminalEvent::Notice(notice));
+                }
+                Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                // What a program asks of the terminal (its size, its colours,
+                // the clipboard) is answered by the server, which is always
+                // there; answering here too would answer twice.
+                Incoming::Pty(_) => {}
+                Incoming::Info { process, cwd, status } => self.apply_info(process, cwd, status, cx),
+                Incoming::Exited(code) => {
+                    self.exited = Some(code);
+                    cx.emit(TerminalEvent::Exited(code));
+                }
+                Incoming::Problem(message) => {
+                    self.sink
+                        .feed(format!("\r\n\x1b[31m{message}\x1b[0m\r\n").as_bytes());
+                }
+                Incoming::Reconnecting => {
+                    self.reconnecting = true;
+                }
+                Incoming::Reconnected => {
+                    self.reconnecting = false;
+                    self.lost = false;
+                    // What the server was told about the size may have been
+                    // said to nobody: say it again at the next paint.
+                    self.sent = None;
+                }
+                Incoming::Lost => {
+                    self.reconnecting = false;
+                    self.lost = true;
+                }
+                Incoming::SyncUntil(until) => self.hold_until(until, cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Output inside a synchronized update waits for its end; this makes sure
+    /// that an end that never comes does not freeze the screen.
+    fn hold_until(&mut self, until: Instant, cx: &mut Context<Self>) {
+        if self.sync_until.is_some_and(|current| current >= until) {
+            return;
+        }
+        self.sync_until = Some(until);
+        let sink = self.sink.clone();
+        self._sync_timer = Some(cx.spawn(async move |this, cx| {
+            let wait = until.saturating_duration_since(Instant::now());
+            cx.background_executor()
+                .timer(wait + Duration::from_millis(5))
+                .await;
+            sink.expire_sync();
+            let _ = this.update(cx, |this, _| this.sync_until = None);
+        }));
+    }
+
+    /// The server's word on what is in the foreground, and where.
+    fn apply_info(
+        &mut self,
+        process: String,
+        cwd: Option<String>,
+        status: Option<PaneStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_process(process, cwd, cx);
+        // What the user has already moved on from is not news again.
+        let status = status.filter(|status| status.serial > self.settled);
+        if self.status != status {
+            let was = self.status.as_ref().map(|status| status.state);
+            // A word that only adds a step to the same state does not start
+            // the clock again.
+            if was != status.as_ref().map(|status| status.state) {
+                self.status_since = status.is_some().then(Instant::now);
+            }
+            self.status = status;
+            cx.emit(TerminalEvent::Status { was });
+            cx.notify();
+        }
+    }
+
+    /// The user typed in the pane: an agent that was waiting has its
+    /// answer, one that was done has a new turn, one that failed has been
+    /// looked at. What it said is no longer so; its next word is. (Agents
+    /// that say only that they are done never say they are at work again.)
+    pub fn acknowledge(&mut self, cx: &mut Context<Self>) {
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.state != AgentState::Working)
+        {
+            self.settle(cx);
+        }
+    }
+
+    /// An agent said it was at work, and nothing has been printed since for
+    /// longer than any work goes quiet: it was interrupted, which agents do
+    /// not report. Forgets the word, and lets the guessing take over.
+    pub fn forget_stale(&mut self, quiet: Duration, cx: &mut Context<Self>) {
+        let at_work = self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.state == AgentState::Working);
+        if at_work && self.silent_for() >= quiet {
+            self.settle(cx);
+        }
+    }
+
+    /// What the agent said is not so any more; only a newer word is.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        let Some(status) = self.status.take() else {
+            return;
+        };
+        self.settled = status.serial;
+        self.status_since = None;
+        cx.emit(TerminalEvent::Status { was: Some(status.state) });
+        cx.notify();
+    }
+
+    /// How long the agent has been as it said it is.
+    pub fn status_age(&self) -> Option<Duration> {
+        self.status_since.map(|since| since.elapsed())
+    }
+
+    /// How long the program in front has run, when it is not the shell.
+    pub fn running_for(&self) -> Option<Duration> {
+        self.running_since.map(|since| since.elapsed())
+    }
+
+    /// How long the program has printed nothing.
+    pub fn silent_for(&self) -> Duration {
+        self.activity.silent_for(Instant::now(), self.born)
+    }
+
+    fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
+        let cwd = cwd.map(PathBuf::from);
+        if self.process.as_deref() != Some(process.as_str()) || self.cwd != cwd {
+            let finished = notify::program_finished(self.process.as_deref(), &process, is_shell)
+                .map(str::to_string);
+            if !is_shell(&process) && self.process.as_deref().is_none_or(is_shell) {
+                self.running_since = Some(Instant::now());
+            }
+            // A title belongs to the program that set it; once the shell is
+            // back in front, whatever it said is out of date.
+            if finished.is_some() {
+                self.title = None;
+            }
+            self.process = Some(process);
+            self.cwd = cwd;
+            cx.emit(TerminalEvent::Title);
+            if let Some(program) = finished {
+                let took = self
+                    .running_since
+                    .take()
+                    .map_or(Duration::ZERO, |since| since.elapsed());
+                cx.emit(TerminalEvent::Finished { program, took });
+            }
+            cx.notify();
+        }
+    }
+
+    /// Whether the program worked for a while, and has stopped printing.
+    pub fn went_quiet(&mut self, quiet: Duration, work: Duration) -> bool {
+        self.activity.went_quiet(Instant::now(), quiet, work)
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        (self.cols, self.rows)
+    }
+
+    /// Gives the screen its size, which comes from the space the pane has.
+    /// Whether the text had to be laid out again is the answer.
+    pub fn set_size(&mut self, cols: u16, rows: u16, cell_w: f32, cell_h: f32) -> bool {
+        let cols = cols.max(2);
+        let rows = rows.max(1);
+        self.cols = cols;
+        self.rows = rows;
+        self.cell_w = cell_w;
+        self.cell_h = cell_h;
+        let mut resized = false;
+        {
+            let mut term = self.term.lock();
+            if term.columns() != cols as usize || term.screen_lines() != rows as usize {
+                term.resize(GridSize {
+                    cols: cols as usize,
+                    rows: rows as usize,
+                });
+                resized = true;
+            }
+        }
+        let wanted = (cols, rows, cell_w as u16, cell_h as u16);
+        if matches!(self.link, Link::Waiting { .. }) {
+            self.launch();
+        } else if self.sent != Some(wanted) {
+            self.session.request(&Request::Resize {
+                pane: self.id,
+                cols: wanted.0,
+                rows: wanted.1,
+                cell_w: wanted.2,
+                cell_h: wanted.3,
+            });
+            self.sent = Some(wanted);
+        }
+        resized
+    }
+
+    /// Asks the server to start the shell, at the size the pane has now.
+    fn launch(&mut self) {
+        let Link::Waiting { cwd, input } = &mut self.link else {
+            return;
+        };
+        let wanted = (self.cols, self.rows, self.cell_w as u16, self.cell_h as u16);
+        self.session.spawn(Spawn {
+            pane: self.id,
+            cols: wanted.0,
+            rows: wanted.1,
+            cell_w: wanted.2,
+            cell_h: wanted.3,
+            cwd: cwd.take().map(|dir| dir.to_string_lossy().into_owned()),
+            input: input.take(),
+            scrollback: self.scrollback,
+        });
+        self.link = Link::Live;
+        self.sent = Some(wanted);
+        self._grace = None;
+    }
+
+    pub fn mode(&self) -> TermMode {
+        *self.term.lock().mode()
+    }
+
+    /// Sends bytes to the program as if they were typed.
+    pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        let bytes = bytes.into();
+        if bytes.is_empty() || matches!(self.link, Link::Waiting { .. }) {
+            return;
+        }
+        self.session.input(self.id, &bytes);
+    }
+
+    /// Typing: the same, and the view jumps back to the live screen.
+    pub fn input(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        {
+            let mut term = self.term.lock();
+            if term.grid().display_offset() != 0 {
+                term.scroll_display(Scroll::Bottom);
+            }
+            // What was selected is about to change under the highlight.
+            term.selection = None;
+        }
+        self.write(bytes);
+    }
+
+    pub fn paste(&self, text: &str) {
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        if self.mode().contains(TermMode::BRACKETED_PASTE) {
+            // A paste must not be able to end itself early.
+            let text = text.replace("\x1b[201~", "");
+            self.input(format!("\x1b[200~{text}\x1b[201~").into_bytes());
+        } else {
+            self.input(text.into_bytes());
+        }
+    }
+
+    pub fn focus_changed(&self, focused: bool) {
+        let mut term = self.term.lock();
+        term.is_focused = focused;
+        let reports = term.mode().contains(TermMode::FOCUS_IN_OUT);
+        drop(term);
+        if reports {
+            self.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
+        }
+    }
+
+    pub fn scroll(&self, scroll: Scroll) {
+        self.term.lock().scroll_display(scroll);
+    }
+
+    pub fn clear_scrollback(&self) {
+        self.term.lock().grid_mut().clear_history();
+    }
+
+    /// Forgets the history and has the shell redraw its prompt at the top.
+    pub fn clear_screen(&self) {
+        self.clear_scrollback();
+        // Ctrl-L.
+        self.input(&b"\x0c"[..]);
+    }
+
+    pub fn begin_selection(&self, kind: SelectionType, point: Point, side: Side) {
+        self.term.lock().selection = Some(Selection::new(kind, point, side));
+    }
+
+    pub fn update_selection(&self, point: Point, side: Side) {
+        if let Some(selection) = self.term.lock().selection.as_mut() {
+            selection.update(point, side);
+        }
+    }
+
+    pub fn selection_text(&self) -> Option<String> {
+        self.term.lock().selection_to_string().filter(|s| !s.is_empty())
+    }
+
+    pub fn select_all(&self) {
+        let mut term = self.term.lock();
+        let top = term.grid().topmost_line();
+        let bottom = term.grid().bottommost_line();
+        let last = term.grid().last_column();
+        let mut selection = Selection::new(SelectionType::Simple, Point::new(top, Column(0)), Side::Left);
+        selection.update(Point::new(bottom, last), Side::Right);
+        term.selection = Some(selection);
+    }
+
+    /// The visible screen as plain text, for tests and for "copy screen".
+    pub fn screen_text(&self) -> String {
+        let term = self.term.lock();
+        let grid = term.grid();
+        let offset = grid.display_offset() as i32;
+        let mut out = String::new();
+        for line in 0..grid.screen_lines() as i32 {
+            let row = &grid[Line(line - offset)];
+            let mut text = String::new();
+            for column in 0..grid.columns() {
+                let cell = &row[Column(column)];
+                if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    continue;
+                }
+                text.push(cell.c);
+                if let Some(extra) = cell.zerowidth() {
+                    text.extend(extra.iter());
+                }
+            }
+            out.push_str(text.trim_end());
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The screen as text, with the buttons on it marked (see `menu`): what
+    /// the rail needs to read a row of them, and to answer it.
+    pub fn screen_text_marked(&self) -> String {
+        crate::snapshot::text_marked(&self.term.lock(), 0)
+    }
+
+    /// What to call this terminal: what the program says its title is, else
+    /// the program when it is not just a shell, else the folder it is in.
+    pub fn heading(&self) -> String {
+        if let Some(title) = self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            return title.to_string();
+        }
+        match self.process.as_deref() {
+            Some(name) if !is_shell(name) => name.to_string(),
+            _ => self.folder().unwrap_or_else(|| "shell".to_string()),
+        }
+    }
+
+    /// The last part of the working directory; `~` for the home directory.
+    pub fn folder(&self) -> Option<String> {
+        let cwd = self.cwd.as_ref()?;
+        if home().as_deref() == Some(cwd.as_path()) {
+            return Some("~".to_string());
+        }
+        cwd.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| Some("/".to_string()))
+    }
+
+    /// The working directory with the home directory written as `~`.
+    pub fn short_dir(&self) -> Option<String> {
+        let cwd = self.cwd.as_ref()?;
+        if let Some(home) = home()
+            && let Ok(rest) = cwd.strip_prefix(&home) {
+                return Some(if rest.as_os_str().is_empty() {
+                    "~".to_string()
+                } else {
+                    format!("~/{}", rest.display())
+                });
+            }
+        Some(cwd.display().to_string())
+    }
+
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        // Letting go is not closing: the program carries on in the server.
+        self.session.unregister(self.id);
+        if matches!(self.link, Link::Live) {
+            self.session.request(&Request::Detach { pane: self.id });
+        }
+    }
+}

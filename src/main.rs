@@ -1,0 +1,317 @@
+//! Cursio: a terminal workspace in pure Rust, on GPUI.
+//!
+//! This file is the command line. The window is `app`. Everything the session
+//! server needs works without it, so that a computer with no screen can run
+//! the server for a window on another one.
+
+// A build without the window only runs the server; the parts of the code that
+// are the window's side of talking to it are then not used.
+#![cfg_attr(not(feature = "gui"), allow(dead_code))]
+
+// GPUI's macros expand to paths through a crate named `gpui`; the kit
+// re-exports it under that name.
+#[cfg(feature = "gui")]
+extern crate gpui_kit as gpui;
+
+// The session server, and the protocol it is spoken to in.
+mod acp;
+mod agents;
+mod browser;
+mod codex_hooks;
+mod config;
+mod control;
+mod doctor;
+mod hooks;
+mod install;
+mod mcp;
+mod mcp_setup;
+mod menu;
+mod osc;
+mod plugins;
+mod procinfo;
+mod pty;
+mod remote;
+mod rigs;
+mod screen;
+mod server;
+mod sha256;
+mod snapshot;
+mod stdio;
+mod ttyio;
+mod wire;
+
+// The window.
+#[cfg(feature = "gui")]
+mod actions;
+#[cfg(feature = "gui")]
+mod app;
+#[cfg(feature = "gui")]
+mod assets;
+#[cfg(feature = "gui")]
+mod blocks;
+#[cfg(feature = "gui")]
+mod dictation;
+#[cfg(feature = "gui")]
+mod element;
+#[cfg(feature = "gui")]
+mod field;
+#[cfg(feature = "gui")]
+mod findbar;
+#[cfg(feature = "gui")]
+mod harness;
+#[cfg(feature = "gui")]
+mod hotkey;
+#[cfg(feature = "gui")]
+mod hud;
+#[cfg(feature = "gui")]
+mod keys;
+#[cfg(feature = "gui")]
+mod layout;
+#[cfg(feature = "gui")]
+mod lines;
+#[cfg(feature = "gui")]
+mod logging;
+#[cfg(feature = "gui")]
+mod links;
+#[cfg(feature = "gui")]
+mod machines;
+#[cfg(feature = "gui")]
+mod mouse;
+#[cfg(feature = "gui")]
+mod notify;
+#[cfg(feature = "gui")]
+mod palette;
+#[cfg(feature = "gui")]
+mod panel;
+#[cfg(feature = "gui")]
+mod rail;
+#[cfg(feature = "gui")]
+mod rail_ui;
+#[cfg(feature = "gui")]
+mod search;
+#[cfg(feature = "gui")]
+mod session;
+#[cfg(feature = "gui")]
+mod shell;
+#[cfg(feature = "gui")]
+mod speech;
+#[cfg(feature = "gui")]
+mod summon;
+#[cfg(feature = "gui")]
+mod tabs;
+#[cfg(feature = "gui")]
+mod terminal;
+#[cfg(feature = "gui")]
+mod theme;
+#[cfg(feature = "gui")]
+mod view;
+#[cfg(feature = "gui")]
+mod voice;
+#[cfg(feature = "gui")]
+mod workspace;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod macos;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod statusbar;
+
+use wire::Request;
+
+const HELP_HEAD: &str = "\
+cursio: a terminal workspace
+
+usage: cursio                 open the window
+       cursio --list          list the panes the session server is running
+       cursio --kill-server   end the session server and everything it runs
+       cursio --daemon        run the session server in this terminal
+       cursio --stdio         join this computer's session server to standard input
+                              and output (what a window on another computer runs
+                              over ssh to show the shells here)
+       cursio --version
+       cursio status working|waiting|done|error [message]
+                              say how the agent in this pane is (see `cursio hooks`)
+       cursio hooks [install|uninstall|status] [claude|codex|pi|opencode]
+                    [--dry-run] [--no-trust] [--machine NAME]
+                              how to have Claude Code, Codex, pi or OpenCode say it
+                              by themselves (install does it, keeping the settings
+                              as they were, and for Codex tells it to trust them,
+                              unless --no-trust; with --machine, on another
+                              computer). omp needs nothing: it says it itself
+       cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] -- AGENT...
+                              talk with an agent that speaks the Agent Client
+                              Protocol (Gemini CLI, ...) in this pane; it is on
+                              the rail like the others (cursio acp --help)
+       cursio doctor [--machines]
+                              what is set up for Cursio and what is not, and what to
+                              run for the rest (changes nothing)
+       cursio browser open|snapshot|click|type|shot|... 
+                              a browser of its own for agents (cursio browser --help)
+       cursio mcp [install|status|tools|config] [--read-only] [--all]
+                              Cursio's panes and browser as tools for any agent that
+                              speaks the Model Context Protocol (cursio mcp --help)
+       cursio screen windows|shot|click|type|key|... [--only APP]
+                              look at windows and use the mouse and keyboard, as a
+                              person would, where macOS has been told to allow it
+                              (cursio screen --help; `cursio screen check` says what
+                              it allows)
+       cursio --voice         whether dictation can work: the permissions it has,
+                              and the language it would listen in
+";
+
+const HELP_TAIL: &str = "\
+Programs started in Cursio keep running when the window is closed; opening it
+again brings them back. Settings: ~/.config/cursio/config.toml
+";
+
+fn help() -> String {
+    format!("{HELP_HEAD}{}\n{}\n{HELP_TAIL}", control::USAGE, control::NOTES)
+}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--daemon") => {
+            if let Err(error) = server::run_daemon() {
+                eprintln!("cursio: session server: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("--stdio") => {
+            if let Err(error) = stdio::run() {
+                eprintln!("cursio: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("--list") => list_panes(),
+        Some("--voice") => voice_report(),
+        Some("--kill-server") => match server::ask(Request::Shutdown) {
+            Ok(_) => println!("cursio: the session server was told to end"),
+            Err(error) => {
+                eprintln!("cursio: no session server to end ({error})");
+                std::process::exit(1);
+            }
+        },
+        Some("status") => std::process::exit(hooks::status_command(&rest())),
+        Some("hook") => std::process::exit(hooks::hook_command(&rest())),
+        Some("hooks") => {
+            std::process::exit(on_machine("hooks", &rest()).unwrap_or_else(|| hooks::hooks_command(&rest())))
+        }
+        Some("acp") => std::process::exit(acp::command(&rest())),
+        Some("doctor") => {
+            std::process::exit(on_machine("doctor", &rest()).unwrap_or_else(|| doctor::command(&rest())))
+        }
+        Some("browser") => std::process::exit(browser::command(&rest())),
+        Some("mcp") => std::process::exit(mcp::command(&rest())),
+        Some("screen") => std::process::exit(screen::command(&rest())),
+        Some(command) if control::run_known(command) => {
+            std::process::exit(control::run(command, &rest()).unwrap_or(2))
+        }
+        Some("--version" | "-V") => println!("cursio {}", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h") => print!("{}", help()),
+        Some(other) => {
+            eprintln!("cursio: unknown option {other}\n\n{}", help());
+            std::process::exit(2);
+        }
+        None => run_app(),
+    }
+}
+
+#[cfg(feature = "gui")]
+fn voice_report() {
+    let (config, _) = config::Config::load();
+    print!("{}", speech::report(&config.voice.language));
+}
+
+#[cfg(not(feature = "gui"))]
+fn voice_report() {
+    eprintln!("cursio: this build has no window, and no dictation");
+    std::process::exit(2);
+}
+
+/// What follows the command on the command line.
+fn rest() -> Vec<String> {
+    std::env::args().skip(2).collect()
+}
+
+/// A command that is about the computer it is run on, with `--machine NAME`:
+/// Cursio on that machine runs it, and what it prints is printed here. Says how
+/// it ended; `None` when no machine was named, and the command is for this one.
+fn on_machine(command: &str, rest: &[String]) -> Option<i32> {
+    let (machine, words) = match control::take_machine(rest) {
+        Ok(taken) => taken,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            return Some(2);
+        }
+    };
+    let name = machine?;
+    let (config, problem) = config::Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    let machine = match control::find_machine(&config, &name) {
+        Ok(machine) => machine,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            return Some(2);
+        }
+    };
+    let mut args = vec![command.to_string()];
+    args.extend(words);
+    Some(match remote::exec(&machine, &args, true) {
+        Ok(done) => done.code,
+        Err(error) => {
+            eprintln!("cursio: {}: {error}", machine.name);
+            1
+        }
+    })
+}
+
+fn list_panes() {
+    match server::ask(Request::List) {
+        Ok(Some(wire::Reply::Panes(panes))) => {
+            if panes.is_empty() {
+                println!("no panes");
+            }
+            for pane in panes {
+                println!(
+                    "{:>4}  pid {:<7} {:>3}x{:<3} {:<14} {}{}",
+                    pane.id,
+                    pane.pid,
+                    pane.cols,
+                    pane.rows,
+                    pane.process,
+                    pane.cwd.as_deref().unwrap_or("-"),
+                    pane.exited
+                        .map(|code| format!("  (exited {code})"))
+                        .unwrap_or_default(),
+                );
+                if let Some(status) = &pane.status {
+                    println!(
+                        "      {} {}",
+                        status.state.word(),
+                        status.message.as_deref().unwrap_or("")
+                    );
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(error) => {
+            eprintln!("cursio: no session server is running ({error})");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(feature = "gui")]
+fn run_app() {
+    app::run();
+}
+
+#[cfg(not(feature = "gui"))]
+fn run_app() {
+    eprintln!(
+        "cursio: this build has no window; it runs the session server for a window \
+         on another computer (`cursio --daemon`, `cursio --stdio`).\n\n{}",
+        help()
+    );
+    std::process::exit(2);
+}

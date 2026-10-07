@@ -1,0 +1,732 @@
+//! Scripted runs: type into the focused pane, press keys through GPUI's real
+//! input path, dump the screen, take screenshots. Lets the app be driven and
+//! looked at without a person at the keyboard.
+//!
+//! `CURSIO_SCRIPT=/path/to/file` runs the file, one step per line:
+//!
+//! ```text
+//! wait 800            sleep, in milliseconds
+//! type ls -la\n       text as typed, with \n \t \e \\ escapes
+//! key ctrl-c          a keystroke through the key handlers
+//! click 400 300       a left click at window coordinates (points); add
+//!                     `cmd` to hold ⌘
+//! drag 100 200 300 200
+//! scroll 400 300 -5   wheel at a point; positive is up
+//! dump /tmp/s.txt     the visible screen as text
+//! selection /tmp/s.txt   the selected text
+//! describe /tmp/s.txt    the tabs and panes, which one is focused
+//! window /tmp/w.txt      where the window is: x y width height
+//! resize 900 600      resize the window (points)
+//! hover 400 300       move the pointer without pressing (also takes `cmd`)
+//! mods cmd            press or release modifier keys: cmd, shift, alt, ctrl, none
+//! shot /tmp/s.png     a screenshot of the window
+//! shotr 40 80 900 600 /tmp/r.png   a screen region (points)
+//! frame               lay out and paint now (every step starts with one)
+//! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
+//!                     as d7dae0, without showing the window (needs the
+//!                     `offscreen` feature)
+//! theme               switch between light and dark
+//! bell                ring the bell in the focused pane, as a program would
+//! sever               cut the connection to the session server
+//! machine devbox      bring a machine of the config to the front
+//! letgo devbox        let go of a machine, as its chip's close button does
+//! machines /tmp/m.txt    the machines, which one is in front
+//! hotkey              what the global shortcut does: show, or hide
+//! show, hide          bring the window, or send it away
+//! style dropdown      the window that drops down, or `window`
+//! fullscreen on       the window that comes over full-screen apps, or `off`
+//! close               what the red button does
+//! active no           pretend the window is in front (`yes`), away (`no`),
+//!                     or leave it to the system (`auto`)
+//! notified /tmp/n.txt    what was said to the system, and what waits for a look
+//! reveal              click the last notification
+//! rail /tmp/r.txt     what the rail shows: the agents, the card, the windows
+//! railpick 2          click the second circle of the pill
+//! railclick card 200 40   click in a window of the rail (`pill` or `card`)
+//! railkey card enter  press a key in a window of the rail
+//! railtype hello      type in the card's reply
+//! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail
+//! raildo stop         what a click in the card does, without the click: pick N,
+//!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
+//!                     dismiss, cursio
+//! rail on|off         the menu bar menu's Agent Rail item
+//! quit
+//! ```
+
+use crate::config::SummonStyle;
+use crate::shell::Shell;
+use crate::summon::Command;
+use crate::workspace::Workspace;
+use gpui_kit::{
+    AnyWindowHandle, App, Capslock, Entity, KeyDownEvent, Keystroke, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+    Point, ScrollDelta, ScrollWheelEvent, TouchPhase, WeakEntity, point, px,
+};
+use std::time::Duration;
+
+/// The workspace of the machine in front, if it is connected.
+fn front(shell: &WeakEntity<Shell>, cx: &App) -> Option<Entity<Workspace>> {
+    shell.read_with(cx, |shell, _| shell.workspace()).ok().flatten()
+}
+
+pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut App) {
+    let script = match std::fs::read_to_string(&path) {
+        Ok(script) => script,
+        Err(error) => {
+            eprintln!("cursio: cannot read script {path}: {error}");
+            return;
+        }
+    };
+    let shell = shell.downgrade();
+
+    cx.spawn(async move |cx| {
+        for line in script.lines() {
+            let line = line.trim_end();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
+            // A window that nobody can see (the display is asleep, the screen
+            // is locked) is not asked for frames, and without one nothing is
+            // laid out: no pane learns its size, no key finds its target.
+            // So every step starts from a frame that is drawn on demand.
+            draw_now(&window, cx);
+            match command {
+                "wait" => {
+                    let ms = rest.trim().parse().unwrap_or(100);
+                    cx.background_executor()
+                        .timer(Duration::from_millis(ms))
+                        .await;
+                    draw_now(&window, cx);
+                }
+                "frame" => {}
+                #[cfg(feature = "offscreen")]
+                "render" => {
+                    let mut parts = rest.split_whitespace();
+                    let path = parts.next().unwrap_or("/tmp/cursio-render.png").to_string();
+                    let backdrop = parts
+                        .next()
+                        .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
+                        .unwrap_or(0xd7dae0);
+                    match window.update(cx, |_, window, _| window.render_to_image()) {
+                        Ok(Ok(mut image)) => {
+                            over_backdrop(&mut image, backdrop);
+                            if let Err(error) = image.save(&path) {
+                                eprintln!("cursio: cannot write {path}: {error}");
+                            }
+                        }
+                        Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
+                        Err(error) => eprintln!("cursio: cannot render: {error}"),
+                    }
+                }
+                "type" => {
+                    let text = unescape(rest);
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.type_text(&text, window, cx));
+                        }
+                    });
+                }
+                "key" => match Keystroke::parse(rest.trim()) {
+                    Ok(keystroke) => {
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::KeyDown(KeyDownEvent {
+                                    keystroke,
+                                    is_held: false,
+                                    prefer_character_input: false,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                    Err(_) => eprintln!("cursio: bad keystroke {rest:?}"),
+                },
+                "click" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        let held = held_keys(rest);
+                        mouse_press_release(&window, cx, point(px(at[0]), px(at[1])), 1, held).await;
+                    }
+                }
+                "dclick" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        let p = point(px(at[0]), px(at[1]));
+                        mouse_press_release(&window, cx, p, 1, Modifiers::none()).await;
+                        mouse_press_release(&window, cx, p, 2, Modifiers::none()).await;
+                    }
+                }
+                "mods" => {
+                    let modifiers = held_keys(rest);
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+                                modifiers,
+                                capslock: Capslock::default(),
+                            }),
+                            cx,
+                        );
+                    });
+                }
+                "drag" => {
+                    let at = numbers(rest);
+                    if at.len() >= 4 {
+                        let from = point(px(at[0]), px(at[1]));
+                        let to = point(px(at[2]), px(at[3]));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position: from,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                }),
+                                cx,
+                            );
+                        });
+                        for step in 1..=8 {
+                            let t = step as f32 / 8.0;
+                            let position = point(
+                                from.x + (to.x - from.x) * t,
+                                from.y + (to.y - from.y) * t,
+                            );
+                            let _ = window.update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::MouseMove(MouseMoveEvent {
+                                        position,
+                                        pressed_button: Some(MouseButton::Left),
+                                        modifiers: Modifiers::none(),
+                                    }),
+                                    cx,
+                                );
+                            });
+                            cx.background_executor().timer(Duration::from_millis(16)).await;
+                        }
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseUp(MouseUpEvent {
+                                    button: MouseButton::Left,
+                                    position: to,
+                                    modifiers: Modifiers::none(),
+                                    click_count: 1,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                }
+                "scroll" => {
+                    let at = numbers(rest);
+                    if at.len() >= 3 {
+                        let position = point(px(at[0]), px(at[1]));
+                        let lines = at[2];
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position,
+                                    delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
+                                    modifiers: Modifiers::none(),
+                                    touch_phase: TouchPhase::Moved,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                }
+                "dump" => {
+                    if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
+                        shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))
+                    }) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                "describe" => {
+                    if let Ok(text) = shell.read_with(cx, |shell, cx| shell.describe(cx)) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                "cli" => {
+                    // `cli OUTFILE words...`: this program's own command line,
+                    // run as another process would run it, and what it said.
+                    let (out, words) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let out = out.to_string();
+                    let args = split_words(words);
+                    let ran = cx
+                        .background_executor()
+                        .spawn(async move {
+                            std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(args).output())
+                        })
+                        .await;
+                    let text = match ran {
+                        Ok(output) => format!(
+                            "exit {}\n--- stdout\n{}--- stderr\n{}",
+                            output.status.code().unwrap_or(-1),
+                            String::from_utf8_lossy(&output.stdout),
+                            String::from_utf8_lossy(&output.stderr),
+                        ),
+                        Err(error) => format!("cannot run: {error}\n"),
+                    };
+                    let _ = std::fs::write(out, text);
+                }
+                "machines" => {
+                    if let Ok(text) = shell.read_with(cx, |shell, cx| shell.machines().read(cx).describe()) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                "machine" => {
+                    let name = rest.trim().to_string();
+                    let _ = window.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.open_machine(&name, true, window, cx))
+                    });
+                }
+                "letgo" => {
+                    let name = rest.trim().to_string();
+                    let _ = window.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.let_go(&name, window, cx))
+                    });
+                }
+                "hotkey" | "show" | "hide" | "style" | "fullscreen" | "close" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| match command {
+                            "hotkey" => shell.command(Command::Toggle, window, cx),
+                            "show" => shell.show(window, cx),
+                            "hide" => shell.hide(window, cx),
+                            "fullscreen" => {
+                                shell.set_over_fullscreen(rest.trim() == "on", window, cx);
+                            }
+                            "close" => {
+                                // As the window's own close button: a resident
+                                // window only goes away.
+                                if shell.closing(window, cx) {
+                                    cx.quit();
+                                }
+                            }
+                            _ => {
+                                let style = match rest.trim() {
+                                    "dropdown" => SummonStyle::Dropdown,
+                                    _ => SummonStyle::Window,
+                                };
+                                shell.set_style(style, window, cx);
+                            }
+                        });
+                    });
+                }
+                // The dictation key, and what the recognizer would say.
+                "voice" => {
+                    let (what, words) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let words = words.trim().to_string();
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| match what {
+                            "down" => shell.voice_key(true, window, cx),
+                            "up" => shell.voice_key(false, window, cx),
+                            "tap" => {
+                                shell.voice_key(true, window, cx);
+                                shell.voice_key(false, window, cx);
+                            }
+                            "words" => shell.voice_hears(crate::speech::Heard::Words(words), window, cx),
+                            "said" => shell.voice_hears(crate::speech::Heard::Said(words), window, cx),
+                            "fail" => shell.voice_hears(crate::speech::Heard::Failed(words), window, cx),
+                            _ => eprintln!("cursio: unknown voice command `{what}`"),
+                        });
+                    });
+                }
+                "active" => {
+                    crate::notify::pretend_active(match rest.trim() {
+                        "yes" => Some(true),
+                        "no" => Some(false),
+                        _ => None,
+                    });
+                    // The window would have said so itself.
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| shell.activation_changed(window, cx));
+                    });
+                }
+                "notified" => {
+                    if let Ok(text) = shell.read_with(cx, |shell, cx| shell.report(cx)) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                "reveal" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            if let Some(tag) = shell.last_note_tag() {
+                                shell.reveal(&tag, window, cx);
+                            }
+                        });
+                    });
+                }
+                "rail" if rest.trim() == "on" || rest.trim() == "off" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            // The item is a switch: this asks for what it is not.
+                            if shell.rail_enabled() != (rest.trim() == "on") {
+                                shell.command(Command::ToggleRail, window, cx);
+                            }
+                        });
+                    });
+                }
+                "rail" => {
+                    // Whatever is moving settles first.
+                    cx.background_executor().timer(Duration::from_millis(250)).await;
+                    if let Ok(text) = shell.read_with(cx, |shell, cx| shell.rail_report(cx)) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                "raildo" => {
+                    let (what, text) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let (what, text) = (what.to_string(), text.to_string());
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| shell.rail_do(&what, &text, window, cx));
+                    });
+                }
+                "railpick" => {
+                    let n = rest.trim().parse::<usize>().unwrap_or(1).max(1);
+                    let at = point(
+                        px((crate::rail::PAD + crate::rail::PILL_WIDTH / 2.0) as f32),
+                        px((crate::rail::PAD
+                            + crate::rail::BUTTON
+                            + crate::rail::GAP
+                            + crate::rail::PILL_PAD
+                            + (n - 1) as f64 * (crate::rail::DOT + crate::rail::DOT_GAP)
+                            + crate::rail::DOT / 2.0) as f32),
+                    );
+                    if let Ok((Some(pill), _)) = shell.read_with(cx, |shell, _| shell.rail_windows()) {
+                        draw_now(&pill, cx);
+                        mouse_press_release(&pill, cx, at, 1, Modifiers::none()).await;
+                    } else {
+                        eprintln!("cursio: no pill to click");
+                    }
+                }
+                "railclick" | "railkey" => {
+                    let (which, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let panels = shell.read_with(cx, |shell, _| shell.rail_windows());
+                    let target = match (which, panels) {
+                        ("pill", Ok((Some(pill), _))) => Some(pill),
+                        ("card", Ok((_, Some(card)))) => Some(card),
+                        _ => None,
+                    };
+                    let Some(target) = target else {
+                        eprintln!("cursio: no {which} to use");
+                        continue;
+                    };
+                    draw_now(&target, cx);
+                    if command == "railclick" {
+                        let at = numbers(rest);
+                        if at.len() >= 2 {
+                            mouse_press_release(&target, cx, point(px(at[0]), px(at[1])), 1, Modifiers::none()).await;
+                        }
+                    } else if let Ok(keystroke) = Keystroke::parse(rest.trim()) {
+                        let _ = target.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::KeyDown(KeyDownEvent {
+                                    keystroke,
+                                    is_held: false,
+                                    prefer_character_input: false,
+                                }),
+                                cx,
+                            );
+                        });
+                    } else {
+                        eprintln!("cursio: bad keystroke {rest:?}");
+                    }
+                }
+                "railtype" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.rail_card_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
+                    } else {
+                        eprintln!("cursio: no card to type in");
+                    }
+                }
+                "railshot" => {
+                    let mut parts = rest.split_whitespace();
+                    let which = parts.next().unwrap_or("pill").to_string();
+                    let path = parts.next().unwrap_or("/tmp/cursio-rail.png").to_string();
+                    #[cfg(feature = "offscreen")]
+                    {
+                        let backdrop = parts
+                            .next()
+                            .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
+                            .unwrap_or(0xd7dae0);
+                        let panels = shell.read_with(cx, |shell, _| shell.rail_windows());
+                        let target = match (which.as_str(), panels) {
+                            ("pill", Ok((Some(pill), _))) => Some(pill),
+                            ("card", Ok((_, Some(card)))) => Some(card),
+                            _ => None,
+                        };
+                        match target {
+                            Some(target) => {
+                                draw_now(&target, cx);
+                                match target.update(cx, |_, window, _| window.render_to_image()) {
+                                    Ok(Ok(mut image)) => {
+                                        over_backdrop(&mut image, backdrop);
+                                        if let Err(error) = image.save(&path) {
+                                            eprintln!("cursio: cannot write {path}: {error}");
+                                        }
+                                    }
+                                    _ => eprintln!("cursio: cannot render the {which}"),
+                                }
+                            }
+                            None => eprintln!("cursio: no {which} to draw"),
+                        }
+                    }
+                    #[cfg(not(feature = "offscreen"))]
+                    {
+                        let _ = parts;
+                        let numbers = shell.read_with(cx, |shell, _| shell.rail_numbers());
+                        let number = match (which.as_str(), numbers) {
+                            ("pill", Ok((Some(number), _))) => Some(number),
+                            ("card", Ok((_, Some(number)))) => Some(number),
+                            _ => None,
+                        };
+                        match number {
+                            Some(number) => {
+                                let _ = std::process::Command::new("/usr/sbin/screencapture")
+                                    .args(["-x", "-o", "-l", &number.to_string(), &path])
+                                    .status();
+                            }
+                            None => eprintln!("cursio: no {which} to capture"),
+                        }
+                    }
+                }
+                "bell" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.ring(window, cx));
+                        }
+                    });
+                }
+                "sever" => {
+                    let _ = shell.read_with(cx, |shell, cx| {
+                        if let Some(workspace) = shell.workspace() {
+                            workspace.read(cx).sever();
+                        }
+                    });
+                }
+                "window" => {
+                    if let Ok(area) =
+                        window.update(cx, |_, window, _| window.window_bounds().get_bounds())
+                    {
+                        let _ = std::fs::write(
+                            rest.trim(),
+                            format!(
+                                "{} {} {} {}\n",
+                                f32::from(area.origin.x),
+                                f32::from(area.origin.y),
+                                f32::from(area.size.width),
+                                f32::from(area.size.height)
+                            ),
+                        );
+                    }
+                }
+                "resize" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        let _ = window.update(cx, |_, window, _| {
+                            window.resize(gpui_kit::size(px(at[0]), px(at[1])));
+                        });
+                    }
+                }
+                "hover" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        let position = point(px(at[0]), px(at[1]));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::MouseMove(MouseMoveEvent {
+                                    position,
+                                    pressed_button: None,
+                                    modifiers: held_keys(rest),
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                }
+                "selection" => {
+                    let text = shell
+                        .read_with(cx, |shell, cx| {
+                            shell
+                                .workspace()
+                                .and_then(|workspace| workspace.read(cx).selection_text(cx))
+                        })
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| "<none>".to_string());
+                    let _ = std::fs::write(rest.trim(), text);
+                }
+                "shot" => {
+                    let number = shell
+                        .read_with(cx, |shell, _| shell.window_number)
+                        .ok()
+                        .flatten();
+                    if let Some(number) = number {
+                        let _ = std::process::Command::new("/usr/sbin/screencapture")
+                            .args(["-x", "-o", "-l", &number.to_string(), rest.trim()])
+                            .status();
+                    }
+                }
+                "shotr" => {
+                    let mut parts = rest.split_whitespace();
+                    let region: Vec<&str> = parts.by_ref().take(4).collect();
+                    let target = parts.next().unwrap_or("/tmp/cursio-region.png");
+                    if region.len() == 4 {
+                        let _ = std::process::Command::new("/usr/sbin/screencapture")
+                            .args(["-x", &format!("-R{}", region.join(",")), target])
+                            .status();
+                    }
+                }
+                "theme" | "action" => {
+                    let name = if command == "theme" {
+                        "cursio::ToggleAppearance"
+                    } else {
+                        rest.trim()
+                    };
+                    let _ = window.update(cx, |_, window, cx| match cx.build_action(name, None) {
+                        Ok(action) => window.dispatch_action(action, cx),
+                        Err(error) => eprintln!("cursio: no action {name}: {error}"),
+                    });
+                }
+                "quit" => {
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+                other => eprintln!("cursio: unknown script step {other:?}"),
+            }
+        }
+    })
+    .detach();
+}
+
+/// The window is see-through where the glass would be; for a picture, that is
+/// put over a plain colour.
+#[cfg(feature = "offscreen")]
+fn over_backdrop(image: &mut image::RgbaImage, backdrop: u32) {
+    let back = [(backdrop >> 16) as u8, (backdrop >> 8) as u8, backdrop as u8];
+    for pixel in image.pixels_mut() {
+        // The renderer's colours are already multiplied by their alpha.
+        let alpha = f32::from(pixel[3]) / 255.0;
+        for channel in 0..3 {
+            let over = f32::from(pixel[channel]) + f32::from(back[channel]) * (1.0 - alpha);
+            pixel[channel] = over.round().clamp(0.0, 255.0) as u8;
+        }
+        pixel[3] = 255;
+    }
+}
+
+/// Lays out and paints the window now, whether or not anyone is looking.
+fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    let _ = window.update(cx, |_, window, cx| {
+        let needed = window.draw(cx);
+        needed.clear(cx);
+    });
+}
+
+async fn mouse_press_release(
+    window: &AnyWindowHandle,
+    cx: &mut gpui_kit::AsyncApp,
+    position: Point<gpui_kit::Pixels>,
+    click_count: usize,
+    modifiers: Modifiers,
+) {
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            }),
+            cx,
+        );
+    });
+    cx.background_executor().timer(Duration::from_millis(30)).await;
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count,
+            }),
+            cx,
+        );
+    });
+}
+
+/// The modifier keys named among the words of a step.
+fn held_keys(text: &str) -> Modifiers {
+    let mut modifiers = Modifiers::none();
+    for word in text.split_whitespace() {
+        match word {
+            "cmd" => modifiers.platform = true,
+            "shift" => modifiers.shift = true,
+            "alt" => modifiers.alt = true,
+            "ctrl" => modifiers.control = true,
+            _ => {}
+        }
+    }
+    modifiers
+}
+
+fn numbers(text: &str) -> Vec<f32> {
+    text.split_whitespace()
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+/// Words separated by spaces; a word in double quotes may have some in it.
+fn split_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for ch in text.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            ' ' if !quoted => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            other => {
+                word.push(other);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('e') => out.push('\x1b'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}

@@ -1,0 +1,303 @@
+//! Bringing the window from nowhere and sending it back: what the global
+//! shortcut and the menu bar icon ask for, and where the drop-down window
+//! goes.
+
+use futures::channel::mpsc::UnboundedSender;
+use std::sync::Mutex;
+
+/// What the shortcut, the menu bar icon and its menu can ask of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Show it, or send it away when it is already in front.
+    Toggle,
+    /// Show it with a new tab.
+    NewTab,
+    /// Switch between the ordinary window and the one that drops down.
+    ToggleDropdown,
+    Settings,
+    Quit,
+    /// Show it, whatever it was doing: the Dock icon was clicked.
+    Show,
+    /// Come over full-screen apps, or stop.
+    ToggleFullscreen,
+    /// The dictation key went down, or came up.
+    VoiceDown,
+    VoiceUp,
+    /// Start dictating, or finish, from the menu.
+    Dictate,
+    /// The rail of agents at the edge of the screen: on, or off.
+    ToggleRail,
+}
+
+impl Command {
+    /// The number a menu item carries.
+    pub fn tag(self) -> isize {
+        match self {
+            Command::Toggle => 1,
+            Command::NewTab => 2,
+            Command::ToggleDropdown => 3,
+            Command::Settings => 4,
+            Command::Quit => 5,
+            Command::Show => 6,
+            Command::ToggleFullscreen => 7,
+            Command::VoiceDown => 8,
+            Command::VoiceUp => 9,
+            Command::Dictate => 10,
+            Command::ToggleRail => 11,
+        }
+    }
+
+    pub fn from_tag(tag: isize) -> Option<Command> {
+        Some(match tag {
+            1 => Command::Toggle,
+            2 => Command::NewTab,
+            3 => Command::ToggleDropdown,
+            4 => Command::Settings,
+            5 => Command::Quit,
+            6 => Command::Show,
+            7 => Command::ToggleFullscreen,
+            8 => Command::VoiceDown,
+            9 => Command::VoiceUp,
+            10 => Command::Dictate,
+            11 => Command::ToggleRail,
+            _ => return None,
+        })
+    }
+}
+
+static CHANNEL: Mutex<Option<UnboundedSender<Command>>> = Mutex::new(None);
+
+/// Where the commands that come from the system's event loop (a shortcut
+/// pressed, a menu item chosen) are sent: to a task that runs them in the app.
+pub fn install(sender: UnboundedSender<Command>) {
+    *CHANNEL.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
+}
+
+pub fn send(command: Command) {
+    if let Some(sender) = &*CHANNEL.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+        let _ = sender.unbounded_send(command);
+    }
+}
+
+/// The shortcut for the window went down, or came up.
+pub fn shortcut(down: bool) {
+    if down {
+        send(Command::Toggle);
+    }
+}
+
+/// The shortcut for dictation went down, or came up.
+pub fn dictation_key(down: bool) {
+    send(if down { Command::VoiceDown } else { Command::VoiceUp });
+}
+
+/// A rectangle on a screen, in the system's own coordinates for windows: the
+/// origin is the bottom left corner of the main screen, and y grows upwards.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Frame {
+    pub fn top(&self) -> f64 {
+        self.y + self.h
+    }
+}
+
+/// How far the drop-down window keeps from the edges of the area it drops
+/// into.
+const MARGIN: f64 = 10.0;
+
+/// Where the drop-down window rests, and where it waits out of sight: above
+/// the area it drops into, from where it slides.
+pub struct Dropdown {
+    pub shown: Frame,
+    pub hidden: Frame,
+}
+
+/// The window that drops down from the top of `area` (the part of a screen
+/// that is not under the menu bar or the Dock) and takes `fraction` of its
+/// height. `ceiling` is where the screen ends at the top: out of sight, the
+/// window is above it.
+pub fn dropdown(area: Frame, fraction: f32, ceiling: f64) -> Dropdown {
+    let width = (area.w - 2.0 * MARGIN).max(320.0).min(area.w);
+    let tallest = (area.h - 2.0 * MARGIN).max(200.0).min(area.h);
+    let height = (area.h * f64::from(fraction)).clamp(240.0_f64.min(tallest), tallest);
+    let shown = Frame {
+        x: area.x + (area.w - width) / 2.0,
+        y: area.top() - MARGIN - height,
+        w: width,
+        h: height,
+    };
+    // Entirely above the screen: what the menu bar leaves see-through shows
+    // nothing of it.
+    let hidden = Frame {
+        y: ceiling.max(area.top()),
+        ..shown
+    };
+    Dropdown { shown, hidden }
+}
+
+/// Where the window goes when it is summoned and the user is on another
+/// screen than the one it is on: onto that screen, in the middle of the part
+/// that is free, as big as it was unless the screen is smaller. `None` when
+/// the window is already on the screen (its middle is inside `area`).
+pub fn bring_to(area: Frame, window: Frame) -> Option<Frame> {
+    let middle = (window.x + window.w / 2.0, window.y + window.h / 2.0);
+    let inside = middle.0 >= area.x
+        && middle.0 < area.x + area.w
+        && middle.1 >= area.y
+        && middle.1 < area.top();
+    if inside {
+        return None;
+    }
+    let w = window.w.min((area.w - 2.0 * MARGIN).max(1.0));
+    let h = window.h.min((area.h - 2.0 * MARGIN).max(1.0));
+    Some(Frame {
+        x: area.x + (area.w - w) / 2.0,
+        y: area.y + (area.h - h) / 2.0,
+        w,
+        h,
+    })
+}
+
+/// The frames of a slide from `from` to `to`, the last one being `to`, easing
+/// out so that the window arrives gently.
+pub fn slide(from: Frame, to: Frame, steps: usize) -> Vec<Frame> {
+    let steps = steps.max(1);
+    (1..=steps)
+        .map(|step| {
+            let t = step as f64 / steps as f64;
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let mix = |a: f64, b: f64| a + (b - a) * eased;
+            Frame {
+                x: mix(from.x, to.x),
+                y: mix(from.y, to.y),
+                w: mix(from.w, to.w),
+                h: mix(from.h, to.h),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area() -> Frame {
+        // A 1440x900 screen with a 24-point menu bar and a Dock below.
+        Frame { x: 0.0, y: 70.0, w: 1440.0, h: 806.0 }
+    }
+
+    /// Where that screen ends at the top.
+    const CEILING: f64 = 900.0;
+
+    #[test]
+    fn the_window_hangs_from_the_top_of_the_area() {
+        let drop = dropdown(area(), 0.5, CEILING);
+        assert_eq!(drop.shown.w, 1420.0);
+        assert_eq!(drop.shown.x, 10.0);
+        assert!((drop.shown.h - 403.0).abs() < 1e-9);
+        assert!((drop.shown.top() - (area().top() - 10.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn it_waits_above_the_screen_with_the_same_size() {
+        let drop = dropdown(area(), 0.5, CEILING);
+        assert_eq!(drop.hidden.y, CEILING);
+        // Never lower than the top of the area, whatever the screen says.
+        assert_eq!(dropdown(area(), 0.5, 0.0).hidden.y, area().top());
+        assert_eq!((drop.hidden.x, drop.hidden.w, drop.hidden.h), (drop.shown.x, drop.shown.w, drop.shown.h));
+    }
+
+    #[test]
+    fn the_height_is_kept_between_usable_and_the_whole_area() {
+        let tiny = dropdown(area(), 0.01, CEILING);
+        assert_eq!(tiny.shown.h, 240.0);
+        let all = dropdown(area(), 1.0, CEILING);
+        assert!((all.shown.h - (area().h - 20.0)).abs() < 1e-9);
+        // A small screen cannot take more than it has.
+        let small = dropdown(Frame { x: 0.0, y: 0.0, w: 400.0, h: 180.0 }, 0.5, 200.0);
+        assert!(small.shown.h <= 180.0 && small.shown.w <= 400.0);
+    }
+
+    #[test]
+    fn a_screen_to_the_left_of_the_main_one_keeps_its_place() {
+        let left = Frame { x: -1920.0, y: 0.0, w: 1920.0, h: 1055.0 };
+        let drop = dropdown(left, 0.5, 1080.0);
+        assert!(drop.shown.x >= -1920.0 && drop.shown.x + drop.shown.w <= 0.0);
+    }
+
+    #[test]
+    fn a_slide_ends_where_it_was_going_and_never_turns_back() {
+        let drop = dropdown(area(), 0.5, CEILING);
+        let frames = slide(drop.hidden, drop.shown, 12);
+        assert_eq!(frames.len(), 12);
+        assert_eq!(*frames.last().unwrap(), drop.shown);
+        assert!(frames.windows(2).all(|pair| pair[1].y <= pair[0].y));
+        // It starts fast and slows down.
+        let first = drop.hidden.y - frames[0].y;
+        let last = frames[10].y - frames[11].y;
+        assert!(first > last * 4.0);
+    }
+
+    #[test]
+    fn a_window_on_the_screen_of_the_user_stays() {
+        let window = Frame { x: 200.0, y: 150.0, w: 1000.0, h: 600.0 };
+        assert_eq!(bring_to(area(), window), None);
+        // Half off the edge still counts while its middle is on the screen.
+        let edge = Frame { x: 1000.0, y: 150.0, w: 800.0, h: 600.0 };
+        assert_eq!(bring_to(area(), edge), None);
+    }
+
+    #[test]
+    fn a_window_on_another_screen_comes_to_the_middle_of_this_one() {
+        // The other screen is to the right of the main one, and taller.
+        let there = Frame { x: 1500.0, y: 100.0, w: 1000.0, h: 600.0 };
+        let here = bring_to(area(), there).unwrap();
+        assert_eq!((here.w, here.h), (1000.0, 600.0));
+        assert_eq!(here.x, area().x + (area().w - 1000.0) / 2.0);
+        assert_eq!(here.y, area().y + (area().h - 600.0) / 2.0);
+        // Another screen above or to the left (negative coordinates) too.
+        let above = Frame { x: 100.0, y: 1000.0, w: 800.0, h: 500.0 };
+        assert!(bring_to(area(), above).is_some());
+        let left = Frame { x: -1900.0, y: 100.0, w: 800.0, h: 500.0 };
+        assert!(bring_to(area(), left).is_some());
+        // And back to a screen that is on the left.
+        let left_area = Frame { x: -1920.0, y: 0.0, w: 1920.0, h: 1055.0 };
+        let back = bring_to(left_area, here).unwrap();
+        assert!(back.x >= left_area.x && back.x + back.w <= 0.0);
+    }
+
+    #[test]
+    fn a_window_too_big_for_the_screen_is_made_to_fit() {
+        let small = Frame { x: 0.0, y: 0.0, w: 800.0, h: 500.0 };
+        let big = Frame { x: 5000.0, y: 0.0, w: 1180.0, h: 760.0 };
+        let fitted = bring_to(small, big).unwrap();
+        assert_eq!((fitted.w, fitted.h), (780.0, 480.0));
+        assert_eq!((fitted.x, fitted.y), (10.0, 10.0));
+    }
+
+    #[test]
+    fn menu_items_carry_the_command_as_a_number() {
+        for command in [
+            Command::Toggle,
+            Command::NewTab,
+            Command::ToggleDropdown,
+            Command::Settings,
+            Command::Quit,
+            Command::Show,
+            Command::ToggleFullscreen,
+            Command::VoiceDown,
+            Command::VoiceUp,
+            Command::Dictate,
+            Command::ToggleRail,
+        ] {
+            assert_eq!(Command::from_tag(command.tag()), Some(command));
+        }
+        assert_eq!(Command::from_tag(0), None);
+    }
+}

@@ -1,0 +1,916 @@
+//! Telling agents that Cursio has tools for them: `cursio mcp install`.
+//!
+//! An agent that speaks the Model Context Protocol keeps a list of the tool
+//! servers it starts. Cursio is put on that list the way the agent itself would
+//! put it, by running the agent's own command for it (`claude mcp add`,
+//! `codex mcp add`, `pi mcp add`), so that what is written, and where, is its
+//! business and stays right when it changes. An agent that has no command for
+//! it (omp, OpenCode) has the entry written in its file, which is kept as it was
+//! beside the new one. Only what is Cursio's is touched.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+
+use crate::agents;
+use crate::install::{self, Wrote};
+use crate::mcp::Options;
+use crate::plugins;
+use crate::procinfo;
+
+/// What Cursio is called on an agent's list.
+pub const NAME: &str = "cursio";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Omp,
+    Pi,
+    OpenCode,
+}
+
+/// What pi is told Cursio's tools are, for it to say when it has to choose among tools.
+fn about(serve: &[String]) -> String {
+    let can = Options::parse(serve).map(|options| options.can()).unwrap_or_else(|_| "use Cursio's tools".to_string());
+    format!("Cursio's tools: {can}")
+}
+
+impl Agent {
+    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Omp, Agent::Pi, Agent::OpenCode];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Omp => "omp",
+            Agent::Pi => "pi",
+            Agent::OpenCode => "opencode",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude Code",
+            Agent::Codex => "Codex",
+            Agent::Omp => "omp",
+            Agent::Pi => "pi",
+            Agent::OpenCode => "OpenCode",
+        }
+    }
+
+    fn parse(word: &str) -> Option<Agent> {
+        Agent::ALL.into_iter().find(|agent| agent.word() == word)
+    }
+
+    /// The commands of the agent that take Cursio off its list, and put it on:
+    /// for every user of the computer, not only for a folder. An agent that has
+    /// no such command has none here: its file is written (`entry`).
+    pub fn commands(self, exe: &Path, serve: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+        let words = |items: &[&str]| items.iter().map(|item| item.to_string()).collect::<Vec<_>>();
+        let mut add = match self {
+            Agent::Claude => words(&["mcp", "add", "--scope", "user", NAME, "--"]),
+            Agent::Codex => words(&["mcp", "add", NAME, "--"]),
+            // Over 30 tools are too many to put before the model on every turn:
+            // pi finds them when it needs them.
+            Agent::Pi => {
+                let mut add = words(&["mcp", "add", NAME, "--exposure", "deferred", "--description"]);
+                add.push(about(serve));
+                add.push("--".to_string());
+                add
+            }
+            Agent::Omp | Agent::OpenCode => return None,
+        };
+        add.push(exe.display().to_string());
+        add.push("mcp".to_string());
+        add.extend(serve.iter().cloned());
+        let remove = match self {
+            Agent::Claude => words(&["mcp", "remove", NAME, "--scope", "user"]),
+            Agent::Codex | Agent::Pi => words(&["mcp", "remove", NAME]),
+            Agent::Omp | Agent::OpenCode => return None,
+        };
+        Some((remove, add))
+    }
+
+    /// The word of the agent's file that has the list of its tool servers in it.
+    fn key(self) -> &'static str {
+        match self {
+            Agent::Claude | Agent::Pi | Agent::Omp => "mcpServers",
+            Agent::Codex => "mcp_servers",
+            Agent::OpenCode => "mcp",
+        }
+    }
+
+    /// What is written in the list of an agent that has no command for it.
+    pub fn entry(self, exe: &Path, serve: &[String]) -> Option<Value> {
+        let mut command = vec![exe.display().to_string(), "mcp".to_string()];
+        command.extend(serve.iter().cloned());
+        match self {
+            Agent::Omp => Some(json!({ "type": "stdio", "command": command[0], "args": command[1..] })),
+            Agent::OpenCode => Some(json!({ "type": "local", "command": command, "enabled": true })),
+            _ => None,
+        }
+    }
+}
+
+/// Where omp keeps its things: in the folder `PI_CODING_AGENT_DIR` names, or
+/// `agent` in the one `PI_CONFIG_DIR` names (`.omp`) in the home folder.
+fn omp_folder() -> PathBuf {
+    let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty());
+    omp_folder_in(&procinfo::home().unwrap_or_default(), given("PI_CODING_AGENT_DIR"), given("PI_CONFIG_DIR"))
+}
+
+fn omp_folder_in(home: &Path, agent_dir: Option<std::ffi::OsString>, config_dir: Option<std::ffi::OsString>) -> PathBuf {
+    match agent_dir {
+        Some(dir) => PathBuf::from(dir),
+        None => home.join(config_dir.map_or_else(|| PathBuf::from(".omp"), PathBuf::from)).join("agent"),
+    }
+}
+
+/// The file of OpenCode's settings in its folder: the one that is there (it may
+/// have comments in it, and be called `.jsonc`), or else the one it would be.
+fn opencode_file(folder: &Path) -> PathBuf {
+    ["opencode.json", "opencode.jsonc"]
+        .into_iter()
+        .map(|name| folder.join(name))
+        .find(|file| file.exists())
+        .unwrap_or_else(|| folder.join("opencode.json"))
+}
+
+/// Where the agent keeps the list of its tool servers.
+pub fn list_of(agent: Agent) -> PathBuf {
+    match agent {
+        Agent::Claude => match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|path| !path.is_empty()) {
+            Some(dir) => PathBuf::from(dir).join(".claude.json"),
+            None => procinfo::home().unwrap_or_default().join(".claude.json"),
+        },
+        Agent::Codex => crate::install::codex_path(),
+        Agent::Pi => plugins::Which::Pi.folder().join("mcp.json"),
+        Agent::Omp => omp_folder().join("mcp.json"),
+        Agent::OpenCode => opencode_file(&plugins::Which::OpenCode.folder()),
+    }
+}
+
+/// What a `.jsonc` file says: the text without its comments, and without the
+/// commas left before a closing bracket. What is in a string is left as it is
+/// (a `//` is in every URL).
+fn without_comments(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let (mut ix, mut in_string) = (0, false);
+    while ix < chars.len() {
+        let c = chars[ix];
+        let next = chars.get(ix + 1).copied();
+        if in_string {
+            out.push(c);
+            if c == '\\' {
+                out.extend(next);
+                ix += 1;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if c == '/' && next == Some('/') {
+            while ix < chars.len() && chars[ix] != '\n' {
+                ix += 1;
+            }
+            continue;
+        } else if c == '/' && next == Some('*') {
+            ix += 2;
+            while ix < chars.len() && !(chars[ix] == '*' && chars.get(ix + 1) == Some(&'/')) {
+                ix += 1;
+            }
+            ix += 2;
+            continue;
+        } else if c == ',' {
+            let after = chars[ix + 1..].iter().find(|c| !c.is_whitespace());
+            // A comment between the comma and the bracket is not seen through here: it is
+            // taken out first, below, by going round once more.
+            if !matches!(after, Some('}') | Some(']')) {
+                out.push(c);
+            }
+        } else {
+            out.push(c);
+        }
+        ix += 1;
+    }
+    out
+}
+
+/// JSON as OpenCode reads it, which may have comments in it; and whether it has.
+fn parse_lenient(text: &str) -> Result<(Value, bool), serde_json::Error> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) => Ok((value, false)),
+        Err(error) => {
+            // Comments first, so that a comma before one that comes before a bracket is seen.
+            let plain = without_comments(&without_comments(text));
+            serde_json::from_str::<Value>(&plain).map(|value| (value, true)).map_err(|_| error)
+        }
+    }
+}
+
+/// How Cursio is on an agent's list.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Listed {
+    Not,
+    Yes { command: String, args: Vec<String> },
+    /// The file is there, and is not what it should be.
+    Unreadable(String),
+}
+
+pub fn listed_in(agent: Agent, path: &Path) -> Listed {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Listed::Not,
+        Err(error) => return Listed::Unreadable(error.to_string()),
+    };
+    if text.trim().is_empty() {
+        return Listed::Not;
+    }
+    let (command, args) = match agent {
+        Agent::Claude | Agent::Pi | Agent::Omp => {
+            let settings: Value = match serde_json::from_str(&text) {
+                Ok(settings) => settings,
+                Err(error) => return Listed::Unreadable(format!("is not valid JSON ({error})")),
+            };
+            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+                return Listed::Not;
+            };
+            let command = server.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+            let args = server
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|args| args.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            (command, args)
+        }
+        // OpenCode has the program and its arguments in one list.
+        Agent::OpenCode => {
+            let settings = match parse_lenient(&text) {
+                Ok((settings, _)) => settings,
+                Err(error) => return Listed::Unreadable(format!("is not valid JSON ({error})")),
+            };
+            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+                return Listed::Not;
+            };
+            let words: Vec<String> = server
+                .get("command")
+                .and_then(Value::as_array)
+                .map(|words| words.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            (words.first().cloned().unwrap_or_default(), words.iter().skip(1).cloned().collect())
+        }
+        Agent::Codex => {
+            let settings = match toml::from_str::<toml::Table>(&text) {
+                Ok(settings) => settings,
+                Err(error) => return Listed::Unreadable(format!("is not valid TOML ({})", error.message())),
+            };
+            let Some(server) = settings.get(agent.key()).and_then(|servers| servers.get(NAME)) else {
+                return Listed::Not;
+            };
+            let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default().to_string();
+            let args = server
+                .get("args")
+                .and_then(toml::Value::as_array)
+                .map(|args| args.iter().filter_map(toml::Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            (command, args)
+        }
+    };
+    Listed::Yes { command, args }
+}
+
+pub fn listed(agent: Agent) -> Listed {
+    listed_in(agent, &list_of(agent))
+}
+
+/// Where an agent's program is, for running its own commands.
+fn program_of(agent: Agent) -> Option<PathBuf> {
+    agents::find(agent.word(), &agents::search_dirs())
+}
+
+/// What an agent has of Cursio, in words: whether it is there, and whether it
+/// is a Cursio that is here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    Absent,
+    Current(Vec<String>),
+    /// On the list, but starting something that is not this Cursio.
+    Elsewhere { command: String, gone: bool },
+    Broken(String),
+}
+
+pub fn standing(listed: Listed, exe: &Path) -> Standing {
+    match listed {
+        Listed::Not => Standing::Absent,
+        Listed::Unreadable(why) => Standing::Broken(why),
+        Listed::Yes { command, args } => {
+            let same = |path: &str| {
+                let (a, b) = (Path::new(path), exe);
+                a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+            };
+            if same(&command) && args.first().map(String::as_str) == Some("mcp") {
+                Standing::Current(args[1..].to_vec())
+            } else {
+                let gone = !Path::new(&command).exists();
+                Standing::Elsewhere { command, gone }
+            }
+        }
+    }
+}
+
+// ---- the commands -----------------------------------------------------------------------------
+
+struct Asked {
+    agents: Vec<Agent>,
+    all: bool,
+    dry: bool,
+    serve: Vec<String>,
+}
+
+fn read(args: &[String]) -> Result<Asked, String> {
+    let mut agents = Vec::new();
+    let mut dry = false;
+    let mut serve = Vec::new();
+    let mut items = args.iter();
+    while let Some(item) = items.next() {
+        match item.as_str() {
+            "--dry-run" => dry = true,
+            "all" => agents.extend(Agent::ALL),
+            "--profile" => {
+                serve.push(item.clone());
+                serve.push(items.next().cloned().ok_or("--profile wants a name")?);
+            }
+            "--screen-only" => {
+                serve.push(item.clone());
+                serve.push(items.next().cloned().ok_or("--screen-only wants the name of an app")?);
+            }
+            word if word.starts_with('-') => serve.push(item.clone()),
+            word => match Agent::parse(word) {
+                Some(agent) => agents.push(agent),
+                None => {
+                    let names: Vec<&str> = Agent::ALL.iter().map(|agent| agent.word()).collect();
+                    return Err(format!("{word} is not an agent that can have tools ({}, all)", names.join(", ")));
+                }
+            },
+        }
+    }
+    // What the tools are, as will be started, is told now, not found out when an agent starts it.
+    let options = Options::parse(&serve)?;
+    let all = agents.is_empty();
+    if all {
+        agents.extend(Agent::ALL);
+    }
+    agents.dedup();
+    Ok(Asked { agents, all, dry, serve: options.words() })
+}
+
+/// Runs a command of an agent's, and says how it came out.
+fn run(program: &Path, words: &[String]) -> Result<String, String> {
+    let output = Command::new(program)
+        .args(words)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{}: {error}", program.display()))?;
+    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+    if output.status.success() {
+        Ok(said(&output.stdout))
+    } else {
+        let why = [said(&output.stderr), said(&output.stdout)].into_iter().find(|why| !why.is_empty());
+        Err(why.unwrap_or_else(|| format!("it failed ({})", output.status.code().unwrap_or(-1))))
+    }
+}
+
+fn shown(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| {
+            if word.is_empty() || word.contains([' ', '"', '\'', '\\']) {
+                format!("'{}'", word.replace('\'', "'\\''"))
+            } else {
+                word.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Puts Cursio on the list of an agent that has no command for it, or takes it
+/// off, by writing its file: the rest of the file is as it was, and the file
+/// itself is kept beside the new one.
+fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote, String> {
+    let key = agent.key();
+    install::rewrite(file, |before| {
+        let mut root: Value = match before.map(str::trim).filter(|text| !text.is_empty()) {
+            None => json!({}),
+            Some(text) => match parse_lenient(text) {
+                Ok((root, false)) => root,
+                // Written again, it would have none: they are the person's.
+                Ok((_, true)) => {
+                    return Err("has comments in it (or a comma after its last item), which would be lost if Cursio wrote the file \
+                                again: put the entry in by hand, or take it out (`cursio mcp config` says what it is)"
+                        .to_string());
+                }
+                Err(error) => {
+                    return Err(format!("is not valid JSON ({error}); `cursio mcp config` says what to put in it by hand"));
+                }
+            },
+        };
+        let Some(object) = root.as_object_mut() else {
+            return Err("is not a JSON object".to_string());
+        };
+        match entry {
+            Some(entry) => {
+                let servers = object.entry(key).or_insert_with(|| json!({}));
+                let Some(servers) = servers.as_object_mut() else {
+                    return Err(format!("has a `{key}` that is not an object"));
+                };
+                if servers.get(NAME) == Some(&entry) {
+                    return Ok(None);
+                }
+                servers.insert(NAME.to_string(), entry);
+            }
+            None => {
+                let Some(servers) = object.get_mut(key).and_then(Value::as_object_mut) else {
+                    return Ok(None);
+                };
+                if servers.shift_remove(NAME).is_none() {
+                    return Ok(None);
+                }
+            }
+        }
+        let mut text = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())?;
+        text.push('\n');
+        Ok(Some(text))
+    })
+}
+
+/// `cursio mcp install` and `uninstall`: the second says `remove`.
+pub fn change(remove: bool, args: &[String]) -> i32 {
+    let asked = match read(args) {
+        Ok(asked) => asked,
+        Err(message) => {
+            eprintln!("cursio: mcp: {message}");
+            return 2;
+        }
+    };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            eprintln!("cursio: mcp: where is cursio? {error}");
+            return 1;
+        }
+    };
+    let mut failed = false;
+    for agent in asked.agents {
+        let Some(program) = program_of(agent) else {
+            // Not an error to leave out what is not here, unless it was asked for by name.
+            if asked.all {
+                println!("{}: not installed here, left alone", agent.title());
+            } else {
+                eprintln!("cursio: mcp: {} is not installed here", agent.title());
+                failed = true;
+            }
+            continue;
+        };
+        let serve = asked.serve.iter().map(|word| format!(" {word}")).collect::<String>();
+        let Some((take_off, put_on)) = agent.commands(&exe, &asked.serve) else {
+            // No command of its own: its file is written.
+            let file = list_of(agent);
+            let entry = agent.entry(&exe, &asked.serve);
+            if asked.dry {
+                match (&entry, remove) {
+                    (Some(entry), false) => println!(
+                        "{}: in {}, under \"{}\", \"{NAME}\": {entry}",
+                        agent.title(),
+                        install::shown(&file),
+                        agent.key()
+                    ),
+                    _ => println!("{}: from {}, \"{NAME}\" taken out of \"{}\"", agent.title(), install::shown(&file), agent.key()),
+                }
+                continue;
+            }
+            match write_entry(agent, &file, if remove { None } else { entry }) {
+                Ok(wrote) => {
+                    let kept = match &wrote {
+                        Wrote::Changed { backup: Some(backup) } => {
+                            format!("; as it was, it is kept in {}", install::shown(backup))
+                        }
+                        _ => String::new(),
+                    };
+                    match (remove, &wrote) {
+                        (true, Wrote::Nothing) => println!("{}: Cursio's tools were not on its list", agent.title()),
+                        (true, _) => println!("{}: Cursio's tools are off its list ({}{kept})", agent.title(), install::shown(&file)),
+                        (false, Wrote::Nothing) => println!(
+                            "{}: Cursio's tools are on its list already ({} mcp{serve})",
+                            agent.title(),
+                            exe.display()
+                        ),
+                        (false, _) => println!(
+                            "{}: Cursio's tools are on its list ({} mcp{serve}; in {}{kept}); it takes them up the next time it starts",
+                            agent.title(),
+                            exe.display(),
+                            install::shown(&file)
+                        ),
+                    }
+                }
+                Err(why) => {
+                    eprintln!("cursio: mcp: {}: {why}", agent.title());
+                    failed = true;
+                }
+            }
+            continue;
+        };
+        if asked.dry {
+            let program = program.display().to_string();
+            println!("{program} {}", shown(&take_off));
+            if !remove {
+                println!("{program} {}", shown(&put_on));
+            }
+            continue;
+        }
+        // What is on the list is taken off first, so that what is put on is what was asked for now.
+        let was = !matches!(listed(agent), Listed::Not);
+        let off = run(&program, &take_off);
+        if remove {
+            match off {
+                Ok(_) if was => println!("{}: Cursio's tools are off its list", agent.title()),
+                Ok(_) => println!("{}: Cursio's tools were not on its list", agent.title()),
+                Err(_) if !was => println!("{}: Cursio's tools were not on its list", agent.title()),
+                Err(why) => {
+                    eprintln!("cursio: mcp: {}: {why}", agent.title());
+                    failed = true;
+                }
+            }
+            continue;
+        }
+        match run(&program, &put_on) {
+            Ok(_) => println!(
+                "{}: Cursio's tools are on its list ({} mcp{serve}); it takes them up the next time it starts",
+                agent.title(),
+                exe.display()
+            ),
+            Err(why) => {
+                eprintln!("cursio: mcp: {}: {why}", agent.title());
+                failed = true;
+            }
+        }
+    }
+    i32::from(failed)
+}
+
+/// `cursio mcp status`.
+pub fn status() -> i32 {
+    let exe = std::env::current_exe().unwrap_or_default();
+    for agent in Agent::ALL {
+        let file = list_of(agent);
+        let installed = program_of(agent).is_some();
+        let words = match standing(listed_in(agent, &file), &exe) {
+            Standing::Absent if installed => {
+                format!("no tools of Cursio  -> cursio mcp install {}", agent.word())
+            }
+            Standing::Absent => "not installed here".to_string(),
+            Standing::Current(serve) if serve.is_empty() => "has Cursio's tools".to_string(),
+            Standing::Current(serve) => format!("has Cursio's tools ({})", serve.join(" ")),
+            Standing::Elsewhere { command, gone: true } => {
+                format!("starts {command} for Cursio's tools, which is not there any more  -> cursio mcp install {}", agent.word())
+            }
+            Standing::Elsewhere { command, gone: false } => {
+                format!("starts {command} for Cursio's tools, not this cursio  -> cursio mcp install {}", agent.word())
+            }
+            Standing::Broken(why) => format!("{} {why}", file.display()),
+        };
+        println!("{:<12} {words}", agent.title());
+    }
+    0
+}
+
+/// `cursio mcp config`: for an agent that is set up by hand.
+pub fn config(args: &[String]) -> i32 {
+    let options = match Options::parse(args) {
+        Ok(options) => options,
+        Err(message) => {
+            eprintln!("cursio: mcp: {message}");
+            return 2;
+        }
+    };
+    let exe = std::env::current_exe().unwrap_or_default().display().to_string();
+    let mut serve = vec!["mcp".to_string()];
+    serve.extend(options.words());
+    let json = serde_json::json!({ "mcpServers": { NAME: { "command": exe, "args": serve } } });
+    println!("For Claude Code (.mcp.json), omp (~/.omp/agent/mcp.json), pi (~/.pi/agent/mcp.json), Cursor (~/.cursor/mcp.json) and most others:\n");
+    println!("{}\n", serde_json::to_string_pretty(&json).unwrap_or_default());
+    println!("For Codex (~/.codex/config.toml):\n");
+    let quoted: Vec<String> = serve.iter().map(|word| format!("{word:?}")).collect();
+    println!("[mcp_servers.{NAME}]\ncommand = {exe:?}\nargs = [{}]\n", quoted.join(", "));
+    println!("For OpenCode (~/.config/opencode/opencode.json):\n");
+    let opencode = Agent::OpenCode.entry(Path::new(&exe), &serve[1..]).unwrap_or_default();
+    println!("{}", serde_json::to_string_pretty(&json!({ "mcp": { NAME: opencode } })).unwrap_or_default());
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("cursio-mcp-setup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn each_agent_is_told_in_its_own_words() {
+        let exe = Path::new("/opt/cursio/bin/cursio");
+        let (off, on) = Agent::Claude.commands(exe, &[]).unwrap();
+        assert_eq!(off, words(&["mcp", "remove", "cursio", "--scope", "user"]));
+        assert_eq!(on, words(&["mcp", "add", "--scope", "user", "cursio", "--", "/opt/cursio/bin/cursio", "mcp"]));
+        let (off, on) = Agent::Codex.commands(exe, &words(&["--read-only", "--profile", "work"])).unwrap();
+        assert_eq!(off, words(&["mcp", "remove", "cursio"]));
+        assert_eq!(
+            on,
+            words(&["mcp", "add", "cursio", "--", "/opt/cursio/bin/cursio", "mcp", "--read-only", "--profile", "work"])
+        );
+        // pi has a command, and tools that it finds when it needs them.
+        let (off, on) = Agent::Pi.commands(exe, &words(&["--all"])).unwrap();
+        assert_eq!(off, words(&["mcp", "remove", "cursio"]));
+        assert_eq!(&on[..6], words(&["mcp", "add", "cursio", "--exposure", "deferred", "--description"]));
+        assert_eq!(&on[on.len() - 4..], words(&["--", "/opt/cursio/bin/cursio", "mcp", "--all"]));
+        // What it is told the tools are depends on which of them there are.
+        assert_eq!(on[6], "Cursio's tools: run agents in Cursio's panes, use Cursio's browser and see and work any window");
+        let (_, on) = Agent::Pi.commands(exe, &words(&["--read-only", "--panes"])).unwrap();
+        assert_eq!(on[6], "Cursio's tools: read Cursio's panes");
+        // omp and OpenCode have none: their files are written.
+        for agent in [Agent::Omp, Agent::OpenCode] {
+            assert_eq!(agent.commands(exe, &[]), None);
+        }
+        assert_eq!(
+            Agent::Omp.entry(exe, &words(&["--read-only"])),
+            Some(json!({ "type": "stdio", "command": "/opt/cursio/bin/cursio", "args": ["mcp", "--read-only"] }))
+        );
+        assert_eq!(
+            Agent::OpenCode.entry(exe, &[]),
+            Some(json!({ "type": "local", "command": ["/opt/cursio/bin/cursio", "mcp"], "enabled": true }))
+        );
+        assert_eq!(Agent::Claude.entry(exe, &[]), None);
+    }
+
+    #[test]
+    fn where_each_agent_keeps_its_list_is_told() {
+        let home = Path::new("/h");
+        assert_eq!(omp_folder_in(home, None, None), Path::new("/h/.omp/agent"));
+        assert_eq!(omp_folder_in(home, None, Some(".omp-work".into())), Path::new("/h/.omp-work/agent"));
+        assert_eq!(omp_folder_in(home, Some("/elsewhere".into()), Some(".x".into())), Path::new("/elsewhere"));
+        let dir = folder("opencode-file");
+        // None there: the one it would be; one there: that one, whichever it is called.
+        assert_eq!(opencode_file(&dir), dir.join("opencode.json"));
+        std::fs::write(dir.join("opencode.jsonc"), "{}").unwrap();
+        assert_eq!(opencode_file(&dir), dir.join("opencode.jsonc"));
+        std::fs::write(dir.join("opencode.json"), "{}").unwrap();
+        assert_eq!(opencode_file(&dir), dir.join("opencode.json"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_omp_pi_and_opencode_have_of_cursio_is_read_from_their_files() {
+        let dir = folder("listed-more");
+        let file = dir.join("mcp.json");
+        for agent in [Agent::Omp, Agent::Pi] {
+            let _ = std::fs::remove_file(&file);
+            assert_eq!(listed_in(agent, &file), Listed::Not);
+            std::fs::write(&file, r#"{ "mcpServers": { "other": { "command": "x" } } }"#).unwrap();
+            assert_eq!(listed_in(agent, &file), Listed::Not);
+            std::fs::write(
+                &file,
+                r#"{ "mcpServers": { "cursio": { "type": "stdio", "command": "/w/cursio", "args": ["mcp", "--all"] } } }"#,
+            )
+            .unwrap();
+            assert_eq!(
+                listed_in(agent, &file),
+                Listed::Yes { command: "/w/cursio".into(), args: words(&["mcp", "--all"]) }
+            );
+        }
+        let opencode = dir.join("opencode.json");
+        std::fs::write(&opencode, r#"{ "mcp": { "other": { "type": "local", "command": ["x"] } } }"#).unwrap();
+        assert_eq!(listed_in(Agent::OpenCode, &opencode), Listed::Not);
+        std::fs::write(
+            &opencode,
+            r#"{ "mcp": { "cursio": { "type": "local", "command": ["/w/cursio", "mcp", "--read-only"], "enabled": true } } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            listed_in(Agent::OpenCode, &opencode),
+            Listed::Yes { command: "/w/cursio".into(), args: words(&["mcp", "--read-only"]) }
+        );
+        // A file with comments in it (OpenCode reads them, and keeps its settings in a .jsonc file for them) is read.
+        let commented = dir.join("opencode.jsonc");
+        std::fs::write(
+            &commented,
+            "{\n  // my settings\n  \"$schema\": \"https://opencode.ai/config.json\", /* the usual */\n  \"mcp\": {\n    \"cursio\": { \"type\": \"local\", \"command\": [\"/w/cursio\", \"mcp\"], }, // here\n  },\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            listed_in(Agent::OpenCode, &commented),
+            Listed::Yes { command: "/w/cursio".into(), args: words(&["mcp"]) }
+        );
+        // What is not JSON at all is said to be so.
+        std::fs::write(&commented, "{ \"mcp\": ").unwrap();
+        assert!(matches!(listed_in(Agent::OpenCode, &commented), Listed::Unreadable(why) if why.contains("not valid JSON")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn comments_are_taken_out_of_what_is_read_and_nothing_else() {
+        let plain = |text: &str| serde_json::from_str::<Value>(&without_comments(&without_comments(text))).unwrap();
+        // A URL has `//` in it, and a string may have what looks like a comment.
+        assert_eq!(
+            plain("{ \"a\": \"https://x.io/y\", \"b\": \"/* not */ // not\" }"),
+            json!({ "a": "https://x.io/y", "b": "/* not */ // not" })
+        );
+        assert_eq!(plain("{ // one\n \"a\": 1, /* two\n lines */ \"b\": [1, 2,], }"), json!({ "a": 1, "b": [1, 2] }));
+        // A comma before a comment before a bracket is a trailing one too.
+        assert_eq!(plain("{ \"a\": [1, // last\n ] }"), json!({ "a": [1] }));
+        // A quote that is escaped does not end the string.
+        assert_eq!(plain(r#"{ "a": "say \"hi\" // ok" }"#), json!({ "a": "say \"hi\" // ok" }));
+        // What has none is as it was, and what is not JSON stays not so.
+        assert_eq!(without_comments("{ \"a\": [1, 2] }"), "{ \"a\": [1, 2] }");
+        assert!(parse_lenient("{ \"a\": ").is_err());
+        assert_eq!(parse_lenient("{ \"a\": 1 }").map(|(_, commented)| commented).ok(), Some(false));
+        assert_eq!(parse_lenient("{ \"a\": 1, // x\n }").map(|(_, commented)| commented).ok(), Some(true));
+    }
+
+    #[test]
+    fn a_file_with_comments_is_not_written_again_for_they_would_be_lost() {
+        let dir = folder("commented");
+        let file = dir.join("opencode.jsonc");
+        let mine = "{\n  // my own\n  \"theme\": \"x\"\n}\n";
+        std::fs::write(&file, mine).unwrap();
+        let why = write_entry(Agent::OpenCode, &file, Agent::OpenCode.entry(Path::new("/w/cursio"), &[])).unwrap_err();
+        assert!(why.contains("by hand") && why.contains("comments"), "{why}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+        assert!(!install::backup_path(&file).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_file_of_an_agent_with_no_command_is_written_as_little_as_may_be() {
+        let dir = folder("write");
+        let file = dir.join("opencode.json");
+        let exe = Path::new("/w/cursio");
+        let entry = |serve: &[&str]| Agent::OpenCode.entry(exe, &words(serve));
+        let read = |file: &Path| std::fs::read_to_string(file).unwrap();
+
+        // No file: a new one, with nothing but this.
+        assert_eq!(write_entry(Agent::OpenCode, &file, entry(&[])), Ok(Wrote::Changed { backup: None }));
+        let written: Value = serde_json::from_str(&read(&file)).unwrap();
+        assert_eq!(written, json!({ "mcp": { "cursio": { "type": "local", "command": ["/w/cursio", "mcp"], "enabled": true } } }));
+        // The same again: nothing to do, and the file is not touched.
+        assert_eq!(write_entry(Agent::OpenCode, &file, entry(&[])), Ok(Wrote::Nothing));
+
+        // A file of the user's: what is in it stays, in its order, and is kept as it was.
+        let mine = "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"a/b\",\n  \"mcp\": {\n    \"mine\": { \"type\": \"local\", \"command\": [\"m\"] }\n  },\n  \"theme\": \"x\"\n}\n";
+        std::fs::write(&file, mine).unwrap();
+        let Ok(Wrote::Changed { backup: Some(backup) }) = write_entry(Agent::OpenCode, &file, entry(&["--all"])) else {
+            panic!("the file was not kept");
+        };
+        assert!(backup.ends_with("opencode.json.cursio-backup"), "{backup:?}");
+        assert_eq!(read(&backup), mine);
+        let text = read(&file);
+        let keys: Vec<&str> = text.lines().filter(|line| line.starts_with("  \"")).map(|line| line.trim().split('"').nth(1).unwrap()).collect();
+        assert_eq!(keys, ["$schema", "model", "mcp", "theme"], "{text}");
+        let now: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(now["mcp"]["mine"], json!({ "type": "local", "command": ["m"] }));
+        assert_eq!(now["mcp"]["cursio"]["command"], json!(["/w/cursio", "mcp", "--all"]));
+        assert_eq!(now["model"], "a/b");
+        // What was asked for another way is put right.
+        assert_eq!(write_entry(Agent::OpenCode, &file, entry(&[])).map(|wrote| wrote != Wrote::Nothing), Ok(true));
+        assert_eq!(serde_json::from_str::<Value>(&read(&file)).unwrap()["mcp"]["cursio"]["command"], json!(["/w/cursio", "mcp"]));
+
+        // Taking it off leaves what is the user's.
+        assert!(matches!(write_entry(Agent::OpenCode, &file, None), Ok(Wrote::Changed { .. })));
+        let now: Value = serde_json::from_str(&read(&file)).unwrap();
+        assert_eq!(now["mcp"], json!({ "mine": { "type": "local", "command": ["m"] } }));
+        assert_eq!(write_entry(Agent::OpenCode, &file, None), Ok(Wrote::Nothing));
+        // And where there is no file there is none made for that.
+        let none = dir.join("none.json");
+        assert_eq!(write_entry(Agent::OpenCode, &none, None), Ok(Wrote::Nothing));
+        assert!(!none.exists());
+
+        // What is not JSON, or not what it should be, is left as it is, with the reason.
+        for broken in ["{ not json", "[1, 2]", "{ \"mcp\": 5 }"] {
+            std::fs::write(&file, broken).unwrap();
+            let why = write_entry(Agent::OpenCode, &file, entry(&[])).unwrap_err();
+            assert!(why.contains("opencode.json"), "{why}");
+            assert_eq!(read(&file), broken);
+        }
+        // omp's file has the Claude Code shape.
+        let omp = dir.join("mcp.json");
+        write_entry(Agent::Omp, &omp, Agent::Omp.entry(exe, &[])).unwrap();
+        let now: Value = serde_json::from_str(&read(&omp)).unwrap();
+        assert_eq!(now, json!({ "mcpServers": { "cursio": { "type": "stdio", "command": "/w/cursio", "args": ["mcp"] } } }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_asked_for_is_read_and_the_options_are_checked_now() {
+        let asked = read(&[]).unwrap();
+        assert_eq!(asked.agents, Agent::ALL);
+        assert!(asked.all && !asked.dry && asked.serve.is_empty());
+
+        let asked = read(&words(&["codex", "--screen", "--dry-run", "--read-only"])).unwrap();
+        assert_eq!(asked.agents, [Agent::Codex]);
+        assert!(!asked.all && asked.dry);
+        assert_eq!(asked.serve, words(&["--screen", "--read-only"]));
+
+        let asked = read(&words(&["all", "--profile", "work"])).unwrap();
+        assert_eq!(asked.serve, words(&["--profile", "work"]));
+
+        // The apps the screen is kept to are the option's, not an agent's name.
+        let asked = read(&words(&["claude", "--screen-only", "Cursio,Notes"])).unwrap();
+        assert_eq!(asked.agents, [Agent::Claude]);
+        assert_eq!(asked.serve, words(&["--screen", "--screen-only", "Cursio,Notes"]));
+        let asked = read(&words(&["--screen-only=Cursio", "codex"])).unwrap();
+        assert_eq!(asked.agents, [Agent::Codex]);
+        assert_eq!(asked.serve, words(&["--screen", "--screen-only", "Cursio"]));
+        assert!(read(&words(&["--screen-only"])).is_err());
+
+        assert!(read(&words(&["gemini"])).is_err());
+        assert!(read(&words(&["claude", "--bogus"])).is_err());
+        assert!(read(&words(&["--profile"])).is_err());
+    }
+
+    #[test]
+    fn what_an_agent_has_of_cursio_is_read_from_its_list() {
+        let dir = folder("listed");
+        let claude = dir.join(".claude.json");
+        let codex = dir.join("config.toml");
+
+        assert_eq!(listed_in(Agent::Claude, &claude), Listed::Not, "no file is no tools");
+        std::fs::write(&claude, "").unwrap();
+        assert_eq!(listed_in(Agent::Claude, &claude), Listed::Not);
+
+        std::fs::write(&claude, r#"{ "projects": {}, "mcpServers": { "other": { "command": "x" } } }"#).unwrap();
+        assert_eq!(listed_in(Agent::Claude, &claude), Listed::Not);
+        std::fs::write(
+            &claude,
+            r#"{ "mcpServers": { "cursio": { "type": "stdio", "command": "/w/cursio", "args": ["mcp", "--read-only"], "env": {} } } }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            listed_in(Agent::Claude, &claude),
+            Listed::Yes { command: "/w/cursio".into(), args: words(&["mcp", "--read-only"]) }
+        );
+        std::fs::write(&claude, "{ not json").unwrap();
+        assert!(matches!(listed_in(Agent::Claude, &claude), Listed::Unreadable(_)));
+
+        std::fs::write(&codex, "model = \"x\"\n[mcp_servers.other]\ncommand = \"y\"\n").unwrap();
+        assert_eq!(listed_in(Agent::Codex, &codex), Listed::Not);
+        std::fs::write(&codex, "[mcp_servers.cursio]\ncommand = \"/w/cursio\"\nargs = [\"mcp\"]\n").unwrap();
+        assert_eq!(
+            listed_in(Agent::Codex, &codex),
+            Listed::Yes { command: "/w/cursio".into(), args: words(&["mcp"]) }
+        );
+        std::fs::write(&codex, "[mcp_servers").unwrap();
+        assert!(matches!(listed_in(Agent::Codex, &codex), Listed::Unreadable(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn whether_it_is_this_cursio_that_an_agent_starts_is_told() {
+        let dir = folder("standing");
+        let exe = dir.join("cursio");
+        std::fs::write(&exe, "").unwrap();
+        let yes = |command: &Path, args: &[&str]| Listed::Yes { command: command.display().to_string(), args: words(args) };
+
+        assert!(matches!(standing(Listed::Not, &exe), Standing::Absent));
+        assert!(matches!(standing(yes(&exe, &["mcp"]), &exe), Standing::Current(serve) if serve.is_empty()));
+        assert!(matches!(standing(yes(&exe, &["mcp", "--all"]), &exe), Standing::Current(serve) if serve == ["--all"]));
+        // The same file by another way to it is the same.
+        let linked = dir.join("link");
+        std::os::unix::fs::symlink(&exe, &linked).unwrap();
+        assert!(matches!(standing(yes(&linked, &["mcp"]), &exe), Standing::Current(_)));
+        // Another program, there or gone.
+        let other = dir.join("other");
+        std::fs::write(&other, "").unwrap();
+        assert!(matches!(standing(yes(&other, &["mcp"]), &exe), Standing::Elsewhere { gone: false, .. }));
+        assert!(matches!(standing(yes(&dir.join("old"), &["mcp"]), &exe), Standing::Elsewhere { gone: true, .. }));
+        // Not started to serve.
+        assert!(matches!(standing(yes(&exe, &["browser"]), &exe), Standing::Elsewhere { .. }));
+        assert!(matches!(standing(Listed::Unreadable("x".into()), &exe), Standing::Broken(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn words_with_spaces_are_shown_so_that_they_can_be_pasted() {
+        assert_eq!(shown(&words(&["mcp", "add", "cursio", "--", "/Applications/Cursio App/cursio"])), "mcp add cursio -- '/Applications/Cursio App/cursio'");
+        assert_eq!(shown(&words(&["it's"])), "'it'\\''s'");
+    }
+}

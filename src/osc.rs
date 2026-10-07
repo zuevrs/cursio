@@ -1,0 +1,496 @@
+//! What programs say to the terminal with escape sequences, and the emulator
+//! underneath ignores.
+//!
+//! Coding agents, and anything else that wants to be looked at, say so with
+//! an operating system command: `ESC ] 9 ; text` (iTerm2), `ESC ] 777 ;
+//! notify ; title ; body` (rxvt, Konsole, foot) or the kitty protocol,
+//! `ESC ] 99 ; keys ; text`. They end with a bell or with `ESC \`.
+//!
+//! One of the `777` ones is not for the user: with the title
+//! `warp://cli-agent` the body is a JSON report of how an agent is (a turn
+//! begins, a permission is asked, it is done), which Warp made up and agents
+//! speak to any terminal that says it can hear it, with
+//! `WARP_CLI_AGENT_PROTOCOL_VERSION` in the environment of what runs in it.
+//!
+//! All of them are picked out of the bytes on the way in. The bytes arrive in
+//! pieces cut anywhere, so the scanner remembers where it was.
+
+const ESC: u8 = 0x1b;
+const BEL: u8 = 0x07;
+const CAN: u8 = 0x18;
+const SUB: u8 = 0x1a;
+
+/// A command longer than this is not a notification.
+const LIMIT: usize = 4096;
+/// A report of an agent may say what a tool is about to be given, which is
+/// as long as a file may be; what is longer is not looked at.
+pub const REPORT_LIMIT: usize = 64 * 1024;
+/// What is shown of a title, and of the text.
+const TITLE_LEN: usize = 80;
+const BODY_LEN: usize = 240;
+/// The title of a `777` notification that is an agent's report.
+const REPORT_TITLE: &str = "warp://cli-agent";
+
+/// What a program asked to be told to the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub title: Option<String>,
+    pub body: String,
+}
+
+/// What was said in the output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// Something for the user to be told.
+    Notice(Notice),
+    /// An agent's report of how it is: the JSON it was said in.
+    Report(String),
+}
+
+#[derive(Clone, Copy, Default)]
+enum State {
+    /// Plain output.
+    #[default]
+    Ground,
+    /// After an escape.
+    Escape,
+    /// Inside an operating system command, collecting it.
+    Command,
+    /// An escape inside one: the end of it, or the start of something else.
+    CommandEscape,
+    /// Inside one that is too long to be of use.
+    Skip,
+    SkipEscape,
+}
+
+pub struct Scanner {
+    state: State,
+    command: Vec<u8>,
+    /// A notification of the kitty protocol, which may come in pieces.
+    kitty: Option<(String, String)>,
+    /// How long a command may be.
+    limit: usize,
+}
+
+impl Default for Scanner {
+    fn default() -> Scanner {
+        Scanner::with_limit(LIMIT)
+    }
+}
+
+impl Scanner {
+    /// A scanner that takes commands up to so long.
+    pub fn with_limit(limit: usize) -> Scanner {
+        Scanner { state: State::default(), command: Vec::new(), kitty: None, limit }
+    }
+
+    /// Looks through output for requests to tell the user something, which
+    /// are handed back in order. What agents report is not one.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Notice> {
+        self.hear(bytes)
+            .into_iter()
+            .filter_map(|heard| match heard {
+                Heard::Notice(notice) => Some(notice),
+                Heard::Report(_) => None,
+            })
+            .collect()
+    }
+
+    /// Looks through output for everything that was said in it, in order.
+    pub fn hear(&mut self, bytes: &[u8]) -> Vec<Heard> {
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if matches!(self.state, State::Ground) {
+                // Nearly everything is text, which holds nothing of interest.
+                match bytes[at..].iter().position(|&byte| byte == ESC) {
+                    Some(offset) => {
+                        at += offset + 1;
+                        self.state = State::Escape;
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            let byte = bytes[at];
+            at += 1;
+            self.step(byte, &mut found);
+        }
+        found
+    }
+
+    fn step(&mut self, byte: u8, found: &mut Vec<Heard>) {
+        self.state = match (self.state, byte) {
+            (State::Ground, ESC) => State::Escape,
+            (State::Ground, _) => State::Ground,
+
+            (State::Escape, b']') => self.begin(),
+            (State::Escape, ESC) => State::Escape,
+            (State::Escape, _) => State::Ground,
+
+            (State::Command, BEL) => self.finish(found),
+            (State::Command, ESC) => State::CommandEscape,
+            (State::Command, CAN | SUB) => State::Ground,
+            (State::Command, _) => {
+                if self.command.len() >= self.limit {
+                    self.command.clear();
+                    State::Skip
+                } else {
+                    self.command.push(byte);
+                    State::Command
+                }
+            }
+
+            (State::CommandEscape, b'\\') => self.finish(found),
+            (State::CommandEscape, b']') => self.begin(),
+            (State::CommandEscape, ESC) => State::Escape,
+            (State::CommandEscape, _) => State::Ground,
+
+            (State::Skip, BEL | CAN | SUB) => State::Ground,
+            (State::Skip, ESC) => State::SkipEscape,
+            (State::Skip, _) => State::Skip,
+
+            (State::SkipEscape, b'\\') => State::Ground,
+            (State::SkipEscape, b']') => self.begin(),
+            (State::SkipEscape, ESC) => State::Escape,
+            (State::SkipEscape, _) => State::Ground,
+        };
+    }
+
+    fn begin(&mut self) -> State {
+        self.command.clear();
+        State::Command
+    }
+
+    fn finish(&mut self, found: &mut Vec<Heard>) -> State {
+        let text = String::from_utf8_lossy(&self.command).into_owned();
+        self.command.clear();
+        if let Some(heard) = self.parse(&text) {
+            found.push(heard);
+        }
+        State::Ground
+    }
+
+    fn parse(&mut self, command: &str) -> Option<Heard> {
+        let (code, rest) = command.split_once(';')?;
+        match code {
+            "9" => iterm(rest).map(Heard::Notice),
+            "777" => match report(rest) {
+                Some(Some(body)) => Some(Heard::Report(body.to_string())),
+                // It says it is a report and has none: not to be shown either.
+                Some(None) => None,
+                None => rxvt(rest).map(Heard::Notice),
+            },
+            "99" => self.kitty(rest).map(Heard::Notice),
+            _ => None,
+        }
+    }
+
+    fn kitty(&mut self, rest: &str) -> Option<Notice> {
+        let (keys, payload) = rest.split_once(';')?;
+        let mut done = true;
+        let mut kind = "title";
+        let mut encoded = false;
+        for key in keys.split(':') {
+            match key.split_once('=') {
+                Some(("d", "0")) => done = false,
+                Some(("p", value)) => kind = value,
+                Some(("e", "1")) => encoded = true,
+                _ => {}
+            }
+        }
+        // Text that is not plain, and what is not text, is not shown.
+        if encoded || !matches!(kind, "title" | "body") {
+            self.kitty = None;
+            return None;
+        }
+        let (title, body) = self.kitty.get_or_insert_with(Default::default);
+        let part = if kind == "title" { title } else { body };
+        if part.len() < LIMIT {
+            part.push_str(payload);
+        }
+        if !done {
+            return None;
+        }
+        let (title, body) = self.kitty.take()?;
+        let (title, body) = (clean(&title, TITLE_LEN), clean(&body, BODY_LEN));
+        match (title.is_empty(), body.is_empty()) {
+            (true, true) => None,
+            (false, true) => Some(Notice {
+                title: None,
+                body: clean(&title, BODY_LEN),
+            }),
+            (true, false) => Some(Notice { title: None, body }),
+            (false, false) => Some(Notice {
+                title: Some(title),
+                body,
+            }),
+        }
+    }
+}
+
+/// `9;text`. The same number is also what ConEmu uses for its own commands
+/// (a progress bar, a working directory), which are not messages.
+fn iterm(rest: &str) -> Option<Notice> {
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > 0 && (digits == rest.len() || rest.as_bytes()[digits] == b';') {
+        return None;
+    }
+    let body = clean(rest, BODY_LEN);
+    (!body.is_empty()).then_some(Notice { title: None, body })
+}
+
+/// `777;notify;warp://cli-agent;body`: the body, when there is one. `None`
+/// when it is not one of these.
+fn report(rest: &str) -> Option<Option<&str>> {
+    let rest = rest.strip_prefix("notify;")?.strip_prefix(REPORT_TITLE)?;
+    match rest.strip_prefix(';') {
+        Some(body) => Some((!body.trim().is_empty()).then_some(body)),
+        None if rest.is_empty() => Some(None),
+        // A longer title that merely begins so.
+        None => None,
+    }
+}
+
+/// `777;notify;title;body`.
+fn rxvt(rest: &str) -> Option<Notice> {
+    let rest = rest.strip_prefix("notify;")?;
+    let (title, body) = match rest.split_once(';') {
+        Some((title, body)) => (clean(title, TITLE_LEN), clean(body, BODY_LEN)),
+        None => (String::new(), clean(rest, BODY_LEN)),
+    };
+    match (title.is_empty(), body.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(Notice {
+            title: None,
+            body: title,
+        }),
+        (true, false) => Some(Notice { title: None, body }),
+        (false, false) => Some(Notice {
+            title: Some(title),
+            body,
+        }),
+    }
+}
+
+/// One line of printable text of a sensible length.
+fn clean(text: &str, limit: usize) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= limit {
+        return flat;
+    }
+    let mut short: String = flat.chars().take(limit.saturating_sub(1)).collect();
+    short.push('…');
+    short
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(bytes: &[u8]) -> Vec<Notice> {
+        Scanner::default().feed(bytes)
+    }
+
+    fn body(text: &str) -> Notice {
+        Notice {
+            title: None,
+            body: text.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_plain_message_ends_with_a_bell_or_a_string_terminator() {
+        assert_eq!(scan(b"\x1b]9;build done\x07"), vec![body("build done")]);
+        assert_eq!(scan(b"\x1b]9;build done\x1b\\"), vec![body("build done")]);
+    }
+
+    #[test]
+    fn text_around_it_is_left_alone() {
+        let found = scan(b"hello \x1b[31mred\x1b[0m\r\n\x1b]9;ready\x07more\r\n");
+        assert_eq!(found, vec![body("ready")]);
+    }
+
+    #[test]
+    fn it_is_found_when_the_bytes_come_one_at_a_time() {
+        let mut scanner = Scanner::default();
+        let mut found = Vec::new();
+        for byte in b"x\x1b]777;notify;Claude;Needs approval\x1b\\y\x1b]9;two\x07" {
+            found.extend(scanner.feed(&[*byte]));
+        }
+        assert_eq!(
+            found,
+            vec![
+                Notice {
+                    title: Some("Claude".into()),
+                    body: "Needs approval".into()
+                },
+                body("two"),
+            ]
+        );
+    }
+
+    #[test]
+    fn rxvt_style_may_leave_out_either_part() {
+        assert_eq!(
+            scan(b"\x1b]777;notify;Title;Text\x07"),
+            vec![Notice {
+                title: Some("Title".into()),
+                body: "Text".into()
+            }]
+        );
+        assert_eq!(scan(b"\x1b]777;notify;Only\x07"), vec![body("Only")]);
+        assert_eq!(scan(b"\x1b]777;notify;;Text\x07"), vec![body("Text")]);
+        assert_eq!(scan(b"\x1b]777;notify;;\x07"), vec![]);
+        // Other things said with 777 are not notifications.
+        assert_eq!(scan(b"\x1b]777;preexec\x07"), vec![]);
+    }
+
+    #[test]
+    fn conemu_commands_that_share_the_number_are_not_messages() {
+        assert_eq!(scan(b"\x1b]9;4;1;50\x07"), vec![]);
+        assert_eq!(scan(b"\x1b]9;9;/Users/me\x07"), vec![]);
+        assert_eq!(scan(b"\x1b]9;4\x07"), vec![]);
+        // Text that merely starts with a number is.
+        assert_eq!(scan(b"\x1b]9;3 tests failed\x07"), vec![body("3 tests failed")]);
+    }
+
+    #[test]
+    fn other_commands_pass_unnoticed() {
+        // Title, colours, hyperlinks, the clipboard, the working directory.
+        assert_eq!(scan(b"\x1b]0;a title\x07\x1b]8;;https://x.y\x07\x1b]7;file:///tmp\x07"), vec![]);
+        assert_eq!(scan(b"\x1b]52;c;aGk=\x07\x1b]11;?\x07"), vec![]);
+    }
+
+    #[test]
+    fn what_is_shown_is_one_line_of_sensible_length() {
+        assert_eq!(scan(b"\x1b]9;  two\tlines\r\nof   text \x07"), vec![body("two lines of text")]);
+        assert_eq!(scan("\x1b]9;готово ✅\x07".as_bytes()), vec![body("готово ✅")]);
+        let long = format!("\x1b]9;{}\x07", "a".repeat(1000));
+        let found = scan(long.as_bytes());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].body.chars().count(), BODY_LEN);
+        assert!(found[0].body.ends_with('…'));
+        assert_eq!(scan(b"\x1b]9;\x07"), vec![]);
+        assert_eq!(scan(b"\x1b]9;   \x07"), vec![]);
+    }
+
+    #[test]
+    fn a_command_that_never_ends_is_dropped_and_what_follows_is_not_lost() {
+        let mut bytes = b"\x1b]9;".to_vec();
+        bytes.extend(std::iter::repeat_n(b'x', LIMIT * 3));
+        bytes.extend(b"\x07\x1b]9;after\x07");
+        assert_eq!(scan(&bytes), vec![body("after")]);
+    }
+
+    #[test]
+    fn an_aborted_command_gives_nothing() {
+        assert_eq!(scan(b"\x1b]9;half\x18text\x07"), vec![]);
+        // A new escape inside it starts something else.
+        assert_eq!(scan(b"\x1b]9;half\x1b[0mtext\x07"), vec![]);
+        assert_eq!(scan(b"\x1b]9;half\x1b]9;whole\x07"), vec![body("whole")]);
+    }
+
+    #[test]
+    fn a_stray_escape_does_not_confuse_it() {
+        assert_eq!(scan(b"\x1b\x1b\x1b]9;ok\x07"), vec![body("ok")]);
+        assert_eq!(scan(b"\x1b[?25l\x1b]9;ok\x07"), vec![body("ok")]);
+        assert_eq!(scan(b"\x1b"), vec![]);
+    }
+
+    #[test]
+    fn kitty_notifications_come_whole_or_in_pieces() {
+        assert_eq!(scan(b"\x1b]99;;Hello\x1b\\"), vec![body("Hello")]);
+        assert_eq!(
+            scan(b"\x1b]99;i=1:d=0:p=title;Build\x1b\\\x1b]99;i=1:p=body;passed\x1b\\"),
+            vec![Notice {
+                title: Some("Build".into()),
+                body: "passed".into()
+            }]
+        );
+        // Not text, or not plain.
+        assert_eq!(scan(b"\x1b]99;i=1:p=close;\x1b\\"), vec![]);
+        assert_eq!(scan(b"\x1b]99;e=1;SGVsbG8=\x1b\\"), vec![]);
+    }
+
+    fn hear(bytes: &[u8]) -> Vec<Heard> {
+        Scanner::with_limit(REPORT_LIMIT).hear(bytes)
+    }
+
+    fn said(json: &str, end: &[u8]) -> Vec<u8> {
+        let mut bytes = b"\x1b]777;notify;warp://cli-agent;".to_vec();
+        bytes.extend(json.as_bytes());
+        bytes.extend(end);
+        bytes
+    }
+
+    #[test]
+    fn an_agents_report_is_told_apart_from_a_message_for_the_user() {
+        let json = r#"{"v":1,"agent":"omp","event":"stop","response":"a; b"}"#;
+        for end in [&b"\x07"[..], &b"\x1b\\"[..]] {
+            let bytes = said(json, end);
+            // Nobody is to be shown it...
+            assert_eq!(scan(&bytes), vec![]);
+            // ...and whoever listens for what agents say has it whole, with the
+            // semicolon that is in it.
+            assert_eq!(hear(&bytes), vec![Heard::Report(json.to_string())]);
+        }
+        // Text around it, and a message of the usual kind beside it.
+        let mut bytes = b"hi\r\n\x1b]9;built\x07".to_vec();
+        bytes.extend(said(json, b"\x07"));
+        bytes.extend(b"\r\nbye");
+        assert_eq!(scan(&bytes), vec![body("built")]);
+        assert_eq!(hear(&bytes), vec![Heard::Notice(body("built")), Heard::Report(json.to_string())]);
+    }
+
+    #[test]
+    fn a_report_comes_in_pieces_like_the_rest() {
+        let json = r#"{"event":"prompt_submit","query":"fix it"}"#;
+        let bytes = said(json, b"\x07");
+        let mut scanner = Scanner::with_limit(REPORT_LIMIT);
+        let mut heard = Vec::new();
+        for byte in &bytes {
+            heard.extend(scanner.hear(&[*byte]));
+        }
+        assert_eq!(heard, vec![Heard::Report(json.to_string())]);
+    }
+
+    #[test]
+    fn what_merely_begins_like_a_report_is_a_message_and_a_report_with_nothing_is_nothing() {
+        assert_eq!(
+            scan(b"\x1b]777;notify;warp://cli-agent-two;text\x07"),
+            vec![Notice { title: Some("warp://cli-agent-two".into()), body: "text".into() }]
+        );
+        assert_eq!(hear(b"\x1b]777;notify;warp://cli-agent\x07"), vec![]);
+        assert_eq!(hear(b"\x1b]777;notify;warp://cli-agent;\x07"), vec![]);
+        assert_eq!(hear(b"\x1b]777;notify;warp://cli-agent;  \x07"), vec![]);
+        assert_eq!(scan(b"\x1b]777;notify;warp://cli-agent;\x07"), vec![]);
+    }
+
+    #[test]
+    fn a_long_report_is_for_the_scanner_that_was_told_to_take_it() {
+        let json = format!(r#"{{"event":"permission_request","tool_input":{{"command":"{}"}}}}"#, "x".repeat(10_000));
+        let bytes = said(&json, b"\x07");
+        // One that is made for messages drops it, and goes on.
+        let mut notices = Scanner::default();
+        let mut more = bytes.clone();
+        more.extend(b"\x1b]9;after\x07");
+        assert_eq!(notices.hear(&more), vec![Heard::Notice(body("after"))]);
+        assert_eq!(hear(&bytes), vec![Heard::Report(json)]);
+    }
+
+    #[test]
+    fn plenty_of_output_is_scanned_quickly() {
+        let line = b"\x1b[38;5;196mhello world, this is output\x1b[0m\r\n";
+        let bytes: Vec<u8> = line.iter().cycle().take(8 * 1024 * 1024).copied().collect();
+        let started = std::time::Instant::now();
+        let mut scanner = Scanner::default();
+        assert!(scanner.feed(&bytes).is_empty());
+        // Debug builds are slow; what matters is that it is not absurd.
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+}

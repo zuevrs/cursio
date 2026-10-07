@@ -1,0 +1,1162 @@
+//! Where things live, what the user may change, and what is remembered
+//! between runs.
+//!
+//! * `config.toml` is the user's: Cursio only reads it.
+//! * `state.json` is Cursio's: the layout of the window and the choices made
+//!   with the keyboard (light or dark, zoom).
+//! * the socket and the log of the session server live beside the state.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+// ---- paths ---------------------------------------------------------------
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// Where the session server keeps its socket, and where the layout is saved.
+/// `CURSIO_HOME` moves it, which is how tests stay away from real sessions.
+pub fn data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CURSIO_HOME") {
+        return PathBuf::from(dir);
+    }
+    if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/Cursio")
+    } else {
+        std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home().join(".local/state"))
+            .join("cursio")
+    }
+}
+
+pub fn socket_path() -> PathBuf {
+    data_dir().join("cursio.sock")
+}
+
+pub fn state_path() -> PathBuf {
+    data_dir().join("state.json")
+}
+
+/// Where the layout of a machine is kept: this Mac in `state.json`, any other
+/// in a file of its own, named after it.
+pub fn state_path_for(machine: Option<&str>) -> PathBuf {
+    match machine {
+        None => state_path(),
+        Some(name) => {
+            let safe: String = name
+                .chars()
+                .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+                .collect();
+            // Two names that differ only in the characters replaced must not
+            // share a file.
+            let mut hash: u32 = 2166136261;
+            for byte in name.bytes() {
+                hash = (hash ^ u32::from(byte)).wrapping_mul(16777619);
+            }
+            data_dir().join(format!("state-{safe}-{hash:08x}.json"))
+        }
+    }
+}
+
+pub fn log_path() -> PathBuf {
+    data_dir().join("server.log")
+}
+
+pub fn config_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("CURSIO_CONFIG") {
+        return PathBuf::from(path);
+    }
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"))
+        .join("cursio/config.toml")
+}
+
+// ---- config --------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    /// Follow the system.
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct FontConfig {
+    pub family: String,
+    pub size: f32,
+}
+
+impl Default for FontConfig {
+    fn default() -> Self {
+        FontConfig {
+            family: "Menlo".to_string(),
+            size: 13.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct TerminalConfig {
+    /// Lines kept above the screen.
+    pub scrollback: usize,
+    /// Whether Option sends Escape-prefixed keys, as shells expect.
+    pub option_as_meta: bool,
+    /// Whether the pane flashes when a program rings the bell.
+    pub visual_bell: bool,
+}
+
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        TerminalConfig {
+            scrollback: 10_000,
+            option_as_meta: true,
+            visual_bell: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct WindowConfig {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Default for WindowConfig {
+    fn default() -> Self {
+        WindowConfig {
+            width: 1180.0,
+            height: 760.0,
+        }
+    }
+}
+
+/// A program that the palette can start in a new pane.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct AgentConfig {
+    pub name: String,
+    /// The command line, as it would be typed.
+    pub command: String,
+}
+
+/// How the window comes when the key is pressed.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SummonStyle {
+    /// The window as it is, where it was.
+    #[default]
+    Window,
+    /// A panel that slides down from the top of the screen.
+    Dropdown,
+}
+
+/// The key that shows Cursio from anywhere, and hides it again.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct HotkeyConfig {
+    pub enabled: bool,
+    /// Modifiers and a key, joined by dashes: `ctrl-alt-w`, `cmd-shift-space`.
+    pub key: String,
+    pub style: SummonStyle,
+    /// How much of the screen's height the dropdown takes.
+    pub height: f32,
+    /// Hide when another app is used. Left out, it is on for the dropdown
+    /// and off for the window.
+    pub hide_on_blur: Option<bool>,
+    /// Show over apps that have the whole screen. The system lets only an app
+    /// without a Dock icon do that, so Cursio then lives in the menu bar alone.
+    pub over_fullscreen: bool,
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        HotkeyConfig {
+            enabled: true,
+            key: "ctrl-alt-c".to_string(),
+            style: SummonStyle::Window,
+            height: 0.5,
+            hide_on_blur: None,
+            over_fullscreen: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct MenubarConfig {
+    /// An icon in the menu bar, with a menu. While it is there, closing the
+    /// window only hides it.
+    pub icon: bool,
+}
+
+impl Default for MenubarConfig {
+    fn default() -> Self {
+        MenubarConfig { icon: true }
+    }
+}
+
+/// When Cursio speaks up through the system, while you are somewhere else.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct NotificationConfig {
+    pub enabled: bool,
+    /// A program rang the bell.
+    pub bell: bool,
+    /// A program asked for a notification itself (escape sequences 9 and 777,
+    /// which coding agents use).
+    pub programs: bool,
+    /// A command that ran for at least this many seconds has finished.
+    /// Zero turns it off.
+    pub finished_after: u64,
+    /// A coding agent that was busy has been quiet for this many seconds:
+    /// it is done, or waiting for you. Zero turns it off.
+    pub agent_idle: u64,
+}
+
+impl Default for NotificationConfig {
+    fn default() -> Self {
+        NotificationConfig {
+            enabled: true,
+            bell: true,
+            programs: true,
+            finished_after: 10,
+            agent_idle: 10,
+        }
+    }
+}
+
+/// How the dictation key works.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceMode {
+    /// Hold the key while talking. A tap starts listening without the key
+    /// held: it goes on until you pause, or press the key again.
+    #[default]
+    Hold,
+    /// Press to start, press to stop.
+    Toggle,
+}
+
+/// Dictation: the words you say are typed into the pane you are in.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    /// Modifiers and a key, joined by dashes, as for the window.
+    pub key: String,
+    pub mode: VoiceMode,
+    /// A language such as `en-US` or `ru-RU`. Left out, it is the system's.
+    pub language: String,
+    /// Press Return after the words, which sends them.
+    pub send: bool,
+    /// Recognize on this Mac, when the language is installed for it, and
+    /// not through Apple's servers.
+    pub on_device: bool,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        VoiceConfig {
+            enabled: true,
+            key: "ctrl-alt-v".to_string(),
+            mode: VoiceMode::Hold,
+            language: String::new(),
+            send: false,
+            on_device: true,
+        }
+    }
+}
+
+/// When the rail (the pill with a circle for every agent) is on the screen.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RailShow {
+    /// While there are agents and Cursio's window is not in front: it is the
+    /// way to see them from somewhere else.
+    #[default]
+    Auto,
+    /// While there are agents.
+    Always,
+    Never,
+}
+
+/// Which edge of the screen the rail is on.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RailSide {
+    Left,
+    #[default]
+    Right,
+}
+
+impl RailSide {
+    pub fn flipped(self) -> RailSide {
+        match self {
+            RailSide::Left => RailSide::Right,
+            RailSide::Right => RailSide::Left,
+        }
+    }
+}
+
+/// The rail: agents at the edge of the screen, and a card to answer them.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RailConfig {
+    pub show: RailShow,
+    pub side: RailSide,
+}
+
+/// Another computer whose shells Cursio shows, over ssh.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct MachineConfig {
+    /// What the chip in the bar says.
+    pub name: String,
+    /// Whatever `ssh` takes: `user@host`, or a name from `~/.ssh/config`.
+    pub host: String,
+    /// Where Cursio is on that computer. Looked for on the usual paths by
+    /// default.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// More arguments for `ssh`, such as `["-p", "2222"]`.
+    #[serde(default)]
+    pub ssh_args: Vec<String>,
+}
+
+/// One agent of a rig: a named pane that starts a program in a folder.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct SeatConfig {
+    pub name: String,
+    /// Typed into the new pane's shell: usually an agent, `claude`.
+    #[serde(default)]
+    pub run: Option<String>,
+    /// What the agent is asked first, once it has come up.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// Where it starts; `~` is the home folder. By default, the rig's.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// Gives it a git worktree and a branch of its own, so that agents
+    /// working side by side do not step on each other's files.
+    #[serde(default)]
+    pub worktree: bool,
+    /// The computer it runs on: the name of a `[[machine]]`. By default, the
+    /// rig's, and then this one.
+    #[serde(default)]
+    pub machine: Option<String>,
+}
+
+/// A group of agents that are started together and ended together.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct RigConfig {
+    pub name: String,
+    /// Where the seats start, unless they say otherwise.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// The computer the seats run on, unless they say otherwise.
+    #[serde(default)]
+    pub machine: Option<String>,
+    #[serde(default, rename = "seat")]
+    pub seats: Vec<SeatConfig>,
+}
+
+impl RigConfig {
+    /// The computer a seat runs on: the name of a `[[machine]]`, or none for
+    /// this one.
+    pub fn machine_of<'a>(&'a self, seat: &'a SeatConfig) -> Option<&'a str> {
+        seat.machine
+            .as_deref()
+            .or(self.machine.as_deref())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    }
+}
+
+/// What a rig or a seat is called in the name of a pane: one word, without
+/// the slash that separates the two.
+fn rig_word(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| if c.is_whitespace() || c == '/' || c.is_control() { '-' } else { c })
+        .collect()
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub theme: ThemeChoice,
+    pub font: FontConfig,
+    pub terminal: TerminalConfig,
+    pub window: WindowConfig,
+    pub hotkey: HotkeyConfig,
+    pub menubar: MenubarConfig,
+    pub notifications: NotificationConfig,
+    pub voice: VoiceConfig,
+    pub rail: RailConfig,
+    /// Added to the agents Cursio knows about.
+    pub agents: Vec<AgentConfig>,
+    /// Hide the built-in list and show only `agents`.
+    pub builtin_agents: Option<bool>,
+    /// Other computers, one `[[machine]]` each.
+    #[serde(rename = "machine")]
+    pub machines: Vec<MachineConfig>,
+    /// Groups of agents started together, one `[[rig]]` each.
+    #[serde(rename = "rig")]
+    pub rigs: Vec<RigConfig>,
+}
+
+impl Config {
+    /// The machine called that, however it is written.
+    pub fn machine(&self, name: &str) -> Option<&MachineConfig> {
+        let name = name.trim();
+        self.machines.iter().find(|machine| machine.name.trim().eq_ignore_ascii_case(name))
+    }
+
+    /// What the machines are called, for a message.
+    pub fn machine_names(&self) -> String {
+        if self.machines.is_empty() {
+            return "none is set up: see [[machine]] in the config".to_string();
+        }
+        self.machines.iter().map(|machine| machine.name.trim()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Reads the config file. A missing file is normal; a broken one is
+    /// reported and the defaults are used.
+    pub fn load() -> (Config, Option<String>) {
+        let path = config_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (Config::default(), None);
+            }
+            Err(error) => {
+                return (
+                    Config::default(),
+                    Some(format!("cannot read {}: {error}", path.display())),
+                );
+            }
+        };
+        match Config::parse(&text) {
+            Ok(config) => (config, None),
+            Err(error) => (
+                Config::default(),
+                Some(format!("{}: {error}", path.display())),
+            ),
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
+        let mut config: Config = toml::from_str(text)?;
+        config.font.size = config.font.size.clamp(6.0, 72.0);
+        config.terminal.scrollback = config.terminal.scrollback.min(100_000);
+        config.window.width = config.window.width.max(560.0);
+        config.window.height = config.window.height.max(360.0);
+        config.hotkey.height = if config.hotkey.height.is_finite() {
+            config.hotkey.height.clamp(0.2, 1.0)
+        } else {
+            HotkeyConfig::default().height
+        };
+        // A machine needs a name to be told apart by and somewhere to go;
+        // the first of two with the same name is the one.
+        let mut seen = std::collections::HashSet::new();
+        config.machines.retain(|machine| {
+            !machine.name.trim().is_empty()
+                && !machine.host.trim().is_empty()
+                && seen.insert(machine.name.trim().to_string())
+        });
+        // A rig and a seat are told apart by their names, which end up in the
+        // name of a pane.
+        let mut rigs = std::collections::HashSet::new();
+        config.rigs.retain_mut(|rig| {
+            rig.name = rig_word(&rig.name);
+            let mut seats = std::collections::HashSet::new();
+            rig.seats.retain_mut(|seat| {
+                seat.name = rig_word(&seat.name);
+                !seat.name.is_empty() && seats.insert(seat.name.to_lowercase())
+            });
+            !rig.name.is_empty() && rigs.insert(rig.name.to_lowercase())
+        });
+        Ok(config)
+    }
+}
+
+/// What a new config file says: every setting, at its default, commented
+/// out, so that the file is documentation until something is changed.
+const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is left out has the value
+# shown here. Changes apply the next time Cursio is opened. `cursio doctor` (Check
+# Setup, in the palette) says what is set up for Cursio, and what is not.
+
+# "auto" follows the system; "light" and "dark" fix it.
+# theme = "auto"
+
+# The command palette (Shift-Command-P) starts coding agents in a new tab, or
+# beside the current pane with Command-Return. The usual ones (claude, codex,
+# gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed
+# when they are installed. Set this to false to list only your own, below.
+# builtin_agents = true
+
+# [font]
+# family = "Menlo"
+# size = 13
+
+# [terminal]
+# Lines of history kept above the screen.
+# scrollback = 10000
+# Whether Option sends Escape-prefixed keys, which is what shells expect for
+# alt-b, alt-f and alt-backspace. Turn off to type accented letters with it.
+# option_as_meta = true
+# Whether a pane flashes when a program rings the bell. (A bell in a pane
+# you are not looking at puts a dot on its tab either way.)
+# visual_bell = true
+
+# [window]
+# width = 1180
+# height = 760
+
+# A key that shows Cursio from anywhere, and hides it again. Modifiers and a
+# key joined by dashes (ctrl, alt, shift, cmd; a letter, digit, space, grave,
+# f1 to f12). With the style "dropdown" the window is a panel that slides
+# down from the top of the screen, as tall as the given part of it. With
+# hide_on_blur the window goes away by itself when you turn to another app;
+# when it is not set, the dropdown does that and the window does not.
+# With over_fullscreen the window also comes over an app that has the whole
+# screen, on whatever desktop you are in. The system allows that only to an
+# app without a Dock icon, so Cursio then lives in the menu bar alone (and the
+# menu bar icon is on whatever [menubar] says).
+# [hotkey]
+# enabled = true
+# key = "ctrl-alt-c"
+# style = "window"
+# height = 0.5
+# hide_on_blur = false
+# over_fullscreen = false
+
+# An icon in the menu bar. While it is there, closing the window only hides
+# it: what runs in it keeps running, and Cursio stays at hand.
+# [menubar]
+# icon = true
+
+# Cursio speaks up through the system when something happens while you are
+# somewhere else: the window is behind another app, or hidden. (In the
+# window, a dot on the tab of a pane that wants a look says it; clicking a
+# notification brings that pane back.)
+# [notifications]
+# enabled = true
+# A program rang the bell.
+# bell = true
+# A program asked for a notification itself, as coding agents do.
+# programs = true
+# A command that ran at least this many seconds has finished (0 is never).
+# finished_after = 10
+# A coding agent that was busy has been quiet for this many seconds: it is
+# done, or waiting for you (0 is never).
+# agent_idle = 10
+
+# Dictation. Hold the key, say what you want, let go: the words are typed
+# into the pane you were in, from any app, even with the window hidden. They
+# are not run: that takes Return, which the send setting presses for you. A
+# short tap listens on until you pause, or press the key again; in the mode
+# "toggle" the key starts and stops. The language is a code such as "en-US" or
+# "ru-RU" (left out, the system's). With on_device the words are recognized
+# on this Mac when the language is installed for it (System Settings,
+# Keyboard, Dictation) and not sent to Apple. The first use asks the system
+# for the microphone and for speech recognition, which it will only give to
+# Cursio.app.
+# [voice]
+# enabled = true
+# key = "ctrl-alt-v"
+# mode = "hold"
+# language = ""
+# send = false
+# on_device = true
+
+# The rail: a slim pill of glass at the edge of the screen with a circle for
+# every coding agent that runs in Cursio, wherever it is. A ring says how it
+# is (turning: working; breathing: it needs you; still: done or failed), and
+# a click opens a card with what it was asked, what it said, its screen, the
+# choices it offers, and a field to answer it without going to the window.
+# Agents say how they are through hooks (`cursio hooks`); for the rest the
+# rail goes by their screens falling quiet. The show setting is "auto" (the
+# rail is there while agents run and Cursio's window is not in front),
+# "always" or "never". The side is "right" or "left"; the pill has a button
+# to move it, and one to send it away until another agent needs you.
+# [rail]
+# show = "auto"
+# side = "right"
+
+# Your own agents, or a known one started differently. The command is typed
+# into a new shell, so aliases and version managers apply.
+#
+# [[agents]]
+# name = "Claude, no questions"
+# command = "claude --dangerously-skip-permissions"
+#
+# An agent that speaks the Agent Client Protocol (Gemini CLI, and the adapters
+# for Claude Code, Codex and others) is run by `cursio acp`, which is the screen
+# it does not have: it is then a tab like the others, it is on the rail, and
+# `cursio send` and `cursio wait` work on it. What it may do without asking is
+# said with --approve: ask (the default), read (look at things, change
+# nothing) or all.
+#
+# [[agents]]
+# name = "Gemini (ACP)"
+# command = "cursio acp --approve read -- gemini --experimental-acp"
+
+# Other computers, over ssh. Each shows as a chip in the bar; the programs
+# run there, and keep running when the window closes or the network drops.
+# They need Cursio on the other side (`cursio --stdio` is what ssh starts), on the
+# usual paths or at the given one. Log in once from a terminal first, so that
+# the host is trusted: Cursio never asks for a password.
+#
+# The panes there are started by that login, so a shell rc that hands every ssh
+# login to something else (a tmux session, say) hands the panes to it as well.
+# `command` may begin with `env`, to give what such an rc looks for: for
+# instance "env DISABLE_AUTO_TMUX=1 ~/bin/cursio".
+#
+# [[machine]]
+# name = "devbox"
+# host = "me@devbox.example.com"
+# command = "~/bin/cursio"
+# ssh_args = ["-p", "2222"]
+
+# Rigs: agents that are started together with `cursio rig up review`, and ended
+# together with `cursio rig down review`. Every seat is a pane called
+# review/builder, review/reviewer, and so on: `cursio send review/builder "..."`
+# talks to it. What `run` says is typed into the pane's shell, and `prompt` is
+# what the agent is asked once it has come up. A seat that has `worktree` set
+# to true works in a git worktree of its own (a folder next to the repository,
+# on a branch called cursio/review-builder), so that agents side by side do not
+# step on each other's files; `rig down` leaves the folder for you to look at.
+# A seat, or the whole rig, runs on one of the machines above when it has
+# `machine` set to its name: its folders, its worktree and its agent are
+# there, and it is on the rail as long as the machine is open in a window.
+#
+# [[rig]]
+# name = "review"
+# cwd = "~/Projects/app"
+#
+# [[rig.seat]]
+# name = "builder"
+# run = "claude"
+# prompt = "Implement what PLAN.md says."
+# worktree = true
+#
+# [[rig.seat]]
+# name = "reviewer"
+# run = "codex"
+# prompt = "Review the changes the builder makes, and say what is wrong."
+"##;
+
+/// Makes sure a config file exists to be edited, and says where it is.
+pub fn ensure_config_file() -> std::io::Result<PathBuf> {
+    let path = config_path();
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, TEMPLATE)?;
+    }
+    Ok(path)
+}
+
+/// Opens the config file in the user's text editor.
+pub fn open_settings() -> std::io::Result<()> {
+    let path = ensure_config_file()?;
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let mut command = std::process::Command::new(opener);
+    if cfg!(target_os = "macos") {
+        // The editor that text files open in, not whatever claims `.toml`.
+        command.arg("-t");
+    }
+    command.arg(path).spawn().map(|_| ())
+}
+
+// ---- state ---------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisState {
+    Columns,
+    Rows,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeState {
+    Leaf {
+        pane: u32,
+        cwd: Option<String>,
+    },
+    Split {
+        axis: AxisState,
+        ratio: f32,
+        first: Box<NodeState>,
+        second: Box<NodeState>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TabState {
+    pub root: NodeState,
+    pub focused: u32,
+    /// The name the user gave the tab; without one it shows what runs in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Where the window was, in points on the screen.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WindowState {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A screen: where it starts and how big it is.
+pub type Screen = (f32, f32, f32, f32);
+
+impl WindowState {
+    /// The window as it can be put back now. A screen may have gone since
+    /// (an unplugged monitor): if no screen shows the window's top left
+    /// corner, with room to grab the bar, there is no place to restore to
+    /// and the window opens in the middle as usual. The size is kept within
+    /// the screen and above the smallest the window works at.
+    pub fn fitted(self, screens: &[Screen], smallest: (f32, f32)) -> Option<WindowState> {
+        if ![self.x, self.y, self.width, self.height].iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        let (corner_x, corner_y) = (self.x + 60.0, self.y + 30.0);
+        let (sx, sy, sw, sh) = screens.iter().copied().find(|(x, y, w, h)| {
+            corner_x >= *x && corner_x < x + w && corner_y >= *y && corner_y < y + h
+        })?;
+        let width = self.width.clamp(smallest.0, sw.max(smallest.0));
+        let height = self.height.clamp(smallest.1, sh.max(smallest.1));
+        // Not hanging off the bottom or the right edge by more than a bar.
+        let x = self.x.min(sx + sw - 120.0).max(sx - width + 120.0);
+        let y = self.y.min(sy + sh - 60.0).max(sy);
+        Some(WindowState { x, y, width, height })
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct State {
+    /// Which run of the session server the pane numbers belong to. After a
+    /// restart of the machine the numbers mean nothing, and the layout is
+    /// rebuilt with new shells in the same folders.
+    pub server_id: u64,
+    pub active: usize,
+    pub tabs: Vec<TabState>,
+    /// "light" or "dark", once the user has chosen one with the keyboard.
+    pub appearance: Option<String>,
+    pub font_size: Option<f32>,
+    /// Where the window was when it was closed.
+    pub window: Option<WindowState>,
+    /// The other machines that were open, in the order of their chips.
+    pub machines: Vec<String>,
+    /// The machine that was in front; none is this Mac.
+    pub machine: Option<String>,
+    /// How the window comes when summoned, once chosen in the menu bar menu.
+    pub style: Option<SummonStyle>,
+    /// Whether it comes over full-screen apps, once chosen in that menu.
+    pub fullscreen: Option<bool>,
+    /// The edge the rail is on, once it was moved to the other.
+    pub rail_side: Option<RailSide>,
+}
+
+impl State {
+    pub fn load() -> State {
+        State::load_for(None)
+    }
+
+    /// The layout kept for a machine: this Mac, or one named in the config.
+    pub fn load_for(machine: Option<&str>) -> State {
+        std::fs::read_to_string(state_path_for(machine))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes through a temporary file, so that a crash cannot leave half a
+    /// file behind.
+    pub fn save_for(&self, machine: Option<&str>) -> std::io::Result<()> {
+        let path = state_path_for(machine);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let temporary = path.with_extension("json.tmp");
+        std::fs::write(&temporary, text)?;
+        std::fs::rename(temporary, path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_config_is_all_defaults() {
+        let config = Config::parse("").unwrap();
+        assert_eq!(config.theme, ThemeChoice::Auto);
+        assert_eq!(config.font.family, "Menlo");
+        assert_eq!(config.terminal.scrollback, 10_000);
+        assert!(config.agents.is_empty());
+    }
+
+    #[test]
+    fn a_config_is_read_and_clamped() {
+        let config = Config::parse(
+            r#"
+            theme = "dark"
+            [font]
+            size = 500
+            [terminal]
+            scrollback = 5000000
+            option_as_meta = false
+            [[agents]]
+            name = "Mine"
+            command = "my-agent --flag"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.theme, ThemeChoice::Dark);
+        assert_eq!(config.font.size, 72.0);
+        assert_eq!(config.terminal.scrollback, 100_000);
+        assert!(!config.terminal.option_as_meta);
+        assert_eq!(config.agents[0].command, "my-agent --flag");
+    }
+
+    #[test]
+    fn the_template_is_a_valid_config_that_changes_nothing() {
+        let config = Config::parse(TEMPLATE).unwrap();
+        let defaults = Config::default();
+        assert_eq!(config.theme, defaults.theme);
+        assert_eq!(config.font.size, defaults.font.size);
+        assert!(config.agents.is_empty());
+        // Every setting it mentions is one the parser knows.
+        let uncommented: String = TEMPLATE
+            .lines()
+            .filter_map(|line| line.strip_prefix("# "))
+            .filter(|line| {
+                line.starts_with('[')
+                    || line.contains(" = ")
+                    || line.starts_with("name")
+                    || line.starts_with("command")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let config = Config::parse(&uncommented).unwrap();
+        assert_eq!(config.agents.len(), 2);
+        assert_eq!(config.agents[1].command, "cursio acp --approve read -- gemini --experimental-acp");
+        assert_eq!(config.builtin_agents, Some(true));
+        assert_eq!(config.window.width, 1180.0);
+        // What it says about the key, the notifications and the machine is
+        // what the defaults are (but for the example machine).
+        assert_eq!(config.hotkey.key, defaults.hotkey.key);
+        assert_eq!(config.hotkey.style, SummonStyle::Window);
+        assert_eq!(config.hotkey.hide_on_blur, Some(false));
+        assert!(config.menubar.icon);
+        assert_eq!(config.notifications.finished_after, defaults.notifications.finished_after);
+        assert_eq!(config.notifications.agent_idle, defaults.notifications.agent_idle);
+        // And the dictation.
+        assert!(config.voice.enabled);
+        assert_eq!(config.voice.key, defaults.voice.key);
+        assert_eq!(config.voice.mode, defaults.voice.mode);
+        assert_eq!(config.voice.language, defaults.voice.language);
+        assert_eq!(config.voice.send, defaults.voice.send);
+        assert_eq!(config.voice.on_device, defaults.voice.on_device);
+        assert_eq!(config.machines.len(), 1);
+        assert_eq!(config.machines[0].name, "devbox");
+        assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
+        // The example rig has two seats, one of which has a worktree.
+        assert_eq!(config.rigs.len(), 1);
+        assert_eq!(config.rigs[0].name, "review");
+        assert_eq!(config.rigs[0].seats.len(), 2);
+        assert!(config.rigs[0].seats[0].worktree);
+    }
+
+    #[test]
+    fn the_key_and_the_notifications_are_on_unless_told_otherwise() {
+        let config = Config::parse("").unwrap();
+        assert!(config.hotkey.enabled);
+        assert_eq!(config.hotkey.style, SummonStyle::Window);
+        assert!(config.menubar.icon);
+        assert!(config.notifications.enabled);
+        assert!(config.machines.is_empty());
+
+        let config = Config::parse(
+            r#"
+            [hotkey]
+            enabled = false
+            style = "dropdown"
+            height = 7
+            [menubar]
+            icon = false
+            [notifications]
+            finished_after = 0
+            agent_idle = 30
+            "#,
+        )
+        .unwrap();
+        assert!(!config.hotkey.enabled);
+        assert_eq!(config.hotkey.style, SummonStyle::Dropdown);
+        // The panel is never taller than the screen, nor a sliver.
+        assert_eq!(config.hotkey.height, 1.0);
+        assert!(!config.menubar.icon);
+        assert_eq!(config.notifications.finished_after, 0);
+        assert_eq!(config.notifications.agent_idle, 30);
+        assert!(config.notifications.bell);
+    }
+
+    #[test]
+    fn dictation_is_on_and_held_by_default_and_can_be_told_otherwise() {
+        let config = Config::parse("").unwrap();
+        assert!(config.voice.enabled);
+        assert_eq!(config.voice.key, "ctrl-alt-v");
+        assert_eq!(config.voice.mode, VoiceMode::Hold);
+        assert!(config.voice.language.is_empty());
+        // Words are typed, not run, unless it is asked for.
+        assert!(!config.voice.send);
+        assert!(config.voice.on_device);
+
+        let config = Config::parse(
+            r#"
+            [voice]
+            enabled = false
+            key = "f5"
+            mode = "toggle"
+            language = "ru-RU"
+            send = true
+            on_device = false
+            "#,
+        )
+        .unwrap();
+        assert!(!config.voice.enabled);
+        assert_eq!(config.voice.key, "f5");
+        assert_eq!(config.voice.mode, VoiceMode::Toggle);
+        assert_eq!(config.voice.language, "ru-RU");
+        assert!(config.voice.send);
+        assert!(!config.voice.on_device);
+        assert!(Config::parse("[voice]\nmode = \"shout\"").is_err());
+    }
+
+    #[test]
+    fn rigs_have_seats_and_names_that_are_one_word() {
+        let config = Config::parse(
+            r#"
+            [[rig]]
+            name = "review"
+            cwd = "~/app"
+              [[rig.seat]]
+              name = "builder"
+              run = "claude"
+              prompt = "Do it."
+              worktree = true
+              [[rig.seat]]
+              name = "the reviewer/bot"
+              run = "codex"
+              [[rig.seat]]
+              name = "Builder"
+              [[rig.seat]]
+              name = "  "
+            [[rig]]
+            name = "REVIEW"
+            [[rig]]
+            name = ""
+            [[rig]]
+            name = "solo"
+            "#,
+        )
+        .unwrap();
+        let names: Vec<&str> = config.rigs.iter().map(|rig| rig.name.as_str()).collect();
+        assert_eq!(names, ["review", "solo"]);
+        let rig = &config.rigs[0];
+        assert_eq!(rig.cwd.as_deref(), Some("~/app"));
+        // The second builder, the blank one: gone; the slash: a dash.
+        let seats: Vec<&str> = rig.seats.iter().map(|seat| seat.name.as_str()).collect();
+        assert_eq!(seats, ["builder", "the-reviewer-bot"]);
+        assert!(rig.seats[0].worktree && !rig.seats[1].worktree);
+        assert_eq!(rig.seats[0].prompt.as_deref(), Some("Do it."));
+        assert!(config.rigs[1].seats.is_empty());
+        assert!(Config::parse("").unwrap().rigs.is_empty());
+    }
+
+    #[test]
+    fn machines_need_a_name_and_a_host_and_a_name_only_once() {
+        let config = Config::parse(
+            r#"
+            [[machine]]
+            name = "devbox"
+            host = "me@devbox"
+            command = "~/bin/cursio"
+            [[machine]]
+            name = "devbox"
+            host = "someone@else"
+            [[machine]]
+            name = ""
+            host = "nowhere"
+            [[machine]]
+            name = "no host"
+            host = "  "
+            [[machine]]
+            name = "build"
+            host = "build.internal"
+            ssh_args = ["-p", "2222", "-J", "jump"]
+            "#,
+        )
+        .unwrap();
+        let names: Vec<&str> = config.machines.iter().map(|machine| machine.name.as_str()).collect();
+        assert_eq!(names, ["devbox", "build"]);
+        assert_eq!(config.machines[0].host, "me@devbox");
+        assert_eq!(config.machines[0].command.as_deref(), Some("~/bin/cursio"));
+        assert_eq!(config.machines[1].ssh_args.len(), 4);
+        // A machine without a host is a mistake worth hearing about.
+        assert!(Config::parse("[[machine]]\nname = \"x\"").is_err());
+    }
+
+    #[test]
+    fn every_machine_keeps_its_layout_in_a_file_of_its_own() {
+        let local = state_path_for(None);
+        let a = state_path_for(Some("dev box"));
+        let b = state_path_for(Some("dev_box"));
+        assert_eq!(local.file_name().unwrap(), "state.json");
+        assert_ne!(a, b, "names that differ only in a character that is replaced");
+        assert_ne!(a, local);
+        for path in [&a, &b] {
+            let name = path.file_name().unwrap().to_string_lossy();
+            assert!(name.starts_with("state-dev_box-") && name.ends_with(".json"), "{name}");
+            assert!(!name.contains('/') && !name.contains(' '));
+        }
+        // A name cannot walk out of the folder.
+        let sneaky = state_path_for(Some("../../etc/passwd"));
+        assert_eq!(sneaky.parent(), local.parent());
+    }
+
+    #[test]
+    fn a_broken_config_says_where() {
+        assert!(Config::parse("theme = 3").is_err());
+    }
+
+    #[test]
+    fn a_saved_window_is_put_back_only_where_it_can_be_seen() {
+        let screens = [(0.0, 0.0, 1512.0, 982.0), (1512.0, 0.0, 1920.0, 1080.0)];
+        let smallest = (560.0, 360.0);
+        let at = |x, y, width, height| WindowState { x, y, width, height };
+
+        // Where it was, as it was.
+        let kept = at(100.0, 80.0, 1180.0, 760.0).fitted(&screens, smallest);
+        assert_eq!(kept, Some(at(100.0, 80.0, 1180.0, 760.0)));
+        // On the second screen too.
+        assert!(at(1700.0, 100.0, 900.0, 600.0).fitted(&screens, smallest).is_some());
+
+        // The screen it was on is gone: nowhere to put it.
+        assert_eq!(at(3500.0, 100.0, 900.0, 600.0).fitted(&screens[..1], smallest), None);
+        assert_eq!(at(-2000.0, 100.0, 900.0, 600.0).fitted(&screens, smallest), None);
+        assert_eq!(at(f32::NAN, 0.0, 900.0, 600.0).fitted(&screens, smallest), None);
+
+        // Too big for the screen, or too small to work: brought into range.
+        let big = at(0.0, 0.0, 9000.0, 9000.0).fitted(&screens, smallest).unwrap();
+        assert_eq!((big.width, big.height), (1512.0, 982.0));
+        let tiny = at(10.0, 10.0, 20.0, 20.0).fitted(&screens, smallest).unwrap();
+        assert_eq!((tiny.width, tiny.height), smallest);
+
+        // Hanging far off the bottom: pulled up so that the bar can be reached.
+        let low = at(200.0, 970.0, 800.0, 600.0).fitted(&screens, smallest);
+        assert_eq!(low, None);
+        let hanging = at(200.0, 900.0, 800.0, 600.0).fitted(&screens, smallest).unwrap();
+        assert!(hanging.y <= 982.0 - 60.0, "{hanging:?}");
+    }
+
+    #[test]
+    fn the_layout_survives_a_round_trip() {
+        let state = State {
+            server_id: 7,
+            active: 1,
+            tabs: vec![TabState {
+                root: NodeState::Split {
+                    axis: AxisState::Columns,
+                    ratio: 0.4,
+                    first: Box::new(NodeState::Leaf {
+                        pane: 1,
+                        cwd: Some("/tmp".into()),
+                    }),
+                    second: Box::new(NodeState::Leaf { pane: 2, cwd: None }),
+                },
+                focused: 2,
+                name: Some("build".into()),
+            }],
+            appearance: Some("dark".into()),
+            font_size: Some(15.0),
+            window: Some(WindowState {
+                x: 120.0,
+                y: 80.0,
+                width: 1000.0,
+                height: 700.0,
+            }),
+            machines: vec!["devbox".into(), "build".into()],
+            machine: Some("build".into()),
+            style: Some(SummonStyle::Dropdown),
+            fullscreen: Some(true),
+            rail_side: Some(RailSide::Left),
+        };
+        let text = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        assert!(text.contains(r#""name":"build""#));
+        assert!(text.contains(r#""style":"dropdown""#));
+        assert!(text.contains(r#""fullscreen":true"#));
+        assert!(text.contains(r#""rail_side":"left""#));
+    }
+
+    #[test]
+    fn the_rail_is_on_the_right_when_there_are_agents_and_the_window_is_away() {
+        let config = Config::parse("").unwrap();
+        assert_eq!(config.rail.show, RailShow::Auto);
+        assert_eq!(config.rail.side, RailSide::Right);
+        let config = Config::parse("[rail]\nshow = \"never\"\nside = \"left\"").unwrap();
+        assert_eq!(config.rail.show, RailShow::Never);
+        assert_eq!(config.rail.side, RailSide::Left);
+        assert!(Config::parse("[rail]\nshow = \"sometimes\"").is_err());
+        assert!(Config::parse("[rail]\nside = \"top\"").is_err());
+    }
+
+    #[test]
+    fn a_layout_written_before_machines_still_loads() {
+        let old = r#"{"server_id":7,"active":0,"tabs":[],"appearance":"dark"}"#;
+        let state: State = serde_json::from_str(old).unwrap();
+        assert!(state.machines.is_empty());
+        assert_eq!(state.machine, None);
+        assert_eq!(state.style, None);
+        assert_eq!(state.fullscreen, None);
+        assert_eq!(state.rail_side, None);
+    }
+
+    #[test]
+    fn a_layout_written_before_tabs_had_names_still_loads() {
+        let old = r#"{"server_id":7,"active":0,"tabs":[
+            {"root":{"leaf":{"pane":1,"cwd":null}},"focused":1}]}"#;
+        let state: State = serde_json::from_str(old).unwrap();
+        assert_eq!(state.tabs.len(), 1);
+        assert_eq!(state.tabs[0].name, None);
+        // A tab without a name does not write one.
+        let text = serde_json::to_string(&state).unwrap();
+        assert!(!text.contains("name"), "{text}");
+    }
+
+    #[test]
+    fn the_bell_flashes_unless_told_not_to() {
+        assert!(Config::parse("").unwrap().terminal.visual_bell);
+        let quiet = Config::parse("[terminal]\nvisual_bell = false").unwrap();
+        assert!(!quiet.terminal.visual_bell);
+    }
+}

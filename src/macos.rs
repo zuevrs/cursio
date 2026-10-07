@@ -1,0 +1,522 @@
+//! macOS-only window behaviour: glass behind the whole window.
+//!
+//! GPUI paints on a clear Metal layer that fills the window's content view,
+//! so a view added underneath it shows through wherever GPUI leaves pixels
+//! see-through. The glass is that view.
+
+use crate::panel::Shape;
+use crate::summon::Frame;
+use crate::theme::Appearance;
+use gpui_kit::Window;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::{msg_send, sel, ClassType as _, MainThreadMarker};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSRunningApplication, NSScreen, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Once;
+
+/// Whether a window may be put where the system would not have it, partly
+/// under the menu bar or all of it above the screen. Only while one slides in
+/// or out of sight.
+static SLIDING: AtomicBool = AtomicBool::new(false);
+
+/// The window's answer to where it may be: while it slides, wherever it is
+/// put; otherwise what AppKit's own answer is.
+///
+/// AppKit keeps the title bar of a window below the menu bar, whatever frame
+/// it is given, and a window that cannot leave through the top cannot slide
+/// out of the screen.
+unsafe extern "C-unwind" fn constrain_frame(
+    this: &AnyObject,
+    _: Sel,
+    frame: NSRect,
+    screen: *mut AnyObject,
+) -> NSRect {
+    if SLIDING.load(Ordering::Relaxed) {
+        return frame;
+    }
+    // SAFETY: the message AppKit's own window class answers, to the same
+    // object, with what it was given.
+    unsafe { msg_send![super(this, NSWindow::class()), constrainFrameRect: frame, toScreen: screen] }
+}
+
+/// Teaches the class of the window to let it slide out of the screen when it
+/// is told to (see `sliding`). Done once; a window of another class is left as
+/// it is.
+fn allow_sliding(window: &NSWindow) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: the window is live; the replacement has the signature of
+        // the method it takes the place of (a rectangle and a screen in, a
+        // rectangle out), and the encoding says so.
+        unsafe {
+            let class = objc2::ffi::object_getClass((window as *const NSWindow).cast::<AnyObject>());
+            if class.is_null() {
+                return;
+            }
+            let replacement: unsafe extern "C-unwind" fn(&AnyObject, Sel, NSRect, *mut AnyObject) -> NSRect =
+                constrain_frame;
+            let imp: Imp = std::mem::transmute(replacement);
+            objc2::ffi::class_replaceMethod(
+                class.cast_mut(),
+                sel!(constrainFrameRect:toScreen:),
+                imp,
+                c"{CGRect={CGPoint=dd}{CGSize=dd}}56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48".as_ptr(),
+            );
+        }
+    });
+}
+
+/// Lets windows be put anywhere, above the menu bar and off the screen, while
+/// one slides in or out of sight; `false` gives the system its say again.
+pub fn sliding(on: bool) {
+    SLIDING.store(on, Ordering::Relaxed);
+}
+
+thread_local! {
+    /// The glass view of each window, by window number.
+    static GLASS: RefCell<HashMap<isize, Retained<NSView>>> = RefCell::new(HashMap::new());
+}
+
+fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: GPUI's handle points at the window's live NSView, and this runs
+    // on the main thread.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    view.window()
+}
+
+pub fn window_number(window: &Window) -> Option<u32> {
+    ns_window(window).map(|window| window.windowNumber() as u32)
+}
+
+fn glass_tint(appearance: Appearance) -> Retained<NSColor> {
+    match appearance {
+        Appearance::Light => NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.26),
+        Appearance::Dark => NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.03, 0.06, 0.34),
+    }
+}
+
+fn apply_appearance(window: &NSWindow, appearance: Appearance) {
+    // SAFETY: constants AppKit initialises before any window exists.
+    let name = unsafe {
+        match appearance {
+            Appearance::Light => NSAppearanceNameAqua,
+            Appearance::Dark => NSAppearanceNameDarkAqua,
+        }
+    };
+    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+}
+
+/// Puts glass behind everything GPUI paints and gives the window the
+/// appearance that goes with the theme.
+pub fn prepare_window(window: &Window, appearance: Appearance) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(content) = ns_window.contentView() else {
+        return;
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: as above.
+    let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+
+    apply_appearance(&ns_window, appearance);
+    allow_sliding(&ns_window);
+    if std::env::var_os("CURSIO_TOPMOST").is_some() {
+        // For screenshots: stay above the backdrop window they are taken against.
+        ns_window.setLevel(25);
+    }
+
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), content.bounds().size);
+    let glass: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
+        && std::env::var("CURSIO_GLASS").as_deref() != Ok("vibrancy")
+    {
+        let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        glass.setTintColor(Some(&glass_tint(appearance)));
+        Retained::into_super(glass)
+    } else {
+        let blur = NSVisualEffectView::initWithFrame(main_thread.alloc(), frame);
+        blur.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+        blur.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        blur.setState(NSVisualEffectState::Active);
+        Retained::into_super(blur)
+    };
+    glass.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    content.addSubview_positioned_relativeTo(&glass, NSWindowOrderingMode::Below, Some(gpui_view));
+
+    GLASS.with(|glasses| {
+        glasses
+            .borrow_mut()
+            .insert(ns_window.windowNumber(), glass);
+    });
+}
+
+/// Switches the window, and its glass tint, to the other appearance.
+pub fn set_appearance(window: &Window, appearance: Appearance) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    apply_appearance(&ns_window, appearance);
+    GLASS.with(|glasses| {
+        if let Some(glass) = glasses.borrow().get(&ns_window.windowNumber())
+            && let Some(liquid) = glass.downcast_ref::<NSGlassEffectView>() {
+                liquid.setTintColor(Some(&glass_tint(appearance)));
+            }
+    });
+}
+
+fn frame_of(rect: NSRect) -> Frame {
+    Frame {
+        x: rect.origin.x,
+        y: rect.origin.y,
+        w: rect.size.width,
+        h: rect.size.height,
+    }
+}
+
+/// Which Spaces the window may be on.
+///
+/// Ordinarily it comes to the Space that is in front, and may sit next to an
+/// app that has the whole screen. That is as far as the system lets an app
+/// with a Dock icon go: such a window is never shown over another app's full
+/// screen. An app without one (see `Shell::set_over_fullscreen`) may, if its
+/// window is on every Space; it is shown wherever the user is, and gone
+/// everywhere when it is hidden.
+pub fn set_spaces(window: &Window, over_fullscreen: bool) {
+    if let Some(ns_window) = ns_window(window) {
+        ns_window.setCollectionBehavior(if over_fullscreen {
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+        } else {
+            NSWindowCollectionBehavior::MoveToActiveSpace
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+        });
+    }
+}
+
+/// Where the window is, in the system's coordinates.
+pub fn frame(window: &Window) -> Option<Frame> {
+    ns_window(window).map(|window| frame_of(window.frame()))
+}
+
+/// The system's window itself, to be moved with [`place`] and [`fade`] from
+/// between two updates of the app. Moving a window makes the system tell GPUI
+/// of it on the spot; GPUI cannot take that in while the app is in the middle
+/// of an update, and the news would be lost: its idea of where the window is,
+/// and of which screen it is on, would be out of date.
+pub fn native(window: &Window) -> Option<Retained<NSWindow>> {
+    ns_window(window)
+}
+
+pub fn place(native: &NSWindow, frame: Frame, display: bool) {
+    let rect = NSRect::new(
+        NSPoint::new(frame.x, frame.y),
+        NSSize::new(frame.w, frame.h),
+    );
+    native.setFrame_display(rect, display);
+    trace_frame(&frame, native.frame());
+}
+
+/// For looking at a slide: with `CURSIO_TRACE_SLIDE=/a/file`, each frame the
+/// window is given is noted there, with the milliseconds since the first one
+/// and what the system made of it.
+fn trace_frame(asked: &Frame, got: NSRect) {
+    use std::io::Write as _;
+    static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let Some(path) = std::env::var_os("CURSIO_TRACE_SLIDE") else {
+        return;
+    };
+    let at = FIRST.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(
+            file,
+            "{at} asked y={:.0} h={:.0}  got y={:.0} h={:.0}",
+            asked.y, asked.h, got.origin.y, got.size.height
+        );
+    }
+}
+
+thread_local! {
+    /// The program that had the keyboard before the window was brought to
+    /// the user: where the keyboard goes back to when the window leaves.
+    static BEFORE: RefCell<Option<Retained<NSRunningApplication>>> = const { RefCell::new(None) };
+}
+
+/// Notes which program has the keyboard now, before the window takes it.
+/// This program itself is not worth noting: when it has the keyboard already,
+/// what was noted before stays.
+pub fn remember_front() {
+    let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+        return;
+    };
+    if front.processIdentifier() != own_pid() {
+        BEFORE.with(|before| *before.borrow_mut() = Some(front));
+    }
+}
+
+fn own_pid() -> i32 {
+    i32::try_from(std::process::id()).unwrap_or(-1)
+}
+
+/// Takes the window off the screen without hiding the app, which would take
+/// the rail's windows too, and gives the keyboard back to the program that
+/// had it before the window came. Says whether it could.
+pub fn step_aside(window: &Window) -> bool {
+    let Some(native) = ns_window(window) else {
+        return false;
+    };
+    native.orderOut(None);
+    give_back();
+    true
+}
+
+/// Gives the keyboard back to the program that had it before this app took
+/// it, if this app has it still: when the user went elsewhere on their own,
+/// there is nothing to give back.
+pub fn give_back() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if !app.isActive() {
+        return;
+    }
+    let before = BEFORE.with(|before| before.borrow_mut().take());
+    let handed = before.is_some_and(|before| {
+        !before.isTerminated()
+            && before.processIdentifier() != own_pid()
+            && before.activateWithOptions(NSApplicationActivationOptions::empty())
+    });
+    if handed {
+        return;
+    }
+    // No one is known to give it to, and the system does not take it back by
+    // itself when asked politely. Hiding the app makes it pick the program
+    // the user was in before, as ⌘H does, and what hiding took away, the
+    // rail's windows, comes back a moment later without the keyboard
+    // coming with it.
+    app.hide(None);
+    // SAFETY: `performSelector:withObject:afterDelay:` is `NSObject`'s, and
+    // `unhideWithoutActivation` takes nothing and returns nothing.
+    unsafe {
+        let _: () = msg_send![
+            &*app,
+            performSelector: sel!(unhideWithoutActivation),
+            withObject: std::ptr::null::<AnyObject>(),
+            afterDelay: 0.08f64
+        ];
+    }
+}
+
+/// How see-through the whole window is: 0 for not at all there.
+pub fn set_alpha(window: &Window, alpha: f64) {
+    if let Some(ns_window) = ns_window(window) {
+        fade(&ns_window, alpha);
+    }
+}
+
+pub fn fade(native: &NSWindow, alpha: f64) {
+    native.setAlphaValue(alpha);
+}
+
+/// The part of the screen with the pointer that windows may take: not under
+/// the menu bar, and not under the Dock; and where that screen ends at the
+/// top, which a window that is out of sight has to be above.
+pub fn usable_area_at_pointer() -> Option<(Frame, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    let pointer = NSEvent::mouseLocation();
+    let screens = NSScreen::screens(mtm);
+    let under_pointer = screens.iter().find(|screen| {
+        let area = screen.frame();
+        pointer.x >= area.origin.x
+            && pointer.x < area.origin.x + area.size.width
+            && pointer.y >= area.origin.y
+            && pointer.y < area.origin.y + area.size.height
+    });
+    let screen = under_pointer.or_else(|| NSScreen::mainScreen(mtm))?;
+    let whole = screen.frame();
+    Some((frame_of(screen.visibleFrame()), whole.origin.y + whole.size.height))
+}
+
+/// What the Dock icon says: a count, a mark, or nothing.
+pub fn set_badge(label: Option<&str>) {
+    if let Some(mtm) = MainThreadMarker::new() {
+        let tile = NSApplication::sharedApplication(mtm).dockTile();
+        tile.setBadgeLabel(label.map(NSString::from_str).as_deref());
+    }
+}
+
+// ---- the rail's panels -------------------------------------------------------
+
+thread_local! {
+    /// The glass views of each panel, by window number, in the order of the
+    /// shapes they were made for.
+    static PANELS: RefCell<HashMap<isize, Vec<Retained<NSView>>>> = RefCell::new(HashMap::new());
+}
+
+/// The frame of a shape in the window's content view, which AppKit measures
+/// from the bottom left corner where GPUI measures from the top left.
+fn shape_frame(shape: &Shape, content_height: f64) -> NSRect {
+    NSRect::new(
+        NSPoint::new(shape.x, content_height - shape.y - shape.h),
+        NSSize::new(shape.w, shape.h),
+    )
+}
+
+fn set_radius(view: &NSView, radius: f64) {
+    if let Some(liquid) = view.downcast_ref::<NSGlassEffectView>() {
+        liquid.setCornerRadius(radius);
+        return;
+    }
+    // SAFETY: `layer` is an `NSView` method that returns a `CALayer` (or
+    // nothing); `cornerRadius` and `masksToBounds` are its properties.
+    unsafe {
+        let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
+        if let Some(layer) = layer {
+            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            let _: () = msg_send![&*layer, setMasksToBounds: Bool::YES];
+        }
+    }
+}
+
+/// What a panel at the edge of the screen asks of the system: it stays on
+/// the screen while another app is in front, in every Space, and over
+/// ordinary windows; it has no shadow of its own, which the window's margin
+/// would have outlined; and a blurred, rounded view sits behind each shape.
+pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) {
+    let Some(panel) = ns_window(window) else {
+        return;
+    };
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(content) = panel.contentView() else {
+        return;
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI's handle points at the window's live NSView, and this
+    // runs on the main thread, while the window is being opened.
+    let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+
+    panel.setHidesOnDeactivate(false);
+    panel.setHasShadow(false);
+    // GPUI makes a window without a title bar a titled one with the title
+    // hidden, and the system still draws the hairline along its top edge.
+    panel.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+    // Above ordinary windows, and under what the menus open over.
+    panel.setLevel(25);
+    panel.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    apply_appearance(&panel, appearance);
+
+    let height = content.bounds().size.height;
+    let mut views = Vec::new();
+    for shape in shapes {
+        let frame = shape_frame(shape, height);
+        let backdrop: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
+            && std::env::var("CURSIO_GLASS").as_deref() != Ok("vibrancy")
+        {
+            let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
+            glass.setStyle(NSGlassEffectViewStyle::Regular);
+            glass.setTintColor(Some(&glass_tint(appearance)));
+            Retained::into_super(glass)
+        } else {
+            let blur = NSVisualEffectView::initWithFrame(main_thread.alloc(), frame);
+            blur.setMaterial(NSVisualEffectMaterial::HUDWindow);
+            blur.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+            blur.setState(NSVisualEffectState::Active);
+            blur.setWantsLayer(true);
+            Retained::into_super(blur)
+        };
+        set_radius(&backdrop, shape.radius);
+        content.addSubview_positioned_relativeTo(&backdrop, NSWindowOrderingMode::Below, Some(gpui_view));
+        views.push(backdrop);
+    }
+    PANELS.with(|panels| {
+        panels.borrow_mut().insert(panel.windowNumber(), views);
+    });
+    // Changing the style took the keyboard from GPUI's view, which is what
+    // typing goes through: it is given back.
+    panel.makeFirstResponder(Some(gpui_view));
+}
+
+/// Puts a panel in a frame, with its glass in the shapes given: the same
+/// number as it was made with.
+pub fn reshape_panel(native: &NSWindow, frame: Frame, shapes: &[Shape]) {
+    let rect = NSRect::new(NSPoint::new(frame.x, frame.y), NSSize::new(frame.w, frame.h));
+    native.setFrame_display(rect, true);
+    let height = native.contentView().map_or(frame.h, |content| content.bounds().size.height);
+    PANELS.with(|panels| {
+        if let Some(views) = panels.borrow().get(&native.windowNumber()) {
+            for (view, shape) in views.iter().zip(shapes) {
+                view.setFrame(shape_frame(shape, height));
+                set_radius(view, shape.radius);
+            }
+        }
+    });
+}
+
+/// Gives a panel's glass the tint for the other appearance.
+pub fn retint_panel(native: &NSWindow, appearance: Appearance) {
+    apply_appearance(native, appearance);
+    PANELS.with(|panels| {
+        if let Some(views) = panels.borrow().get(&native.windowNumber()) {
+            for view in views {
+                if let Some(liquid) = view.downcast_ref::<NSGlassEffectView>() {
+                    liquid.setTintColor(Some(&glass_tint(appearance)));
+                }
+            }
+        }
+    });
+}
+
+/// A panel that is closed has no glass to keep.
+pub fn forget_panel(native: &NSWindow) {
+    PANELS.with(|panels| {
+        panels.borrow_mut().remove(&native.windowNumber());
+    });
+}
+
+/// The main screen's free part (not under the menu bar nor the Dock), and
+/// where that screen ends at the top.
+pub fn primary_area() -> Option<(Frame, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    // The first of the screens is the one with the menu bar.
+    let screens = NSScreen::screens(mtm);
+    let screen = screens.iter().next().or_else(|| NSScreen::mainScreen(mtm))?;
+    let whole = screen.frame();
+    Some((frame_of(screen.visibleFrame()), whole.origin.y + whole.size.height))
+}

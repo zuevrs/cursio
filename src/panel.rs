@@ -1,0 +1,258 @@
+//! The rail's windows: panels at the edge of the screen, which float over
+//! the other apps and take clicks without making Cursio the app in front.
+//!
+//! GPUI opens such a window (`PopUp`), and cannot move it afterwards. The
+//! system can, so a panel is given its place by the system once it exists,
+//! and glass is put behind what it shows, shape by shape, because the glass
+//! is as round as the shapes are and the window is only a rectangle.
+
+use crate::summon::Frame;
+#[cfg(target_os = "macos")]
+use crate::theme::Appearance;
+use gpui_kit::{
+    AnyWindowHandle, App, Bounds, Entity, Render, Result, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowKind, WindowOptions, point, px, size,
+};
+
+/// A rounded rectangle that gets a blurred backdrop. Measured from the
+/// window's top left corner, in points, as GPUI lays things out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub radius: f64,
+}
+
+impl Shape {
+    pub fn mix(self, other: Shape, t: f64) -> Shape {
+        let at = |a: f64, b: f64| a + (b - a) * t;
+        Shape {
+            x: at(self.x, other.x),
+            y: at(self.y, other.y),
+            w: at(self.w, other.w),
+            h: at(self.h, other.h),
+            radius: at(self.radius, other.radius),
+        }
+    }
+}
+
+/// How a panel looks at one moment: where it is, and the shapes in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub frame: Frame,
+    pub shapes: Vec<Shape>,
+}
+
+impl Look {
+    pub fn mix(&self, other: &Look, t: f64) -> Look {
+        let at = |a: f64, b: f64| a + (b - a) * t;
+        Look {
+            frame: Frame {
+                x: at(self.frame.x, other.frame.x),
+                y: at(self.frame.y, other.frame.y),
+                w: at(self.frame.w, other.frame.w),
+                h: at(self.frame.h, other.frame.h),
+            },
+            // Shapes that appear or go are taken as they will be.
+            shapes: if self.shapes.len() == other.shapes.len() {
+                self.shapes.iter().zip(&other.shapes).map(|(a, b)| a.mix(*b, t)).collect()
+            } else {
+                other.shapes.clone()
+            },
+        }
+    }
+}
+
+/// The looks between two, the last being the second, easing out so that a
+/// panel arrives gently.
+pub fn glide(from: &Look, to: &Look, steps: usize) -> Vec<Look> {
+    let steps = steps.max(1);
+    (1..=steps)
+        .map(|step| {
+            let t = step as f64 / steps as f64;
+            from.mix(to, 1.0 - (1.0 - t).powi(3))
+        })
+        .collect()
+}
+
+/// The part of the screen the panels may take, and where the screen ends at
+/// the top, when there is no screen to ask (a test).
+pub const FALLBACK: (Frame, f64) = (Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, 900.0);
+
+/// The free part of the main screen and its top, as the system says; a test
+/// is told the same thing wherever it runs.
+pub fn area(scripted: bool) -> (Frame, f64) {
+    #[cfg(target_os = "macos")]
+    if !scripted
+        && let Some(area) = crate::macos::primary_area() {
+            return area;
+        }
+    #[cfg(not(target_os = "macos"))]
+    let _ = scripted;
+    FALLBACK
+}
+
+/// Options for a borderless, transparent window that floats above other apps
+/// without activating this one. `focus` says whether it takes the keyboard
+/// as it opens.
+pub fn options(frame: Frame, ceiling: f64, focus: bool) -> WindowOptions {
+    let bounds = Bounds::new(
+        point(px(frame.x as f32), px((ceiling - frame.y - frame.h) as f32)),
+        size(px(frame.w as f32), px(frame.h as f32)),
+    );
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: None,
+        focus,
+        show: true,
+        kind: WindowKind::PopUp,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        app_id: Some("cursio".into()),
+        window_decorations: Some(WindowDecorations::Server),
+        ..Default::default()
+    }
+}
+
+/// Opens a panel, with glass behind its shapes where the system has it.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn open<V: Render>(
+    options: WindowOptions,
+    shapes: &[Shape],
+    dark: bool,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> Result<(AnyWindowHandle, Entity<V>)> {
+    let shapes = shapes.to_vec();
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        #[cfg(target_os = "macos")]
+        crate::macos::prepare_panel(
+            window,
+            &shapes,
+            if dark { Appearance::Dark } else { Appearance::Light },
+        );
+        build(window, cx)
+    })
+}
+
+/// A panel's system window, to be moved from between two updates of the app
+/// (see `macos::native` for why).
+pub struct Native {
+    #[cfg(target_os = "macos")]
+    window: objc2::rc::Retained<objc2_app_kit::NSWindow>,
+}
+
+impl Native {
+    pub fn of(window: &Window) -> Option<Native> {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos::native(window).map(|window| Native { window })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = window;
+            None
+        }
+    }
+
+    /// Puts the panel where `look` says, glass and all.
+    pub fn show(&self, look: &Look) {
+        #[cfg(target_os = "macos")]
+        crate::macos::reshape_panel(&self.window, look.frame, &look.shapes);
+        #[cfg(not(target_os = "macos"))]
+        let _ = look;
+    }
+
+    /// How see-through the whole panel is: 0 is not there at all.
+    pub fn fade(&self, alpha: f64) {
+        #[cfg(target_os = "macos")]
+        crate::macos::fade(&self.window, alpha);
+        #[cfg(not(target_os = "macos"))]
+        let _ = alpha;
+    }
+
+    pub fn tint(&self, dark: bool) {
+        #[cfg(target_os = "macos")]
+        crate::macos::retint_panel(&self.window, if dark { Appearance::Dark } else { Appearance::Light });
+        #[cfg(not(target_os = "macos"))]
+        let _ = dark;
+    }
+
+    /// The panel is going: what was kept for it is let go.
+    pub fn forget(&self) {
+        #[cfg(target_os = "macos")]
+        crate::macos::forget_panel(&self.window);
+    }
+
+    /// The number the system knows the panel's window by (for a test that
+    /// looks at the real window; the offscreen one has none).
+    #[cfg(not(feature = "offscreen"))]
+    pub fn number(&self) -> Option<u32> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(self.window.windowNumber() as u32)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(x: f64, h: f64, radius: f64) -> Look {
+        Look {
+            frame: Frame { x, y: 100.0, w: 68.0, h },
+            shapes: vec![Shape { x: 10.0, y: 10.0, w: 48.0, h: h - 20.0, radius }],
+        }
+    }
+
+    #[test]
+    fn a_glide_ends_where_it_was_going_and_slows_down() {
+        let (from, to) = (look(0.0, 100.0, 4.0), look(40.0, 300.0, 24.0));
+        let steps = glide(&from, &to, 10);
+        assert_eq!(steps.len(), 10);
+        assert_eq!(steps[9], to);
+        assert!(steps.windows(2).all(|pair| pair[1].frame.h >= pair[0].frame.h));
+        // The first step goes furthest.
+        let first = steps[0].frame.h - from.frame.h;
+        let last = steps[9].frame.h - steps[8].frame.h;
+        assert!(first > last * 4.0);
+        // The glass follows the window.
+        assert_eq!(steps[4].shapes[0].h, steps[4].frame.h - 20.0);
+    }
+
+    #[test]
+    fn shapes_that_come_or_go_are_taken_as_they_will_be() {
+        let from = look(0.0, 100.0, 4.0);
+        let mut to = look(0.0, 100.0, 4.0);
+        to.shapes.push(to.shapes[0]);
+        assert_eq!(glide(&from, &to, 3)[0].shapes.len(), 2);
+    }
+
+    #[test]
+    fn a_window_is_opened_where_the_frame_says_in_gpui_coordinates() {
+        // 900 high screen: a window at the bottom of the screen in AppKit's
+        // coordinates is at the bottom in GPUI's (y grows downwards).
+        let options = options(Frame { x: 100.0, y: 0.0, w: 68.0, h: 200.0 }, 900.0, false);
+        let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
+            panic!("a window");
+        };
+        assert_eq!(f32::from(bounds.origin.x), 100.0);
+        assert_eq!(f32::from(bounds.origin.y), 700.0);
+        assert_eq!(f32::from(bounds.size.height), 200.0);
+        assert!(!options.focus);
+    }
+
+    #[test]
+    fn a_test_is_told_the_same_screen_everywhere() {
+        assert_eq!(area(true), FALLBACK);
+    }
+}
