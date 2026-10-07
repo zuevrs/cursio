@@ -1,0 +1,2706 @@
+//! The window's content: a bar of tabs along the top and, under it, the
+//! panes of the current tab as cards on the glass.
+
+use crate::actions::*;
+use crate::agents::{self, Agent};
+use crate::assets;
+use crate::config::{Config, State, SummonStyle, TabState, WindowState};
+use crate::field::Field;
+use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
+use crate::machines::{self, Machines};
+use crate::menu::Press;
+use crate::notify::{self, Kind, Note};
+use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup};
+use crate::procinfo::is_shell;
+use crate::rail;
+use crate::rigs;
+use crate::session::{News, Session};
+use crate::tabs::{self, DraggedTab, TabGhost};
+use crate::terminal::{Terminal, TerminalEvent};
+use crate::theme::{Appearance, Theme};
+use crate::view::{TerminalView, TerminalViewEvent};
+use crate::wire::{AgentState, PaneInfo, Request};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, Context, ElementId,
+    Entity, EventEmitter, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement, Render, SharedString, ScrollHandle, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
+    point, px, svg,
+};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// Height of the bar with the tabs; the traffic lights sit in its left end.
+pub(crate) const BAR_HEIGHT: f32 = 46.0;
+/// Space between the window edge and the panes.
+const INSET: f32 = 12.0;
+/// Space between neighbouring panes; a divider lives in it.
+const GAP: f32 = 8.0;
+const HEADER_HEIGHT: f32 = 30.0;
+pub(crate) const CARD_RADIUS: f32 = 14.0;
+/// Where the bar's content starts, clear of the traffic lights.
+pub(crate) const BAR_LEFT: f32 = 88.0;
+const FONT_STEP: f32 = 1.0;
+const FONT_MIN: f32 = 9.0;
+const FONT_MAX: f32 = 32.0;
+
+struct Pane {
+    view: Entity<TerminalView>,
+    terminal: Entity<Terminal>,
+    started: Instant,
+    /// A bell rang while nobody was looking: an agent finished, a build broke.
+    attention: bool,
+    /// The bell rang while it was in view: which flash it is showing, and
+    /// until the time it fades.
+    flash: Option<u64>,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct Tab {
+    id: u64,
+    root: Node,
+    focused: PaneId,
+    /// The name the user gave it; without one it shows what runs in it.
+    name: Option<String>,
+}
+
+/// A tab's name being typed, in the place of the name.
+struct Renaming {
+    tab: u64,
+    field: Entity<Field>,
+}
+
+/// How long an agent that said it was at work may print nothing before it is
+/// taken to have been stopped, which it does not report.
+const STALE_WORK: Duration = Duration::from_secs(30);
+
+/// How long the pane flashes when the bell rings.
+const FLASH: Duration = Duration::from_millis(320);
+
+/// How long after words are typed into an agent that Return follows.
+const REPLY_DELAY: Duration = Duration::from_millis(160);
+
+/// How long between the keys that answer a menu.
+const KEY_DELAY: Duration = Duration::from_millis(70);
+
+/// A divider being dragged.
+struct Drag {
+    path: Vec<bool>,
+    axis: Axis,
+    parent: Rect,
+}
+
+/// What the window needs to hear from a workspace.
+pub enum WorkspaceEvent {
+    /// The last tab was closed: there is nothing left to show.
+    Emptied,
+    /// The user picked light or dark; every machine follows.
+    Appearance(Appearance),
+    /// The user zoomed; every machine follows.
+    FontSize(f32),
+    /// A machine was picked in the palette.
+    OpenMachine(String),
+    /// The window is to go away, and the programs stay.
+    Quit,
+    /// The window is to go away, and the programs end.
+    QuitAndEnd,
+    /// Something happened that the user would want to hear of while the
+    /// window is away.
+    Notify(Note),
+    /// Something to say that is about no pane: a rig that would not start.
+    Tell(String),
+}
+
+impl EventEmitter<WorkspaceEvent> for Workspace {}
+
+/// What the window keeps about itself, saved with this Mac's layout.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    /// The machines that are open, besides this one.
+    pub machines: Vec<String>,
+    /// The machine that was in front.
+    pub machine: Option<String>,
+    pub style: Option<SummonStyle>,
+    /// Whether the window comes over full-screen apps, when chosen.
+    pub fullscreen: Option<bool>,
+    /// The edge the rail is on, when it was moved from the one the config says.
+    pub rail_side: Option<crate::config::RailSide>,
+}
+
+pub struct Workspace {
+    pub theme: Theme,
+    tabs: Vec<Tab>,
+    active: usize,
+    panes: HashMap<PaneId, Pane>,
+    next_tab: u64,
+    session: Session,
+    config: Config,
+    default_font_size: f32,
+    font_size: f32,
+    /// The machine whose shells these are; `None` for this Mac.
+    machine: Option<String>,
+    machines: Entity<Machines>,
+    /// Whether this is the machine in front of the window.
+    in_front: bool,
+    /// What the window keeps about itself.
+    extras: Extras,
+    /// How many panes here were last said to be asking for attention.
+    reported_attention: usize,
+    /// Where the current tab's panes were last put.
+    layout: Layout,
+    drag: Option<Drag>,
+    tab_scroll: ScrollHandle,
+
+    /// Whether the arrangement of the window is kept for next time.
+    persist: bool,
+    /// The user picked light or dark with the keyboard, and means it.
+    appearance_chosen: bool,
+    save_task: Option<Task<()>>,
+    last_saved: String,
+    /// Where the window is, to open it there next time.
+    window_state: Option<WindowState>,
+
+    renaming: Option<Renaming>,
+    /// How many times a pane has flashed; each flash is its own animation.
+    flashes: u64,
+
+    /// What the find bar looked for last, offered again when it is reopened.
+    last_find: String,
+
+    palette: Option<Entity<Palette>>,
+    palette_events: Option<Subscription>,
+    /// Every agent that could be offered, and which programs were found, so
+    /// that the palette shows the ones that can actually be started.
+    candidates: Vec<Agent>,
+    found: HashSet<String>,
+    scanned: bool,
+    _scan: Option<Task<()>>,
+    /// Looks for agents that have gone quiet.
+    _quiet: Option<Task<()>>,
+    /// Hears of panes that something else started, named, or closed.
+    _news: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Workspace {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        appearance: Appearance,
+        config: Config,
+        session: Session,
+        state: State,
+        machine: Option<String>,
+        machines: Entity<Machines>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let default_font_size = config.font.size.clamp(FONT_MIN, FONT_MAX);
+        let font_size = if session.persistent() {
+            state
+                .font_size
+                .map_or(default_font_size, |size| size.clamp(FONT_MIN, FONT_MAX))
+        } else {
+            default_font_size
+        };
+        let persist = session.persistent();
+        let appearance_chosen = persist && state.appearance.is_some();
+        let theme = Theme::new(appearance);
+        session.set_palette(&theme.term);
+
+        let mut subscriptions = Vec::new();
+        // Whatever ends the program, the arrangement is written down first.
+        subscriptions.push(cx.on_app_quit({
+            move |this: &mut Workspace, cx: &mut Context<Workspace>| {
+                this.save_now(cx);
+                async {}
+            }
+        }));
+        // The chips in the bar change when the machines do.
+        subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
+
+        let candidates = agents::candidates(&config);
+        let binaries: Vec<&str> = candidates.iter().filter_map(Agent::needs).collect();
+        let found = agents::installed(&binaries, &agents::search_dirs());
+
+        let extras = Extras {
+            machines: state.machines.clone(),
+            machine: state.machine.clone(),
+            style: state.style,
+            fullscreen: state.fullscreen,
+            rail_side: state.rail_side,
+        };
+        let mut workspace = Workspace {
+            theme,
+            tabs: Vec::new(),
+            active: 0,
+            panes: HashMap::new(),
+            next_tab: 1,
+            session,
+            config,
+            default_font_size,
+            font_size,
+            machine,
+            machines,
+            in_front: true,
+            extras,
+            reported_attention: 0,
+            layout: Layout::default(),
+            drag: None,
+            tab_scroll: ScrollHandle::new(),
+            persist,
+            appearance_chosen,
+            save_task: None,
+            last_saved: String::new(),
+            window_state: state.window,
+            renaming: None,
+            flashes: 0,
+            last_find: String::new(),
+            palette: None,
+            palette_events: None,
+            candidates,
+            found,
+            scanned: false,
+            _scan: None,
+            _quiet: None,
+            _news: None,
+            _subscriptions: subscriptions,
+        };
+        workspace.restore(&state, window, cx);
+        workspace.start_listening(window, cx);
+        workspace
+    }
+
+    /// Puts the window back as it was: the panes the server kept, in the
+    /// arrangement that was saved. When the server is new (the machine was
+    /// restarted), the arrangement comes back with fresh shells in the same
+    /// folders.
+    fn restore(&mut self, state: &State, window: &mut Window, cx: &mut Context<Self>) {
+        let live: HashMap<u32, PaneInfo> = self
+            .session
+            .panes()
+            .iter()
+            .map(|info| (info.id, info.clone()))
+            .collect();
+        let same_server = self.persist && state.server_id == self.session.server_id();
+        let mut shown: HashSet<u32> = HashSet::new();
+
+        let saved: &[TabState] = if self.persist { &state.tabs } else { &[] };
+        for tab in saved {
+            let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
+                if same_server {
+                    // The program carries on where it was: attach to it. One
+                    // that has ended quietly while we were away is let go.
+                    let info = live.get(&pane)?;
+                    if info.exited == Some(0) {
+                        return None;
+                    }
+                    shown.insert(pane);
+                    Some(self.attach_pane(info, window, cx))
+                } else {
+                    Some(self.spawn_pane(cwd.map(PathBuf::from), None, window, cx))
+                }
+            };
+            let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
+                continue;
+            };
+            let focused = if same_server { tab.focused } else { 0 };
+            let focused = if root.contains(focused) {
+                focused
+            } else {
+                root.leaves()[0]
+            };
+            let id = self.next_tab;
+            self.next_tab += 1;
+            self.tabs.push(Tab {
+                id,
+                root,
+                focused,
+                name: tab.name.clone(),
+            });
+        }
+        self.active = state.active.min(self.tabs.len().saturating_sub(1));
+
+        // Panes the server runs that no tab shows: each gets one.
+        let mut strays: Vec<&PaneInfo> = live
+            .values()
+            .filter(|info| !shown.contains(&info.id))
+            .collect();
+        strays.sort_by_key(|info| info.id);
+        for info in strays {
+            if info.exited == Some(0) {
+                self.session.request(&Request::Close { pane: info.id });
+                continue;
+            }
+            let pane = self.attach_pane(info, window, cx);
+            let id = self.next_tab;
+            self.next_tab += 1;
+            self.tabs.push(Tab {
+                id,
+                root: Node::Leaf(pane),
+                focused: pane,
+                name: info.name.clone(),
+            });
+        }
+
+        if self.tabs.is_empty() {
+            self.open_tab(start_directory(), None, window, cx);
+        } else {
+            self.focus_current(window, cx);
+            self.tab_scroll.scroll_to_item(self.active);
+        }
+        self.touch(cx);
+    }
+
+    // ---- panes and tabs --------------------------------------------------
+
+    fn spawn_pane(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
+        let id = self.session.new_pane_id();
+        let session = self.session.clone();
+        let palette = self.theme.term;
+        let scrollback = self.config.terminal.scrollback;
+        let terminal = cx.new(|cx| {
+            Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx)
+        });
+        self.add_pane(id, terminal, window, cx)
+    }
+
+    /// A pane the server was already running.
+    fn attach_pane(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
+        let session = self.session.clone();
+        let palette = self.theme.term;
+        let terminal = cx.new(|cx| Terminal::attach(&session, info, palette, cx));
+        let id = self.add_pane(info.id, terminal, window, cx);
+        // What an agent said while there was no window to hear it is still
+        // news.
+        if info.status.is_some()
+            && let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+            }
+        id
+    }
+
+    fn add_pane(
+        &mut self,
+        id: PaneId,
+        terminal: Entity<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
+        let theme = self.theme;
+        let font_size = px(self.font_size);
+        let family = SharedString::from(self.config.font.family.clone());
+        let option_as_meta = self.config.terminal.option_as_meta;
+        let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
+        view.update(cx, |view, _| {
+            view.font_family = family;
+            view.option_as_meta = option_as_meta;
+        });
+        let subscriptions = vec![
+            cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
+                match event {
+                    TerminalEvent::Title => {
+                        // The folder is part of what is saved.
+                        this.touch(cx);
+                        cx.notify();
+                    }
+                    TerminalEvent::Bell => this.bell(id, window, cx),
+                    TerminalEvent::Notice(notice) => this.attend(
+                        id,
+                        Kind::Message,
+                        notice.title.clone(),
+                        Some(notice.body.clone()),
+                        window,
+                        cx,
+                    ),
+                    TerminalEvent::Finished { program, took } => {
+                        this.finished(id, program, *took, window, cx)
+                    }
+                    TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
+                    TerminalEvent::Status { was } => this.status_changed(id, *was, window, cx),
+                }
+            }),
+            cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, _, cx| {
+                match event {
+                    TerminalViewEvent::Focused => this.note_focus(id, cx),
+                    TerminalViewEvent::Typed => {
+                        if let Some(pane) = this.panes.get(&id) {
+                            pane.terminal.update(cx, |terminal, cx| terminal.acknowledge(cx));
+                        }
+                    }
+                    TerminalViewEvent::FindClosed(query) => {
+                        if !query.is_empty() {
+                            this.last_find = query.clone();
+                        }
+                    }
+                }
+            }),
+        ];
+        self.panes.insert(
+            id,
+            Pane {
+                view,
+                terminal,
+                started: Instant::now(),
+                attention: false,
+                flash: None,
+                _subscriptions: subscriptions,
+            },
+        );
+        id
+    }
+
+    fn open_tab(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.spawn_pane(cwd, input, window, cx);
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(Tab {
+            id,
+            root: Node::Leaf(pane),
+            focused: pane,
+            name: None,
+        });
+        self.active = self.tabs.len() - 1;
+        self.tab_scroll.scroll_to_item(self.active);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Ends a pane's program and forgets the pane.
+    fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
+        if let Some(pane) = self.panes.remove(&id) {
+            pane.terminal.read(cx).close();
+        }
+    }
+
+    /// The directory a new pane should start in: where the focused one is.
+    fn current_directory(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let tab = self.tabs.get(self.active)?;
+        self.panes
+            .get(&tab.focused)?
+            .terminal
+            .read(cx)
+            .cwd
+            .clone()
+            .or_else(start_directory)
+    }
+
+    /// Types words that were dictated into the pane the keyboard is in. They
+    /// are not run unless `send` says Return follows.
+    pub fn dictate(&mut self, words: &str, send: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            // A space after, so that the next words do not run into these.
+            if send {
+                terminal.paste(words);
+                terminal.input(&b"\r"[..]);
+            } else {
+                terminal.paste(&format!("{words} "));
+            }
+            // Dictating is answering whatever the program asked.
+            terminal.acknowledge(cx);
+        });
+    }
+
+    fn focused_pane(&self) -> Option<&Pane> {
+        let tab = self.tabs.get(self.active)?;
+        self.panes.get(&tab.focused)
+    }
+
+    // ---- the rail ----------------------------------------------------------
+
+    /// The agents here: every pane that runs one, and every pane that has an
+    /// agent say how it is, in the order of the tabs.
+    pub fn agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        let mut agents = Vec::new();
+        for tab in &self.tabs {
+            for id in tab.root.leaves() {
+                let Some(pane) = self.panes.get(&id) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                if terminal.exited.is_some() || terminal.lost {
+                    continue;
+                }
+                let process = terminal.process.as_deref();
+                let known = process.is_some_and(|process| self.is_agent(process));
+                if terminal.status.is_none() && !known {
+                    continue;
+                }
+                // An agent that says what it is called is that, whatever
+                // program it is that talks to it.
+                let name = match (terminal.status.as_ref().and_then(|status| status.agent.clone()), process) {
+                    (Some(name), _) => name,
+                    (None, Some(process)) if !is_shell(process) => self.program_name(process),
+                    _ => "Agent".to_string(),
+                };
+                let (look, guessed) = match &terminal.status {
+                    Some(status) => (rail::Look::of(status.state), false),
+                    // An agent that went quiet after working is taken to
+                    // want its user, though it did not say so.
+                    None if pane.attention => (rail::Look::Waiting, true),
+                    None => (rail::Look::Idle, false),
+                };
+                let status = terminal.status.as_ref();
+                // A tab of its own that is named after a seat of a rig is
+                // that seat: it is called so, and the rig is where it is.
+                let seat = match (&tab.root, tab.name.as_deref()) {
+                    (Node::Leaf(_), Some(name)) => rigs::seat_of(&self.config.rigs, name),
+                    _ => None,
+                };
+                agents.push(rail::Agent {
+                    key: (self.machine.clone(), id),
+                    name,
+                    seat: seat.map(|(_, seat)| seat.to_string()),
+                    place: match seat {
+                        Some((rig, _)) => Some(rig.to_string()),
+                        None => tab.name.clone().or_else(|| terminal.folder()),
+                    },
+                    look,
+                    message: status.and_then(|status| status.message.clone()),
+                    task: status.and_then(|status| status.task.clone()),
+                    activity: status.and_then(|status| status.activity.clone()),
+                    for_secs: terminal
+                        .status_age()
+                        .or_else(|| terminal.running_for())
+                        .map_or(0, |age| age.as_secs()),
+                    guessed,
+                });
+            }
+        }
+        agents
+    }
+
+    /// What a pane's screen says now, for the rail's card.
+    pub fn pane_screen(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        Some(self.panes.get(&id)?.terminal.read(cx).screen_text())
+    }
+
+    /// The same, with the buttons on it marked: what a question is read from.
+    pub fn pane_screen_marked(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        Some(self.panes.get(&id)?.terminal.read(cx).screen_text_marked())
+    }
+
+    /// Answers an agent with words. They are typed in as a paste, and sent a
+    /// moment later: a program that is shown a paste and a Return together
+    /// takes the Return for a part of the paste.
+    pub fn reply_to(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        terminal.update(cx, |terminal, cx| {
+            terminal.paste(&text);
+            // Answering is moving on from whatever the agent said.
+            terminal.acknowledge(cx);
+        });
+        let terminal = terminal.downgrade();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(REPLY_DELAY).await;
+            let _ = terminal.update(cx, |terminal, _| terminal.input(&b"\r"[..]));
+        })
+        .detach();
+    }
+
+    /// Presses keys in a pane one after another, as a person would: a menu
+    /// that is read one key at a time would take them all at once for one.
+    pub fn press_in(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.downgrade()) else {
+            return;
+        };
+        cx.spawn(async move |_, cx| {
+            for (at, key) in keys.into_iter().enumerate() {
+                if at > 0 {
+                    cx.background_executor().timer(KEY_DELAY).await;
+                }
+                let sent = terminal.update(cx, |terminal, cx| {
+                    let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
+                    terminal.input(key.bytes(application));
+                    terminal.acknowledge(cx);
+                });
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The user has seen what an agent said: it is no longer news.
+    pub fn clear_status(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+            pane.terminal.update(cx, |terminal, cx| terminal.acknowledge(cx));
+        }
+        self.report_attention(cx);
+        cx.notify();
+    }
+
+    /// Moves the keyboard to the focused pane of the current tab.
+    fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.focused_pane() {
+            let focus = pane.view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+    }
+
+    /// Notices which pane the keyboard is really in: a click focuses a
+    /// terminal on its own, and focus events are not delivered to a window
+    /// that is not the active one.
+    fn sync_focus(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return false;
+        };
+        // Whatever rang is in front of the user now.
+        if notify::window_active(window) && self.in_front
+            && let Some(pane) = self.panes.get_mut(&tab.focused) {
+                pane.attention = false;
+            }
+        let focused = tab.root.leaves().into_iter().find(|id| {
+            self.panes
+                .get(id)
+                .is_some_and(|pane| pane.view.read(cx).focus.is_focused(window))
+        });
+        match focused {
+            Some(id) if self.tabs[self.active].focused != id => {
+                self.tabs[self.active].focused = id;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn note_focus(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.root.contains(id))
+            && tab.focused != id {
+                tab.focused = id;
+                self.touch(cx);
+                cx.notify();
+            }
+    }
+
+    pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.root.contains(id) {
+                tab.focused = id;
+            }
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    fn bell(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.attend(id, Kind::Bell, None, None, window, cx);
+        let in_view = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.root.contains(id));
+        if in_view && self.config.terminal.visual_bell {
+            self.flash(id, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- telling the user ----------------------------------------------------
+
+    /// Whether the user is looking at this pane right now.
+    fn watched(&self, id: PaneId, window: &Window) -> bool {
+        notify::window_active(window)
+            && self.in_front
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.focused == id)
+    }
+
+    fn is_agent(&self, process: &str) -> bool {
+        self.candidates
+            .iter()
+            .any(|agent| agent.binary() == Some(process))
+    }
+
+    /// What a program is called when something is said about it: an agent
+    /// by its name, anything else as it was started.
+    fn program_name(&self, program: &str) -> String {
+        self.candidates
+            .iter()
+            .find(|agent| agent.binary() == Some(program))
+            .map_or_else(|| program.to_string(), |agent| agent.name.clone())
+    }
+
+    /// What a pane is called when something is said about it: the name of
+    /// its tab, else the agent it runs, else what the tab would say.
+    fn pane_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+        if let Some(name) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.root.contains(id))
+            .and_then(|tab| tab.name.clone())
+        {
+            return name;
+        }
+        let Some(pane) = self.panes.get(&id) else {
+            return "Terminal".to_string();
+        };
+        let terminal = pane.terminal.read(cx);
+        match terminal.process.as_deref() {
+            Some(process) if !is_shell(process) => self.program_name(process),
+            _ => terminal.heading(),
+        }
+    }
+
+    /// The words of a notification about a pane.
+    fn note(
+        &self,
+        id: PaneId,
+        kind: Kind,
+        title: Option<String>,
+        text: Option<String>,
+        cx: &gpui_kit::App,
+    ) -> Note {
+        let title = title.unwrap_or_else(|| self.pane_name(id, cx));
+        let title = match &self.machine {
+            Some(machine) => format!("{machine} \u{b7} {title}"),
+            None => title,
+        };
+        let folder = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).folder());
+        let with_folder = |text: String| match &folder {
+            Some(folder) => format!("{text} \u{b7} {folder}"),
+            None => text,
+        };
+        let body = match (kind, text) {
+            (Kind::Message, Some(text)) => text,
+            (Kind::Bell, _) => with_folder("Needs your attention".to_string()),
+            (Kind::Waiting, Some(text)) => with_folder(text),
+            (Kind::Waiting, None) => with_folder("Waiting for you".to_string()),
+            (Kind::Failed, Some(text)) => with_folder(text),
+            (Kind::Failed, None) => with_folder("Stopped with an error".to_string()),
+            (Kind::Finished, Some(text)) => with_folder(text),
+            (_, text) => text.unwrap_or_default(),
+        };
+        Note {
+            machine: self.machine.clone(),
+            pane: id,
+            kind,
+            title,
+            body,
+        }
+    }
+
+    /// Something happened in a pane that wants a look. If nobody is watching
+    /// it, it is marked; if the window is away, the system is told as well.
+    fn attend(
+        &mut self,
+        id: PaneId,
+        kind: Kind,
+        title: Option<String>,
+        text: Option<String>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.watched(id, window) {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+            }
+            self.report_attention(cx);
+        }
+        let settings = &self.config.notifications;
+        let wanted = settings.enabled
+            && match kind {
+                Kind::Bell => settings.bell,
+                Kind::Message => settings.programs,
+                Kind::Finished | Kind::Waiting | Kind::Failed => true,
+            };
+        if wanted && !notify::window_active(window) {
+            let note = self.note(id, kind, title, text, cx);
+            cx.emit(WorkspaceEvent::Notify(note));
+        }
+        cx.notify();
+    }
+
+    /// An agent in a pane said how it is (see `hooks`). Waiting, done and
+    /// failing want a look; going on with the work does not.
+    fn status_changed(
+        &mut self,
+        id: PaneId,
+        _was: Option<AgentState>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(status) = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).status.clone())
+        else {
+            cx.notify();
+            return;
+        };
+        match status.state {
+            AgentState::Waiting => {
+                self.attend(id, Kind::Waiting, None, status.message, window, cx);
+            }
+            AgentState::Done => {
+                let text = status.message.unwrap_or_else(|| "Done".to_string());
+                self.attend(id, Kind::Finished, None, Some(text), window, cx);
+            }
+            AgentState::Error => {
+                self.attend(id, Kind::Failed, None, status.message, window, cx);
+            }
+            AgentState::Working => {
+                // Answered, or on to the next thing: nothing is wanted now.
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.attention = false;
+                }
+                self.report_attention(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The program that was in the foreground ended.
+    fn finished(
+        &mut self,
+        id: PaneId,
+        program: &str,
+        took: Duration,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = &self.config.notifications;
+        if !settings.enabled
+            || settings.finished_after == 0
+            || took < Duration::from_secs(settings.finished_after)
+        {
+            return;
+        }
+        let text = format!("Finished after {}", notify::how_long(took));
+        let title = self.program_name(program);
+        self.attend(id, Kind::Finished, Some(title), Some(text), window, cx);
+    }
+
+    /// Starts looking, now and then, for agents that have gone quiet.
+    fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let idle = self.config.notifications.agent_idle;
+        let every = Duration::from_millis(if idle == 0 { 2000 } else { (idle * 500).clamp(250, 2000) });
+        self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(every).await;
+                let looked = this.update_in(cx, |this, window, cx| this.look_for_quiet(window, cx));
+                if looked.is_err() {
+                    break;
+                }
+            }
+        }));
+        let mut news = self.session.news();
+        self._news = Some(cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(news) = news.next().await {
+                if this
+                    .update_in(cx, |this, window, cx| this.on_news(news, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Something happened to the panes that this window did not do: the
+    /// command line started one, named one, or closed one.
+    fn on_news(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
+        match news {
+            News::Appeared(info) => self.adopt(&info, window, cx),
+            News::Named { pane, name } => {
+                if let Some(tab) = self
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| matches!(tab.root, Node::Leaf(only) if only == pane))
+                {
+                    tab.name = name;
+                    self.touch(cx);
+                    cx.notify();
+                }
+            }
+            News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
+        }
+    }
+
+    /// A pane that was started from outside gets a tab of its own, behind
+    /// the one in front: whoever started it did not ask for the window.
+    fn adopt(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.contains_key(&info.id) {
+            return;
+        }
+        if info.exited == Some(0) {
+            self.session.request(&Request::Close { pane: info.id });
+            return;
+        }
+        let pane = self.attach_pane(info, window, cx);
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(Tab {
+            id,
+            root: Node::Leaf(pane),
+            focused: pane,
+            name: info.name.clone(),
+        });
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// An agent that worked for a while and has stopped printing is done, or
+    /// waiting for an answer.
+    fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // An agent that said it was at work, and went silent, was stopped.
+        let at_work: Vec<Entity<Terminal>> = self
+            .panes
+            .values()
+            .filter(|pane| pane.terminal.read(cx).status.is_some())
+            .map(|pane| pane.terminal.clone())
+            .collect();
+        for terminal in at_work {
+            terminal.update(cx, |terminal, cx| terminal.forget_stale(STALE_WORK, cx));
+        }
+        let settings = &self.config.notifications;
+        if !settings.enabled || settings.agent_idle == 0 {
+            return;
+        }
+        let quiet = Duration::from_secs(settings.agent_idle);
+        let work = quiet.min(Duration::from_secs(3));
+        let agents: Vec<(PaneId, Entity<Terminal>)> = self
+            .panes
+            .iter()
+            .filter(|(_, pane)| {
+                let terminal = pane.terminal.read(cx);
+                // An agent that says how it is needs no guessing at.
+                terminal.status.is_none()
+                    && terminal
+                        .process
+                        .as_deref()
+                        .is_some_and(|process| self.is_agent(process))
+            })
+            .map(|(id, pane)| (*id, pane.terminal.clone()))
+            .collect();
+        for (id, terminal) in agents {
+            if terminal.update(cx, |terminal, _| terminal.went_quiet(quiet, work)) {
+                self.attend(id, Kind::Waiting, None, None, window, cx);
+            }
+        }
+    }
+
+    /// What a pane wants of the user, if anything: lower is more pressing. An
+    /// agent that waits comes first, then one that failed, then whatever
+    /// else rang or finished and has not been looked at.
+    fn urgency(&self, id: PaneId, cx: &gpui_kit::App) -> Option<u8> {
+        let pane = self.panes.get(&id)?;
+        match pane.terminal.read(cx).status.as_ref().map(|status| status.state) {
+            Some(AgentState::Waiting) => Some(0),
+            Some(AgentState::Error) => Some(1),
+            _ => pane.attention.then_some(2),
+        }
+    }
+
+    /// Goes to the next pane that wants a look, the most pressing first and
+    /// the nearest after the tab in front among equals.
+    pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tabs.len();
+        if count == 0 {
+            return;
+        }
+        let mut best: Option<(u8, usize, PaneId)> = None;
+        // Starting after this tab, round to this one, which comes last.
+        for step in 1..=count {
+            let ix = (self.active + step) % count;
+            for id in self.tabs[ix].root.leaves() {
+                // The pane in front, which the user is looking at, is not
+                // what is wanted; another pane of its tab may be.
+                if ix == self.active && id == self.tabs[ix].focused {
+                    continue;
+                }
+                if let Some(urgency) = self.urgency(id, cx)
+                    && best.is_none_or(|(most, _, _)| urgency < most) {
+                        best = Some((urgency, step, id));
+                    }
+            }
+        }
+        if let Some((_, _, id)) = best {
+            self.reveal(id, window, cx);
+        }
+    }
+
+    /// Brings a pane in front of the user, as when its notification is
+    /// clicked.
+    pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return false;
+        };
+        self.active = ix;
+        self.tabs[ix].focused = id;
+        self.tab_scroll.scroll_to_item(ix);
+        self.drag = None;
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+        }
+        self.report_attention(cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+        true
+    }
+
+    /// Lights the pane up for a moment, so that a bell is not missed by
+    /// someone with the sound off. A pane that is still flashing from the
+    /// last bell is left to finish: a program ringing in a loop must not
+    /// strobe.
+    pub fn flash(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        if pane.flash.is_some() {
+            return;
+        }
+        self.flashes += 1;
+        let flash = self.flashes;
+        pane.flash = Some(flash);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(pane) = this.panes.get_mut(&id)
+                    && pane.flash == Some(flash) {
+                        pane.flash = None;
+                        cx.notify();
+                    }
+            });
+        })
+        .detach();
+    }
+
+    fn pane_exited(&mut self, id: PaneId, code: i32, window: &mut Window, cx: &mut Context<Self>) {
+        // A shell that dies at once has something to say; leave it on screen.
+        let young = self
+            .panes
+            .get(&id)
+            .is_some_and(|pane| pane.started.elapsed() < Duration::from_secs(2));
+        if code != 0 && young {
+            cx.notify();
+            return;
+        }
+        self.close_pane_by_id(id, window, cx);
+    }
+
+    fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_with(axis, None, window, cx);
+    }
+
+    /// Splits the focused pane; the new shell is handed `input` as soon as
+    /// it is up, as if it had been typed.
+    fn split_with(
+        &mut self,
+        axis: Axis,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return;
+        };
+        let cwd = self.current_directory(cx);
+        let new = self.spawn_pane(cwd, input, window, cx);
+        let tab = &mut self.tabs[self.active];
+        tab.root.split(target, new, axis);
+        tab.focused = new;
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return;
+        };
+        let order = self.tabs[ix].root.leaves();
+        let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
+        let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
+        match root.remove(id) {
+            Some(rest) => {
+                let tab = &mut self.tabs[ix];
+                tab.root = rest;
+                if tab.focused == id {
+                    // The pane that was after it, else the one before.
+                    let remaining = tab.root.leaves();
+                    tab.focused = order
+                        .iter()
+                        .skip(position + 1)
+                        .chain(order.iter().take(position).rev())
+                        .copied()
+                        .find(|pane| remaining.contains(pane))
+                        .unwrap_or(remaining[0]);
+                }
+            }
+            None => {
+                self.tabs.remove(ix);
+                if self.tabs.is_empty() {
+                    self.drop_pane(id, cx);
+                    cx.emit(WorkspaceEvent::Emptied);
+                    return;
+                }
+                if self.active > ix || self.active >= self.tabs.len() {
+                    self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
+                }
+            }
+        }
+        self.drop_pane(id, cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    fn close_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(ix);
+        for pane in tab.root.leaves() {
+            self.drop_pane(pane, cx);
+        }
+        if self.tabs.is_empty() {
+            cx.emit(WorkspaceEvent::Emptied);
+            return;
+        }
+        if ix < self.active || self.active >= self.tabs.len() {
+            self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
+        }
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    fn select_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix < self.tabs.len() && ix != self.active {
+            self.active = ix;
+            self.tab_scroll.scroll_to_item(ix);
+            self.drag = None;
+            self.focus_current(window, cx);
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.is_empty() {
+            return;
+        }
+        let count = self.tabs.len() as isize;
+        let ix = (self.active as isize + delta).rem_euclid(count) as usize;
+        self.select_tab_at(ix, window, cx);
+    }
+
+    fn step_pane(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let order = tab.root.leaves();
+        let current = order.iter().position(|pane| *pane == tab.focused).unwrap_or(0) as isize;
+        let next = (current + delta).rem_euclid(order.len() as isize) as usize;
+        self.focus_pane(order[next], window, cx);
+    }
+
+    fn move_focus(&mut self, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if let Some(next) = layout::neighbour(&self.layout, tab.focused, direction) {
+            self.focus_pane(next, window, cx);
+        }
+    }
+
+    // ---- naming and moving tabs -------------------------------------------
+
+    /// What a tab says: the name it was given, or else what runs in it and
+    /// the folder it is in.
+    fn tab_label(&self, ix: usize, cx: &gpui_kit::App) -> (String, Option<String>) {
+        let Some(tab) = self.tabs.get(ix) else {
+            return Default::default();
+        };
+        if let Some(name) = &tab.name {
+            return (name.clone(), None);
+        }
+        self.panes
+            .get(&tab.focused)
+            .map(|pane| {
+                let terminal = pane.terminal.read(cx);
+                let name = terminal.heading();
+                let folder = terminal.folder().filter(|folder| *folder != name);
+                (name, folder)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Puts a field where the tab's name is, with the name selected so that
+    /// typing replaces it. Enter keeps what was typed, Escape does not, and
+    /// so does clicking elsewhere; an empty name gives the tab back its
+    /// automatic one.
+    fn start_rename(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix) else {
+            return;
+        };
+        let id = tab.id;
+        if self.renaming.as_ref().is_some_and(|renaming| renaming.tab == id) {
+            return;
+        }
+        // One at a time.
+        self.finish_rename(true, false, window, cx);
+        let current = self.tab_label(ix, cx).0;
+        self.select_tab_at(ix, window, cx);
+
+        let theme = self.theme;
+        let field = cx.new(|cx| {
+            let mut field = Field::new("Name this tab", theme, 12.5, cx);
+            field.preset(&current);
+            field
+        });
+        field.update(cx, |field, cx| field.select_all(cx));
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.renaming = Some(Renaming { tab: id, field });
+        self.tab_scroll.scroll_to_item(ix);
+        cx.notify();
+    }
+
+    /// Ends the renaming, keeping the name or not. When it was ended with
+    /// the keyboard the terminal gets the keyboard back; when it was ended
+    /// by a click elsewhere, that click has already decided where it is.
+    fn finish_rename(&mut self, keep: bool, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(renaming) = self.renaming.take() else {
+            return;
+        };
+        if keep {
+            let typed = renaming.field.read(cx).text().to_string();
+            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == renaming.tab) {
+                tab.name = tabs::clean_name(&typed);
+            }
+            self.touch(cx);
+        }
+        if refocus {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Carries the tab with this id to the place `to`; the one in front stays
+    /// in front.
+    fn move_tab(&mut self, id: u64, to: usize, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        if tabs::move_item(&mut self.tabs, from, to) {
+            self.active = tabs::follow(self.active, from, to);
+            self.tab_scroll.scroll_to_item(self.active);
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    // ---- what is kept for next time -----------------------------------------
+
+    /// Notes that the arrangement changed; it is written out a moment later,
+    /// once, however many changes there were.
+    fn touch(&mut self, cx: &mut Context<Self>) {
+        if !self.persist || self.save_task.is_some() {
+            return;
+        }
+        self.save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.save_task = None;
+                this.save_now(cx);
+            });
+        }));
+    }
+
+    fn state(&self, cx: &gpui_kit::App) -> State {
+        let cwd_of = |id: PaneId| -> Option<String> {
+            let terminal = self.panes.get(&id)?.terminal.read(cx);
+            terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
+        };
+        State {
+            server_id: self.session.server_id(),
+            active: self.active,
+            tabs: self
+                .tabs
+                .iter()
+                .map(|tab| TabState {
+                    root: tab.root.to_state(&cwd_of),
+                    focused: tab.focused,
+                    name: tab.name.clone(),
+                })
+                .collect(),
+            appearance: self.appearance_chosen.then(|| match self.theme.appearance {
+                Appearance::Light => "light".to_string(),
+                Appearance::Dark => "dark".to_string(),
+            }),
+            font_size: ((self.font_size - self.default_font_size).abs() > f32::EPSILON)
+                .then_some(self.font_size),
+            window: self.window_state,
+            machines: self.extras.machines.clone(),
+            machine: self.extras.machine.clone(),
+            style: self.extras.style,
+            fullscreen: self.extras.fullscreen,
+            rail_side: self.extras.rail_side,
+        }
+    }
+
+    /// Notes where the window is; a change is saved with the rest.
+    pub fn set_window_state(&mut self, now: WindowState, cx: &mut Context<Self>) {
+        if self.window_state != Some(now) {
+            self.window_state = Some(now);
+            self.touch(cx);
+        }
+    }
+
+    /// What the window keeps about itself changed.
+    pub fn set_extras(&mut self, extras: Extras, cx: &mut Context<Self>) {
+        if self.extras != extras {
+            self.extras = extras;
+            self.touch(cx);
+        }
+    }
+
+    pub fn save_now(&mut self, cx: &gpui_kit::App) {
+        if !self.persist || self.tabs.is_empty() {
+            return;
+        }
+        let state = self.state(cx);
+        let Ok(text) = serde_json::to_string(&state) else {
+            return;
+        };
+        if text == self.last_saved {
+            return;
+        }
+        if state.save_for(self.machine.as_deref()).is_ok() {
+            self.last_saved = text;
+        }
+    }
+
+    // ---- appearance ------------------------------------------------------
+
+    /// The user zoomed: the other machines follow.
+    fn apply_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.set_font_size(size, cx);
+        cx.emit(WorkspaceEvent::FontSize(self.font_size));
+    }
+
+    fn set_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        let size = size.clamp(FONT_MIN, FONT_MAX);
+        if (size - self.font_size).abs() < f32::EPSILON {
+            return;
+        }
+        self.font_size = size;
+        self.touch(cx);
+        let size = px(self.font_size);
+        for pane in self.panes.values() {
+            pane.view.update(cx, |view, cx| view.set_font_size(size, cx));
+        }
+        cx.notify();
+    }
+
+    /// Another machine was zoomed; this one follows.
+    pub fn sync_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.set_font_size(size, cx);
+    }
+
+    /// The user picked light or dark: the other machines follow.
+    fn apply_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        self.appearance_chosen = true;
+        self.set_theme(appearance, window, cx);
+        cx.emit(WorkspaceEvent::Appearance(appearance));
+    }
+
+    /// Another machine's was picked; this one follows.
+    pub fn sync_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theme.appearance != appearance {
+            self.appearance_chosen = true;
+            self.set_theme(appearance, window, cx);
+        }
+    }
+
+    fn set_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = Theme::new(appearance);
+        let theme = self.theme;
+        for pane in self.panes.values() {
+            pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
+        }
+        self.session.set_palette(&theme.term);
+        if let Some(palette) = &self.palette {
+            palette.update(cx, |palette, cx| palette.set_theme(theme, cx));
+        }
+        self.touch(cx);
+        crate::theme::apply_component_theme(appearance, cx);
+        #[cfg(target_os = "macos")]
+        crate::macos::set_appearance(window, appearance);
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        cx.notify();
+    }
+
+    // ---- what the window around it asks of it ------------------------------
+
+    /// Gives the keyboard to the pane that had it.
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+    }
+
+    /// Whether this is the machine the window is showing.
+    pub fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {
+        if self.in_front != in_front {
+            self.in_front = in_front;
+            cx.notify();
+        }
+    }
+
+    /// A tab with a new shell, as when the last one was closed.
+    pub fn open_fresh_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = start_directory();
+        self.open_tab(cwd, None, window, cx);
+    }
+
+    /// Opens the palette at the machines.
+    pub fn open_machine_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_none() {
+            self.toggle_palette(window, cx);
+        }
+        if let Some(palette) = self.palette.clone() {
+            palette.update(cx, |palette, cx| palette.type_text("machine", cx));
+        }
+    }
+
+    pub fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    /// How many panes here ask to be looked at.
+    pub fn attention(&self) -> usize {
+        self.panes.values().filter(|pane| pane.attention).count()
+    }
+
+    /// Lets the chip of this machine know how many panes here ask to be
+    /// looked at.
+    fn report_attention(&mut self, cx: &mut Context<Self>) {
+        let attention = self.attention();
+        if attention == self.reported_attention {
+            return;
+        }
+        self.reported_attention = attention;
+        let name = match &self.machine {
+            Some(name) => SharedString::from(name.clone()),
+            None => self.machines.read(cx).chips[0].name.clone(),
+        };
+        self.machines
+            .update(cx, |machines, cx| machines.set_attention(&name, attention, cx));
+    }
+
+    /// Ends the conversation with this machine's server; what runs there
+    /// carries on.
+    pub fn disconnect(&mut self, cx: &mut Context<Self>) {
+        self.save_now(cx);
+        self.session.close();
+    }
+
+    // ---- what the test harness needs ------------------------------------
+
+    /// Types as the input method would: into whatever has the keyboard.
+    pub fn type_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            palette.update(cx, |palette, cx| palette.type_text(text, cx));
+            return;
+        }
+        if let Some(field) = self.renaming.as_ref().map(|renaming| renaming.field.clone()) {
+            field.update(cx, |field, cx| field.type_text(text, cx));
+            return;
+        }
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        let (view, terminal) = (pane.view.clone(), pane.terminal.clone());
+        if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
+            return;
+        }
+        terminal.read(cx).input(text.as_bytes().to_vec());
+    }
+
+    /// Rings the bell in the focused pane, as a program would.
+    pub fn ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            self.bell(id, window, cx);
+        }
+    }
+
+    /// Cuts the connection to the session server.
+    pub fn sever(&self) {
+        self.session.sever();
+    }
+
+    pub fn screen_text(&self, cx: &gpui_kit::App) -> String {
+        self.focused_pane()
+            .map(|pane| pane.terminal.read(cx).screen_text())
+            .unwrap_or_default()
+    }
+
+    pub fn selection_text(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.focused_pane()?.terminal.read(cx).selection_text()
+    }
+
+    /// One line per tab and pane, for tests.
+    pub fn describe(&self, cx: &gpui_kit::App) -> String {
+        let mut out = String::new();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            out.push_str(&format!(
+                "{} tab {ix}{}{}\n",
+                if ix == self.active { ">" } else { " " },
+                if ix == self.active { " (active)" } else { "" },
+                tab.name
+                    .as_ref()
+                    .map(|name| format!(" \"{name}\""))
+                    .unwrap_or_default(),
+            ));
+            for id in tab.root.leaves() {
+                let (heading, link) = self
+                    .panes
+                    .get(&id)
+                    .map(|pane| {
+                        let terminal = pane.terminal.read(cx);
+                        let mut link = if terminal.lost {
+                            " [lost]".to_string()
+                        } else if terminal.reconnecting {
+                            " [reconnecting]".to_string()
+                        } else {
+                            String::new()
+                        };
+                        if let Some(status) = &terminal.status {
+                            link.push_str(&format!(" [{}", status.state.word()));
+                            if let Some(message) = &status.message {
+                                link.push_str(&format!(": {message}"));
+                            }
+                            link.push(']');
+                        }
+                        (terminal.heading(), link)
+                    })
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "    {} pane {id}: {heading}{link}\n",
+                    if id == tab.focused { "*" } else { " " }
+                ));
+            }
+        }
+        out
+    }
+
+    // ---- actions ---------------------------------------------------------
+
+    /// Everything the menus, the keys and the palette can ask for.
+    fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::NewTab => {
+                let cwd = self.current_directory(cx);
+                self.open_tab(cwd, None, window, cx);
+            }
+            Command::SplitRight => self.split(Axis::Columns, window, cx),
+            Command::SplitDown => self.split(Axis::Rows, window, cx),
+            Command::ClosePane => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let id = tab.focused;
+                    self.close_pane_by_id(id, window, cx);
+                }
+            }
+            Command::CloseTab => self.close_tab_at(self.active, window, cx),
+            Command::RenameTab => self.start_rename(self.active, window, cx),
+            Command::NextAttention => self.next_attention(window, cx),
+            Command::NextTab => self.step_tab(1, window, cx),
+            Command::PreviousTab => self.step_tab(-1, window, cx),
+            Command::NextPane => self.step_pane(1, window, cx),
+            Command::PreviousPane => self.step_pane(-1, window, cx),
+            Command::EqualizePanes => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.root.equalize();
+                    self.touch(cx);
+                    cx.notify();
+                }
+            }
+            Command::ToggleAppearance => {
+                let appearance = self.theme.appearance.toggled();
+                self.apply_theme(appearance, window, cx);
+            }
+            Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
+            Command::Smaller => self.apply_font_size(self.font_size - FONT_STEP, cx),
+            Command::ActualSize => self.apply_font_size(self.default_font_size, cx),
+            Command::ClearScreen => {
+                if let Some(pane) = self.focused_pane() {
+                    pane.terminal.read(cx).clear_screen();
+                }
+            }
+            Command::Find => self.open_find(window, cx),
+            Command::FindNext => self.find_step(true, window, cx),
+            Command::FindPrevious => self.find_step(false, window, cx),
+            Command::OpenSettings => {
+                if let Err(error) = crate::config::open_settings() {
+                    eprintln!("cursio: cannot open the settings: {error}");
+                }
+            }
+            Command::Quit => cx.emit(WorkspaceEvent::Quit),
+            Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
+        }
+    }
+
+    fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NewTab, window, cx);
+    }
+
+    fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::CloseTab, window, cx);
+    }
+
+    fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::RenameTab, window, cx);
+    }
+
+    fn on_close_pane(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ClosePane, window, cx);
+    }
+
+    fn on_split_right(&mut self, _: &SplitRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitRight, window, cx);
+    }
+
+    fn on_split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitDown, window, cx);
+    }
+
+    fn on_next_attention(&mut self, _: &NextAttention, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextAttention, window, cx);
+    }
+
+    fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextTab, window, cx);
+    }
+
+    fn on_previous_tab(&mut self, _: &PreviousTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::PreviousTab, window, cx);
+    }
+
+    fn on_select_tab(&mut self, action: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
+        // The last tab answers to the highest number, as in browsers.
+        let ix = if action.0 == 8 {
+            self.tabs.len().saturating_sub(1)
+        } else {
+            action.0
+        };
+        self.select_tab_at(ix, window, cx);
+    }
+
+    fn on_next_pane(&mut self, _: &FocusNextPane, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextPane, window, cx);
+    }
+
+    fn on_previous_pane(
+        &mut self,
+        _: &FocusPreviousPane,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command(Command::PreviousPane, window, cx);
+    }
+
+    fn on_equalize(&mut self, _: &EqualizePanes, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::EqualizePanes, window, cx);
+    }
+
+    fn on_toggle_appearance(
+        &mut self,
+        _: &ToggleAppearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command(Command::ToggleAppearance, window, cx);
+    }
+
+    fn on_bigger(&mut self, _: &IncreaseFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Bigger, window, cx);
+    }
+
+    fn on_smaller(&mut self, _: &DecreaseFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Smaller, window, cx);
+    }
+
+    fn on_reset_size(&mut self, _: &ResetFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ActualSize, window, cx);
+    }
+
+    fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenSettings, window, cx);
+    }
+
+    fn on_open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Find, window, cx);
+    }
+
+    fn on_find_next(&mut self, _: &FindNext, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FindNext, window, cx);
+    }
+
+    fn on_find_previous(&mut self, _: &FindPrevious, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FindPrevious, window, cx);
+    }
+
+    /// Opens the bar for finding text in the focused pane.
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
+            return;
+        };
+        let remembered = self.last_find.clone();
+        view.update(cx, |view, cx| view.open_find(&remembered, window, cx));
+    }
+
+    /// The next match in the focused pane, toward older text or newer; with
+    /// no find bar open, it opens.
+    fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
+            return;
+        };
+        if !view.update(cx, |view, cx| view.find_step(older, cx)) {
+            self.open_find(window, cx);
+        }
+    }
+
+    fn on_minimize(&mut self, _: &Minimize, window: &mut Window, _: &mut Context<Self>) {
+        window.minimize_window();
+    }
+
+    fn on_zoom(&mut self, _: &Zoom, window: &mut Window, _: &mut Context<Self>) {
+        window.zoom_window();
+    }
+
+    /// Ends the programs this window's server runs, and the app with them.
+    pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
+        self.session.shutdown();
+        // The server needs a moment to hang everything up before the
+        // connection closes.
+        std::thread::sleep(Duration::from_millis(350));
+        if self.persist {
+            // Nothing is left for a layout to come back to.
+            let _ = std::fs::remove_file(crate::config::state_path_for(self.machine.as_deref()));
+            self.persist = false;
+        }
+        cx.quit();
+    }
+
+    // ---- the palette -------------------------------------------------------
+
+    fn on_toggle_palette(&mut self, _: &TogglePalette, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_palette(window, cx);
+    }
+
+    fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+            return;
+        }
+        let entries = self.palette_entries(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::new(entries, theme, window, cx));
+        self.palette_events = Some(cx.subscribe_in(
+            &palette,
+            window,
+            |this, _, event: &PaletteEvent, window, cx| match event {
+                PaletteEvent::Dismiss => this.close_palette(window, cx),
+                PaletteEvent::Run { choice, alternate } => {
+                    let (choice, alternate) = (choice.clone(), *alternate);
+                    this.close_palette(window, cx);
+                    this.run_choice(choice, alternate, window, cx);
+                }
+            },
+        ));
+        self.palette = Some(palette);
+        self.look_for_agents(cx);
+        cx.notify();
+    }
+
+    fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        self.palette_events = None;
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// What the palette lists: the agents that can be started, then what the
+    /// window can do, then the tabs, to go to one by name.
+    fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
+            .iter()
+            .map(Entry::agent)
+            .collect();
+        entries.extend(Command::ALL.iter().map(|command| Entry::command(*command)));
+        let machines = self.machines.read(cx);
+        for (ix, chip) in machines.chips.iter().enumerate() {
+            if ix != machines.active {
+                entries.push(Entry::machine(&chip.name, chip.host.as_deref(), true));
+            }
+        }
+        for known in machines.unopened() {
+            entries.push(Entry::machine(&known.name, Some(&known.host), false));
+        }
+        entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
+        for rig in self.config.rigs.iter().filter(|rig| !rig.seats.is_empty()) {
+            entries.push(Entry::rig(&rig.name, rig.seats.len(), false));
+            let prefix = format!("{}/", rig.name.to_lowercase());
+            let up = self.tabs.iter().any(|tab| {
+                tab.name
+                    .as_deref()
+                    .is_some_and(|name| name.to_lowercase().starts_with(&prefix))
+            });
+            if up {
+                entries.push(Entry::rig(&rig.name, rig.seats.len(), true));
+            }
+        }
+        if self.tabs.len() > 1 {
+            for (index, tab) in self.tabs.iter().enumerate() {
+                let Some(pane) = self.panes.get(&tab.focused) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
+                entries.push(Entry::tab(index, &heading, terminal.short_dir().as_deref()));
+            }
+        }
+        entries
+    }
+
+    /// Asks the user's shell which agents are installed, once. The files in
+    /// the usual places were checked at the start; this catches what only a
+    /// login shell knows about (version managers, profile scripts).
+    fn look_for_agents(&mut self, cx: &mut Context<Self>) {
+        if self.scanned {
+            return;
+        }
+        self.scanned = true;
+        let binaries: Vec<String> = self
+            .candidates
+            .iter()
+            .filter_map(|agent| agent.needs().map(str::to_string))
+            .collect();
+        self._scan = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { agents::ask_login_shell(&binaries) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let before = this.found.len();
+                this.found.extend(found);
+                if this.found.len() != before {
+                    this.refresh_palette(cx);
+                }
+            });
+        }));
+    }
+
+    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            let entries = self.palette_entries(cx);
+            palette.update(cx, |palette, cx| palette.set_entries(entries, cx));
+        }
+    }
+
+    fn run_choice(&mut self, choice: Choice, alternate: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match choice {
+            Choice::Command(command) => self.run_command(command, window, cx),
+            Choice::Agent(agent) => self.launch_agent(&agent, alternate, window, cx),
+            Choice::Tab(index) => self.select_tab_at(index, window, cx),
+            Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
+            Choice::Rig { name, down } => self.run_rig(name, down, cx),
+            Choice::Setup(setup) => {
+                // Cursio's own command, in a tab of its own: what it says, and
+                // what it changed in the settings of the agents, is there to
+                // be read and scrolled back.
+                let cwd = self.current_directory(cx);
+                self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
+            }
+        }
+    }
+
+    /// Starts or ends a rig the way a person would from a terminal: by the
+    /// command line that does it. What it starts comes up as tabs, and in the
+    /// rail, through the session server; what goes wrong is told.
+    fn run_rig(&mut self, name: String, down: bool, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let ran = cx
+                .background_executor()
+                .spawn(async move {
+                    let exe = std::env::current_exe()?;
+                    std::process::Command::new(exe)
+                        .args(["rig", if down { "down" } else { "up" }, &name])
+                        .stdin(std::process::Stdio::null())
+                        .output()
+                })
+                .await;
+            let problem = match ran {
+                Ok(output) if output.status.success() => {
+                    // Seats that did not start say so on the way, with a good
+                    // exit status only when every one did.
+                    None
+                }
+                Ok(output) => {
+                    let said = String::from_utf8_lossy(&output.stderr);
+                    let said: Vec<&str> = said.lines().filter(|line| !line.trim().is_empty()).take(3).collect();
+                    Some(if said.is_empty() { "the rig did not start".to_string() } else { said.join("\n") })
+                }
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(problem) = problem {
+                let _ = this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Tell(problem)));
+            }
+        })
+        .detach();
+    }
+
+    /// Starts an agent where the user is: in a tab of its own, or beside the
+    /// current pane. The command is typed into the new shell, so it runs
+    /// with the PATH of an ordinary terminal, and the pane stays a shell when
+    /// the agent ends.
+    fn launch_agent(&mut self, agent: &Agent, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let input = format!("{}\r", agent.command);
+        if beside && !self.tabs.is_empty() {
+            self.split_with(Axis::Columns, Some(input), window, cx);
+        } else {
+            let cwd = self.current_directory(cx);
+            self.open_tab(cwd, Some(input), window, cx);
+        }
+    }
+
+    // ---- dividers --------------------------------------------------------
+
+    fn drag_divider(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(drag) = &self.drag else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+            return;
+        }
+        let along = match drag.axis {
+            Axis::Columns => event.position.x,
+            Axis::Rows => event.position.y,
+        };
+        let ratio = layout::ratio_for(drag.parent, drag.axis, GAP, f32::from(along));
+        let path = drag.path.clone();
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.root.set_ratio(&path, ratio);
+            cx.notify();
+        }
+    }
+}
+
+// ---- drawing -------------------------------------------------------------
+
+pub(crate) fn glyph(path: &'static str, size: f32, color: Hsla) -> gpui_kit::Svg {
+    svg().path(path).size(px(size)).flex_none().text_color(color)
+}
+
+pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.0), px(2.0)),
+        blur_radius: px(blur),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
+pub(crate) fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, size: f32) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .child(glyph(icon, size * 0.5, theme.text_dim))
+}
+
+impl Workspace {
+    fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+
+        let host = machines::chips(&self.machines, theme, cx);
+
+        let tabs = self.tabs.iter().enumerate().map(|(ix, tab)| {
+            let active = ix == self.active;
+            let (name, folder) = self.tab_label(ix, cx);
+            let field = self
+                .renaming
+                .as_ref()
+                .filter(|renaming| renaming.tab == tab.id)
+                .map(|renaming| renaming.field.clone());
+            let renaming = field.is_some();
+            let carried = DraggedTab {
+                id: tab.id,
+                from: ix,
+                label: SharedString::from(name.clone()),
+            };
+            let leaves = tab.root.leaves();
+            let state_of = |id: &PaneId| {
+                self.panes
+                    .get(id)
+                    .and_then(|pane| pane.terminal.read(cx).status.as_ref().map(|status| status.state))
+            };
+            let attention = leaves
+                .iter()
+                .any(|id| self.panes.get(id).is_some_and(|pane| pane.attention));
+            // An agent that failed is told apart from one that waits.
+            let failed = leaves.iter().any(|id| {
+                self.panes.get(id).is_some_and(|pane| pane.attention)
+                    && state_of(id) == Some(AgentState::Error)
+            });
+            let working = leaves.iter().any(|id| state_of(id) == Some(AgentState::Working));
+            let group = SharedString::from(format!("tab-{}", tab.id));
+            div()
+                .id(("tab", tab.id))
+                .group(group.clone())
+                .h(px(28.0))
+                .pl(px(11.0))
+                .pr(px(5.0))
+                .min_w(px(if renaming { 200.0 } else { 116.0 }))
+                .max_w(px(if renaming { 260.0 } else { 200.0 }))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .rounded_full()
+                .cursor_pointer()
+                .border_1()
+                .border_color(gpui_kit::transparent_black())
+                .when(active, |this| {
+                    this.bg(theme.pill_active)
+                        .border_color(theme.pill_active_border)
+                })
+                .when(!active, |this| this.hover(|style| style.bg(theme.pill_hover)))
+                .when(!renaming, |this| {
+                    this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if event.click_count() >= 2 {
+                            this.start_rename(ix, window, cx);
+                        } else {
+                            this.select_tab_at(ix, window, cx);
+                        }
+                    }))
+                    .on_drag(carried, move |carried, _, _, cx| {
+                        cx.new(|_| TabGhost::new(carried.label.clone(), theme))
+                    })
+                })
+                // Where a carried tab would land.
+                .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                    if carried.from == ix {
+                        style
+                    } else {
+                        style.bg(theme.pill_hover).border_color(theme.accent)
+                    }
+                })
+                .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
+                    cx.stop_propagation();
+                    this.move_tab(carried.id, ix, cx);
+                }))
+                .child(if attention {
+                    div()
+                        .size(px(14.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(8.0)).rounded_full().bg(if failed {
+                            theme.danger
+                        } else {
+                            theme.accent
+                        }))
+                } else if working {
+                    // At work, and nothing is wanted: a ring, not a dot.
+                    div()
+                        .size(px(14.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .size(px(9.0))
+                                .rounded_full()
+                                .border_2()
+                                .border_color(theme.accent),
+                        )
+                } else {
+                    div()
+                        .size(px(14.0))
+                        .flex_none()
+                        .child(glyph(
+                            assets::PROMPT,
+                            14.0,
+                            if active { theme.text } else { theme.text_dim },
+                        ))
+                })
+                .child(match field {
+                    Some(field) => div()
+                        .flex_1()
+                        .min_w_0()
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                            match event.keystroke.key.as_str() {
+                                "enter" => {
+                                    cx.stop_propagation();
+                                    this.finish_rename(true, true, window, cx);
+                                }
+                                "escape" => {
+                                    cx.stop_propagation();
+                                    this.finish_rename(false, true, window, cx);
+                                }
+                                _ => {}
+                            }
+                        }))
+                        .child(field)
+                        .into_any_element(),
+                    None => div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(6.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.5))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_shrink(1.0)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(if active { theme.text } else { theme.text_dim })
+                                .child(SharedString::from(name)),
+                        )
+                        .when_some(folder, |this, folder| {
+                            this.child(
+                                div()
+                                    .min_w_0()
+                                    .flex_shrink(2.0)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_faint)
+                                    .child(SharedString::from(folder)),
+                            )
+                        })
+                        .into_any_element(),
+                })
+                .when(!renaming, |this| this.child(
+                    div()
+                        .id(("tab-close", tab.id))
+                        .size(px(18.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .opacity(0.0)
+                        .when(active, |this| this.opacity(0.7))
+                        .group_hover(group, |style| style.opacity(0.9))
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab_at(ix, window, cx);
+                        }))
+                        .child(glyph(assets::CLOSE, 10.0, theme.text_dim)),
+                ))
+        });
+
+        let appearance_icon = match theme.appearance {
+            Appearance::Light => assets::MOON,
+            Appearance::Dark => assets::SUN,
+        };
+
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(BAR_HEIGHT))
+            .pl(px(BAR_LEFT))
+            .pr(px(14.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            // The window has no title bar of its own to drag it by, so the
+            // empty parts of this one do the job.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(px(BAR_LEFT - 8.0))
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, drag_window),
+            )
+            .child(host)
+            .child(
+                div()
+                    .id("tab-strip")
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tab_scroll)
+                    .children(tabs),
+            )
+            .child(
+                round_button("new-tab", assets::PLUS, theme, 28.0)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        let cwd = this.current_directory(cx);
+                        this.open_tab(cwd, None, window, cx);
+                    }))
+                    // Dropped past the last tab, a tab goes to the end.
+                    .drag_over::<DraggedTab>(move |style, _, _, _| {
+                        style.bg(theme.pill_hover)
+                    })
+                    .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                        let last = this.tabs.len().saturating_sub(1);
+                        this.move_tab(carried.id, last, cx);
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, drag_window),
+            )
+            .child(
+                round_button("palette", assets::COMMAND, theme, 28.0).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        this.toggle_palette(window, cx);
+                    },
+                )),
+            )
+            .child(
+                round_button("split-right", assets::SPLIT_RIGHT, theme, 28.0).on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.split(Axis::Columns, window, cx);
+                    }),
+                ),
+            )
+            .child(
+                round_button("split-down", assets::SPLIT_DOWN, theme, 28.0).on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.split(Axis::Rows, window, cx);
+                    }),
+                ),
+            )
+            .child(
+                round_button("appearance", appearance_icon, theme, 28.0).on_click(cx.listener(
+                    |this, _: &ClickEvent, window, cx| {
+                        let appearance = this.theme.appearance.toggled();
+                        this.apply_theme(appearance, window, cx);
+                    },
+                )),
+            )
+    }
+
+    fn render_pane(
+        &self,
+        id: PaneId,
+        rect: Rect,
+        focused: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = self.theme;
+        let pane = &self.panes[&id];
+        let (heading, dir, exited, lost, reconnecting, status) = {
+            let terminal = pane.terminal.read(cx);
+            (
+                terminal.heading(),
+                terminal.short_dir(),
+                terminal.exited,
+                terminal.lost,
+                terminal.reconnecting,
+                terminal.status.clone(),
+            )
+        };
+        // What an agent in the pane says of itself: a word, in a colour.
+        let said = status.as_ref().map(|status| match status.state {
+            AgentState::Working => ("working", theme.accent),
+            AgentState::Waiting => ("waiting", theme.accent),
+            AgentState::Done => ("done", theme.text_dim),
+            AgentState::Error => ("failed", theme.danger),
+        });
+        let said_message = status.as_ref().and_then(|status| status.message.clone());
+        let group = SharedString::from(format!("pane-{id}"));
+        let multiple = self.layout.panes.len() > 1;
+
+        let controls = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0))
+            .child(
+                round_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme, 22.0)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.focus_pane(id, window, cx);
+                        this.split(Axis::Columns, window, cx);
+                    })),
+            )
+            .child(
+                round_button(("pane-split-down", id), assets::SPLIT_DOWN, theme, 22.0).on_click(
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.focus_pane(id, window, cx);
+                        this.split(Axis::Rows, window, cx);
+                    }),
+                ),
+            )
+            .child(
+                round_button(("pane-close", id), assets::CLOSE, theme, 22.0).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close_pane_by_id(id, window, cx);
+                    },
+                )),
+            );
+
+        let header = div()
+            .h(px(HEADER_HEIGHT))
+            .flex_none()
+            .pl(px(14.0))
+            .pr(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    this.focus_pane(id, window, cx);
+                }),
+            )
+            .child(
+                div()
+                    .size(px(7.0))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(if exited.is_some() || lost {
+                        theme.danger
+                    } else if let Some((_, color)) = said {
+                        color
+                    } else if focused && multiple {
+                        theme.accent
+                    } else {
+                        theme.text_faint
+                    }),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(320.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(if focused { theme.text } else { theme.text_dim })
+                    .child(SharedString::from(heading)),
+            )
+            .when_some(said.filter(|_| exited.is_none() && !lost), |this, (word, color)| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .px(px(7.0))
+                        .py(px(1.0))
+                        .rounded_full()
+                        .bg(color.opacity(0.14))
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(word),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.0))
+                    .text_color(if said_message.is_some() && exited.is_none() && !lost {
+                        theme.text_dim
+                    } else {
+                        theme.text_faint
+                    })
+                    .child(SharedString::from(match (exited, dir) {
+                        _ if lost => "the session server went away".to_string(),
+                        _ if reconnecting => "reconnecting to the session server…".to_string(),
+                        (Some(code), _) => format!("exited with code {code}"),
+                        // What the agent says matters more than where it is.
+                        (None, _) if said_message.is_some() => said_message.clone().unwrap_or_default(),
+                        (None, Some(dir)) => dir,
+                        (None, None) => String::new(),
+                    })),
+            )
+            .child(controls);
+
+        div()
+            .id(("pane", id))
+            .group(group)
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .flex_col()
+            .rounded(px(CARD_RADIUS))
+            .bg(theme.card)
+            .border_1()
+            .border_color(if focused && multiple {
+                theme.card_focus_border
+            } else {
+                theme.card_border
+            })
+            .shadow(soft_shadow(theme.card_shadow, 18.0))
+            .when_some(pane.flash, |this, flash| {
+                let glow = div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(px(CARD_RADIUS))
+                    .border_2()
+                    .border_color(theme.accent)
+                    .bg(theme.accent.opacity(0.07));
+                if cx.reduce_motion() {
+                    // A flash that moves is no use to someone who asked for
+                    // less of that: it stays, still, for as long as it lasts.
+                    this.child(glow.opacity(0.7))
+                } else {
+                    this.child(glow.with_animation(
+                        ("bell", flash),
+                        Animation::new(FLASH).with_easing(|delta| 1.0 - delta * delta),
+                        |glow, delta| glow.opacity(delta.clamp(0.0, 1.0)),
+                    ))
+                }
+            })
+            .child(header)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .px(px(12.0))
+                    .pb(px(10.0))
+                    .child(pane.view.clone())
+                    // Outside the terminal's own view, so that its keys (paste,
+                    // select all) are not the find field's.
+                    .children(pane.view.read(cx).find.clone()),
+            )
+    }
+
+    fn render_divider(
+        &self,
+        index: usize,
+        divider: &Divider,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = self.theme;
+        let rect = divider.rect;
+        let group = SharedString::from(format!("divider-{index}"));
+        let axis = divider.axis;
+        let path = divider.path.clone();
+        let parent = divider.parent;
+        let handle = div()
+            .rounded_full()
+            .bg(gpui_kit::transparent_black())
+            .group_hover(group.clone(), |style| style.bg(theme.text_faint));
+        let handle = match axis {
+            Axis::Columns => handle.w(px(3.0)).h(px(44.0)),
+            Axis::Rows => handle.h(px(3.0)).w(px(44.0)),
+        };
+        div()
+            .id(("divider", index))
+            .group(group)
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(axis == Axis::Columns, |this| this.cursor_col_resize())
+            .when(axis == Axis::Rows, |this| this.cursor_row_resize())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.drag = Some(Drag {
+                        path: path.clone(),
+                        axis,
+                        parent,
+                    });
+                    cx.notify();
+                }),
+            )
+            .child(handle)
+    }
+}
+
+pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut gpui_kit::App) {
+    if event.click_count >= 2 {
+        window.titlebar_double_click();
+    } else {
+        window.start_window_move();
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The last pane closing quits the app, but a frame may still be asked
+        // for before that happens.
+        if self.tabs.is_empty() {
+            return div().size_full();
+        }
+        // The tab being named may have gone away since.
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|renaming| !self.tabs.iter().any(|tab| tab.id == renaming.tab))
+        {
+            self.renaming = None;
+        }
+        // Clicking anywhere else takes the keyboard from the name, and that
+        // ends the renaming. (Asked here rather than of a focus event, which
+        // a window that is not the active one is not sent.)
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|renaming| !renaming.field.read(cx).focus.is_focused(window))
+        {
+            self.finish_rename(true, false, window, cx);
+        }
+        let viewport = window.viewport_size();
+        let area = Rect::new(
+            INSET,
+            BAR_HEIGHT,
+            (f32::from(viewport.width) - 2.0 * INSET).max(0.0),
+            (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
+        );
+        if self.sync_focus(window, cx) {
+            self.touch(cx);
+        }
+        self.report_attention(cx);
+        self.layout = self.tabs[self.active].root.layout(area, GAP);
+        let focused = self.tabs[self.active].focused;
+        let layout = self.layout.clone();
+
+        let mut root = div()
+            .size_full()
+            .relative()
+            .key_context("Workspace")
+            .on_action(cx.listener(Self::on_new_tab))
+            .on_action(cx.listener(Self::on_close_tab))
+            .on_action(cx.listener(Self::on_rename_tab))
+            .on_action(cx.listener(Self::on_close_pane))
+            .on_action(cx.listener(Self::on_split_right))
+            .on_action(cx.listener(Self::on_split_down))
+            .on_action(cx.listener(Self::on_next_attention))
+            .on_action(cx.listener(Self::on_next_tab))
+            .on_action(cx.listener(Self::on_previous_tab))
+            .on_action(cx.listener(Self::on_select_tab))
+            .on_action(cx.listener(Self::on_next_pane))
+            .on_action(cx.listener(Self::on_previous_pane))
+            .on_action(cx.listener(|this, _: &FocusPaneLeft, window, cx| {
+                this.move_focus(Direction::Left, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusPaneRight, window, cx| {
+                this.move_focus(Direction::Right, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusPaneUp, window, cx| {
+                this.move_focus(Direction::Up, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusPaneDown, window, cx| {
+                this.move_focus(Direction::Down, window, cx)
+            }))
+            .on_action(cx.listener(Self::on_equalize))
+            .on_action(cx.listener(Self::on_toggle_appearance))
+            .on_action(cx.listener(Self::on_bigger))
+            .on_action(cx.listener(Self::on_smaller))
+            .on_action(cx.listener(Self::on_reset_size))
+            .on_action(cx.listener(Self::on_minimize))
+            .on_action(cx.listener(Self::on_zoom))
+            .on_action(cx.listener(Self::on_toggle_palette))
+            .on_action(cx.listener(Self::on_open_settings))
+            .on_action(cx.listener(Self::on_open_find))
+            .on_action(cx.listener(Self::on_find_next))
+            .on_action(cx.listener(Self::on_find_previous))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                this.drag_divider(event, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.drag.take().is_some() {
+                        this.touch(cx);
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(self.render_bar(cx));
+        for (id, rect) in layout.panes {
+            root = root.child(self.render_pane(id, rect, id == focused, cx));
+        }
+        for (index, divider) in layout.dividers.iter().enumerate() {
+            root = root.child(self.render_divider(index, divider, cx));
+        }
+        if let Some(palette) = &self.palette {
+            root = root.child(palette.clone());
+        }
+        root
+    }
+}
+
+/// Where the first shell starts: the directory the app was run from, or home
+/// when that is the root, as it is when launched from Finder.
+fn start_directory() -> Option<PathBuf> {
+    let current = std::env::current_dir().ok();
+    match current {
+        Some(dir) if dir != std::path::Path::new("/") => Some(dir),
+        _ => std::env::var_os("HOME").map(PathBuf::from).or(current),
+    }
+}

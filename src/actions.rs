@@ -1,0 +1,50 @@
+use gpui_kit::{Action, actions};
+
+actions!(
+    cursio,
+    [
+        // Inside one terminal.
+        CopySelection,
+        PasteClipboard,
+        SelectAllText,
+        ClearScreen,
+        // The workspace.
+        NewTab,
+        CloseTab,
+        RenameTab,
+        ClosePane,
+        SplitRight,
+        SplitDown,
+        NextTab,
+        PreviousTab,
+        FocusNextPane,
+        FocusPreviousPane,
+        FocusPaneLeft,
+        FocusPaneRight,
+        FocusPaneUp,
+        FocusPaneDown,
+        EqualizePanes,
+        ToggleAppearance,
+        IncreaseFontSize,
+        DecreaseFontSize,
+        ResetFontSize,
+        TogglePalette,
+        NextAttention,
+        NextMachine,
+        PreviousMachine,
+        OpenSettings,
+        OpenFind,
+        FindNext,
+        FindPrevious,
+        // The application.
+        Minimize,
+        Zoom,
+        Quit,
+        QuitAndEndSessions,
+    ]
+);
+
+/// Switch to the tab at this position, counting from zero.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct SelectTab(pub usize);

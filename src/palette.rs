@@ -1,0 +1,1066 @@
+//! The command palette: everything that can be done, one search away. Agents
+//! come first, since starting one is what it is most often opened for.
+
+use crate::agents::Agent;
+use crate::assets;
+use crate::field::{Field, FieldEvent};
+use crate::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement, Render, ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement,
+    Styled, StyledText, Subscription, Window, div, point, px, svg,
+};
+use std::ops::Range;
+
+/// Rows shown at once.
+const ROWS: usize = 8;
+const ROW_HEIGHT: f32 = 48.0;
+
+/// Things the window can do by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    NewTab,
+    SplitRight,
+    SplitDown,
+    ClosePane,
+    CloseTab,
+    RenameTab,
+    NextTab,
+    PreviousTab,
+    NextPane,
+    PreviousPane,
+    NextAttention,
+    EqualizePanes,
+    ToggleAppearance,
+    Bigger,
+    Smaller,
+    ActualSize,
+    ClearScreen,
+    Find,
+    FindNext,
+    FindPrevious,
+    OpenSettings,
+    Quit,
+    QuitAndEnd,
+}
+
+impl Command {
+    pub const ALL: &'static [Command] = &[
+        Command::NewTab,
+        Command::SplitRight,
+        Command::SplitDown,
+        Command::ClosePane,
+        Command::CloseTab,
+        Command::RenameTab,
+        Command::NextTab,
+        Command::PreviousTab,
+        Command::NextPane,
+        Command::PreviousPane,
+        Command::NextAttention,
+        Command::EqualizePanes,
+        Command::Find,
+        Command::FindNext,
+        Command::FindPrevious,
+        Command::ClearScreen,
+        Command::ToggleAppearance,
+        Command::Bigger,
+        Command::Smaller,
+        Command::ActualSize,
+        Command::OpenSettings,
+        Command::Quit,
+        Command::QuitAndEnd,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Command::NewTab => "New Tab",
+            Command::SplitRight => "Split Right",
+            Command::SplitDown => "Split Down",
+            Command::ClosePane => "Close Pane",
+            Command::CloseTab => "Close Tab",
+            Command::RenameTab => "Rename Tab",
+            Command::NextTab => "Next Tab",
+            Command::PreviousTab => "Previous Tab",
+            Command::NextPane => "Next Pane",
+            Command::PreviousPane => "Previous Pane",
+            Command::NextAttention => "Next Pane That Needs You",
+            Command::EqualizePanes => "Equalize Panes",
+            Command::ToggleAppearance => "Switch Light or Dark",
+            Command::Bigger => "Bigger Text",
+            Command::Smaller => "Smaller Text",
+            Command::ActualSize => "Actual Text Size",
+            Command::ClearScreen => "Clear Screen",
+            Command::Find => "Find",
+            Command::FindNext => "Find Next",
+            Command::FindPrevious => "Find Previous",
+            Command::OpenSettings => "Open Settings",
+            Command::Quit => "Quit Cursio",
+            Command::QuitAndEnd => "Quit and End All Sessions",
+        }
+    }
+
+    pub fn shortcut(self) -> Option<&'static str> {
+        Some(match self {
+            Command::NewTab => "⌘T",
+            Command::SplitRight => "⌘D",
+            Command::SplitDown => "⇧⌘D",
+            Command::ClosePane => "⌘W",
+            Command::CloseTab => "⇧⌘W",
+            Command::NextTab => "⇧⌘]",
+            Command::PreviousTab => "⇧⌘[",
+            Command::NextPane => "⌘]",
+            Command::PreviousPane => "⌘[",
+            Command::NextAttention => "⌘J",
+            Command::EqualizePanes => "⌃⌘=",
+            Command::ToggleAppearance => "⇧⌘L",
+            Command::Bigger => "⌘+",
+            Command::Smaller => "⌘−",
+            Command::ActualSize => "⌘0",
+            Command::ClearScreen => "⌘K",
+            Command::Find => "⌘F",
+            Command::FindNext => "⌘G",
+            Command::FindPrevious => "⇧⌘G",
+            Command::RenameTab | Command::OpenSettings => return None,
+            Command::Quit => "⌘Q",
+            Command::QuitAndEnd => "⌥⌘Q",
+        })
+    }
+
+    /// Other words someone might look for it by.
+    pub fn keywords(self) -> &'static str {
+        match self {
+            Command::NewTab => "open terminal shell window",
+            Command::SplitRight => "pane vertical divide side",
+            Command::SplitDown => "pane horizontal divide below",
+            Command::ClosePane => "kill remove end",
+            Command::CloseTab => "kill remove end",
+            Command::RenameTab => "name title label call tab",
+            Command::NextTab => "switch forward",
+            Command::PreviousTab => "switch back",
+            Command::NextPane => "focus switch forward",
+            Command::PreviousPane => "focus switch back",
+            Command::NextAttention => "jump agent waiting asking done failed attention inbox needs",
+            Command::EqualizePanes => "balance resize same size layout",
+            Command::ToggleAppearance => "theme dark mode light mode appearance",
+            Command::Bigger => "zoom in font larger increase",
+            Command::Smaller => "zoom out font decrease",
+            Command::ActualSize => "zoom reset font default",
+            Command::ClearScreen => "clean reset history",
+            Command::Find => "search text in this pane scrollback history look for",
+            Command::FindNext => "search older match",
+            Command::FindPrevious => "search newer match",
+            Command::OpenSettings => "config preferences configuration toml agents font",
+            Command::Quit => "exit close window detach keep running",
+            Command::QuitAndEnd => "exit kill sessions stop everything shutdown",
+        }
+    }
+}
+
+/// Getting Cursio set up: each is a command of Cursio's own, run in a tab where
+/// what it says can be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setup {
+    /// So the rail knows what Claude Code and Codex are doing.
+    InstallHooks,
+    RemoveHooks,
+    /// What is set up, and what is not.
+    Doctor,
+}
+
+impl Setup {
+    pub const ALL: [Setup; 3] = [Setup::Doctor, Setup::InstallHooks, Setup::RemoveHooks];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Setup::InstallHooks => "Install Agent Hooks",
+            Setup::RemoveHooks => "Remove Agent Hooks",
+            Setup::Doctor => "Check Setup",
+        }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match self {
+            Setup::InstallHooks => "so the rail knows what Claude Code and Codex are doing",
+            Setup::RemoveHooks => "takes Cursio's lines out of their settings again",
+            Setup::Doctor => "what is set up for Cursio, and what is not",
+        }
+    }
+
+    fn keywords(self) -> &'static str {
+        match self {
+            Setup::InstallHooks => "setup hooks claude codex status rail install enable onboarding",
+            Setup::RemoveHooks => "setup hooks claude codex status rail uninstall disable remove",
+            Setup::Doctor => "setup doctor check onboarding help what is missing status machines",
+        }
+    }
+
+    /// What is typed into the new tab. `CURSIO_BIN` is the program that is
+    /// running, which is how it is found even when it is in no `PATH`.
+    pub fn command(self) -> &'static str {
+        match self {
+            Setup::InstallHooks => "\"$CURSIO_BIN\" hooks install",
+            Setup::RemoveHooks => "\"$CURSIO_BIN\" hooks uninstall",
+            Setup::Doctor => "\"$CURSIO_BIN\" doctor --machines",
+        }
+    }
+}
+
+/// What picking a row does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Choice {
+    Command(Command),
+    Agent(Agent),
+    /// Go to the tab at this position.
+    Tab(usize),
+    /// Show this machine's shells, connecting first if need be.
+    Machine(String),
+    /// Start the agents of a rig (or, with `down`, end them).
+    Rig { name: String, down: bool },
+    Setup(Setup),
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub choice: Choice,
+    pub title: String,
+    /// A second, quieter line.
+    pub detail: Option<String>,
+    pub keywords: String,
+}
+
+impl Entry {
+    pub fn command(command: Command) -> Entry {
+        Entry {
+            choice: Choice::Command(command),
+            title: command.title().to_string(),
+            detail: None,
+            keywords: command.keywords().to_string(),
+        }
+    }
+
+    pub fn agent(agent: &Agent) -> Entry {
+        Entry {
+            choice: Choice::Agent(agent.clone()),
+            title: agent.name.clone(),
+            detail: Some(agent.shown()),
+            keywords: format!("agent ai coding {}", agent.command),
+        }
+    }
+
+    /// A machine that is open (to go to) or one that is only known (to
+    /// connect to).
+    pub fn machine(name: &str, host: Option<&str>, open: bool) -> Entry {
+        Entry {
+            choice: Choice::Machine(name.to_string()),
+            title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
+            detail: Some(host.unwrap_or("this Mac").to_string()),
+            keywords: "machine computer remote ssh server host".to_string(),
+        }
+    }
+
+    pub fn setup(setup: Setup) -> Entry {
+        Entry {
+            choice: Choice::Setup(setup),
+            title: setup.title().to_string(),
+            detail: Some(setup.detail().to_string()),
+            keywords: setup.keywords().to_string(),
+        }
+    }
+
+    /// A rig of the config file: to start, or to end.
+    pub fn rig(name: &str, seats: usize, down: bool) -> Entry {
+        Entry {
+            choice: Choice::Rig { name: name.to_string(), down },
+            title: format!("{} rig {name}", if down { "Stop" } else { "Start" }),
+            detail: Some(format!("{seats} agent{}", if seats == 1 { "" } else { "s" })),
+            keywords: "rig team agents group orchestra start stop".to_string(),
+        }
+    }
+
+    pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
+        Entry {
+            choice: Choice::Tab(index),
+            title: heading.to_string(),
+            detail: folder.map(str::to_string),
+            keywords: format!("go to switch tab {}", index + 1),
+        }
+    }
+}
+
+pub enum PaletteEvent {
+    /// A row was picked. `alternate` is the second way of running it: for an
+    /// agent, beside the current pane instead of in a tab of its own.
+    Run { choice: Choice, alternate: bool },
+    Dismiss,
+}
+
+impl EventEmitter<PaletteEvent> for Palette {}
+
+pub struct Palette {
+    field: Entity<Field>,
+    entries: Vec<Entry>,
+    hits: Vec<Hit>,
+    selected: usize,
+    /// The first row shown.
+    top: usize,
+    theme: Theme,
+    _subscription: Subscription,
+}
+
+/// An entry that matches the query.
+#[derive(Clone, Debug)]
+struct Hit {
+    entry: usize,
+    /// Which characters of the title matched, to be shown.
+    matched: Vec<usize>,
+}
+
+impl Palette {
+    pub fn new(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| Field::new("Search commands, agents and tabs", theme, 16.0, cx));
+        let subscription = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+            this.refilter(cx);
+        });
+        let mut palette = Palette {
+            field,
+            entries,
+            hits: Vec::new(),
+            selected: 0,
+            top: 0,
+            theme,
+            _subscription: subscription,
+        };
+        palette.rank();
+        palette.focus_handle(cx).focus(window, cx);
+        palette
+    }
+
+    /// Types into the query, as the input method would.
+    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.type_text(text, cx));
+    }
+
+    pub fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.field.read(cx).focus.clone()
+    }
+
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.field.update(cx, |field, cx| field.set_theme(theme, cx));
+        cx.notify();
+    }
+
+    /// Swaps the list, as when more agents were found; what was typed stays.
+    pub fn set_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        let chosen = self.hits.get(self.selected).map(|hit| self.entries[hit.entry].choice.clone());
+        self.entries = entries;
+        self.rank();
+        if let Some(chosen) = chosen
+            && let Some(at) = self
+                .hits
+                .iter()
+                .position(|hit| self.entries[hit.entry].choice == chosen)
+            {
+                self.selected = at;
+            }
+        self.keep_selected_in_view();
+        cx.notify();
+    }
+
+    fn query(&self, cx: &gpui_kit::App) -> String {
+        self.field.read(cx).text().to_string()
+    }
+
+    fn refilter(&mut self, cx: &mut Context<Self>) {
+        self.rank_with(&self.query(cx));
+        self.selected = 0;
+        self.top = 0;
+        cx.notify();
+    }
+
+    fn rank(&mut self) {
+        self.rank_with("");
+    }
+
+    fn rank_with(&mut self, query: &str) {
+        self.hits = rank(&self.entries, query);
+    }
+
+    fn keep_selected_in_view(&mut self) {
+        if self.selected >= self.hits.len() {
+            self.selected = self.hits.len().saturating_sub(1);
+        }
+        if self.selected < self.top {
+            self.top = self.selected;
+        } else if self.selected >= self.top + ROWS {
+            self.top = self.selected + 1 - ROWS;
+        }
+        self.top = self.top.min(self.hits.len().saturating_sub(ROWS));
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let count = self.hits.len() as isize;
+        if count == 0 {
+            return;
+        }
+        self.selected = (self.selected as isize + delta).rem_euclid(count) as usize;
+        self.keep_selected_in_view();
+        cx.notify();
+    }
+
+    fn page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let count = self.hits.len() as isize;
+        if count == 0 {
+            return;
+        }
+        self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize;
+        self.keep_selected_in_view();
+        cx.notify();
+    }
+
+    fn run(&mut self, at: usize, alternate: bool, cx: &mut Context<Self>) {
+        if let Some(hit) = self.hits.get(at) {
+            let choice = self.entries[hit.entry].choice.clone();
+            cx.emit(PaletteEvent::Run { choice, alternate });
+        }
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let m = &keystroke.modifiers;
+        match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
+            ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
+            ("enter", _, platform, _) => self.run(self.selected, platform, cx),
+            ("up", ..) | ("p", true, ..) => self.step(-1, cx),
+            ("down", ..) | ("n", true, ..) => self.step(1, cx),
+            ("tab", _, _, false) => self.step(1, cx),
+            ("tab", _, _, true) => self.step(-1, cx),
+            ("pageup", ..) => self.page(-(ROWS as isize), cx),
+            ("pagedown", ..) => self.page(ROWS as isize, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        let lines = match event.delta {
+            ScrollDelta::Lines(delta) => delta.y,
+            ScrollDelta::Pixels(delta) => f32::from(delta.y) / ROW_HEIGHT,
+        };
+        let room = self.hits.len().saturating_sub(ROWS);
+        let top = (self.top as f32 - lines.signum() * lines.abs().ceil()).clamp(0.0, room as f32);
+        if top as usize != self.top {
+            self.top = top as usize;
+            cx.notify();
+        }
+        cx.stop_propagation();
+    }
+}
+
+/// Entries that match the query, best first. With nothing typed, all of them
+/// in the order given.
+///
+/// A title that the query follows closely comes first, then a word of the
+/// keywords or of the second line that the query begins, and last a title in
+/// which the letters are only scattered: those are found, but never above a
+/// better kind of match.
+fn rank(entries: &[Entry], query: &str) -> Vec<Hit> {
+    let mut scored: Vec<(i32, usize, Vec<usize>)> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if query.trim().is_empty() {
+            scored.push((0, index, Vec::new()));
+            continue;
+        }
+        let mut best: Option<(i32, Vec<usize>)> = None;
+        let mut consider = |score: i32, matched: Vec<usize>| {
+            if best.as_ref().is_none_or(|(top, _)| score > *top) {
+                best = Some((score, matched));
+            }
+        };
+        if let Some((score, matched)) = fuzzy(query, &entry.title) {
+            if firm(&entry.title, &matched) {
+                consider(200 + score, matched);
+            } else {
+                consider(score.clamp(1, 80), matched);
+            }
+        }
+        if let Some(score) = loose(query, &entry.keywords) {
+            consider(100 + score, Vec::new());
+        }
+        if let Some(score) = entry.detail.as_deref().and_then(|text| loose(query, text)) {
+            consider(90 + score, Vec::new());
+        }
+        if let Some((score, matched)) = best {
+            scored.push((score, index, matched));
+        }
+    }
+    // The sort is stable: equally good matches stay in the order given.
+    scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+    scored
+        .into_iter()
+        .map(|(_, entry, matched)| Hit { entry, matched })
+        .collect()
+}
+
+/// Whether a match reads as intended: every letter either begins a word or
+/// follows the one before it, or the query is a whole piece of the title.
+fn firm(title: &str, matched: &[usize]) -> bool {
+    let chars: Vec<char> = title.chars().collect();
+    let run = matched.windows(2).all(|pair| pair[1] == pair[0] + 1);
+    if run && matched.len() >= 3 {
+        return true;
+    }
+    matched.iter().enumerate().all(|(at, &place)| {
+        place == 0
+            || boundary(chars[place - 1])
+            || (at > 0 && matched[at - 1] + 1 == place)
+    })
+}
+
+/// How the quieter fields (the keywords, the second line) are searched: the
+/// query has to begin one of their words, or sit whole inside them. Letters
+/// scattered through a long text would otherwise find too much.
+fn loose(query: &str, text: &str) -> Option<i32> {
+    let wanted: String = query
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect();
+    if wanted.is_empty() {
+        return Some(0);
+    }
+    let text = text.to_lowercase();
+    if text
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| word.starts_with(&wanted))
+    {
+        return Some(10);
+    }
+    (wanted.chars().count() >= 3 && text.contains(&wanted)).then_some(4)
+}
+
+fn lower(ch: char) -> char {
+    ch.to_lowercase().next().unwrap_or(ch)
+}
+
+fn boundary(ch: char) -> bool {
+    !ch.is_alphanumeric()
+}
+
+/// Whether the letters of `query` appear in `text` in order, and how well:
+/// runs of letters, and letters that start a word, score higher. Also which
+/// characters of the text matched.
+pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+    let wanted: Vec<char> = query
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .map(lower)
+        .collect();
+    if wanted.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let folded: Vec<char> = chars.iter().copied().map(lower).collect();
+    if folded.len() < wanted.len() {
+        return None;
+    }
+
+    let mut best: Option<(i32, Vec<usize>)> = None;
+    for start in 0..folded.len() {
+        if folded[start] != wanted[0] {
+            continue;
+        }
+        // From this start, take each next letter at its earliest place.
+        let mut positions = vec![start];
+        let mut from = start + 1;
+        let mut complete = true;
+        for &letter in &wanted[1..] {
+            match folded[from.min(folded.len())..].iter().position(|&ch| ch == letter) {
+                Some(offset) => {
+                    positions.push(from + offset);
+                    from += offset + 1;
+                }
+                None => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if !complete {
+            // Later starts only have less text left.
+            break;
+        }
+        let mut score = 0;
+        let mut previous: Option<usize> = None;
+        for &at in &positions {
+            score += 2;
+            if at == 0 {
+                score += 9;
+            } else if boundary(chars[at - 1]) {
+                score += 7;
+            }
+            if let Some(before) = previous {
+                if at == before + 1 {
+                    score += 6;
+                } else {
+                    score -= ((at - before - 1) as i32).min(4);
+                }
+            }
+            previous = Some(at);
+        }
+        if positions[0] == 0 {
+            score += 4;
+        }
+        // A shorter text that matches is the more likely meaning.
+        score -= (chars.len() as i32) / 10;
+        if best.as_ref().is_none_or(|(top, _)| score > *top) {
+            best = Some((score, positions));
+        }
+    }
+    best
+}
+
+// ---- drawing ---------------------------------------------------------------
+
+fn keycap(text: impl Into<SharedString>, theme: Theme) -> impl IntoElement {
+    div()
+        .h(px(20.0))
+        .min_w(px(20.0))
+        .px(px(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .bg(theme.chip)
+        .text_size(px(11.5))
+        .text_color(theme.text_dim)
+        .child(text.into())
+}
+
+fn icon_for(choice: &Choice) -> &'static str {
+    match choice {
+        Choice::Agent(_) => assets::BOT,
+        Choice::Command(_) => assets::ZAP,
+        Choice::Tab(_) => assets::PROMPT,
+        Choice::Machine(_) => assets::SERVER,
+        Choice::Rig { .. } => assets::BOT,
+        Choice::Setup(Setup::Doctor) => assets::CHECK,
+        Choice::Setup(_) => assets::ZAP,
+    }
+}
+
+/// Merges matched positions into character ranges, as byte ranges of `text`.
+fn highlight_ranges(text: &str, matched: &[usize]) -> Vec<Range<usize>> {
+    let offsets: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for &at in matched {
+        let Some(&start) = offsets.get(at) else {
+            continue;
+        };
+        let Some(&end) = offsets.get(at + 1) else {
+            continue;
+        };
+        match ranges.last_mut() {
+            Some(last) if last.end == start => last.end = end,
+            _ => ranges.push(start..end),
+        }
+    }
+    ranges
+}
+
+impl Render for Palette {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let viewport = window.viewport_size();
+        let shown = self.hits.len().min(ROWS);
+        let rows = self.hits.iter().enumerate().skip(self.top).take(ROWS).map(|(ix, hit)| {
+            let entry = &self.entries[hit.entry];
+            let selected = ix == self.selected;
+            let title = SharedString::from(entry.title.clone());
+            let ranges = highlight_ranges(&entry.title, &hit.matched);
+            let highlights = ranges.into_iter().map(|range| {
+                (
+                    range,
+                    HighlightStyle {
+                        color: Some(theme.accent),
+                        font_weight: Some(gpui_kit::FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                )
+            });
+
+            let trailing = match &entry.choice {
+                Choice::Command(command) => command.shortcut().map(|keys| {
+                    div()
+                        .flex()
+                        .gap(px(3.0))
+                        .children(keys.chars().map(|key| keycap(key.to_string(), theme)))
+                        .into_any_element()
+                }),
+                Choice::Agent(_) if selected => Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(keycap("↵", theme))
+                        .child("new tab")
+                        .child(keycap("⌘↵", theme))
+                        .child("split")
+                        .into_any_element(),
+                ),
+                Choice::Tab(index) if *index < 9 => Some(
+                    div()
+                        .flex()
+                        .gap(px(3.0))
+                        .child(keycap("⌘", theme))
+                        .child(keycap((index + 1).to_string(), theme))
+                        .into_any_element(),
+                ),
+                _ => None,
+            };
+
+            div()
+                .id(("palette-row", ix))
+                .h(px(ROW_HEIGHT))
+                .mx(px(8.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .rounded(px(11.0))
+                .cursor_pointer()
+                .when(selected, |row| row.bg(theme.row_selected))
+                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                    if this.selected != ix {
+                        this.selected = ix;
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    this.run(ix, event.modifiers().platform, cx);
+                }))
+                .child(
+                    div()
+                        .size(px(28.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.0))
+                        .bg(theme.chip)
+                        .child(
+                            svg()
+                                .path(icon_for(&entry.choice))
+                                .size(px(15.0))
+                                .flex_none()
+                                .text_color(if matches!(entry.choice, Choice::Agent(_)) {
+                                    theme.accent
+                                } else {
+                                    theme.text_dim
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_size(px(14.0))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(StyledText::new(title).with_highlights(highlights)),
+                        )
+                        .when_some(entry.detail.clone(), |column, detail| {
+                            column.child(
+                                div()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_faint)
+                                    .child(SharedString::from(detail)),
+                            )
+                        }),
+                )
+                .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)))
+        });
+
+        let empty = self.hits.is_empty();
+        let list = div()
+            .id("palette-list")
+            .flex()
+            .flex_col()
+            .py(px(6.0))
+            .h(px(shown as f32 * ROW_HEIGHT + 12.0))
+            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                this.scroll(event, cx);
+            }))
+            .children(rows);
+
+        div()
+            .id("palette")
+            .key_context("Palette")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px((f32::from(viewport.height) * 0.14).max(56.0)))
+            .bg(theme.scrim)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(PaletteEvent::Dismiss)),
+            )
+            .child(
+                div()
+                    .w(px(640.0))
+                    .max_w(gpui_kit::relative(0.94))
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(18.0))
+                    .bg(theme.overlay)
+                    .border_1()
+                    .border_color(theme.overlay_border)
+                    .shadow(vec![BoxShadow {
+                        color: gpui_kit::black().opacity(0.28),
+                        offset: point(px(0.0), px(18.0)),
+                        blur_radius: px(48.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    }])
+                    // A click inside is not a click on the scrim.
+                    .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation()
+                    })
+                    .child(
+                        div()
+                            .h(px(56.0))
+                            .px(px(18.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(
+                                svg()
+                                    .path(assets::SEARCH)
+                                    .size(px(18.0))
+                                    .flex_none()
+                                    .text_color(theme.text_faint),
+                            )
+                            .child(div().flex_1().min_w_0().child(self.field.clone())),
+                    )
+                    .child(div().h(px(1.0)).bg(theme.overlay_border))
+                    .when(!empty, |card| card.child(list))
+                    .when(empty, |card| {
+                        card.child(
+                            div()
+                                .h(px(86.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(13.0))
+                                .text_color(theme.text_faint)
+                                .child("Nothing matches"),
+                        )
+                    })
+                    .child(div().h(px(1.0)).bg(theme.overlay_border))
+                    .child(
+                        div()
+                            .h(px(34.0))
+                            .px(px(16.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(14.0))
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(hint("↑↓", "select", theme))
+                            .child(hint("↵", "run", theme))
+                            .child(hint("esc", "close", theme))
+                            .child(div().flex_1())
+                            .child(SharedString::from(match self.hits.len() {
+                                1 => "1 result".to_string(),
+                                count => format!("{count} results"),
+                            })),
+                    ),
+            )
+    }
+}
+
+fn hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(keycap(keys, theme))
+        .child(what)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn positions(query: &str, text: &str) -> Option<Vec<usize>> {
+        fuzzy(query, text).map(|(_, positions)| positions)
+    }
+
+    #[test]
+    fn letters_must_come_in_order() {
+        assert!(fuzzy("ntb", "New Tab").is_some());
+        assert!(fuzzy("tbn", "New Tab").is_none());
+        assert!(fuzzy("xyz", "New Tab").is_none());
+        assert!(fuzzy("", "anything").is_some());
+        assert!(fuzzy("  ", "anything").is_some());
+    }
+
+    #[test]
+    fn case_does_not_matter_and_spaces_are_free() {
+        assert_eq!(positions("SPLIT R", "Split Right"), Some(vec![0, 1, 2, 3, 4, 6]));
+        assert_eq!(positions("клод", "Клод Код"), Some(vec![0, 1, 2, 3]));
+    }
+
+    #[test]
+    fn word_starts_beat_scattered_letters() {
+        // "nt" is the start of both words of "New Tab", and two letters
+        // scattered through "Next Tab Right" are worse.
+        let (tight, at) = fuzzy("nt", "New Tab").unwrap();
+        assert_eq!(at, vec![0, 4]);
+        let (loose, _) = fuzzy("nt", "Equalize Panes Not").unwrap();
+        assert!(tight > loose);
+    }
+
+    #[test]
+    fn a_better_alignment_is_found_after_a_worse_first_one() {
+        // The first "s" of "Close Pane Side" is inside a word; the best
+        // match for "sid" is the word "Side".
+        let at = positions("sid", "Close Side").unwrap();
+        assert_eq!(at, vec![6, 7, 8]);
+    }
+
+    fn entries() -> Vec<Entry> {
+        vec![
+            Entry::agent(&Agent {
+                name: "Claude Code".into(),
+                command: "claude".into(),
+                listed: false,
+            }),
+            Entry::command(Command::NewTab),
+            Entry::command(Command::SplitRight),
+            Entry::command(Command::ToggleAppearance),
+            Entry::tab(0, "cursio", Some("my-project")),
+            Entry::command(Command::SplitDown),
+        ]
+    }
+
+    #[test]
+    fn nothing_typed_lists_everything_in_order() {
+        let hits = rank(&entries(), "");
+        assert_eq!(hits.iter().map(|hit| hit.entry).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn typing_narrows_and_ranks() {
+        let all = entries();
+        let hits = rank(&all, "spl");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(all[hits[0].entry].title, "Split Right");
+        assert_eq!(hits[0].matched, vec![0, 1, 2]);
+
+        // Words that only the keywords have still find the command.
+        let hits = rank(&all, "dark");
+        assert_eq!(all[hits[0].entry].title, "Switch Light or Dark");
+
+        // A name beats a mention in the keywords.
+        let hits = rank(&all, "claude");
+        assert_eq!(all[hits[0].entry].title, "Claude Code");
+        assert!(rank(&all, "zzz").is_empty());
+
+        // Two letters do not find a command through a word they are only
+        // scattered across.
+        let hits = rank(&all, "kp");
+        assert!(hits.is_empty(), "{hits:?}");
+        assert_eq!(rank(&all, "mode").len(), 1);
+
+        // Letters strewn across a title do not outrank a word that starts
+        // with the query: "go" is for the tabs, not for "Switch Light or Dark".
+        let titles = |query: &str| -> Vec<String> {
+            rank(&all, query)
+                .iter()
+                .map(|hit| all[hit.entry].title.clone())
+                .collect()
+        };
+        let found = titles("go");
+        let tab = found.iter().position(|title| title == "cursio").unwrap();
+        let scattered = found.iter().position(|title| title == "Switch Light or Dark");
+        assert!(scattered.is_none_or(|scattered| tab < scattered), "{found:?}");
+        // Whereas the first letters of the words are as good as a prefix.
+        assert_eq!(titles("sd").first().map(String::as_str), Some("Split Down"));
+    }
+
+    #[test]
+    fn a_rig_is_found_by_its_name_or_by_what_it_is() {
+        let mut all = entries();
+        all.push(Entry::rig("review", 2, false));
+        all.push(Entry::rig("review", 2, true));
+        all.push(Entry::rig("solo", 1, false));
+        let titles = |query: &str| -> Vec<String> {
+            rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
+        };
+        assert_eq!(titles("rig rev"), ["Start rig review", "Stop rig review"]);
+        assert_eq!(titles("stop rig"), ["Stop rig review"]);
+        assert!(titles("orchestra").contains(&"Start rig solo".to_string()));
+        assert_eq!(all[all.len() - 1].detail.as_deref(), Some("1 agent"));
+        assert_eq!(all[all.len() - 3].detail.as_deref(), Some("2 agents"));
+        assert_eq!(
+            all[all.len() - 2].choice,
+            Choice::Rig { name: "review".into(), down: true }
+        );
+    }
+
+    #[test]
+    fn setting_up_is_found_by_what_it_is_for() {
+        let mut all = entries();
+        all.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
+        let titles = |query: &str| -> Vec<String> {
+            rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
+        };
+        assert_eq!(titles("hooks"), ["Install Agent Hooks", "Remove Agent Hooks"]);
+        assert_eq!(titles("doctor"), ["Check Setup"]);
+        assert_eq!(titles("uninstall"), ["Remove Agent Hooks"]);
+        let first = titles("onboarding");
+        assert!(first.contains(&"Check Setup".to_string()) && first.contains(&"Install Agent Hooks".to_string()), "{first:?}");
+        assert!(!first.contains(&"Remove Agent Hooks".to_string()), "{first:?}");
+        // Each is a command of Cursio's own, found by the program that runs.
+        for setup in Setup::ALL {
+            assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");
+        }
+        assert_eq!(Setup::Doctor.command(), "\"$CURSIO_BIN\" doctor --machines");
+    }
+
+    #[test]
+    fn matched_letters_become_byte_ranges() {
+        assert_eq!(highlight_ranges("Split", &[0, 1, 3]), vec![0..2, 3..4]);
+        // Two bytes per letter.
+        assert_eq!(highlight_ranges("привет", &[0, 1, 5]), vec![0..4, 10..12]);
+        assert!(highlight_ranges("ab", &[7]).is_empty());
+    }
+}

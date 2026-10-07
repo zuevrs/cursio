@@ -1,0 +1,690 @@
+//! `cursio doctor`: what is set up for Cursio, and what is not, in the order that
+//! someone who has just installed it needs it. It looks and changes nothing:
+//! what it finds missing it says how to put right.
+
+use crate::agents;
+use crate::browser;
+use crate::config::{self, Config, MachineConfig};
+use crate::install::{self, Hooked};
+use crate::mcp::Options;
+use crate::mcp_setup::{self, Agent, Standing};
+use crate::plugins;
+use crate::remote;
+use crate::server::{self, Probe};
+use std::path::Path;
+
+/// How a line stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// As it should be.
+    Ok,
+    /// Something to do for Cursio to be of use.
+    Fix,
+    /// Not set up, and nothing is wrong with that.
+    Off,
+}
+
+impl Mark {
+    fn word(self) -> &'static str {
+        match self {
+            Mark::Ok => "ok",
+            Mark::Fix => "!!",
+            Mark::Off => "--",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub mark: Mark,
+    pub what: String,
+    pub says: String,
+    /// What to run to put it right.
+    pub fix: Option<String>,
+}
+
+fn line(mark: Mark, what: &str, says: impl Into<String>, fix: Option<&str>) -> Line {
+    Line { mark, what: what.to_string(), says: says.into(), fix: fix.map(str::to_string) }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigFacts {
+    Missing,
+    Broken(String),
+    Fine { agents: usize, machines: usize, rigs: usize },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineFacts {
+    pub name: String,
+    pub host: String,
+    /// Whether it was tried, and how that went.
+    pub reached: Option<Result<(), String>>,
+}
+
+/// What was found out, before it is put in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    /// The session server.
+    pub server: Probe,
+    pub config_path: String,
+    pub config: ConfigFacts,
+    /// The coding agents that were found, by the name of their program.
+    pub found: Vec<String>,
+    pub claude: (Hooked, String),
+    pub codex: (Hooked, String),
+    /// pi and OpenCode, which have extensions of Cursio's rather than hooks.
+    pub extensions: Vec<(plugins::Which, (Hooked, String))>,
+    /// The browser that `cursio browser` would run.
+    pub browser: Option<String>,
+    /// How each agent has Cursio's tools (`cursio mcp`).
+    pub tools: Vec<(Agent, Standing)>,
+    /// What macOS lets the screen tools do: read the screen, and work the
+    /// mouse and keyboard. None where it is not asked.
+    pub screen: Option<(bool, bool)>,
+    pub machines: Vec<MachineFacts>,
+}
+
+fn plural(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// The facts, in words.
+pub fn lines(facts: &Facts) -> Vec<Line> {
+    let mut lines = Vec::new();
+    lines.push(match &facts.server {
+        Probe::Running(panes) => {
+            line(Mark::Ok, "session server", format!("running, with {}", plural(*panes, "pane", "panes")), None)
+        }
+        Probe::NotRunning => line(
+            Mark::Off,
+            "session server",
+            "not running (it starts with the window, or with `cursio spawn`)",
+            None,
+        ),
+        Probe::Troubled(problem) => line(
+            Mark::Fix,
+            "session server",
+            format!("there is one, and {problem}; ending it ends what it runs, and a new one starts by itself"),
+            Some("cursio --kill-server"),
+        ),
+    });
+    lines.push(match &facts.config {
+        ConfigFacts::Missing => line(
+            Mark::Off,
+            "config",
+            format!("no {} yet: the defaults are used (Open Settings, in the palette, makes one)", facts.config_path),
+            None,
+        ),
+        ConfigFacts::Broken(problem) => line(
+            Mark::Fix,
+            "config",
+            format!("{problem}; the defaults are used until it is put right"),
+            None,
+        ),
+        ConfigFacts::Fine { agents, machines, rigs } => line(
+            Mark::Ok,
+            "config",
+            format!(
+                "{}: {} of your own, {}, {}",
+                facts.config_path,
+                plural(*agents, "agent", "agents"),
+                plural(*machines, "machine", "machines"),
+                plural(*rigs, "rig", "rigs"),
+            ),
+            None,
+        ),
+    });
+    lines.push(if facts.found.is_empty() {
+        line(
+            Mark::Off,
+            "coding agents",
+            "none of the usual ones is installed here (claude, codex, gemini, ...)",
+            None,
+        )
+    } else {
+        line(Mark::Ok, "coding agents", facts.found.join(", "), None)
+    });
+    let mut hooked_agents: Vec<(&str, &str, String, &(Hooked, String))> = vec![
+        ("Claude Code", "claude", "cursio hooks install claude".to_string(), &facts.claude),
+        ("Codex", "codex", "cursio hooks install codex".to_string(), &facts.codex),
+    ];
+    for (which, hooked) in &facts.extensions {
+        hooked_agents.push((which.title(), which.word(), format!("cursio hooks install {}", which.word()), hooked));
+    }
+    for (name, program, command, (hooked, place)) in hooked_agents {
+        let command = Some(command.as_str());
+        let here = facts.found.iter().any(|found| found == program);
+        let what = format!("{program} hooks");
+        match hooked {
+            Hooked::Yes => lines.push(line(
+                Mark::Ok,
+                &what,
+                format!(
+                    "in {place}: Cursio hears when {name} works, waits and is done{}",
+                    // Codex keeps its sessions in one shared server, which runs a hook
+                    // as the first terminal that started it was, not as the pane is.
+                    if program == "codex" {
+                        " (Cursio starts it with --no-daemon so that its hooks find their pane; by hand, say so too)"
+                    } else {
+                        ""
+                    }
+                ),
+                None,
+            )),
+            Hooked::NotHere if !here => {}
+            Hooked::NotHere => lines.push(line(
+                Mark::Off,
+                &what,
+                format!("{name} has not been run here yet: its hooks can wait for that, or go in now"),
+                command,
+            )),
+            Hooked::No => lines.push(line(
+                Mark::Fix,
+                &what,
+                format!("not in {place}: Cursio cannot tell what {name} is doing until it says so"),
+                command,
+            )),
+            Hooked::Partly(have, all) => lines.push(line(
+                Mark::Fix,
+                &what,
+                format!("only {have} of {all} in {place}"),
+                command,
+            )),
+            Hooked::Untrusted(count) => lines.push(line(
+                Mark::Fix,
+                &what,
+                format!("in {place}, but {name} skips {count} of Cursio's hooks until it is told to trust them"),
+                command,
+            )),
+            Hooked::Old => lines.push(line(
+                Mark::Fix,
+                &what,
+                format!("{place} is from an older Cursio: {name} is told with words that this one may not hear"),
+                command,
+            )),
+            Hooked::Unreadable(problem) => lines.push(line(Mark::Fix, &what, problem.clone(), None)),
+        }
+    }
+    // Two agents have nothing to put in.
+    let here = |program: &str| facts.found.iter().any(|found| found == program);
+    if here("omp") {
+        lines.push(line(
+            Mark::Ok,
+            "omp hooks",
+            "none to put in: in a pane of Cursio, omp tells it when it works, waits and is done by itself",
+            None,
+        ));
+    }
+    if here("dsh") {
+        lines.push(line(
+            Mark::Ok,
+            "dsh",
+            "has no screen of its own: Cursio talks with it over ACP (start it from the palette, or `cursio acp -- dsh --profile acp`)",
+            None,
+        ));
+    }
+    lines.push(match &facts.browser {
+        Some(browser) => line(
+            Mark::Ok,
+            "browser",
+            format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
+            None,
+        ),
+        None => line(
+            Mark::Off,
+            "browser",
+            "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)",
+            None,
+        ),
+    });
+    for (agent, standing) in &facts.tools {
+        let here = facts.found.iter().any(|found| found == agent.word());
+        let what = format!("{} tools", agent.word());
+        let command = format!("cursio mcp install {}", agent.word());
+        match standing {
+            Standing::Current(serve) => {
+                let can = Options::parse(serve).map(|options| options.can()).unwrap_or_else(|_| "use Cursio's tools".to_string());
+                lines.push(line(
+                    Mark::Ok,
+                    &what,
+                    format!(
+                        "on {}'s list: it can {can}{}",
+                        agent.title(),
+                        if serve.is_empty() { String::new() } else { format!(" (cursio mcp {})", serve.join(" ")) }
+                    ),
+                    None,
+                ))
+            }
+            Standing::Absent if !here => {}
+            Standing::Absent => lines.push(line(
+                Mark::Off,
+                &what,
+                format!("{} cannot yet start agents in Cursio's panes, or use its browser (`cursio mcp`)", agent.title()),
+                Some(&command),
+            )),
+            Standing::Elsewhere { command: starts, gone } => lines.push(line(
+                Mark::Fix,
+                &what,
+                format!(
+                    "{} starts {starts} for Cursio's tools, {}",
+                    agent.title(),
+                    if *gone { "which is not there any more" } else { "and that is not this cursio" }
+                ),
+                Some(&command),
+            )),
+            Standing::Broken(why) => {
+                lines.push(line(Mark::Fix, &what, format!("{}: {why}", mcp_setup::list_of(*agent).display()), None))
+            }
+        }
+    }
+    if let Some((record, control)) = facts.screen {
+        lines.push(match (record, control) {
+            (true, true) => line(
+                Mark::Ok,
+                "screen",
+                "macOS lets this app see windows and work the mouse and keyboard (`cursio screen`, `cursio mcp --screen`)",
+                None,
+            ),
+            _ => {
+                let missing = match (record, control) {
+                    (false, false) => "see windows, or work the mouse and keyboard",
+                    (false, true) => "see windows",
+                    _ => "work the mouse and keyboard",
+                };
+                line(
+                    Mark::Off,
+                    "screen",
+                    format!("macOS has not let this app {missing}; only `cursio screen` and `cursio mcp --screen` need it"),
+                    Some("cursio screen check --ask"),
+                )
+            }
+        });
+    }
+    for machine in &facts.machines {
+        let what = format!("machine {}", machine.name);
+        lines.push(match &machine.reached {
+            None => line(Mark::Off, &what, format!("{} (`cursio doctor --machines` tries to reach it)", machine.host), None),
+            Some(Ok(())) => line(Mark::Ok, &what, format!("{}: reached, and Cursio answers there", machine.host), None),
+            Some(Err(problem)) => line(Mark::Fix, &what, format!("{}: {}", machine.host, first_lines(problem, 3)), None),
+        });
+    }
+    lines
+}
+
+fn first_lines(text: &str, count: usize) -> String {
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).take(count).collect::<Vec<_>>().join(" / ")
+}
+
+/// The lines as they are printed, and whether anything is left to do.
+pub fn render(lines: &[Line]) -> (String, bool) {
+    let width = lines.iter().map(|line| line.what.chars().count()).max().unwrap_or(0);
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&format!("{:>3}  {:<width$}  {}\n", line.mark.word(), line.what, line.says));
+        if let Some(fix) = &line.fix {
+            text.push_str(&format!("{:>3}  {:<width$}  -> {fix}\n", "", ""));
+        }
+    }
+    let todo = lines.iter().filter(|line| line.mark == Mark::Fix).count();
+    text.push('\n');
+    if todo == 0 {
+        text.push_str("Nothing is left to do.\n");
+    } else {
+        text.push_str(&format!("{} to put right (the !! lines).\n", plural(todo, "thing", "things")));
+    }
+    (text, todo == 0)
+}
+
+// ---- finding out --------------------------------------------------------------------------
+
+/// A path with the home folder written as `~`.
+fn tilde(path: &Path) -> String {
+    match crate::procinfo::home() {
+        Some(home) => match path.strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => path.display().to_string(),
+        },
+        None => path.display().to_string(),
+    }
+}
+
+/// How a machine answers: an ssh connection to it, and Cursio there saying it
+/// is ready.
+fn reach(machine: &MachineConfig) -> Result<(), String> {
+    remote::connect_machine(machine).map(drop).map_err(|error| error.to_string())
+}
+
+pub fn gather(try_machines: bool) -> Facts {
+    let server = server::probe();
+    let path = config::config_path();
+    let (config, problem) = Config::load();
+    let facts = match problem {
+        Some(problem) => ConfigFacts::Broken(problem),
+        None if !path.exists() => ConfigFacts::Missing,
+        None => ConfigFacts::Fine {
+            agents: config.agents.len(),
+            machines: config.machines.len(),
+            rigs: config.rigs.len(),
+        },
+    };
+    // What a terminal here would find: the usual places, and what the user's
+    // own shell adds to its PATH.
+    let candidates = agents::candidates(&Config::default());
+    let programs: Vec<&str> = candidates.iter().filter_map(|agent| agent.needs()).collect();
+    let mut found = agents::installed(&programs, &agents::search_dirs());
+    let rest: Vec<String> = programs.iter().filter(|program| !found.contains(**program)).map(|program| program.to_string()).collect();
+    if !rest.is_empty() {
+        found.extend(agents::ask_login_shell(&rest));
+    }
+    // Each once, though an agent may be offered in more than one way.
+    let mut seen = std::collections::HashSet::new();
+    let found: Vec<String> = programs
+        .iter()
+        .filter(|program| found.contains(**program) && seen.insert(**program))
+        .map(|program| program.to_string())
+        .collect();
+    // All at once: a machine that does not answer takes its time, and the
+    // others should not wait behind it.
+    if try_machines && !config.machines.is_empty() {
+        eprintln!("Reaching {} (this takes a while for one that does not answer)...", plural(config.machines.len(), "machine", "machines"));
+    }
+    let reached: Vec<Option<Result<(), String>>> = std::thread::scope(|scope| {
+        let tries: Vec<_> = config
+            .machines
+            .iter()
+            .map(|machine| scope.spawn(move || try_machines.then(|| reach(machine))))
+            .collect();
+        tries
+            .into_iter()
+            .map(|tried| tried.join().unwrap_or_else(|_| Some(Err("it could not be tried".to_string()))))
+            .collect()
+    });
+    let machines = config
+        .machines
+        .iter()
+        .zip(reached)
+        .map(|(machine, reached)| MachineFacts {
+            name: machine.name.clone(),
+            host: machine.host.clone(),
+            reached,
+        })
+        .collect();
+    Facts {
+        server,
+        config_path: tilde(&path),
+        config: facts,
+        found,
+        claude: install::hooked("claude"),
+        codex: install::hooked("codex"),
+        extensions: plugins::Which::ALL.into_iter().map(|which| (which, plugins::hooked(which))).collect(),
+        browser: browser::find_browser().map(|path| tilde(&path)),
+        tools: {
+            let exe = std::env::current_exe().unwrap_or_default();
+            Agent::ALL.into_iter().map(|agent| (agent, mcp_setup::standing(mcp_setup::listed(agent), &exe))).collect()
+        },
+        screen: crate::screen::permissions(),
+        machines,
+    }
+}
+
+pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
+       what is set up for Cursio, and what is not (changes nothing); --machines
+       tries to reach the machines of the config, --machine NAME looks at
+       another computer's
+";
+
+/// `cursio doctor`.
+pub fn command(args: &[String]) -> i32 {
+    let mut machines = false;
+    for arg in args {
+        match arg.as_str() {
+            "--machines" => machines = true,
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return 0;
+            }
+            other => {
+                eprintln!("cursio: doctor: {other}?\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    let (text, fine) = render(&lines(&gather(machines)));
+    print!("{text}");
+    i32::from(!fine)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts() -> Facts {
+        Facts {
+            server: Probe::Running(2),
+            config_path: "~/.config/cursio/config.toml".into(),
+            config: ConfigFacts::Fine { agents: 1, machines: 1, rigs: 2 },
+            found: vec!["claude".into(), "codex".into()],
+            claude: (Hooked::Yes, "~/.claude/settings.json".into()),
+            codex: (Hooked::Yes, "~/.codex/hooks.json".into()),
+            extensions: Vec::new(),
+            browser: Some("/Applications/Google Chrome.app".into()),
+            tools: vec![(Agent::Claude, Standing::Current(Vec::new())), (Agent::Codex, Standing::Current(Vec::new()))],
+            screen: Some((true, true)),
+            machines: vec![MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: None }],
+        }
+    }
+
+    fn says(facts: &Facts) -> (String, bool) {
+        render(&lines(facts))
+    }
+
+    #[test]
+    fn when_all_is_set_up_nothing_is_left_to_do() {
+        let (text, fine) = says(&facts());
+        assert!(fine, "{text}");
+        assert!(text.contains("running, with 2 panes"), "{text}");
+        assert!(text.contains("1 agent of your own, 1 machine, 2 rigs"), "{text}");
+        assert!(text.contains("claude, codex"), "{text}");
+        assert!(text.contains("Cursio hears when Claude Code works, waits and is done"), "{text}");
+        assert!(text.contains("devbox") && text.contains("--machines"), "{text}");
+        assert!(text.trim_end().ends_with("Nothing is left to do."), "{text}");
+        assert!(!text.contains("!!"), "{text}");
+    }
+
+    #[test]
+    fn an_agent_whose_hooks_are_missing_is_something_to_do_with_the_way_to_do_it() {
+        let mut facts = facts();
+        facts.claude = (Hooked::No, "~/.claude/settings.json".into());
+        facts.codex = (Hooked::Partly(2, 6), "~/.codex/hooks.json".into());
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("Cursio cannot tell what Claude Code is doing"), "{text}");
+        assert!(text.contains("-> cursio hooks install claude"), "{text}");
+        assert!(text.contains("only 2 of 6 in ~/.codex/hooks.json"), "{text}");
+        assert!(text.contains("-> cursio hooks install codex"), "{text}");
+        assert!(text.trim_end().ends_with("2 things to put right (the !! lines)."), "{text}");
+    }
+
+    #[test]
+    fn an_agent_that_is_not_here_has_no_line() {
+        let mut facts = facts();
+        facts.found = vec!["claude".into()];
+        facts.codex = (Hooked::NotHere, "~/.codex/hooks.json".into());
+        let (text, fine) = says(&facts);
+        assert!(fine, "{text}");
+        assert!(!text.contains("codex hooks"), "{text}");
+        // One that is installed and has not been run is not a failure.
+        facts.found.push("codex".into());
+        let (text, fine) = says(&facts);
+        assert!(fine, "{text}");
+        assert!(text.contains("codex hooks") && text.contains("has not been run here yet"), "{text}");
+    }
+
+    #[test]
+    fn the_extensions_of_pi_and_opencode_are_told_like_the_hooks_of_the_others() {
+        let mut facts = facts();
+        facts.found = vec!["pi".into(), "opencode".into()];
+        facts.extensions = vec![
+            (plugins::Which::Pi, (Hooked::Yes, "~/.pi/agent/extensions/cursio.ts".into())),
+            (plugins::Which::OpenCode, (Hooked::No, "~/.config/opencode/plugins/cursio.js".into())),
+        ];
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("in ~/.pi/agent/extensions/cursio.ts: Cursio hears when pi works, waits and is done"), "{text}");
+        assert!(text.contains("not in ~/.config/opencode/plugins/cursio.js: Cursio cannot tell what OpenCode is doing"), "{text}");
+        assert!(text.contains("-> cursio hooks install opencode"), "{text}");
+        assert!(!text.contains("-> cursio hooks install pi"), "{text}");
+
+        // From an older Cursio.
+        facts.extensions[0].1.0 = Hooked::Old;
+        let (text, _) = says(&facts);
+        assert!(text.contains("is from an older Cursio") && text.contains("-> cursio hooks install pi"), "{text}");
+
+        // Not here, and not run here: no line.
+        facts.found.clear();
+        facts.extensions = vec![(plugins::Which::Pi, (Hooked::NotHere, "~/.pi/agent/extensions/cursio.ts".into()))];
+        let (text, fine) = says(&facts);
+        assert!(fine && !text.contains("pi hooks"), "{text}");
+    }
+
+    #[test]
+    fn omp_and_dsh_have_nothing_to_put_in_and_are_told_so_when_they_are_here() {
+        let mut facts = facts();
+        let (text, _) = says(&facts);
+        assert!(!text.contains("omp hooks") && !text.contains("dsh"), "{text}");
+        facts.found = vec!["omp".into(), "dsh".into()];
+        let (text, fine) = says(&facts);
+        assert!(fine, "{text}");
+        assert!(text.contains("omp hooks") && text.contains("omp tells it when it works, waits and is done by itself"), "{text}");
+        assert!(text.contains("has no screen of its own: Cursio talks with it over ACP"), "{text}");
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_something_to_do_and_hooks_codex_will_not_run_are_too() {
+        let mut facts = facts();
+        facts.claude = (Hooked::Unreadable("~/.claude/settings.json is not valid JSON (x)".into()), "~/.claude/settings.json".into());
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("is not valid JSON"), "{text}");
+        assert!(text.trim_end().ends_with("1 thing to put right (the !! lines)."), "{text}");
+
+        // Codex has them, and skips them until it is told to trust them.
+        let mut facts = self::facts();
+        facts.codex = (Hooked::Untrusted(6), "~/.codex/hooks.json".into());
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        let line: Vec<&str> = text.lines().filter(|line| line.contains("codex hooks")).collect();
+        assert!(line[0].trim_start().starts_with("!!"), "{text}");
+        assert!(line[0].contains("Codex skips 6 of Cursio's hooks until it is told to trust them"), "{text}");
+        assert!(text.contains("-> cursio hooks install codex"), "{text}");
+    }
+
+    #[test]
+    fn a_server_that_does_not_answer_is_something_to_do_and_a_missing_one_is_not() {
+        let mut facts = facts();
+        facts.server = Probe::Troubled("the session server speaks version 2, this window 1".into());
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("speaks version 2") && text.contains("-> cursio --kill-server"), "{text}");
+        facts.server = Probe::NotRunning;
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("not running"), "{text}");
+    }
+
+    #[test]
+    fn a_broken_config_is_something_to_do_and_a_missing_one_is_not() {
+        let mut facts = facts();
+        facts.config = ConfigFacts::Missing;
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("Open Settings"), "{text}");
+        facts.config = ConfigFacts::Broken("~/.config/cursio/config.toml: expected `=` at line 3".into());
+        let (text, fine) = says(&facts);
+        assert!(!fine && text.contains("expected `=` at line 3"), "{text}");
+    }
+
+    #[test]
+    fn nothing_running_and_nothing_installed_is_a_fresh_start_not_a_failure() {
+        let mut facts = facts();
+        facts.server = Probe::NotRunning;
+        facts.found.clear();
+        facts.claude.0 = Hooked::NotHere;
+        facts.codex.0 = Hooked::NotHere;
+        facts.browser = None;
+        let (text, fine) = says(&facts);
+        assert!(fine, "{text}");
+        assert!(text.contains("not running"), "{text}");
+        assert!(text.contains("none of the usual ones"), "{text}");
+        assert!(text.contains("CURSIO_BROWSER"), "{text}");
+    }
+
+    #[test]
+    fn tools_that_agents_do_not_have_yet_are_offered_and_stale_ones_are_to_put_right() {
+        let mut facts = facts();
+        let (text, _) = says(&facts);
+        assert!(text.contains("claude tools") && text.contains("on Claude Code's list"), "{text}");
+
+        // Not on the list: a thing that can be done, not one that must.
+        facts.tools = vec![(Agent::Claude, Standing::Absent), (Agent::Codex, Standing::Absent)];
+        facts.found = vec!["claude".into()];
+        let (text, fine) = says(&facts);
+        assert!(fine, "{text}");
+        assert!(text.contains("Claude Code cannot yet start agents") && text.contains("-> cursio mcp install claude"), "{text}");
+        assert!(!text.contains("codex tools"), "an agent that is not here has no line: {text}");
+
+        // On the list, and starting what is not here.
+        facts.tools = vec![(Agent::Claude, Standing::Elsewhere { command: "/old/cursio".into(), gone: true })];
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("starts /old/cursio for Cursio's tools, which is not there any more"), "{text}");
+        facts.tools = vec![(Agent::Claude, Standing::Elsewhere { command: "/other/cursio".into(), gone: false })];
+        assert!(says(&facts).0.contains("and that is not this cursio"));
+        facts.tools = vec![(Agent::Claude, Standing::Broken("is not valid JSON (x)".into()))];
+        let (text, fine) = says(&facts);
+        assert!(!fine && text.contains("is not valid JSON (x)"), "{text}");
+
+        // What it was told to serve is said, and what that lets it do.
+        facts.tools = vec![(Agent::Claude, Standing::Current(vec!["--screen".into(), "--screen-only".into(), "Cursio".into()]))];
+        let (text, _) = says(&facts);
+        assert!(text.contains("(cursio mcp --screen --screen-only Cursio)"), "{text}");
+        assert!(text.contains("it can see and work the windows of Cursio ("), "{text}");
+        assert!(!text.contains("run agents in Cursio's panes"), "the panes were not asked for: {text}");
+        facts.tools = vec![(Agent::Claude, Standing::Current(Vec::new()))];
+        assert!(says(&facts).0.contains("it can run agents in Cursio's panes and use Cursio's browser"));
+    }
+
+    #[test]
+    fn the_screen_is_fine_when_macos_allows_it_and_offered_when_it_does_not() {
+        let mut facts = facts();
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("macOS lets this app see windows and work the mouse and keyboard"), "{text}");
+        facts.screen = Some((false, true));
+        let (text, fine) = says(&facts);
+        assert!(fine, "it is not needed for the rest: {text}");
+        assert!(text.contains("has not let this app see windows;"), "{text}");
+        assert!(text.contains("-> cursio screen check --ask"), "{text}");
+        facts.screen = Some((true, false));
+        assert!(says(&facts).0.contains("has not let this app work the mouse and keyboard;"));
+        facts.screen = Some((false, false));
+        assert!(says(&facts).0.contains("see windows, or work the mouse and keyboard;"));
+        facts.screen = None;
+        assert!(!says(&facts).0.contains("screen"), "not a Mac, nothing to say");
+    }
+
+    #[test]
+    fn a_machine_that_was_tried_is_reached_or_says_why_not() {
+        let mut facts = facts();
+        facts.machines = vec![
+            MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: Some(Ok(())) },
+            MachineFacts {
+                name: "build".into(),
+                host: "me@build".into(),
+                reached: Some(Err("me@build: Permission denied (publickey).\n\nCursio logs in without asking for anything.".into())),
+            },
+        ];
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("me@devbox: reached"), "{text}");
+        assert!(text.contains("Permission denied (publickey). / Cursio logs in without asking"), "{text}");
+    }
+}

@@ -1,0 +1,128 @@
+[package]
+name = "cursio"
+version = "0.1.0"
+edition = "2024"
+description = "A minimal, pure-Rust terminal workspace for coding agents, always at hand."
+publish = false
+
+[dependencies]
+alacritty_terminal = "0.26"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+# Kept in the order they were written: the settings of an agent are
+# rewritten by `cursio hooks install` with everything else left where it was.
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.9"
+unicode-width = "0.2"
+# The window.
+gpui-kit = { version = "0.7", optional = true }
+futures = { version = "0.3", optional = true }
+log = { version = "0.4", optional = true }
+# Only for `--features offscreen`, below.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[features]
+default = ["gui"]
+# The window. Without it the program is only the session server, for a window
+# on another computer to show the shells of this one:
+# `cargo build --release --no-default-features`
+gui = [
+    "dep:gpui-kit",
+    "dep:futures",
+    "dep:log",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:objc2-speech",
+    "dep:objc2-avf-audio",
+    "dep:objc2-av-foundation",
+    "dep:raw-window-handle",
+]
+# For testing: a scripted run can draw a frame straight to a PNG, which works
+# when the window is hidden, the display is asleep or the screen is locked.
+# Not for release builds: it compiles GPUI's test support in.
+offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The screen as an agent's eyes and hands (`cursio screen`): the list of windows,
+# and the mouse and keyboard events. Both are in the build already, for the
+# window.
+core-foundation = "0.10"
+core-graphics = { version = "0.24", features = ["highsierra"] }
+block2 = { version = "0.6", optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
+    "NSAppearance",
+    "NSApplication",
+    "NSBezierPath",
+    "NSButton",
+    "NSCell",
+    "NSColor",
+    "NSControl",
+    "NSDockTile",
+    "NSEvent",
+    "NSFont",
+    "NSGlassEffectView",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSPanel",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "NSVisualEffectView",
+    "NSWindow",
+    "NSWorkspace",
+    "block2",
+] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "NSArray",
+    "NSBundle",
+    "NSError",
+    "NSGeometry",
+    "NSLocale",
+    "NSObject",
+    "NSSet",
+    "NSString",
+] }
+# Dictation: the words the system hears, from the microphone.
+objc2-speech = { version = "0.3", optional = true, default-features = false, features = [
+    "SFSpeechRecognizer",
+    "SFSpeechRecognitionRequest",
+    "SFSpeechRecognitionResult",
+    "SFSpeechRecognitionTask",
+    "SFSpeechRecognitionTaskHint",
+    "SFTranscription",
+    "objc2-avf-audio",
+    "block2",
+] }
+objc2-avf-audio = { version = "0.3", optional = true, default-features = false, features = [
+    "AVAudioBuffer",
+    "AVAudioEngine",
+    "AVAudioFormat",
+    "AVAudioIONode",
+    "AVAudioNode",
+    "AVAudioTime",
+    "AVAudioTypes",
+    "block2",
+] }
+objc2-av-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "AVCaptureDevice",
+    "AVMediaFormat",
+    "block2",
+] }
+raw-window-handle = { version = "0.6", optional = true }
+
+[profile.release]
+# Fast incremental rebuilds while iterating; dependencies stay fully optimised.
+incremental = true

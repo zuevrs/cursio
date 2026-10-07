@@ -1,0 +1,2707 @@
+//! The Agent Client Protocol (version 1), from the side of the one who uses
+//! the agent: `cursio acp -- gemini --experimental-acp` runs an agent that
+//! speaks it, and is the conversation with it on the screen of a pane.
+//!
+//! Any agent that speaks the protocol is then a program in a pane like
+//! another: it has its tab, it is on the rail, it is driven from the command
+//! line, it keeps running when the window is closed, it may be on another
+//! computer.
+//!
+//! Everything that decides anything is in `Engine`, which is given what
+//! happens (a line from the agent, a key, the time) and says what to do about
+//! it (write this, send that, tell the pane this): it has no terminal, no
+//! process and no clock, and is tested without them. `run` is the little that
+//! connects it to the world.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::hooks::Told;
+use crate::ttyio::{self, Choice, Decoder, Edit, Key, Line, Picked};
+use crate::wire::AgentState;
+
+/// The version of the protocol this speaks.
+pub const PROTOCOL: u64 = 1;
+
+// ---- the messages ---------------------------------------------------------------
+
+/// JSON-RPC: a request to answer, a notice, or an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Message {
+    Request { id: Value, method: String, params: Value },
+    Notice { method: String, params: Value },
+    Response { id: Value, result: Result<Value, Failure> },
+}
+
+/// An agent's refusal, or its failing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub code: i64,
+    pub message: String,
+    pub data: Option<Value>,
+}
+
+/// The code of "authentication is required".
+const AUTH_REQUIRED: i64 = -32000;
+/// The code of "there is no such method".
+const NO_SUCH_METHOD: i64 = -32601;
+
+impl Failure {
+    /// What went wrong, in words: the message, and what the agent adds to it.
+    pub fn said(&self) -> String {
+        let more = self.data.as_ref().and_then(|data| match data {
+            Value::String(text) => Some(text.clone()),
+            other => other
+                .get("details")
+                .or_else(|| other.get("message"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        });
+        match more {
+            Some(more) if !more.is_empty() && !self.message.contains(&more) => {
+                format!("{} ({more})", self.message)
+            }
+            _ => self.message.clone(),
+        }
+    }
+}
+
+/// What a line from the agent is, if it is a message at all.
+pub fn parse(line: &str) -> Option<Message> {
+    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    let object = value.as_object()?;
+    if let Some(method) = object.get("method").and_then(Value::as_str) {
+        let method = method.to_string();
+        let params = object.get("params").cloned().unwrap_or(Value::Null);
+        return Some(match object.get("id") {
+            Some(id) if !id.is_null() => Message::Request { id: id.clone(), method, params },
+            _ => Message::Notice { method, params },
+        });
+    }
+    let id = object.get("id")?.clone();
+    let result = match object.get("error") {
+        Some(error) => Err(Failure {
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("it failed")
+                .to_string(),
+            data: error.get("data").cloned(),
+        }),
+        None => Ok(object.get("result").cloned().unwrap_or(Value::Null)),
+    };
+    Some(Message::Response { id, result })
+}
+
+fn request(id: u64, method: &str, params: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
+}
+
+fn notice(method: &str, params: Value) -> String {
+    json!({"jsonrpc": "2.0", "method": method, "params": params}).to_string()
+}
+
+fn reply(id: &Value, result: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
+}
+
+fn refuse(id: &Value, code: i64, message: &str) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key)?.as_str()
+}
+
+// ---- what is asked of it ---------------------------------------------------------------
+
+/// What may be done without asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approve {
+    /// Nothing: every permission is asked of the user.
+    Ask,
+    /// What only looks: reading, searching, fetching, thinking.
+    Read,
+    /// Everything.
+    All,
+}
+
+impl Approve {
+    pub fn parse(word: &str) -> Option<Approve> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ask" | "none" | "never" => Some(Approve::Ask),
+            "read" | "reads" | "safe" => Some(Approve::Read),
+            "all" | "everything" | "yes" => Some(Approve::All),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Options {
+    /// The agent: the program and what it is run with.
+    pub command: Vec<String>,
+    pub cwd: PathBuf,
+    pub approve: Approve,
+    /// What to begin with.
+    pub prompt: Option<String>,
+    /// Answer the prompt and end, with a code that says how it went.
+    pub once: bool,
+    pub auth: Option<String>,
+    /// What it is called, where the agent's own name for itself is not wanted.
+    pub name: Option<String>,
+    /// Show what it thinks as it goes.
+    pub thoughts: bool,
+    /// A person is there: keys one at a time, a line to edit, a list to
+    /// choose from. Without, lines are read and nothing is asked.
+    pub interactive: bool,
+    pub color: bool,
+    pub width: usize,
+}
+
+pub const USAGE: &str = "\
+usage: cursio acp [options] -- AGENT [ARGS…]
+       runs an agent that speaks the Agent Client Protocol, and talks with it
+       here (in a pane of Cursio, it is on the rail like the agents that have a
+       screen of their own)
+
+  --cwd DIR           the folder it works in (default: this one)
+  --approve WHAT      what it may do without asking: ask (default), read
+                      (looking at things, not changing them), or all
+  --prompt TEXT       what to ask it first
+  --once              with --prompt: answer once and end; the exit code says
+                      whether it went well
+  --auth ID           sign in with this method first (the agent lists them
+                      when it wants one)
+  --name NAME         what it is called on the rail (default: what the agent
+                      says it is called)
+  --thoughts          show what it thinks as it goes
+  --no-color
+
+  cursio acp -- gemini --experimental-acp
+  cursio acp --approve read --prompt 'what does this folder do?' --once -- AGENT
+";
+
+/// What the command line comes to.
+pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
+    let mut options = Options {
+        command: Vec::new(),
+        cwd: std::env::current_dir().map_err(|error| format!("no folder to work in: {error}"))?,
+        approve: Approve::Ask,
+        prompt: None,
+        once: false,
+        auth: None,
+        name: None,
+        thoughts: false,
+        interactive,
+        color,
+        width,
+    };
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = |name: &str| -> Result<String, String> {
+            rest.next()
+                .cloned()
+                .ok_or_else(|| format!("{name} wants a value"))
+        };
+        match arg.as_str() {
+            "--" => {
+                options.command = rest.by_ref().cloned().collect();
+                break;
+            }
+            "--cwd" => {
+                let dir = PathBuf::from(value("--cwd")?);
+                options.cwd = std::fs::canonicalize(&dir)
+                    .map_err(|error| format!("{}: {error}", dir.display()))?;
+            }
+            "--approve" => {
+                let word = value("--approve")?;
+                options.approve =
+                    Approve::parse(&word).ok_or_else(|| format!("`{word}` is not one of ask, read, all"))?;
+            }
+            "--prompt" => options.prompt = Some(value("--prompt")?),
+            "--auth" => options.auth = Some(value("--auth")?),
+            "--name" => {
+                let name = value("--name")?;
+                if name.trim().is_empty() {
+                    return Err("--name wants a name".to_string());
+                }
+                options.name = Some(name.trim().to_string());
+            }
+            "--once" => options.once = true,
+            "--thoughts" => options.thoughts = true,
+            "--no-color" => options.color = false,
+            "-h" | "--help" => return Err(String::new()),
+            flag if flag.starts_with('-') => return Err(format!("no option {flag}")),
+            // The first word that is no option is the agent.
+            _ => {
+                options.command = std::iter::once(arg.clone()).chain(rest.by_ref().cloned()).collect();
+                break;
+            }
+        }
+    }
+    if options.command.is_empty() {
+        return Err("which agent? it follows `--`".to_string());
+    }
+    if options.once && options.prompt.is_none() {
+        return Err("--once is for --prompt: it answers that, and ends".to_string());
+    }
+    Ok(options)
+}
+
+// ---- what it says ---------------------------------------------------------------------
+
+/// What there is to show of what an agent said.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Draw {
+    /// A piece of what it says; `fresh` when a new message begins with it.
+    Said { text: String, fresh: bool },
+    /// A piece of what it thinks.
+    Thought(String),
+    /// It began something.
+    Began { title: String, kind: String },
+    /// It ended something.
+    Ended { title: String, ok: bool, details: Vec<Detail> },
+    /// What it means to do, as it is now.
+    Plan(Vec<Step>),
+}
+
+/// A line of what a tool did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Detail {
+    Output(String),
+    File(String),
+    Added(String),
+    Removed(String),
+    More(usize),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub what: String,
+    pub status: StepStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepStatus {
+    Pending,
+    Doing,
+    Done,
+}
+
+/// What a tool call is, as far as it was told.
+#[derive(Debug, Clone, Default)]
+pub struct Tool {
+    pub title: String,
+    pub kind: String,
+    status: String,
+    content: Vec<Value>,
+    input: Option<Value>,
+    /// Whether its diff was already shown, to ask for a permission.
+    diff_shown: bool,
+    ended: bool,
+}
+
+/// The conversation as far as it was told, so that what is said in pieces
+/// can be shown as a whole.
+#[derive(Default)]
+pub struct Transcript {
+    tools: HashMap<String, Tool>,
+    plan: Vec<Step>,
+    message: Option<String>,
+    /// What it said since its last step: the answer, if this is the last.
+    said: String,
+}
+
+const MOST_DETAIL: usize = 8;
+const MOST_LINE: usize = 160;
+
+/// A block of content as text.
+fn block_text(content: Option<&Value>) -> String {
+    let Some(content) = content else {
+        return String::new();
+    };
+    match text(content, "type") {
+        Some("text") | None => text(content, "text").unwrap_or_default().to_string(),
+        Some("image") => "[image]".to_string(),
+        Some("audio") => "[audio]".to_string(),
+        Some("resource_link") => {
+            let what = text(content, "name").or_else(|| text(content, "uri")).unwrap_or("link");
+            format!("[{what}]")
+        }
+        Some("resource") => {
+            let resource = content.get("resource").unwrap_or(&Value::Null);
+            resource
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("[{}]", text(resource, "uri").unwrap_or("resource")))
+        }
+        Some(_) => String::new(),
+    }
+}
+
+/// A line cut to what can be shown of it.
+fn cut(line: &str, most: usize) -> String {
+    let line = line.trim_end();
+    if line.chars().count() <= most {
+        return line.to_string();
+    }
+    let mut short: String = line.chars().take(most.saturating_sub(1)).collect();
+    short.push('\u{2026}');
+    short
+}
+
+/// What the content of a tool call shows: its words, and the changes of its
+/// files.
+fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
+    let mut details = Vec::new();
+    for entry in content {
+        match text(entry, "type") {
+            Some("diff") if diff_shown => {}
+            Some("diff") => {
+                let path = text(entry, "path").unwrap_or("a file");
+                details.push(Detail::File(path.to_string()));
+                details.extend(diff_lines(
+                    text(entry, "oldText").unwrap_or_default(),
+                    text(entry, "newText").unwrap_or_default(),
+                ));
+            }
+            Some("content") => {
+                let said = block_text(entry.get("content"));
+                for line in said.lines().filter(|line| !line.trim().is_empty()) {
+                    details.push(Detail::Output(cut(line, MOST_LINE)));
+                }
+            }
+            _ => {}
+        }
+    }
+    cap(details)
+}
+
+/// What differs between two texts: what is the same at their beginnings and
+/// ends is left out.
+fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
+    let old: Vec<&str> = old.lines().collect();
+    let new: Vec<&str> = new.lines().collect();
+    let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let end = old[start..]
+        .iter()
+        .rev()
+        .zip(new[start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let removed = &old[start..old.len() - end];
+    let added = &new[start..new.len() - end];
+    let mut lines = Vec::new();
+    for line in removed {
+        lines.push(Detail::Removed(cut(line, MOST_LINE)));
+    }
+    for line in added {
+        lines.push(Detail::Added(cut(line, MOST_LINE)));
+    }
+    lines
+}
+
+/// Few enough lines to be read at a glance.
+fn cap(mut details: Vec<Detail>) -> Vec<Detail> {
+    let most = MOST_DETAIL * 2;
+    if details.len() > most {
+        let more = details.len() - most;
+        details.truncate(most);
+        details.push(Detail::More(more));
+    }
+    details
+}
+
+fn command_of(input: &Value) -> Option<String> {
+    let command = input.get("command").or_else(|| input.get("cmd"))?;
+    match command {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(words) => Some(
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        _ => None,
+    }
+}
+
+impl Transcript {
+    /// What a `session/update` is to show.
+    pub fn update(&mut self, update: &Value) -> Vec<Draw> {
+        match text(update, "sessionUpdate") {
+            Some("agent_message_chunk") => {
+                let piece = block_text(update.get("content"));
+                if piece.is_empty() {
+                    return Vec::new();
+                }
+                let id = text(update, "messageId").map(str::to_string);
+                let fresh = id.is_some() && id != self.message;
+                if id.is_some() {
+                    self.message = id;
+                }
+                if fresh {
+                    self.said.clear();
+                }
+                self.said.push_str(&piece);
+                vec![Draw::Said { text: piece, fresh }]
+            }
+            Some("agent_thought_chunk") => {
+                let piece = block_text(update.get("content"));
+                if piece.is_empty() { Vec::new() } else { vec![Draw::Thought(piece)] }
+            }
+            Some("tool_call") => self.tool_call(update),
+            Some("tool_call_update") => self.tool_call(update),
+            Some("plan") => {
+                let steps: Vec<Step> = update
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .map(|entry| Step {
+                                what: text(entry, "content").unwrap_or_default().to_string(),
+                                status: match text(entry, "status") {
+                                    Some("completed") => StepStatus::Done,
+                                    Some("in_progress") => StepStatus::Doing,
+                                    _ => StepStatus::Pending,
+                                },
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if steps == self.plan {
+                    return Vec::new();
+                }
+                self.plan = steps.clone();
+                if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A tool call, new or told of again: only what it says changes it.
+    fn tool_call(&mut self, update: &Value) -> Vec<Draw> {
+        let Some(id) = text(update, "toolCallId") else {
+            return Vec::new();
+        };
+        let mut draws = Vec::new();
+        let new = !self.tools.contains_key(id);
+        let tool = self.tools.entry(id.to_string()).or_default();
+        if let Some(title) = text(update, "title").or_else(|| text(update, "name")) {
+            tool.title = title.to_string();
+        }
+        if let Some(kind) = text(update, "kind") {
+            tool.kind = kind.to_string();
+        }
+        if let Some(status) = text(update, "status") {
+            tool.status = status.to_string();
+        }
+        if let Some(content) = update.get("content").and_then(Value::as_array) {
+            tool.content = content.clone();
+        }
+        if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
+            tool.input = Some(input.clone());
+        }
+        if tool.title.is_empty() {
+            tool.title = "tool call".to_string();
+        }
+        if tool.kind.is_empty() {
+            tool.kind = "other".to_string();
+        }
+        if new {
+            // What it is called on its first mention is what it is shown as.
+            draws.push(Draw::Began { title: tool.title.clone(), kind: tool.kind.clone() });
+        }
+        if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
+            tool.ended = true;
+            draws.push(Draw::Ended {
+                title: tool.title.clone(),
+                ok: tool.status == "completed",
+                details: details_of(&tool.content, tool.diff_shown),
+            });
+        }
+        draws
+    }
+
+    /// What an agent said since it last did something: what it would say
+    /// of how it went.
+    pub fn answer(&self) -> &str {
+        &self.said
+    }
+
+    /// What changes a call makes were shown, and are not to be again.
+    fn shown_diff_of(&mut self, call: &str) {
+        if let Some(tool) = self.tools.get_mut(call) {
+            tool.diff_shown = tool.content.iter().any(|entry| text(entry, "type") == Some("diff"));
+        }
+    }
+
+    /// A step was taken: what was said before it is not the answer.
+    fn stepped(&mut self) {
+        self.said.clear();
+    }
+
+    /// Every call that is not ended is, now: a turn was cancelled.
+    fn cancel_all(&mut self) {
+        for tool in self.tools.values_mut() {
+            if !tool.ended {
+                tool.status = "cancelled".to_string();
+                tool.ended = true;
+            }
+        }
+    }
+}
+
+// ---- what it asks of the user ---------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+    Other,
+}
+
+/// One of the answers the agent offers to a permission.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offer {
+    pub id: String,
+    pub name: String,
+    pub way: Way,
+}
+
+/// A permission the agent asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    /// The call it is about.
+    pub call: String,
+    pub title: String,
+    pub kind: String,
+    /// What it is to do, to be looked at before it is allowed.
+    pub details: Vec<Detail>,
+    pub offers: Vec<Offer>,
+}
+
+impl Ask {
+    /// What a `session/request_permission` asks. The call it is about may
+    /// not have been told of yet, or told of in part: what it says is added
+    /// to what is known.
+    pub fn of(params: &Value, transcript: &mut Transcript) -> (Ask, Vec<Draw>) {
+        let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+        let draws = if text(&call, "toolCallId").is_some() {
+            transcript.tool_call(&call)
+        } else {
+            Vec::new()
+        };
+        let known = text(&call, "toolCallId").and_then(|id| transcript.tools.get_mut(id));
+        let (title, kind, details) = match known {
+            Some(tool) => {
+                let mut details = Vec::new();
+                if tool.kind == "execute"
+                    && let Some(command) = tool.input.as_ref().and_then(command_of) {
+                        details.push(Detail::Output(format!("$ {}", cut(&command, MOST_LINE))));
+                    }
+                details.extend(details_of(&tool.content, false));
+                (tool.title.clone(), tool.kind.clone(), cap(details))
+            }
+            None => ("a tool call".to_string(), "other".to_string(), Vec::new()),
+        };
+        let offers = params
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|options| {
+                options
+                    .iter()
+                    .filter_map(|option| {
+                        Some(Offer {
+                            id: text(option, "optionId")?.to_string(),
+                            name: text(option, "name").unwrap_or("?").to_string(),
+                            way: match text(option, "kind") {
+                                Some("allow_once") => Way::AllowOnce,
+                                Some("allow_always") => Way::AllowAlways,
+                                Some("reject_once") => Way::RejectOnce,
+                                Some("reject_always") => Way::RejectAlways,
+                                _ => Way::Other,
+                            },
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let call = text(&call, "toolCallId").unwrap_or_default().to_string();
+        (Ask { call, title, kind, details, offers }, draws)
+    }
+
+    /// The answer that allows just this.
+    fn allowing(&self) -> Option<usize> {
+        [Way::AllowOnce, Way::AllowAlways]
+            .iter()
+            .find_map(|way| self.offers.iter().position(|offer| offer.way == *way))
+    }
+
+    /// The answer that refuses just this.
+    fn rejecting(&self) -> Option<usize> {
+        [Way::RejectOnce, Way::RejectAlways]
+            .iter()
+            .find_map(|way| self.offers.iter().position(|offer| offer.way == *way))
+    }
+}
+
+impl Approve {
+    /// Which answer to give without asking, if one is.
+    fn allows(self, ask: &Ask) -> Option<usize> {
+        match self {
+            Approve::Ask => None,
+            Approve::All => ask.allowing(),
+            Approve::Read if matches!(ask.kind.as_str(), "read" | "search" | "think" | "fetch") => {
+                ask.allowing()
+            }
+            Approve::Read => None,
+        }
+    }
+}
+
+fn selected(ask: &Ask, at: usize) -> Value {
+    json!({"outcome": {"outcome": "selected", "optionId": ask.offers[at].id}})
+}
+
+fn cancelled() -> Value {
+    json!({"outcome": {"outcome": "cancelled"}})
+}
+
+// ---- the conversation -------------------------------------------------------------------
+
+/// What happens, for the engine to answer.
+#[derive(Debug)]
+pub enum Ev {
+    Start,
+    Agent(Message),
+    /// The agent wrote something that is no message.
+    Noise(String),
+    /// A line of what the agent says on its error output.
+    Log(String),
+    /// The agent ended, with this code if it had one.
+    Gone(Option<i32>),
+    Key(Key),
+    /// A line of input, where there is no keyboard to type on.
+    Said(String),
+    InputEnd,
+    Tick,
+    Resize(usize),
+}
+
+/// What the engine would have done.
+#[derive(Debug)]
+pub enum Out {
+    /// Write this on the screen.
+    Screen(String),
+    /// Send this line to the agent.
+    Agent(String),
+    /// Tell the pane how this is.
+    Told(Told),
+    /// End, with this code.
+    Exit(i32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// `initialize` was sent, and is waited for.
+    Init(u64),
+    Auth(u64),
+    Session(u64),
+    Idle,
+    /// A prompt, with this id, is being worked on.
+    Turn(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Block {
+    Nothing,
+    Prompt,
+    Words,
+    Tool,
+    Plan,
+    Footer,
+}
+
+/// Where the writing is, so that what follows can start on a line of its own.
+struct Page {
+    fresh: bool,
+    last: Block,
+}
+
+struct Pending {
+    id: Value,
+    ask: Ask,
+    choice: Choice,
+}
+
+struct Look {
+    color: bool,
+}
+
+impl Look {
+    fn paint(&self, code: &str, text: &str) -> String {
+        if self.color { format!("\x1b[{code}m{text}\x1b[0m") } else { text.to_string() }
+    }
+    fn dim(&self, text: &str) -> String {
+        self.paint("2", text)
+    }
+    fn bold(&self, text: &str) -> String {
+        self.paint("1", text)
+    }
+    fn red(&self, text: &str) -> String {
+        self.paint("31", text)
+    }
+    fn green(&self, text: &str) -> String {
+        self.paint("32", text)
+    }
+    fn yellow(&self, text: &str) -> String {
+        self.paint("33", text)
+    }
+    fn cyan(&self, text: &str) -> String {
+        self.paint("36", text)
+    }
+}
+
+const SPIN: [&str; 10] = [
+    "\u{280b}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283c}", "\u{2834}", "\u{2826}", "\u{2827}", "\u{2807}",
+    "\u{280f}",
+];
+
+/// How long an agent has to answer `initialize`.
+const START_WITHIN: Duration = Duration::from_secs(30);
+/// How long after text was pasted a Return is not an answer.
+const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
+/// How long a cancelled turn may take to end before it is said.
+const CANCEL_TAKES: Duration = Duration::from_secs(10);
+
+pub struct Engine {
+    opts: Options,
+    look: Look,
+    phase: Phase,
+    ids: u64,
+    now: Duration,
+    since: Duration,
+    session: Option<String>,
+    who: String,
+    methods: Vec<(String, String)>,
+    transcript: Transcript,
+    line: Line,
+    asks: VecDeque<Pending>,
+    page: Page,
+    /// What was said while it was busy, to be said when it is not.
+    queue: VecDeque<String>,
+    input_ended: bool,
+    log: VecDeque<String>,
+    told: Option<Told>,
+    cancelling: Option<Duration>,
+    cancel_said: bool,
+    turn_began: Duration,
+    thought_of: bool,
+    /// What it is doing, for the line that shows it is at work.
+    doing: Option<String>,
+    spinner: bool,
+    no_return_until: Option<Duration>,
+    width: usize,
+    /// Whether the agent's thoughts were being shown, in a line of their own.
+    in_thought: bool,
+}
+
+impl Engine {
+    pub fn new(opts: Options) -> Engine {
+        let width = opts.width;
+        let look = Look { color: opts.color };
+        let who = opts
+            .name
+            .clone()
+            .or_else(|| opts.command.first().map(|program| base_name(program)))
+            .unwrap_or_default();
+        Engine {
+            opts,
+            look,
+            phase: Phase::Idle,
+            ids: 0,
+            now: Duration::ZERO,
+            since: Duration::ZERO,
+            session: None,
+            who,
+            methods: Vec::new(),
+            transcript: Transcript::default(),
+            line: Line::default(),
+            asks: VecDeque::new(),
+            page: Page { fresh: true, last: Block::Nothing },
+            queue: VecDeque::new(),
+            input_ended: false,
+            log: VecDeque::new(),
+            told: None,
+            cancelling: None,
+            cancel_said: false,
+            turn_began: Duration::ZERO,
+            thought_of: false,
+            doing: None,
+            spinner: false,
+            no_return_until: None,
+            width,
+            in_thought: false,
+        }
+    }
+
+    pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
+        self.now = now;
+        let mut out = Vec::new();
+        match ev {
+            Ev::Start => self.start(&mut out),
+            Ev::Agent(message) => self.agent(message, &mut out),
+            Ev::Noise(line) | Ev::Log(line) => {
+                if !line.trim().is_empty() {
+                    self.log.push_back(line);
+                    while self.log.len() > 8 {
+                        self.log.pop_front();
+                    }
+                }
+            }
+            Ev::Gone(code) => self.gone(code, &mut out),
+            Ev::Key(key) => self.key(key, &mut out),
+            Ev::Said(line) => self.said(line, &mut out),
+            Ev::InputEnd => {
+                self.input_ended = true;
+                if self.phase == Phase::Idle && self.queue.is_empty() {
+                    self.leave(0, &mut out);
+                }
+            }
+            Ev::Tick => self.tick(&mut out),
+            Ev::Resize(width) => self.width = width,
+        }
+        out
+    }
+
+    /// Ends: with the line that was being written finished.
+    fn leave(&mut self, code: i32, out: &mut Vec<Out>) {
+        if self.spinner {
+            self.spinner = false;
+            out.push(Out::Screen("\r\x1b[K".to_string()));
+        }
+        if !self.page.fresh {
+            out.push(Out::Screen("\n".to_string()));
+            self.page.fresh = true;
+        }
+        out.push(Out::Exit(code));
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.ids += 1;
+        self.ids
+    }
+
+    fn enter(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.since = self.now;
+    }
+
+    // ---- writing
+
+    /// Writes, taking away the line that says the agent is at work first.
+    fn put(&mut self, out: &mut Vec<Out>, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let mut written = String::new();
+        if self.spinner {
+            written.push_str("\r\x1b[K");
+            self.spinner = false;
+        }
+        written.push_str(text);
+        self.page.fresh = text.ends_with('\n');
+        out.push(Out::Screen(written));
+    }
+
+    /// Starts a block on a line of its own, an empty line after one of
+    /// another kind.
+    fn begin(&mut self, out: &mut Vec<Out>, block: Block, apart: bool) {
+        let mut gap = String::new();
+        if !self.page.fresh {
+            gap.push('\n');
+        }
+        if self.page.last != Block::Nothing && (self.page.last != block || apart) {
+            gap.push('\n');
+        }
+        self.page.last = block;
+        self.in_thought = false;
+        self.put(out, &gap);
+    }
+
+    /// A line of a block that goes on from the one before.
+    fn line(&mut self, out: &mut Vec<Out>, block: Block, text: &str) {
+        self.begin(out, block, false);
+        self.put(out, &format!("{text}\n"));
+    }
+
+    /// A line that is about what just happened, and goes with it.
+    fn note(&mut self, out: &mut Vec<Out>, text: &str) {
+        if !self.page.fresh {
+            self.put(out, "\n");
+        }
+        self.put(out, &format!("{text}\n"));
+    }
+
+    fn room(&self) -> usize {
+        self.width.saturating_sub(6).max(20)
+    }
+
+    fn tell(&mut self, mut told: Told, out: &mut Vec<Out>) {
+        told.agent = Some(self.who.clone());
+        // At work, a step said again is not news; a new task always is.
+        if told.task.is_none() && self.told.as_ref() == Some(&told) {
+            return;
+        }
+        self.told = Some(told.clone());
+        out.push(Out::Told(told));
+    }
+
+    // ---- getting started
+
+    fn start(&mut self, out: &mut Vec<Out>) {
+        let id = self.next_id();
+        self.enter(Phase::Init(id));
+        out.push(Out::Agent(request(
+            id,
+            "initialize",
+            json!({
+                "protocolVersion": PROTOCOL,
+                "clientCapabilities": {
+                    "fs": {"readTextFile": false, "writeTextFile": false},
+                    "terminal": false,
+                },
+                "clientInfo": {
+                    "name": "cursio",
+                    "title": "Cursio",
+                    "version": env!("CARGO_PKG_VERSION"),
+                },
+            }),
+        )));
+        let program = self.opts.command.first().cloned().unwrap_or_default();
+        let note = self.look.dim(&format!("starting {}\u{2026}", base_name(&program)));
+        self.note(out, &note);
+    }
+
+    fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
+        let shown = format!("{} {}", self.look.red("\u{2717}"), words);
+        self.note(out, &shown);
+        let log: Vec<String> = self.log.iter().rev().take(6).rev().cloned().collect();
+        for line in log {
+            let shown = self.look.dim(&format!("  {}", cut(&line, self.room())));
+            self.note(out, &shown);
+        }
+        self.tell(Told { state: Some(AgentState::Error), message: Some(words), ..Told::default() }, out);
+        self.leave(1, out);
+    }
+
+    fn initialized(&mut self, result: Value, out: &mut Vec<Out>) {
+        let version = result.get("protocolVersion").and_then(Value::as_u64);
+        if version != Some(PROTOCOL) {
+            let words = match version {
+                Some(other) => format!("the agent speaks version {other} of the protocol; this speaks {PROTOCOL}"),
+                None => "the agent did not say which version of the protocol it speaks".to_string(),
+            };
+            self.fatal(words, out);
+            return;
+        }
+        if let Some(info) = result.get("agentInfo") {
+            let name = text(info, "title").or_else(|| text(info, "name"));
+            if let Some(name) = name.filter(|name| !name.trim().is_empty() && self.opts.name.is_none()) {
+                self.who = match text(info, "version") {
+                    Some(version) if !name.contains(version) => format!("{name} {version}"),
+                    _ => name.to_string(),
+                };
+            }
+        }
+        self.methods = result
+            .get("authMethods")
+            .and_then(Value::as_array)
+            .map(|methods| {
+                methods
+                    .iter()
+                    .filter_map(|method| {
+                        let id = text(method, "id")?;
+                        Some((id.to_string(), text(method, "name").unwrap_or(id).to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        match self.opts.auth.clone() {
+            Some(method) => {
+                let id = self.next_id();
+                self.enter(Phase::Auth(id));
+                out.push(Out::Agent(request(id, "authenticate", json!({"methodId": method}))));
+            }
+            None => self.new_session(out),
+        }
+    }
+
+    fn new_session(&mut self, out: &mut Vec<Out>) {
+        let id = self.next_id();
+        self.enter(Phase::Session(id));
+        out.push(Out::Agent(request(
+            id,
+            "session/new",
+            json!({"cwd": self.opts.cwd.to_string_lossy(), "mcpServers": []}),
+        )));
+    }
+
+    fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        let Some(session) = text(&result, "sessionId") else {
+            self.fatal("the agent began no session".to_string(), out);
+            return;
+        };
+        self.session = Some(session.to_string());
+        let folder = tidy_home(&self.opts.cwd);
+        let banner = format!("{} {}", self.look.bold(&self.who), self.look.dim(&format!("\u{b7} {folder}")));
+        self.note(out, &banner);
+        if self.opts.interactive {
+            let hint = self.look.dim("Ctrl-C stops what it is doing \u{b7} Ctrl-D leaves");
+            self.note(out, &hint);
+        }
+        self.enter(Phase::Idle);
+        self.next(out);
+    }
+
+    fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        let mut words = format!("no session: {}", failure.said());
+        if failure.code == AUTH_REQUIRED || failure.message.to_lowercase().contains("auth") {
+            if self.methods.is_empty() {
+                words.push_str(" (it wants you signed in, and names no way to)");
+            } else {
+                let ways: Vec<String> = self
+                    .methods
+                    .iter()
+                    .map(|(id, name)| if id == name { id.clone() } else { format!("{id} ({name})") })
+                    .collect();
+                words.push_str(&format!("; sign in with --auth: {}", ways.join(", ")));
+            }
+        }
+        self.fatal(words, out);
+    }
+
+    // ---- what the agent sends
+
+    fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
+        match message {
+            Message::Response { id, result } => self.answered(&id, result, out),
+            Message::Notice { method, params } => {
+                if method == "session/update" {
+                    self.updated(&params, out);
+                }
+            }
+            Message::Request { id, method, params } => match method.as_str() {
+                "session/request_permission" => self.permission(id, &params, out),
+                other => out.push(Out::Agent(refuse(
+                    &id,
+                    NO_SUCH_METHOD,
+                    &format!("{other}: this client does not do that"),
+                ))),
+            },
+        }
+    }
+
+    fn answered(&mut self, id: &Value, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let Some(id) = id.as_u64() else {
+            return;
+        };
+        match (self.phase, result) {
+            (Phase::Init(mine), Ok(result)) if mine == id => self.initialized(result, out),
+            (Phase::Init(mine), Err(failure)) if mine == id => {
+                self.fatal(format!("the agent did not take `initialize`: {}", failure.said()), out);
+            }
+            (Phase::Auth(mine), Ok(_)) if mine == id => self.new_session(out),
+            (Phase::Auth(mine), Err(failure)) if mine == id => {
+                self.fatal(format!("signing in failed: {}", failure.said()), out);
+            }
+            (Phase::Session(mine), Ok(result)) if mine == id => self.session_ready(result, out),
+            (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
+            (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
+            _ => {}
+        }
+    }
+
+    fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
+        if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
+            && mine != theirs {
+                return;
+            }
+        let Some(update) = params.get("update") else {
+            return;
+        };
+        for draw in self.transcript.update(update) {
+            self.show(draw, out);
+        }
+    }
+
+    fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
+        match draw {
+            Draw::Said { text, fresh } => {
+                if self.page.last != Block::Words || self.in_thought || fresh {
+                    // What it thought is set apart from what it says.
+                    let apart = fresh || self.in_thought;
+                    self.begin(out, Block::Words, apart);
+                }
+                self.put(out, &text);
+            }
+            Draw::Thought(piece) => {
+                if self.opts.thoughts {
+                    if !self.in_thought {
+                        self.begin(out, Block::Words, true);
+                        self.in_thought = true;
+                    }
+                    let shown = self.look.dim(&piece);
+                    self.put(out, &shown);
+                } else if !self.thought_of {
+                    self.thought_of = true;
+                    let shown = self.look.dim("\u{b7} thinking");
+                    self.line(out, Block::Tool, &shown);
+                }
+            }
+            Draw::Began { title, kind } => {
+                self.transcript.stepped();
+                let mut shown = format!("{} {}", self.look.cyan("\u{25cf}"), cut(&title, self.room()));
+                if kind != "other" && !kind.is_empty() {
+                    shown.push_str(&self.look.dim(&format!("  {kind}")));
+                }
+                self.line(out, Block::Tool, &shown);
+                self.doing = Some(title.clone());
+                self.tell(
+                    Told { state: Some(AgentState::Working), activity: Some(title), ..Told::default() },
+                    out,
+                );
+            }
+            Draw::Ended { ok, details, .. } => {
+                if !ok {
+                    let shown = format!("  {}", self.look.red("\u{2717} failed"));
+                    self.line(out, Block::Tool, &shown);
+                }
+                for detail in details {
+                    let shown = self.detail(&detail);
+                    self.line(out, Block::Tool, &shown);
+                }
+            }
+            Draw::Plan(steps) => {
+                self.begin(out, Block::Plan, true);
+                for step in steps {
+                    let shown = match step.status {
+                        StepStatus::Done => self.look.dim(&format!("  [x] {}", cut(&step.what, self.room()))),
+                        StepStatus::Doing => {
+                            format!("  {} {}", self.look.yellow("[~]"), cut(&step.what, self.room()))
+                        }
+                        StepStatus::Pending => format!("  [ ] {}", cut(&step.what, self.room())),
+                    };
+                    self.put(out, &format!("{shown}\n"));
+                }
+            }
+        }
+    }
+
+    fn detail(&self, detail: &Detail) -> String {
+        let room = self.room().saturating_sub(4);
+        match detail {
+            Detail::Output(line) => format!("    {}", self.look.dim(&format!("\u{2502} {}", cut(line, room)))),
+            Detail::File(path) => format!("    {}", self.look.cyan(&format!("~ {}", cut(path, room)))),
+            Detail::Added(line) => format!("    {}", self.look.green(&format!("+ {}", cut(line, room)))),
+            Detail::Removed(line) => format!("    {}", self.look.red(&format!("- {}", cut(line, room)))),
+            Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
+        }
+    }
+
+    // ---- permissions
+
+    fn permission(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let (ask, draws) = Ask::of(params, &mut self.transcript);
+        for draw in draws {
+            self.show(draw, out);
+        }
+        if let Some(at) = self.opts.approve.allows(&ask) {
+            out.push(Out::Agent(reply(&id, selected(&ask, at))));
+            let shown = format!(
+                "  {} {}",
+                self.look.green("\u{2713}"),
+                self.look.dim(&format!("{} (--approve)", ask.offers[at].name))
+            );
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        if !self.opts.interactive {
+            // Nobody is there to ask. Saying no is the safe answer.
+            let answer = match ask.rejecting() {
+                Some(at) => selected(&ask, at),
+                None => cancelled(),
+            };
+            out.push(Out::Agent(reply(&id, answer)));
+            let shown = format!(
+                "  {} {}",
+                self.look.red("\u{2717}"),
+                self.look.dim(&format!("not allowed: {} (nobody to ask; see --approve)", ask.title))
+            );
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
+        let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names) });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// Shows the permission that is asked first, and says the agent waits.
+    fn draw_ask(&mut self, out: &mut Vec<Out>) {
+        let Some(pending) = self.asks.front() else {
+            return;
+        };
+        let title = pending.ask.title.clone();
+        let call = pending.ask.call.clone();
+        let details: Vec<String> = pending.ask.details.iter().map(|detail| self.detail(detail)).collect();
+        let lines = pending.choice.lines();
+        self.transcript.shown_diff_of(&call);
+        self.begin(out, Block::Tool, false);
+        for line in details {
+            self.put(out, &format!("{line}\n"));
+        }
+        // The question stands out; the hint after the list is not to.
+        let last = lines.len() - 1;
+        for (at, line) in lines.iter().enumerate() {
+            let shown = match at {
+                0 => self.look.bold(line),
+                at if at == last => self.look.dim(line),
+                _ => line.clone(),
+            };
+            self.put(out, &format!("{shown}\n"));
+        }
+        let message = format!("Permission: {title}");
+        self.tell(Told { state: Some(AgentState::Waiting), message: Some(message), ..Told::default() }, out);
+    }
+
+    fn key_in_ask(&mut self, key: Key, out: &mut Vec<Out>) {
+        match key {
+            Key::Ctrl('c') => return self.cancel(out),
+            Key::Paste(_) => {
+                self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
+                return;
+            }
+            Key::Enter if self.no_return_until.is_some_and(|until| self.now < until) => return,
+            _ => {}
+        }
+        let Some(pending) = self.asks.front_mut() else {
+            return;
+        };
+        let before = pending.choice.cursor;
+        match pending.choice.apply(&key) {
+            Some(picked) => self.settle(picked, out),
+            None if pending.choice.cursor != before => {
+                let redraw = pending.choice.redraw();
+                self.put(out, &redraw);
+            }
+            None => {}
+        }
+    }
+
+    /// The user chose.
+    fn settle(&mut self, picked: Picked, out: &mut Vec<Out>) {
+        let Some(pending) = self.asks.pop_front() else {
+            return;
+        };
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let (answer, shown) = match picked {
+            Picked::Option(at) => {
+                let offer = &pending.ask.offers[at];
+                let allowed = matches!(offer.way, Way::AllowOnce | Way::AllowAlways);
+                let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
+                (selected(&pending.ask, at), format!("  {mark} {}", offer.name))
+            }
+            Picked::Dismissed => match pending.ask.rejecting() {
+                Some(at) => (
+                    selected(&pending.ask, at),
+                    format!("  {} {}", self.look.red("\u{2717}"), pending.ask.offers[at].name),
+                ),
+                None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+            },
+        };
+        out.push(Out::Agent(reply(&pending.id, answer)));
+        self.line(out, Block::Tool, &shown);
+        if self.asks.is_empty() {
+            let doing = self.doing.clone();
+            self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
+        } else {
+            self.draw_ask(out);
+        }
+    }
+
+    // ---- turns
+
+    /// What is done next, when nothing is being done.
+    fn next(&mut self, out: &mut Vec<Out>) {
+        if let Some(prompt) = self.opts.prompt.take() {
+            return self.begin_turn(prompt, true, out);
+        }
+        if let Some(prompt) = self.queue.pop_front() {
+            return self.begin_turn(prompt, true, out);
+        }
+        if self.input_ended && !self.opts.interactive {
+            self.leave(0, out);
+            return;
+        }
+        self.enter(Phase::Idle);
+        if self.opts.interactive {
+            self.draw_prompt(out);
+        }
+    }
+
+    fn draw_prompt(&mut self, out: &mut Vec<Out>) {
+        if self.page.fresh && self.page.last != Block::Nothing {
+            // An empty line between what was said and what is to be.
+            if self.page.last != Block::Prompt {
+                self.put(out, "\n");
+            }
+        }
+        let (shown, column) = self.line.view(self.width.saturating_sub(3));
+        let drawn = format!("\r\x1b[K{}{}\r\x1b[{}C", self.look.bold("\u{203a} "), shown, column + 2);
+        self.put(out, &drawn);
+        self.page.fresh = false;
+        self.page.last = Block::Prompt;
+    }
+
+    fn key_in_idle(&mut self, key: Key, out: &mut Vec<Out>) {
+        match self.line.apply(&key) {
+            Edit::Submit(prompt) => {
+                // The line stays as it was typed, and what follows is below.
+                self.put(out, "\n");
+                self.begin_turn(prompt, false, out);
+            }
+            Edit::Changed => self.draw_prompt(out),
+            Edit::End => self.leave(0, out),
+            Edit::Interrupt | Edit::Same => {}
+        }
+    }
+
+    fn begin_turn(&mut self, prompt: String, echo: bool, out: &mut Vec<Out>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let id = self.next_id();
+        self.enter(Phase::Turn(id));
+        self.turn_began = self.now;
+        self.cancelling = None;
+        self.cancel_said = false;
+        self.thought_of = false;
+        self.doing = None;
+        self.transcript.stepped();
+        if echo {
+            let shown = format!("{}{}", self.look.bold("\u{203a} "), prompt.replace('\n', " "));
+            self.line(out, Block::Prompt, &shown);
+        } else {
+            self.page.last = Block::Prompt;
+        }
+        out.push(Out::Agent(request(
+            id,
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt}]}),
+        )));
+        self.tell(Told { state: Some(AgentState::Working), task: Some(prompt), ..Told::default() }, out);
+    }
+
+    fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A question that was still asked is asked no more.
+        if let Some(pending) = self.asks.front() {
+            let erase = pending.choice.erase();
+            self.put(out, &erase);
+            self.page.fresh = true;
+        }
+        self.asks.clear();
+        let took = self.now.saturating_sub(self.turn_began);
+        let (reason, good) = match &result {
+            Ok(value) => {
+                let reason = text(value, "stopReason").unwrap_or("end_turn").to_string();
+                let good = reason == "end_turn";
+                (reason, good)
+            }
+            Err(_) => ("error".to_string(), false),
+        };
+        let (mark, words, state, said) = match (&result, reason.as_str()) {
+            (Err(failure), _) => (
+                self.look.red("\u{2717}"),
+                format!("it failed: {}", failure.said()),
+                AgentState::Error,
+                failure.said(),
+            ),
+            (_, "end_turn") => {
+                let answer = first_line(self.transcript.answer()).unwrap_or_else(|| "Done".to_string());
+                (self.look.green("\u{2713}"), "done".to_string(), AgentState::Done, answer)
+            }
+            (_, "cancelled") => (
+                self.look.yellow("\u{25a0}"),
+                "cancelled".to_string(),
+                AgentState::Done,
+                "Cancelled".to_string(),
+            ),
+            (_, "refusal") => (
+                self.look.red("\u{2717}"),
+                "it refused".to_string(),
+                AgentState::Error,
+                "It refused".to_string(),
+            ),
+            (_, "max_tokens") => (
+                self.look.yellow("\u{2026}"),
+                "stopped: out of tokens".to_string(),
+                AgentState::Done,
+                "Stopped: out of tokens".to_string(),
+            ),
+            (_, "max_turn_requests") => (
+                self.look.yellow("\u{2026}"),
+                "stopped: too many steps".to_string(),
+                AgentState::Done,
+                "Stopped: too many steps".to_string(),
+            ),
+            (_, other) => (
+                self.look.yellow("\u{b7}"),
+                format!("stopped: {other}"),
+                AgentState::Done,
+                format!("Stopped: {other}"),
+            ),
+        };
+        self.begin(out, Block::Footer, true);
+        let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", took_words(took))));
+        self.put(out, &format!("{footer}\n"));
+        self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
+        self.doing = None;
+        self.cancelling = None;
+        if self.opts.once {
+            self.leave(if good { 0 } else { 1 }, out);
+            return;
+        }
+        self.next(out);
+    }
+
+    /// Ctrl-C: stop what is being done. A second time, leave.
+    fn cancel(&mut self, out: &mut Vec<Out>) {
+        let Phase::Turn(_) = self.phase else {
+            return;
+        };
+        if self.cancelling.is_some() {
+            self.leave(130, out);
+            return;
+        }
+        self.cancelling = Some(self.now);
+        // What was asked of the user is answered: with nothing.
+        if let Some(pending) = self.asks.front() {
+            let erase = pending.choice.erase();
+            self.put(out, &erase);
+            self.page.fresh = true;
+        }
+        for pending in std::mem::take(&mut self.asks) {
+            out.push(Out::Agent(reply(&pending.id, cancelled())));
+        }
+        self.transcript.cancel_all();
+        if let Some(session) = &self.session {
+            out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
+        }
+        let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
+        self.line(out, Block::Tool, &shown);
+    }
+
+    // ---- the user
+
+    fn key(&mut self, key: Key, out: &mut Vec<Out>) {
+        if !self.asks.is_empty() {
+            return self.key_in_ask(key, out);
+        }
+        match self.phase {
+            Phase::Idle => self.key_in_idle(key, out),
+            Phase::Turn(_) => {
+                if key == Key::Ctrl('c') {
+                    self.cancel(out);
+                }
+            }
+            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) => {
+                if matches!(key, Key::Ctrl('c') | Key::Ctrl('d')) {
+                    self.leave(130, out);
+                }
+            }
+        }
+    }
+
+    fn said(&mut self, line: String, out: &mut Vec<Out>) {
+        if line.trim().is_empty() {
+            return;
+        }
+        if self.phase == Phase::Idle {
+            self.begin_turn(line, true, out);
+        } else {
+            self.queue.push_back(line);
+        }
+    }
+
+    // ---- time
+
+    fn tick(&mut self, out: &mut Vec<Out>) {
+        match self.phase {
+            Phase::Init(_) if self.now.saturating_sub(self.since) > START_WITHIN => {
+                self.fatal(
+                    "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
+                    out,
+                );
+            }
+            Phase::Turn(_) => {
+                if let Some(since) = self.cancelling
+                    && !self.cancel_said && self.now.saturating_sub(since) > CANCEL_TAKES {
+                        self.cancel_said = true;
+                        let shown = self.look.dim("  it is not stopping: Ctrl-C again leaves");
+                        self.note(out, &shown);
+                    }
+                if self.opts.interactive && self.asks.is_empty() && self.page.fresh {
+                    let frame = SPIN[(self.now.as_millis() / 120) as usize % SPIN.len()];
+                    let doing = self
+                        .doing
+                        .as_deref()
+                        .map(|doing| cut(doing, self.room().saturating_sub(16)))
+                        .unwrap_or_else(|| "working".to_string());
+                    let secs = took_words(self.now.saturating_sub(self.turn_began));
+                    let shown = self.look.dim(&format!("{frame} {doing} \u{b7} {secs}"));
+                    out.push(Out::Screen(format!("\r\x1b[K{shown}")));
+                    self.spinner = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
+        let words = match code {
+            Some(code) => format!("the agent ended (exit code {code})"),
+            None => "the agent ended".to_string(),
+        };
+        self.fatal(words, out);
+    }
+}
+
+fn base_name(program: &str) -> String {
+    std::path::Path::new(program)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.to_string())
+}
+
+fn tidy_home(path: &std::path::Path) -> String {
+    let shown = path.display().to_string();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && shown.starts_with(&home) => format!("~{}", &shown[home.len()..]),
+        _ => shown,
+    }
+}
+
+fn first_line(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+/// How long something took, the way a person would say it.
+fn took_words(took: Duration) -> String {
+    let secs = took.as_secs();
+    match secs {
+        0 => "<1s".to_string(),
+        1..=59 => format!("{secs}s"),
+        _ => format!("{}m {}s", secs / 60, secs % 60),
+    }
+}
+
+// ---- the world -------------------------------------------------------------------------------
+
+/// The agent, for what ends this to end it too.
+static AGENT: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn ended_by(signal: libc::c_int) {
+    ttyio::restore_now();
+    let agent = AGENT.load(Ordering::Relaxed);
+    if agent > 0 {
+        // SAFETY: kill and _exit are async-signal-safe. The agent has a
+        // group of its own, which is all of what it started.
+        unsafe {
+            libc::kill(-agent, libc::SIGTERM);
+        }
+    }
+    // SAFETY: as above.
+    unsafe { libc::_exit(128 + signal) };
+}
+
+fn keys_in(tx: mpsc::Sender<Ev>) {
+    let mut decoder = Decoder::default();
+    let mut buffer = [0_u8; 4096];
+    loop {
+        // A key that is half there is waited for a moment, and is then what
+        // it was: Escape, alone.
+        let wait = if decoder.waiting() { 40 } else { -1 };
+        let mut watch = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        // SAFETY: polls and reads a descriptor into a buffer of our own.
+        let ready = unsafe { libc::poll(&mut watch, 1, wait) };
+        if ready == 0 {
+            for key in decoder.quiet() {
+                let _ = tx.send(Ev::Key(key));
+            }
+            continue;
+        }
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        let got = unsafe { libc::read(0, buffer.as_mut_ptr().cast(), buffer.len()) };
+        if got <= 0 {
+            break;
+        }
+        for key in decoder.feed(&buffer[..got as usize]) {
+            if tx.send(Ev::Key(key)).is_err() {
+                return;
+            }
+        }
+    }
+    let _ = tx.send(Ev::InputEnd);
+}
+
+fn lines_in(tx: mpsc::Sender<Ev>) {
+    for line in BufReader::new(std::io::stdin()).lines() {
+        let Ok(line) = line else { break };
+        if tx.send(Ev::Said(line)).is_err() {
+            return;
+        }
+    }
+    let _ = tx.send(Ev::InputEnd);
+}
+
+/// `cursio acp`.
+pub fn command(args: &[String]) -> i32 {
+    let tty = ttyio::is_tty(0) && ttyio::is_tty(1);
+    let color = ttyio::is_tty(1) && std::env::var_os("NO_COLOR").is_none();
+    let options = match parse_args(args, tty, color, ttyio::columns(1)) {
+        Ok(options) => options,
+        Err(message) if message.is_empty() => {
+            print!("{USAGE}");
+            return 0;
+        }
+        Err(message) => {
+            eprintln!("cursio: acp: {message}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    run(options)
+}
+
+fn run(mut options: Options) -> i32 {
+    let raw = if options.interactive { ttyio::Raw::on(0) } else { None };
+    options.interactive = raw.is_some();
+    let interactive = options.interactive;
+
+    let program = options.command[0].clone();
+    let mut child = match Command::new(&program)
+        .args(&options.command[1..])
+        .current_dir(&options.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            drop(raw);
+            eprintln!("cursio: acp: cannot run {program}: {error}");
+            return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+        }
+    };
+    let agent = child.id() as i32;
+    AGENT.store(agent, Ordering::Relaxed);
+    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+        // SAFETY: the handler only calls what is safe in one.
+        unsafe {
+            libc::signal(signal, ended_by as *const () as libc::sighandler_t);
+        }
+    }
+
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let mut to_agent = child.stdin.take().expect("piped");
+    let from_agent = child.stdout.take().expect("piped");
+    let errors = child.stderr.take().expect("piped");
+
+    let log_tx = tx.clone();
+    let log = std::thread::spawn(move || {
+        for line in BufReader::new(errors).lines() {
+            let Ok(line) = line else { break };
+            if log_tx.send(Ev::Log(line)).is_err() {
+                break;
+            }
+        }
+    });
+    let says_tx = tx.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(from_agent).lines() {
+            let Ok(line) = line else { break };
+            let ev = match parse(&line) {
+                Some(message) => Ev::Agent(message),
+                None => Ev::Noise(line),
+            };
+            if says_tx.send(ev).is_err() {
+                return;
+            }
+        }
+        // What it said on its error output comes before that it ended.
+        let until = Instant::now() + Duration::from_millis(300);
+        while !log.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let code = child.wait().ok().and_then(|status| status.code());
+        let _ = says_tx.send(Ev::Gone(code));
+    });
+
+    if interactive {
+        let tx = tx.clone();
+        std::thread::spawn(move || keys_in(tx));
+    } else {
+        let tx = tx.clone();
+        std::thread::spawn(move || lines_in(tx));
+    }
+    let tick_tx = tx.clone();
+    std::thread::spawn(move || {
+        let mut width = ttyio::columns(1);
+        loop {
+            std::thread::sleep(Duration::from_millis(if interactive { 120 } else { 500 }));
+            if tick_tx.send(Ev::Tick).is_err() {
+                return;
+            }
+            let now = ttyio::columns(1);
+            if now != width {
+                width = now;
+                if tick_tx.send(Ev::Resize(width)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    // What the pane is told is told from a thread of its own: a server that
+    // is slow to answer is not to stop the conversation.
+    let (told_tx, told_rx) = mpsc::channel::<Told>();
+    let teller = std::thread::spawn(move || {
+        for told in told_rx {
+            crate::hooks::report(told);
+        }
+    });
+
+    let mut stdout = std::io::stdout();
+    if interactive {
+        let _ = stdout.write_all(ttyio::PASTE_ON.as_bytes());
+    }
+    let started = Instant::now();
+    let mut engine = Engine::new(options);
+    let mut outs = engine.on(Ev::Start, started.elapsed());
+    let code = 'talk: loop {
+        for out in outs.drain(..) {
+            match out {
+                Out::Screen(text) => {
+                    let _ = stdout.write_all(text.as_bytes());
+                    let _ = stdout.flush();
+                }
+                Out::Agent(line) => {
+                    let _ = to_agent.write_all(line.as_bytes());
+                    let _ = to_agent.write_all(b"\n");
+                    let _ = to_agent.flush();
+                }
+                Out::Told(told) => {
+                    let _ = told_tx.send(told);
+                }
+                Out::Exit(code) => break 'talk code,
+            }
+        }
+        let Ok(ev) = rx.recv() else {
+            break 1;
+        };
+        // The keyboard going away is the terminal going away.
+        if interactive && matches!(ev, Ev::InputEnd) {
+            break 0;
+        }
+        outs = engine.on(ev, started.elapsed());
+    };
+
+    if interactive {
+        let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
+        let _ = stdout.flush();
+    }
+    drop(raw);
+    drop(to_agent);
+    // SAFETY: signals the agent's group, which is ours to end.
+    unsafe {
+        libc::kill(-agent, libc::SIGTERM);
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    let mut gone = false;
+    while let Some(wait) = until.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(wait) {
+            Ok(Ev::Gone(_)) => {
+                gone = true;
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    if !gone {
+        // SAFETY: as above.
+        unsafe {
+            libc::kill(-agent, libc::SIGKILL);
+        }
+    }
+    drop(told_tx);
+    let _ = teller.join();
+    code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu;
+
+    fn options(interactive: bool) -> Options {
+        Options {
+            command: vec!["/opt/fake/agent".into(), "--acp".into()],
+            cwd: PathBuf::from("/work/project"),
+            approve: Approve::Ask,
+            prompt: None,
+            once: false,
+            auth: None,
+            name: None,
+            thoughts: false,
+            interactive,
+            color: false,
+            width: 80,
+        }
+    }
+
+    /// A conversation, as the one who has it sees it.
+    struct Talk {
+        engine: Engine,
+        now: Duration,
+        screen: String,
+        sent: Vec<Value>,
+        told: Vec<Told>,
+        exit: Option<i32>,
+    }
+
+    impl Talk {
+        fn new(options: Options) -> Talk {
+            Talk {
+                engine: Engine::new(options),
+                now: Duration::ZERO,
+                screen: String::new(),
+                sent: Vec::new(),
+                told: Vec::new(),
+                exit: None,
+            }
+        }
+
+        fn ev(&mut self, ev: Ev) {
+            self.now += Duration::from_millis(50);
+            for out in self.engine.on(ev, self.now) {
+                match out {
+                    Out::Screen(text) => self.screen.push_str(&text),
+                    Out::Agent(line) => self.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
+                    Out::Told(told) => self.told.push(told),
+                    Out::Exit(code) => self.exit = Some(code),
+                }
+            }
+        }
+
+        fn later(&mut self, by: Duration) {
+            self.now += by;
+        }
+
+        fn hears(&mut self, value: Value) {
+            let message = parse(&value.to_string()).expect("a message");
+            self.ev(Ev::Agent(message));
+        }
+
+        fn update(&mut self, update: Value) {
+            self.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}}));
+        }
+
+        fn types(&mut self, bytes: &[u8]) {
+            for key in Decoder::default().feed(bytes) {
+                self.ev(Ev::Key(key));
+            }
+        }
+
+        fn sent_methods(&self) -> Vec<String> {
+            self.sent
+                .iter()
+                .map(|value| text(value, "method").unwrap_or("(answer)").to_string())
+                .collect()
+        }
+
+        /// Up to the point where it can be asked something.
+        fn up(&mut self) {
+            self.ev(Ev::Start);
+            assert_eq!(self.sent[0]["method"], "initialize");
+            self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+                "agentCapabilities": {},
+                "authMethods": [],
+            }}));
+            assert_eq!(self.sent[1]["method"], "session/new");
+            self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        }
+
+        /// The screen as a person would read it.
+        fn plain(&self) -> String {
+            strip(&self.screen)
+        }
+    }
+
+    /// Text without what colours and moves it.
+    fn strip(text: &str) -> String {
+        let mut plain = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\x1b' {
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if next.is_ascii_alphabetic() {
+                            break;
+                        }
+                    }
+                }
+            } else if ch != '\r' {
+                plain.push(ch);
+            }
+        }
+        plain
+    }
+
+    fn call(id: &str, title: &str, kind: &str, status: &str) -> Value {
+        json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": kind, "status": status})
+    }
+
+    fn said(text: &str) -> Value {
+        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    }
+
+    fn permission_request(id: u64, call: &str, options: &[(&str, &str, &str)]) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {
+            "sessionId": "s1",
+            "toolCall": {"toolCallId": call},
+            "options": options.iter().map(|(id, name, kind)| json!({"optionId": id, "name": name, "kind": kind})).collect::<Vec<_>>(),
+        }})
+    }
+
+    const ALLOW_OR_NOT: [(&str, &str, &str); 3] = [
+        ("once", "Allow once", "allow_once"),
+        ("always", "Always allow", "allow_always"),
+        ("no", "Reject", "reject_once"),
+    ];
+
+    #[test]
+    fn a_message_is_read_for_what_it_is() {
+        assert_eq!(
+            parse(r#"{"jsonrpc":"2.0","id":3,"method":"session/request_permission","params":{"a":1}}"#),
+            Some(Message::Request { id: json!(3), method: "session/request_permission".into(), params: json!({"a": 1}) })
+        );
+        assert_eq!(
+            parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{}}"#),
+            Some(Message::Notice { method: "session/update".into(), params: json!({}) })
+        );
+        assert_eq!(
+            parse(r#"{"jsonrpc":"2.0","id":"x","method":"m"}"#),
+            Some(Message::Request { id: json!("x"), method: "m".into(), params: Value::Null })
+        );
+        assert_eq!(
+            parse(r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#),
+            Some(Message::Response { id: json!(1), result: Ok(json!({"sessionId": "s"})) })
+        );
+        let Some(Message::Response { result: Err(failure), .. }) =
+            parse(r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Auth required","data":{"details":"no token"}}}"#)
+        else {
+            panic!("an error");
+        };
+        assert_eq!((failure.code, failure.said().as_str()), (-32000, "Auth required (no token)"));
+        // Not messages: what a program prints when it starts.
+        assert_eq!(parse("Loading..."), None);
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("[1,2]"), None);
+        assert_eq!(parse(r#"{"hello":1}"#), None);
+    }
+
+    #[test]
+    fn what_is_sent_is_one_line_of_json_rpc() {
+        let line = request(7, "session/prompt", json!({"text": "a\nb"}));
+        assert!(!line.contains('\n'));
+        let value: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!((value["jsonrpc"].as_str(), value["id"].as_u64()), (Some("2.0"), Some(7)));
+        assert_eq!(value["params"]["text"], "a\nb");
+        let answer: Value = serde_json::from_str(&reply(&json!("abc"), json!({"ok": true}))).unwrap();
+        assert_eq!(answer["id"], "abc");
+        let refusal: Value = serde_json::from_str(&refuse(&json!(1), NO_SUCH_METHOD, "no")).unwrap();
+        assert_eq!(refusal["error"]["code"], -32601);
+        let said: Value = serde_json::from_str(&notice("session/cancel", json!({"sessionId": "s"}))).unwrap();
+        assert!(said.get("id").is_none());
+    }
+
+    #[test]
+    fn the_command_line_says_what_to_run_and_how() {
+        let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+        let options = parse_args(&words("--approve read --prompt hi --once -- gemini --experimental-acp"), false, false, 80).unwrap();
+        assert_eq!(options.command, ["gemini", "--experimental-acp"]);
+        assert_eq!(options.approve, Approve::Read);
+        assert_eq!((options.prompt.as_deref(), options.once), (Some("hi"), true));
+        // Without the dashes, the first word that is not an option is the agent.
+        let options = parse_args(&words("--thoughts agent --flag"), true, true, 80).unwrap();
+        assert_eq!(options.command, ["agent", "--flag"]);
+        assert!(options.thoughts && options.interactive && options.color);
+        // What an agent is run with is not mistaken for what this is.
+        let options = parse_args(&words("-- agent --approve all"), false, false, 80).unwrap();
+        assert_eq!((options.command.len(), options.approve), (3, Approve::Ask));
+        // A name for the rail.
+        let options = parse_args(&words("--name dsh -- agent"), false, false, 80).unwrap();
+        assert_eq!(options.name.as_deref(), Some("dsh"));
+        assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().name, None);
+        for bad in ["", "--bogus -- a", "--approve sometimes -- a", "--once -- a", "--approve", "--name", "--cwd /no/such/place -- a"] {
+            assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+        }
+        assert_eq!(parse_args(&words("--help"), false, false, 80).unwrap_err(), "");
+        assert_eq!(Approve::parse("ALL"), Some(Approve::All));
+        assert_eq!(Approve::parse("maybe"), None);
+    }
+
+    #[test]
+    fn it_begins_with_a_greeting_and_a_session_in_the_folder() {
+        let mut talk = Talk::new(options(true));
+        talk.ev(Ev::Start);
+        let hello = &talk.sent[0];
+        assert_eq!(hello["id"], 1);
+        assert_eq!(hello["params"]["protocolVersion"], 1);
+        assert_eq!(hello["params"]["clientInfo"]["name"], "cursio");
+        // What it cannot do for the agent it says it cannot.
+        assert_eq!(hello["params"]["clientCapabilities"]["terminal"], false);
+        assert_eq!(hello["params"]["clientCapabilities"]["fs"]["readTextFile"], false);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        }}));
+        let session = &talk.sent[1];
+        assert_eq!(session["method"], "session/new");
+        assert_eq!(session["params"]["cwd"], "/work/project");
+        assert_eq!(session["params"]["mcpServers"], json!([]));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        let screen = talk.plain();
+        assert!(screen.contains("Fake Agent 1.2"), "{screen}");
+        assert!(screen.contains("/work/project"), "{screen}");
+        assert!(screen.contains("\u{203a} "), "the prompt: {screen}");
+        // Nothing is said of the pane until there is something to say: the
+        // pane is not an agent that is done, only because it started.
+        assert!(talk.told.is_empty());
+        assert_eq!(talk.exit, None);
+    }
+
+    #[test]
+    fn an_agent_is_called_what_it_was_named_and_not_what_it_says() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), name: Some("dsh".into()), ..options(false) });
+        talk.up();
+        assert_eq!(talk.told[0].agent.as_deref(), Some("dsh"));
+        assert!(talk.plain().contains("dsh"), "{}", talk.plain());
+        assert!(!talk.plain().contains("Fake Agent"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn a_prompt_goes_to_the_agent_and_what_comes_of_it_is_shown_and_told() {
+        let mut talk = Talk::new(Options { prompt: Some("fix the build".into()), once: true, ..options(false) });
+        talk.up();
+        let prompt = talk.sent[2].clone();
+        assert_eq!(prompt["method"], "session/prompt");
+        assert_eq!(prompt["id"], 3);
+        assert_eq!(prompt["params"]["sessionId"], "s1");
+        assert_eq!(prompt["params"]["prompt"], json!([{"type": "text", "text": "fix the build"}]));
+        assert_eq!(talk.told.len(), 1);
+        assert_eq!(talk.told[0].state, Some(AgentState::Working));
+        assert_eq!(talk.told[0].task.as_deref(), Some("fix the build"));
+        assert_eq!(talk.told[0].agent.as_deref(), Some("Fake Agent 1.2"));
+
+        // It says it in pieces, takes a step, and says the rest.
+        talk.update(said("Looking "));
+        talk.update(said("at it.\n"));
+        talk.update(call("t1", "Read src/lib.rs", "read", "pending"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+        talk.update(said("Fixed it.\nAll green."));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+
+        let screen = talk.plain();
+        let at = |needle: &str| screen.find(needle).unwrap_or_else(|| panic!("{needle:?} in\n{screen}"));
+        assert!(at("\u{203a} fix the build") < at("Looking at it."));
+        assert!(at("Looking at it.") < at("\u{25cf} Read src/lib.rs"));
+        assert!(at("\u{25cf} Read src/lib.rs") < at("Fixed it."));
+        assert!(at("Fixed it.") < at("\u{2713} done"));
+        // A step is on a line of its own, and set apart from the words.
+        assert!(screen.contains("\n\n\u{25cf} Read src/lib.rs"), "{screen}");
+        assert!(screen.contains("Fixed it.\nAll green.\n\n\u{2713} done"), "{screen}");
+
+        let last = talk.told.last().unwrap();
+        assert_eq!(last.state, Some(AgentState::Done));
+        // What it ends on is what it said after its last step.
+        assert_eq!(last.message.as_deref(), Some("Fixed it."));
+        assert!(talk.told.iter().any(|told| told.activity.as_deref() == Some("Read src/lib.rs")));
+        assert_eq!(talk.exit, Some(0));
+    }
+
+    #[test]
+    fn a_turn_that_did_not_end_well_says_so_and_the_exit_code_does() {
+        for (reason, state, code) in [
+            ("end_turn", AgentState::Done, 0),
+            ("cancelled", AgentState::Done, 1),
+            ("max_tokens", AgentState::Done, 1),
+            ("max_turn_requests", AgentState::Done, 1),
+            ("refusal", AgentState::Error, 1),
+        ] {
+            let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+            talk.up();
+            talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": reason}}));
+            assert_eq!(talk.told.last().unwrap().state, Some(state), "{reason}");
+            assert_eq!(talk.exit, Some(code), "{reason}");
+        }
+        // An error is the agent failing at it.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32603, "message": "out of credit"}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Error));
+        assert!(talk.plain().contains("out of credit"), "{}", talk.plain());
+        assert_eq!(talk.exit, Some(1));
+    }
+
+    #[test]
+    fn what_is_said_in_messages_is_set_apart_and_what_is_said_in_pieces_is_not() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "first "}}));
+        talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "part"}}));
+        talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "second"}}));
+        talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "image", "data": "x", "mimeType": "image/png"}}));
+        let screen = talk.plain();
+        assert!(screen.contains("first part\n\nsecond"), "{screen}");
+        assert!(screen.contains("[image]"), "{screen}");
+    }
+
+    #[test]
+    fn a_step_is_shown_when_it_begins_and_what_came_of_it_when_it_ends() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit src/lib.rs", "kind": "edit", "status": "in_progress",
+            "content": [{"type": "diff", "path": "src/lib.rs", "oldText": "a\nb\nc\n", "newText": "a\nB\nB2\nc\n"}],
+        }));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+        talk.update(call("x1", "cargo test", "execute", "in_progress"));
+        talk.update(json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "x1", "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "test a ... ok\ntest b ... FAILED\n"}}],
+        }));
+        // Told again, it is not shown again.
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "x1", "status": "failed"}));
+        let screen = talk.plain();
+        assert!(screen.contains("\u{25cf} Edit src/lib.rs  edit"), "{screen}");
+        assert!(screen.contains("~ src/lib.rs"), "{screen}");
+        assert!(screen.contains("- b\n"), "{screen}");
+        assert!(screen.contains("+ B\n"), "{screen}");
+        assert!(screen.contains("+ B2\n"), "{screen}");
+        // What is the same at the start and at the end is not shown.
+        assert!(!screen.contains("- a") && !screen.contains("+ a") && !screen.contains("- c"), "{screen}");
+        assert!(screen.contains("\u{25cf} cargo test  execute"), "{screen}");
+        assert!(screen.contains("\u{2717} failed"), "{screen}");
+        assert!(screen.contains("\u{2502} test b ... FAILED"), "{screen}");
+        assert_eq!(screen.matches("failed").count(), 1, "{screen}");
+        // Every step is what it is doing, for the rail.
+        let doing: Vec<_> = talk.told.iter().filter_map(|told| told.activity.as_deref()).collect();
+        assert_eq!(doing, ["Edit src/lib.rs", "cargo test"]);
+    }
+
+    #[test]
+    fn a_plan_is_shown_when_it_changes() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        let plan = |first: &str, second: &str| {
+            json!({"sessionUpdate": "plan", "entries": [
+                {"content": "Read the code", "priority": "high", "status": first},
+                {"content": "Fix the bug", "priority": "high", "status": second},
+            ]})
+        };
+        talk.update(plan("in_progress", "pending"));
+        talk.update(plan("in_progress", "pending"));
+        talk.update(plan("completed", "in_progress"));
+        let screen = talk.plain();
+        assert_eq!(screen.matches("Read the code").count(), 2, "{screen}");
+        assert!(screen.contains("[~] Read the code") && screen.contains("[ ] Fix the bug"), "{screen}");
+        assert!(screen.contains("[x] Read the code") && screen.contains("[~] Fix the bug"), "{screen}");
+        // The new plan is set apart from the one it replaces.
+        assert!(screen.contains("[ ] Fix the bug\n\n  [x] Read the code"), "{screen}");
+    }
+
+    #[test]
+    fn thoughts_are_a_word_unless_they_are_asked_for() {
+        let thought = |text: &str| json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}});
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.update(thought("secret "));
+        talk.update(thought("plans"));
+        let screen = talk.plain();
+        assert!(screen.contains("\u{b7} thinking") && !screen.contains("secret"), "{screen}");
+        assert_eq!(screen.matches("thinking").count(), 1, "{screen}");
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), thoughts: true, ..options(false) });
+        talk.up();
+        talk.update(thought("secret "));
+        talk.update(thought("plans"));
+        talk.update(said("Answer"));
+        let screen = talk.plain();
+        assert!(screen.contains("secret plans\n\nAnswer"), "{screen}");
+    }
+
+    #[test]
+    fn a_permission_is_a_list_that_the_rail_can_read_and_answer() {
+        let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+        talk.up();
+        talk.update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run cargo test", "kind": "execute",
+            "status": "pending", "rawInput": {"command": "cargo test --release"},
+        }));
+        talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+        // Nothing is answered yet, and the pane is told it is waited for.
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+        let told = talk.told.last().unwrap();
+        assert_eq!(told.state, Some(AgentState::Waiting));
+        assert_eq!(told.message.as_deref(), Some("Permission: Run cargo test"));
+        assert_eq!(told.agent.as_deref(), Some("Fake Agent 1.2"));
+
+        // The screen is a list as the agents of the terminal draw theirs.
+        let menu = menu::find(&talk.plain()).expect("a list to choose from");
+        assert_eq!(menu.options, ["Allow once", "Always allow", "Reject"]);
+        assert_eq!(menu.cursor, Some(0));
+        assert_eq!(menu.question.as_deref(), Some("Allow \u{201c}Run cargo test\u{201d}?"));
+        assert!(talk.plain().contains("$ cargo test --release"), "{}", talk.plain());
+
+        // What the rail presses to answer "Reject" is understood.
+        for press in menu::answer(&menu, 2) {
+            talk.types(&press.bytes(false));
+        }
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 40);
+        assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+        // The list is gone from the screen, and what was chosen is said.
+        assert!(strip_after_erase(&talk.screen).contains("\u{2717} Reject"), "{}", talk.plain());
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+        // The turn goes on.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Done));
+    }
+
+    /// The screen as it is left: what was erased is not on it.
+    fn strip_after_erase(screen: &str) -> String {
+        match screen.rfind("\x1b[J") {
+            Some(at) => strip(&screen[at..]),
+            None => strip(screen),
+        }
+    }
+
+    #[test]
+    fn the_cursor_and_return_choose_too() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "Write a file", "edit", "pending"));
+        talk.hears(permission_request(41, "t1", &ALLOW_OR_NOT));
+        talk.types(b"\x1b[B");
+        assert!(talk.screen.ends_with('\n'));
+        let again = strip_after_erase(&talk.screen);
+        assert!(again.contains("\u{276f} 2. Always allow"), "{again}");
+        talk.types(b"\r");
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "always");
+        assert!(strip_after_erase(&talk.screen).contains("\u{2713} Always allow"));
+        // Escape says no, when no is offered.
+        talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+        talk.types(b"\x1b");
+        talk.ev(Ev::Key(Key::Esc));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "no");
+        // And a number is the option it names.
+        talk.hears(permission_request(43, "t1", &ALLOW_OR_NOT));
+        talk.types(b"1");
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+    }
+
+    #[test]
+    fn something_pasted_and_a_return_are_not_a_yes() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "rm -rf build", "execute", "pending"));
+        talk.hears(permission_request(44, "t1", &ALLOW_OR_NOT));
+        // What the rail does with words typed into its card: a paste, and a
+        // moment later a Return. That Return was meant for a question, and
+        // is not what allows this.
+        let before = talk.sent.len();
+        talk.ev(Ev::Key(Key::Paste("sure, go ahead".into())));
+        talk.later(Duration::from_millis(160));
+        talk.ev(Ev::Key(Key::Enter));
+        assert_eq!(talk.sent.len(), before, "nothing was answered");
+        // A Return that is the user's own, a while after, is.
+        talk.later(Duration::from_secs(3));
+        talk.ev(Ev::Key(Key::Enter));
+        assert_eq!(talk.sent.len(), before + 1);
+    }
+
+    #[test]
+    fn what_may_be_done_without_asking_is_what_was_said() {
+        let run = |approve: Approve, kind: &str| {
+            let mut talk = Talk::new(Options { prompt: Some("go".into()), approve, ..options(true) });
+            talk.up();
+            talk.update(call("t1", "Some tool", kind, "pending"));
+            talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+            talk
+        };
+        // Asked: it waits.
+        let talk = run(Approve::Ask, "read");
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+        // Looking is allowed without asking, changing and running are not.
+        for (kind, allowed) in [("read", true), ("search", true), ("fetch", true), ("think", true), ("edit", false), ("execute", false), ("delete", false), ("other", false)] {
+            let talk = run(Approve::Read, kind);
+            let answered = talk.sent.last().unwrap()["id"] == 40;
+            assert_eq!(answered, allowed, "{kind}");
+            if allowed {
+                assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+                assert_ne!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+            } else {
+                assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting), "{kind}");
+            }
+        }
+        let talk = run(Approve::All, "execute");
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+        assert!(talk.plain().contains("(--approve)"));
+        // An agent that offers only to allow always is allowed that.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), approve: Approve::All, ..options(true) });
+        talk.up();
+        talk.hears(permission_request(9, "unknown", &[("a", "Always", "allow_always"), ("n", "No", "reject_once")]));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "a");
+    }
+
+    #[test]
+    fn a_change_that_was_allowed_without_asking_is_shown_when_it_is_made() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), approve: Approve::All, ..options(true) });
+        talk.up();
+        talk.update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit a.rs", "kind": "edit", "status": "pending",
+            "content": [{"type": "diff", "path": "a.rs", "oldText": "old line", "newText": "new line"}],
+        }));
+        talk.hears(permission_request(61, "e1", &ALLOW_OR_NOT));
+        assert!(!talk.plain().contains("+ new line"), "it was not asked about, so not shown yet");
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+        assert!(talk.plain().contains("- old line") && talk.plain().contains("+ new line"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn with_nobody_to_ask_the_answer_is_no() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.update(call("t1", "rm -rf /", "execute", "pending"));
+        talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+        assert!(talk.plain().contains("not allowed: rm -rf /"), "{}", talk.plain());
+        // And when it offers no way of saying no, the turn is what is given up.
+        talk.hears(permission_request(41, "t1", &[("a", "Yes", "allow_once")]));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "cancelled"}));
+    }
+
+    #[test]
+    fn several_permissions_are_asked_one_at_a_time() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "First", "edit", "pending"));
+        talk.update(call("t2", "Second", "edit", "pending"));
+        talk.hears(permission_request(50, "t1", &ALLOW_OR_NOT));
+        talk.hears(permission_request(51, "t2", &ALLOW_OR_NOT));
+        assert!(talk.plain().contains("Allow \u{201c}First\u{201d}?"));
+        assert!(!talk.plain().contains("Allow \u{201c}Second\u{201d}?"));
+        talk.types(b"1");
+        assert_eq!(talk.sent.last().unwrap()["id"], 50);
+        // The next is asked, and the pane still waits.
+        assert!(strip_after_erase(&talk.screen).contains("Allow \u{201c}Second\u{201d}?"), "{}", talk.plain());
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+        assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Permission: Second"));
+        talk.types(b"3");
+        assert_eq!(talk.sent.last().unwrap()["id"], 51);
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    }
+
+    #[test]
+    fn the_diff_asked_about_is_not_shown_twice() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit a.rs", "kind": "edit", "status": "pending",
+            "content": [{"type": "diff", "path": "a.rs", "oldText": "old line", "newText": "new line"}],
+        }));
+        talk.hears(permission_request(60, "e1", &ALLOW_OR_NOT));
+        assert!(talk.plain().contains("- old line") && talk.plain().contains("+ new line"));
+        talk.types(b"1");
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+        let after = strip_after_erase(&talk.screen);
+        assert!(!after.contains("a.rs") && !after.contains("+ new line"), "{after}");
+    }
+
+    #[test]
+    fn ctrl_c_stops_the_turn_and_a_second_one_leaves() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "Long thing", "execute", "in_progress"));
+        talk.hears(permission_request(70, "t1", &ALLOW_OR_NOT));
+        talk.types(&[0x03]);
+        let methods = talk.sent_methods();
+        // What was asked of the user is answered with nothing, and the agent is told to stop.
+        let n = methods.len();
+        assert_eq!(methods[n - 2], "(answer)");
+        assert_eq!(talk.sent[n - 2]["result"]["outcome"], json!({"outcome": "cancelled"}));
+        assert_eq!(methods[n - 1], "session/cancel");
+        assert_eq!(talk.sent[n - 1]["params"]["sessionId"], "s1");
+        assert!(talk.sent[n - 1].get("id").is_none());
+        assert_eq!(talk.exit, None);
+        // It ends the turn, as cancelled; that is a turn that went well enough
+        // for a person to go on.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Done));
+        assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Cancelled"));
+        assert!(talk.plain().contains("cancelled"));
+        assert_eq!(talk.exit, None);
+        // Another turn, which does not stop, and is left.
+        talk.types(b"again\r");
+        talk.types(&[0x03]);
+        assert_eq!(talk.exit, None);
+        talk.later(Duration::from_secs(11));
+        talk.ev(Ev::Tick);
+        assert!(talk.plain().contains("it is not stopping"), "{}", talk.plain());
+        talk.types(&[0x03]);
+        assert_eq!(talk.exit, Some(130));
+    }
+
+    #[test]
+    fn a_line_is_typed_edited_and_sent_and_the_agent_works_below_it() {
+        let mut talk = Talk::new(options(true));
+        talk.up();
+        talk.types("привет, мир".as_bytes());
+        assert!(talk.plain().contains("привет, мир"));
+        talk.types(b"\x7f\x7f\x7f");
+        talk.types("агент".as_bytes());
+        talk.types(b"\r");
+        let prompt = talk.sent.last().unwrap();
+        assert_eq!(prompt["method"], "session/prompt");
+        assert_eq!(prompt["params"]["prompt"][0]["text"], "привет, агент");
+        assert_eq!(talk.told.last().unwrap().task.as_deref(), Some("привет, агент"));
+        // The next thing written is below the line that was sent.
+        talk.update(said("Здравствуйте"));
+        assert!(talk.plain().contains("привет, агент\n\nЗдравствуйте"), "{}", talk.plain());
+        // What is typed while it works is not a line.
+        talk.types(b"more\r");
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+        assert_eq!(talk.sent.len(), 3);
+        // And when it is done the prompt is back, to say the next thing.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        assert!(talk.plain().trim_end().ends_with("\u{203a}"), "{:?}", talk.plain());
+        talk.types(b"ok\r");
+        assert_eq!(talk.sent.last().unwrap()["id"], 4);
+    }
+
+    #[test]
+    fn a_pasted_prompt_may_have_lines_and_ctrl_d_leaves() {
+        let mut talk = Talk::new(options(true));
+        talk.up();
+        talk.types(b"\x1b[200~line one\nline two\x1b[201~");
+        talk.types(b"\r");
+        assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "line one\nline two");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        talk.types(&[0x04]);
+        assert_eq!(talk.exit, Some(0));
+    }
+
+    #[test]
+    fn at_work_there_is_a_line_that_shows_it_and_it_is_taken_away_for_what_is_written() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "Searching", "search", "in_progress"));
+        talk.later(Duration::from_millis(300));
+        talk.ev(Ev::Tick);
+        assert!(talk.screen.ends_with("Searching \u{b7} <1s\u{1b}[0m") || talk.screen.contains("Searching \u{b7} "), "{:?}", talk.screen);
+        let drawn = talk.screen.len();
+        talk.update(said("found it"));
+        // What is written next starts by taking the line away.
+        assert!(talk.screen[drawn..].starts_with("\r\x1b[K"), "{:?}", &talk.screen[drawn..]);
+        // Not while there is a question: the list is not to be written over.
+        talk.update(call("t2", "Edit", "edit", "pending"));
+        talk.hears(permission_request(80, "t2", &ALLOW_OR_NOT));
+        let drawn = talk.screen.len();
+        talk.later(Duration::from_millis(300));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.screen.len(), drawn);
+        // And not without a person, who is the one to see it.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.ev(Ev::Tick);
+        assert!(!talk.screen.contains("\r\x1b[K"));
+    }
+
+    #[test]
+    fn the_agent_that_ends_is_an_error_with_what_it_said_last() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.ev(Ev::Log("Error: no API key".into()));
+        talk.ev(Ev::Gone(Some(1)));
+        let screen = talk.plain();
+        assert!(screen.contains("the agent ended (exit code 1)") && screen.contains("no API key"), "{screen}");
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Error));
+        assert_eq!(talk.exit, Some(1));
+    }
+
+    #[test]
+    fn an_agent_that_never_answers_is_not_waited_for_for_ever() {
+        let mut talk = Talk::new(options(true));
+        talk.ev(Ev::Start);
+        talk.later(Duration::from_secs(10));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.exit, None);
+        talk.ev(Ev::Noise("npm WARN something".into()));
+        talk.later(Duration::from_secs(25));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.exit, Some(1));
+        assert!(talk.plain().contains("does it speak the Agent Client Protocol"), "{}", talk.plain());
+        assert!(talk.plain().contains("npm WARN something"), "what it printed instead is shown: {}", talk.plain());
+    }
+
+    #[test]
+    fn another_version_of_the_protocol_is_not_spoken() {
+        let mut talk = Talk::new(options(false));
+        talk.ev(Ev::Start);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 2}}));
+        assert_eq!(talk.exit, Some(1));
+        assert!(talk.plain().contains("version 2"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn an_agent_that_wants_signing_in_is_signed_in_or_told_how() {
+        let hello = json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "authMethods": [{"id": "oauth", "name": "Sign in with Google"}, {"id": "key", "name": "key"}],
+        }});
+        // Not asked to sign in: the way it fails says how.
+        let mut talk = Talk::new(options(false));
+        talk.ev(Ev::Start);
+        talk.hears(hello.clone());
+        assert_eq!(talk.sent[1]["method"], "session/new");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "Authentication required"}}));
+        let screen = talk.plain();
+        assert!(screen.contains("--auth: oauth (Sign in with Google), key"), "{screen}");
+        assert_eq!(talk.exit, Some(1));
+        // Asked to: it does, before the session.
+        let mut talk = Talk::new(Options { auth: Some("oauth".into()), ..options(false) });
+        talk.ev(Ev::Start);
+        talk.hears(hello);
+        assert_eq!(talk.sent[1]["method"], "authenticate");
+        assert_eq!(talk.sent[1]["params"]["methodId"], "oauth");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+        assert_eq!(talk.sent[2]["method"], "session/new");
+    }
+
+    #[test]
+    fn what_the_agent_asks_that_this_does_not_do_is_refused_not_ignored() {
+        let mut talk = Talk::new(options(false));
+        talk.up();
+        talk.hears(json!({"jsonrpc": "2.0", "id": "r1", "method": "fs/read_text_file", "params": {"path": "/x"}}));
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], "r1");
+        assert_eq!(answer["error"]["code"], -32601);
+        // A notice of another session, or one it does not know, is nothing.
+        talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": said("not for us")}}));
+        talk.hears(json!({"jsonrpc": "2.0", "method": "unheard/of", "params": {}}));
+        talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}));
+        assert!(!talk.plain().contains("not for us"));
+    }
+
+    #[test]
+    fn lines_said_while_it_is_busy_wait_their_turn_and_the_end_of_them_ends_it() {
+        let mut talk = Talk::new(options(false));
+        talk.ev(Ev::Start);
+        // Said before there is a session: kept.
+        talk.ev(Ev::Said("first".into()));
+        talk.ev(Ev::Said("second".into()));
+        talk.ev(Ev::InputEnd);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        assert_eq!(talk.sent[2]["params"]["prompt"][0]["text"], "first");
+        // Not sent while the first is worked on.
+        assert_eq!(talk.sent.len(), 3);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        assert_eq!(talk.sent[3]["params"]["prompt"][0]["text"], "second");
+        assert_eq!(talk.exit, None);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+        assert_eq!(talk.exit, Some(0));
+    }
+
+    #[test]
+    fn a_stranger_s_words_are_shown_without_what_could_move_the_screen() {
+        // An agent's text is what it is; a plan or a title is cut to what fits.
+        let long = "x".repeat(300);
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.update(call("t1", &long, "other", "pending"));
+        let screen = talk.plain();
+        let line = screen.lines().find(|line| line.starts_with('\u{25cf}')).unwrap();
+        assert!(line.chars().count() <= 80, "{}", line.chars().count());
+        assert!(line.ends_with('\u{2026}'));
+        // The pane is told it in a few words.
+        assert!(talk.told.last().unwrap().activity.as_deref().unwrap().len() > 100);
+    }
+
+    #[test]
+    fn colours_are_there_when_asked_for_and_not_when_not() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), color: true, ..options(false) });
+        talk.up();
+        talk.update(call("t1", "Read", "read", "pending"));
+        assert!(talk.screen.contains("\x1b[36m"));
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+        talk.up();
+        talk.update(call("t1", "Read", "read", "pending"));
+        assert!(!talk.screen.contains('\x1b'), "{:?}", talk.screen);
+    }
+
+    #[test]
+    fn a_step_that_was_cancelled_is_not_shown_as_done() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.update(call("t1", "Long", "execute", "in_progress"));
+        talk.types(&[0x03]);
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+        assert!(!talk.plain().contains("failed"));
+        assert_eq!(talk.exit, None);
+    }
+}

@@ -1,0 +1,2448 @@
+//! A browser for agents. `cursio browser open example.com`, `cursio browser
+//! snapshot`, `cursio browser click 3`: a Chromium that is run for them, with a
+//! profile of its own (so that nothing of the user's own browser is in it, or
+//! at risk), and driven over the Chrome DevTools Protocol on a pair of pipes
+//! (not a port that anything on the computer could connect to).
+//!
+//! What an agent reads of a page is not its HTML but its accessibility tree,
+//! as a few lines of text: what a person would see, with a number on each
+//! thing that can be clicked or typed in. It is what the browser itself has
+//! worked out of the page, so no script is run in the page to get it.
+//!
+//! The browser is run by a process of its own (`cursio browser --host`) that
+//! stays until it is stopped, or has been left alone for a while; the commands
+//! are one-off processes that tell it what to do over a socket that only this
+//! user can use, so that an agent's commands may come from anywhere.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{FromRawFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::config;
+
+// ---- the DevTools protocol on a pair of pipes ----------------------------------------
+
+/// Something the browser says on its own: a page loaded, a dialog opened.
+#[derive(Debug, Clone)]
+pub struct Event {
+    pub method: String,
+    pub params: Value,
+    pub session: Option<String>,
+}
+
+/// Messages are JSON, each ended by a zero byte. This cuts what is read into
+/// them, whatever way it comes in pieces.
+#[derive(Default)]
+pub struct Splitter {
+    pending: Vec<u8>,
+}
+
+impl Splitter {
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        let mut messages = Vec::new();
+        for &byte in bytes {
+            if byte == 0 {
+                if !self.pending.is_empty() {
+                    messages.push(std::mem::take(&mut self.pending));
+                }
+            } else {
+                self.pending.push(byte);
+            }
+        }
+        messages
+    }
+}
+
+type Waiting = Arc<Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>>;
+
+/// The conversation with a browser: calls that are answered, and the news.
+pub struct Cdp {
+    out: Mutex<std::fs::File>,
+    next: AtomicU64,
+    waiting: Waiting,
+    listeners: Arc<Mutex<Vec<mpsc::Sender<Event>>>>,
+    gone: Arc<AtomicBool>,
+}
+
+const CALL_WITHIN: Duration = Duration::from_secs(30);
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Cdp {
+    /// Starts reading from the browser. `to` is where it is written to, `from`
+    /// where it is read.
+    pub fn new(to: std::fs::File, from: std::fs::File) -> Arc<Cdp> {
+        let cdp = Arc::new(Cdp {
+            out: Mutex::new(to),
+            next: AtomicU64::new(0),
+            waiting: Arc::new(Mutex::new(HashMap::new())),
+            listeners: Arc::new(Mutex::new(Vec::new())),
+            gone: Arc::new(AtomicBool::new(false)),
+        });
+        let waiting = cdp.waiting.clone();
+        let listeners = cdp.listeners.clone();
+        let gone = cdp.gone.clone();
+        std::thread::spawn(move || {
+            let mut from = from;
+            let mut splitter = Splitter::default();
+            let mut buffer = vec![0_u8; 1 << 16];
+            loop {
+                let got = match from.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(got) => got,
+                };
+                for message in splitter.feed(&buffer[..got]) {
+                    let Ok(value) = serde_json::from_slice::<Value>(&message) else {
+                        continue;
+                    };
+                    route(value, &waiting, &listeners);
+                }
+            }
+            gone.store(true, Ordering::SeqCst);
+            // Whoever waits for an answer is told there will not be one.
+            for (_, waiter) in lock(&waiting).drain() {
+                let _ = waiter.send(Err("the browser ended".to_string()));
+            }
+        });
+        cdp
+    }
+
+    pub fn gone(&self) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
+
+    /// News, from now on.
+    pub fn listen(&self) -> mpsc::Receiver<Event> {
+        let (tx, rx) = mpsc::channel();
+        lock(&self.listeners).push(tx);
+        rx
+    }
+
+    pub fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value, String> {
+        self.call_within(session, method, params, CALL_WITHIN)
+    }
+
+    pub fn call_within(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        within: Duration,
+    ) -> Result<Value, String> {
+        if self.gone() {
+            return Err("the browser ended".to_string());
+        }
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let (tx, rx) = mpsc::channel();
+        lock(&self.waiting).insert(id, tx);
+        let mut message = json!({"id": id, "method": method, "params": params});
+        if let Some(session) = session {
+            message["sessionId"] = json!(session);
+        }
+        let mut bytes = serde_json::to_vec(&message).map_err(|error| error.to_string())?;
+        bytes.push(0);
+        if let Err(error) = lock(&self.out).write_all(&bytes) {
+            lock(&self.waiting).remove(&id);
+            return Err(format!("cannot talk to the browser: {error}"));
+        }
+        match rx.recv_timeout(within) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Timeout) => {
+                lock(&self.waiting).remove(&id);
+                Err(format!("{method}: no answer in {} seconds", within.as_secs()))
+            }
+            Err(RecvTimeoutError::Disconnected) => Err("the browser ended".to_string()),
+        }
+    }
+}
+
+/// What a message from the browser is for.
+fn route(value: Value, waiting: &Waiting, listeners: &Arc<Mutex<Vec<mpsc::Sender<Event>>>>) {
+    if let Some(id) = value.get("id").and_then(Value::as_u64) {
+        let answer = match value.get("error") {
+            Some(error) => Err(error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("the browser refused")
+                .to_string()),
+            None => Ok(value.get("result").cloned().unwrap_or(Value::Null)),
+        };
+        if let Some(waiter) = lock(waiting).remove(&id) {
+            let _ = waiter.send(answer);
+        }
+        return;
+    }
+    let Some(method) = value.get("method").and_then(Value::as_str) else {
+        return;
+    };
+    let event = Event {
+        method: method.to_string(),
+        params: value.get("params").cloned().unwrap_or(Value::Null),
+        session: value.get("sessionId").and_then(Value::as_str).map(str::to_string),
+    };
+    // Those who stopped listening are forgotten.
+    lock(listeners).retain(|listener| listener.send(event.clone()).is_ok());
+}
+
+// ---- the browser ------------------------------------------------------------------------
+
+/// Where a Chromium may be, in the order it is looked for.
+fn candidates() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(path) = std::env::var_os("CURSIO_BROWSER").filter(|path| !path.is_empty()) {
+        paths.push(PathBuf::from(path));
+        return paths;
+    }
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        for app in [
+            "Google Chrome",
+            "Chromium",
+            "Google Chrome for Testing",
+            "Brave Browser",
+            "Microsoft Edge",
+            "Vivaldi",
+        ] {
+            let relative = format!("{app}.app/Contents/MacOS/{app}");
+            paths.push(Path::new("/Applications").join(&relative));
+            if let Some(home) = &home {
+                paths.push(home.join("Applications").join(&relative));
+            }
+        }
+    }
+    for name in [
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge",
+        "brave-browser",
+    ] {
+        if let Some(path) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path) {
+                paths.push(dir.join(name));
+            }
+        }
+    }
+    paths
+}
+
+/// The browser to run, if there is one.
+pub fn find_browser() -> Option<PathBuf> {
+    candidates().into_iter().find(|path| path.is_file())
+}
+
+fn data_for(profile: &str) -> PathBuf {
+    let safe: String = profile
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .collect();
+    config::data_dir().join("browser").join(safe)
+}
+
+fn socket_for(profile: &str) -> PathBuf {
+    data_for(profile).join("host.sock")
+}
+
+/// Runs the browser, with pipes in place of a port: they are its file
+/// descriptors 3 (what it is told) and 4 (what it says).
+fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
+    let dir = data_for(profile).join("profile");
+    std::fs::create_dir_all(&dir)?;
+    // What a browser keeps (logins, cookies) is for this user alone.
+    let _ = std::fs::set_permissions(data_for(profile), std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    // What is written to it: it reads the one end, and we keep the other.
+    let (read_at_browser, write_to_browser) = pipe()?;
+    let (read_from_browser, write_at_browser) = pipe()?;
+    let mut command = Command::new(browser);
+    command
+        .arg("--remote-debugging-pipe")
+        .arg(format!("--user-data-dir={}", dir.display()))
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--disable-background-networking",
+            // The browser is not to ask for the user's keychain, or hold
+            // passwords in it.
+            "--use-mock-keychain",
+            "--password-store=basic",
+            "--window-size=1280,900",
+        ]);
+    if !headed {
+        command.arg("--headless=new");
+    }
+    command
+        .arg("about:blank")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: only moves descriptors around, between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::dup2(read_at_browser, 3) < 0 || libc::dup2(write_at_browser, 4) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = command.spawn();
+    // SAFETY: closes the ends that are the browser's; it has its own copies.
+    unsafe {
+        libc::close(read_at_browser);
+        libc::close(write_at_browser);
+    }
+    let child = child?;
+    // SAFETY: these are descriptors made here, that nothing else owns.
+    let to = unsafe { std::fs::File::from_raw_fd(write_to_browser) };
+    let from = unsafe { std::fs::File::from_raw_fd(read_from_browser) };
+    Ok((child, to, from))
+}
+
+/// A pipe whose ends are not 0, 1, 2, 3 or 4 (which the browser has its own
+/// uses for), and are not kept by what is run.
+fn pipe() -> std::io::Result<(RawFd, RawFd)> {
+    let mut ends = [0 as RawFd; 2];
+    // SAFETY: fills in two descriptors.
+    if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut moved = [0 as RawFd; 2];
+    for (at, end) in ends.iter().enumerate() {
+        // SAFETY: duplicates a descriptor to one that is 10 or more, and
+        // closes the one that was there.
+        unsafe {
+            moved[at] = libc::fcntl(*end, libc::F_DUPFD_CLOEXEC, 10);
+            libc::close(*end);
+        }
+        if moved[at] < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok((moved[0], moved[1]))
+}
+
+// ---- what a page looks like ------------------------------------------------------------
+
+/// A page, in words: what is on it, a number on what can be used.
+#[derive(Debug, PartialEq)]
+pub struct Outline {
+    pub text: String,
+    /// What each number stands for: the browser's own number of the element.
+    pub refs: Vec<i64>,
+}
+
+fn str_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get(key)?.get("value")?.as_str()
+}
+
+fn property<'a>(node: &'a Value, name: &str) -> Option<&'a Value> {
+    node.get("properties")?
+        .as_array()?
+        .iter()
+        .find(|property| property.get("name").and_then(Value::as_str) == Some(name))?
+        .get("value")?
+        .get("value")
+}
+
+fn flag(node: &Value, name: &str) -> bool {
+    match property(node, name) {
+        Some(Value::Bool(on)) => *on,
+        Some(Value::String(word)) => word == "true",
+        _ => false,
+    }
+}
+
+/// Words on one line, as one space apart as they were meant to be.
+fn squash(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let mut short: String = text.chars().take(most.saturating_sub(1)).collect();
+    short.push('\u{2026}');
+    short
+}
+
+/// The roles that something can be done with.
+const USED: [&str; 24] = [
+    "link",
+    "button",
+    "textbox",
+    "searchbox",
+    "combobox",
+    "checkbox",
+    "radio",
+    "switch",
+    "tab",
+    "menuitem",
+    "menuitemcheckbox",
+    "menuitemradio",
+    "option",
+    "slider",
+    "spinbutton",
+    "treeitem",
+    "listbox",
+    "DisclosureTriangle",
+    "PopUpButton",
+    "ComboBoxMenuButton",
+    "ColorWell",
+    "DateTime",
+    "Date",
+    "Time",
+];
+
+/// The roles that say where in the page something is.
+const REGIONS: [&str; 11] = [
+    "navigation",
+    "main",
+    "banner",
+    "contentinfo",
+    "form",
+    "search",
+    "region",
+    "complementary",
+    "dialog",
+    "alertdialog",
+    "table",
+];
+
+struct Walk<'a> {
+    nodes: HashMap<&'a str, &'a Value>,
+    lines: Vec<String>,
+    refs: Vec<i64>,
+    /// Words that are being put together into a line.
+    words: String,
+    /// What a line that is about to be written is marked with.
+    bullet: bool,
+    /// The words in what is under here are said by what is above.
+    quiet: bool,
+}
+
+impl<'a> Walk<'a> {
+    fn flush(&mut self, depth: usize) {
+        let said = squash(&self.words);
+        self.words.clear();
+        if said.is_empty() {
+            return;
+        }
+        let mark = if std::mem::take(&mut self.bullet) { "- " } else { "" };
+        self.lines.push(format!("{}{mark}{}", "  ".repeat(depth), shorten(&said, 400)));
+    }
+
+    fn children(&mut self, node: &'a Value, depth: usize) {
+        let kids: Vec<&str> = node
+            .get("childIds")
+            .and_then(Value::as_array)
+            .map(|kids| kids.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        for kid in kids {
+            self.visit(kid, depth);
+        }
+    }
+
+    fn visit(&mut self, id: &str, depth: usize) {
+        let Some(&node) = self.nodes.get(id) else {
+            return;
+        };
+        let role = str_of(node, "role").unwrap_or("");
+        if node.get("ignored").and_then(Value::as_bool).unwrap_or(false) {
+            return self.children(node, depth);
+        }
+        let name = squash(str_of(node, "name").unwrap_or(""));
+        match role {
+            "StaticText" | "text" => {
+                if !self.quiet {
+                    self.words.push_str(str_of(node, "name").unwrap_or(""));
+                }
+            }
+            // What is in these is in what they belong to.
+            "InlineTextBox" | "ListMarker" | "LabelText" | "LineBreak" => {}
+            "RootWebArea" | "WebArea" => self.children(node, depth),
+            "heading" => {
+                self.flush(depth);
+                if !name.is_empty() {
+                    let level = property(node, "level").and_then(Value::as_i64).unwrap_or(1);
+                    self.lines
+                        .push(format!("{}heading{level} \"{}\"", "  ".repeat(depth), shorten(&name, 200)));
+                }
+                let was = std::mem::replace(&mut self.quiet, true);
+                self.children(node, depth + 1);
+                self.quiet = was;
+            }
+            "listitem" => {
+                self.flush(depth);
+                self.bullet = true;
+                self.children(node, depth);
+                self.flush(depth);
+                self.bullet = false;
+            }
+            "list" | "paragraph" | "generic" | "group" | "none" | "presentation" | "section" | "cell"
+            | "row" | "rowgroup" | "gridcell" | "columnheader" | "rowheader" | "article" | "figure"
+            | "blockquote" | "caption" | "DescriptionList" | "term" | "definition" | "Section"
+            | "LayoutTable" | "LayoutTableRow" | "LayoutTableCell" | "Pre" => {
+                // Something focusable that is no more than a box is something
+                // to be used: it has no other way of saying so.
+                if role == "generic" && flag(node, "focusable") && !name.is_empty() {
+                    return self.used(node, "clickable", &name, depth);
+                }
+                self.flush(depth);
+                self.children(node, depth);
+                self.flush(depth);
+            }
+            region if REGIONS.contains(&region) => {
+                self.flush(depth);
+                let title = if name.is_empty() { region.to_string() } else { format!("{region} \"{}\"", shorten(&name, 100)) };
+                self.lines.push(format!("{}{title}", "  ".repeat(depth)));
+                self.children(node, depth + 1);
+                self.flush(depth + 1);
+            }
+            "image" | "img" => {
+                self.flush(depth);
+                if !name.is_empty() {
+                    self.lines.push(format!("{}image \"{}\"", "  ".repeat(depth), shorten(&name, 120)));
+                }
+            }
+            "Iframe" | "iframe" => {
+                self.flush(depth);
+                self.lines.push(format!("{}iframe (not shown)", "  ".repeat(depth)));
+            }
+            "separator" | "ScrollBar" | "scrollbar" => {}
+            used if USED.contains(&used) => {
+                // An option of a list that pops up is told with the list.
+                if role == "option" && self.in_popup(node) {
+                    return;
+                }
+                self.used(node, used, &name, depth);
+                // The options of a list are things to use as well.
+                if role == "listbox" {
+                    self.children(node, depth + 1);
+                }
+            }
+            other => {
+                if flag(node, "focusable") && !name.is_empty() {
+                    self.used(node, other, &name, depth);
+                } else {
+                    self.flush(depth);
+                    self.children(node, depth);
+                    self.flush(depth);
+                }
+            }
+        }
+    }
+
+    fn in_popup(&self, node: &Value) -> bool {
+        let mut at = node.get("parentId").and_then(Value::as_str);
+        while let Some(id) = at {
+            let Some(parent) = self.nodes.get(id) else {
+                return false;
+            };
+            if matches!(str_of(parent, "role"), Some("MenuListPopup" | "combobox")) {
+                return true;
+            }
+            at = parent.get("parentId").and_then(Value::as_str);
+        }
+        false
+    }
+
+    /// A thing that can be used: a line with a number.
+    fn used(&mut self, node: &'a Value, role: &str, name: &str, depth: usize) {
+        self.flush(depth);
+        let indent = "  ".repeat(depth);
+        let number = node.get("backendDOMNodeId").and_then(Value::as_i64).map(|backend| {
+            self.refs.push(backend);
+            self.refs.len()
+        });
+        let mut line = match number {
+            Some(number) => format!("{indent}[{number}] {role}"),
+            None => format!("{indent}{role}"),
+        };
+        if !name.is_empty() {
+            line.push_str(&format!(" \"{}\"", shorten(name, 160)));
+        }
+        let value = squash(str_of(node, "value").unwrap_or(""));
+        if !value.is_empty() && !matches!(role, "link" | "button") {
+            line.push_str(&format!(" = \"{}\"", shorten(&value, 160)));
+        }
+        match role {
+            "checkbox" | "radio" | "switch" | "menuitemcheckbox" | "menuitemradio" => {
+                let state = match property(node, "checked") {
+                    Some(Value::String(word)) if word == "true" => "checked",
+                    Some(Value::String(word)) if word == "mixed" => "mixed",
+                    Some(Value::Bool(true)) => "checked",
+                    _ => "unchecked",
+                };
+                line.push_str(&format!(" [{state}]"));
+            }
+            "tab" | "option" | "treeitem" if flag(node, "selected") => line.push_str(" [selected]"),
+            "link" => {
+                if let Some(url) = property(node, "url").and_then(Value::as_str) {
+                    line.push_str(&format!(" \u{2192} {}", shorten(url, 200)));
+                }
+            }
+            _ => {}
+        }
+        if role == "combobox" {
+            let options = self.options_of(node);
+            if !options.is_empty() {
+                line.push_str(&format!(" ({})", options.join(" | ")));
+            }
+        }
+        for (name, word) in [("disabled", "disabled"), ("required", "required"), ("readonly", "read-only")] {
+            if flag(node, name) {
+                line.push_str(&format!(" ({word})"));
+            }
+        }
+        if property(node, "expanded").is_some() && flag(node, "expanded") {
+            line.push_str(" (expanded)");
+        }
+        if matches!(property(node, "invalid"), Some(Value::String(word)) if word == "true") {
+            line.push_str(" (invalid)");
+        }
+        self.lines.push(line);
+    }
+
+    /// The words of what a list that pops up offers.
+    fn options_of(&self, node: &Value) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut stack: Vec<&str> = node
+            .get("childIds")
+            .and_then(Value::as_array)
+            .map(|kids| kids.iter().rev().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        while let Some(id) = stack.pop() {
+            let Some(&kid) = self.nodes.get(id) else {
+                continue;
+            };
+            if str_of(kid, "role") == Some("option") {
+                let name = squash(str_of(kid, "name").unwrap_or(""));
+                if !name.is_empty() {
+                    found.push(shorten(&name, 60));
+                }
+            } else if let Some(kids) = kid.get("childIds").and_then(Value::as_array) {
+                stack.extend(kids.iter().rev().filter_map(Value::as_str));
+            }
+        }
+        found
+    }
+}
+
+/// The page from the accessibility tree the browser made of it.
+pub fn outline(nodes: &[Value], title: &str, url: &str, most: usize) -> Outline {
+    let index: HashMap<&str, &Value> = nodes
+        .iter()
+        .filter_map(|node| Some((node.get("nodeId")?.as_str()?, node)))
+        .collect();
+    let root = nodes
+        .iter()
+        .find(|node| node.get("parentId").is_none())
+        .and_then(|node| node.get("nodeId")?.as_str());
+    let mut walk = Walk {
+        nodes: index,
+        lines: Vec::new(),
+        refs: Vec::new(),
+        words: String::new(),
+        bullet: false,
+        quiet: false,
+    };
+    if let Some(root) = root {
+        walk.visit(root, 0);
+        walk.flush(0);
+    }
+    let mut text = format!("page \"{}\" {url}\n", shorten(&squash(title), 120));
+    for (kept, line) in walk.lines.iter().enumerate() {
+        if text.len() + line.len() + 1 > most && kept > 0 {
+            text.push_str(&format!(
+                "\u{2026} {} more lines (see them with --max)\n",
+                walk.lines.len() - kept
+            ));
+            break;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    if walk.lines.is_empty() {
+        text.push_str("(nothing to see on it)\n");
+    }
+    Outline { text, refs: walk.refs }
+}
+
+// ---- what is asked of it ----------------------------------------------------------------
+
+/// What a command of `cursio browser` comes to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Cmd {
+    /// Are you there? (Says nothing of what has happened, which only the
+    /// next real command is to hear.)
+    Ping,
+    Status,
+    Stop,
+    Open { url: String },
+    Snapshot { max: usize },
+    Click { target: usize, double: bool },
+    Type { target: usize, text: String, enter: bool, append: bool },
+    Select { target: usize, value: String },
+    Press { key: String },
+    Scroll { to: String },
+    Shot { out: Option<String>, full: bool },
+    Text { max: usize },
+    Eval { js: String },
+    Tabs,
+    Tab { index: usize },
+    NewTab { url: Option<String> },
+    CloseTab { index: Option<usize> },
+    Back,
+    Forward,
+    Reload,
+    Wait { text: Option<String>, gone: Option<String>, seconds: u64 },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Answer {
+    pub ok: bool,
+    pub text: String,
+}
+
+/// An address as a person would type it.
+pub fn address(typed: &str) -> Result<String, String> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return Err("which page?".to_string());
+    }
+    let lower = typed.to_lowercase();
+    for scheme in ["http://", "https://", "file://", "about:", "data:"] {
+        if lower.starts_with(scheme) {
+            return Ok(typed.to_string());
+        }
+    }
+    if let Some((scheme, _)) = typed.split_once(':') {
+        // `localhost:8080` and `example.com:3000` are not schemes.
+        let is_scheme = scheme.chars().all(|ch| ch.is_ascii_alphanumeric() || "+-.".contains(ch))
+            && !scheme.contains('.')
+            && scheme != "localhost"
+            && !typed[scheme.len() + 1..].starts_with(|ch: char| ch.is_ascii_digit());
+        if is_scheme {
+            return Err(format!("{scheme}: pages are not opened (http, https, file and data are)"));
+        }
+    }
+    if typed.contains(' ') {
+        return Err(format!("`{typed}` is not an address"));
+    }
+    let local = typed.starts_with("localhost") || typed.starts_with("127.") || typed.starts_with("[::1]");
+    Ok(format!("{}://{typed}", if local { "http" } else { "https" }))
+}
+
+/// A key as it is told to the page.
+#[derive(Debug, PartialEq)]
+pub struct KeyPress {
+    pub key: String,
+    pub code: String,
+    pub vk: i64,
+    pub text: Option<String>,
+    pub modifiers: i64,
+}
+
+/// `Enter`, `Control+a`, `Shift+Tab`, `ArrowDown`, `a`.
+pub fn key_press(spec: &str) -> Option<KeyPress> {
+    // A plus is the plus key when nothing comes after it: `+`, `Control++`.
+    let (held, name) = if spec == "+" {
+        ("", "+")
+    } else if let Some(held) = spec.strip_suffix("++") {
+        (held, "+")
+    } else {
+        spec.rsplit_once('+').unwrap_or(("", spec))
+    };
+    let mut modifiers = 0;
+    for part in held.split('+').filter(|part| !part.is_empty()) {
+        modifiers |= match part.to_lowercase().as_str() {
+            "alt" | "option" => 1,
+            "control" | "ctrl" => 2,
+            "meta" | "cmd" | "command" => 4,
+            "shift" => 8,
+            _ => return None,
+        };
+    }
+    let named = |key: &str, code: &str, vk: i64, text: Option<&str>| KeyPress {
+        key: key.to_string(),
+        code: code.to_string(),
+        vk,
+        text: text.map(str::to_string),
+        modifiers,
+    };
+    let lower = name.to_lowercase();
+    let key = match lower.as_str() {
+        "enter" | "return" => named("Enter", "Enter", 13, Some("\r")),
+        "tab" => named("Tab", "Tab", 9, None),
+        "escape" | "esc" => named("Escape", "Escape", 27, None),
+        "backspace" => named("Backspace", "Backspace", 8, None),
+        "delete" | "del" => named("Delete", "Delete", 46, None),
+        "arrowup" | "up" => named("ArrowUp", "ArrowUp", 38, None),
+        "arrowdown" | "down" => named("ArrowDown", "ArrowDown", 40, None),
+        "arrowleft" | "left" => named("ArrowLeft", "ArrowLeft", 37, None),
+        "arrowright" | "right" => named("ArrowRight", "ArrowRight", 39, None),
+        "home" => named("Home", "Home", 36, None),
+        "end" => named("End", "End", 35, None),
+        "pageup" => named("PageUp", "PageUp", 33, None),
+        "pagedown" => named("PageDown", "PageDown", 34, None),
+        "space" => named(" ", "Space", 32, Some(" ")),
+        function if function.starts_with('f') && function[1..].parse::<i64>().is_ok_and(|n| (1..=12).contains(&n)) => {
+            let n: i64 = function[1..].parse().ok()?;
+            named(&format!("F{n}"), &format!("F{n}"), 111 + n, None)
+        }
+        _ => {
+            let mut chars = name.chars();
+            let ch = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            let (code, vk) = if ch.is_ascii_alphabetic() {
+                (format!("Key{}", ch.to_ascii_uppercase()), ch.to_ascii_uppercase() as i64)
+            } else if ch.is_ascii_digit() {
+                (format!("Digit{ch}"), ch as i64)
+            } else {
+                (String::new(), 0)
+            };
+            // With Control, Alt or Meta held, a key is a shortcut, not a letter.
+            let typed = (modifiers & 7 == 0).then(|| ch.to_string());
+            KeyPress { key: ch.to_string(), code, vk, text: typed, modifiers }
+        }
+    };
+    Some(key)
+}
+
+/// What a browser sends a picture as, made into the picture.
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut bits = 0_u32;
+    let mut have = 0;
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        have += 6;
+        if have >= 8 {
+            have -= 8;
+            out.push((bits >> have) as u8);
+            bits &= (1 << have) - 1;
+        }
+    }
+    Some(out)
+}
+
+// ---- the process that has the browser ---------------------------------------------------
+
+struct Tab {
+    target: String,
+    session: String,
+}
+
+struct State {
+    tab: Option<Tab>,
+    /// What the numbers of the last look at the page stand for.
+    refs: Vec<i64>,
+    /// The tabs there were when the last command began.
+    seen: Vec<String>,
+    /// Things that happened that the next answer says.
+    notes: Vec<String>,
+}
+
+struct Host {
+    cdp: Arc<Cdp>,
+    state: Mutex<State>,
+    /// The tabs in the order they were first seen: they are numbered by it,
+    /// which the browser's own order (newest first) would not keep.
+    order: Mutex<Vec<String>>,
+    profile: String,
+    headed: bool,
+    product: String,
+}
+
+const LOAD_WITHIN: Duration = Duration::from_secs(30);
+const SETTLE_WITHIN: Duration = Duration::from_secs(2);
+
+impl Host {
+    // ---- tabs
+
+    fn pages(&self) -> Result<Vec<Value>, String> {
+        let targets = self.cdp.call(None, "Target.getTargets", json!({}))?;
+        let mut found: Vec<Value> = targets
+            .get("targetInfos")
+            .and_then(Value::as_array)
+            .map(|targets| {
+                targets
+                    .iter()
+                    .filter(|target| target.get("type").and_then(Value::as_str) == Some("page"))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let id_of = |page: &Value| page.get("targetId").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut order = lock(&self.order);
+        order.retain(|id| found.iter().any(|page| id_of(page) == *id));
+        for page in &found {
+            let id = id_of(page);
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
+        found.sort_by_key(|page| order.iter().position(|id| *id == id_of(page)).unwrap_or(usize::MAX));
+        Ok(found)
+    }
+
+    fn attach(&self, target: &str) -> Result<Tab, String> {
+        let attached = self
+            .cdp
+            .call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true}))?;
+        let session = attached
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or("the browser gave no session")?
+            .to_string();
+        for (method, params) in [
+            ("Page.enable", json!({})),
+            ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
+            ("DOM.enable", json!({})),
+            ("Accessibility.enable", json!({})),
+        ] {
+            self.cdp.call(Some(&session), method, params)?;
+        }
+        Ok(Tab { target: target.to_string(), session })
+    }
+
+    /// The tab that is being used: the first there is if none has been.
+    fn tab(&self) -> Result<(String, String), String> {
+        let mut state = lock(&self.state);
+        if let Some(tab) = &state.tab {
+            // A tab that was closed by its page is not one any more.
+            let alive = self
+                .cdp
+                .call_within(Some(&tab.session), "Runtime.evaluate", json!({"expression": "1"}), Duration::from_secs(5))
+                .is_ok();
+            if alive {
+                return Ok((tab.target.clone(), tab.session.clone()));
+            }
+            state.tab = None;
+        }
+        let pages = self.pages()?;
+        let target = match pages.first().and_then(|page| page.get("targetId")?.as_str()) {
+            Some(target) => target.to_string(),
+            None => self
+                .cdp
+                .call(None, "Target.createTarget", json!({"url": "about:blank"}))?
+                .get("targetId")
+                .and_then(Value::as_str)
+                .ok_or("the browser opened no tab")?
+                .to_string(),
+        };
+        let tab = self.attach(&target)?;
+        let found = (tab.target.clone(), tab.session.clone());
+        state.tab = Some(tab);
+        state.refs.clear();
+        Ok(found)
+    }
+
+    /// A page that the current one opened is the one that is used from now.
+    fn follow_new_tabs(&self) {
+        let Ok(pages) = self.pages() else { return };
+        let mut state = lock(&self.state);
+        let current = state.tab.as_ref().map(|tab| tab.target.clone());
+        let ids: Vec<String> = pages
+            .iter()
+            .filter_map(|page| page.get("targetId")?.as_str().map(str::to_string))
+            .collect();
+        let fresh = pages.iter().find(|page| {
+            let id = page.get("targetId").and_then(Value::as_str).unwrap_or("");
+            !state.seen.iter().any(|seen| seen == id)
+                && page.get("openerId").and_then(Value::as_str).is_some()
+                && page.get("openerId").and_then(Value::as_str) == current.as_deref()
+        });
+        if let Some(page) = fresh {
+            let id = page.get("targetId").and_then(Value::as_str).unwrap_or("").to_string();
+            if let Ok(tab) = self.attach(&id) {
+                let title = page.get("title").and_then(Value::as_str).unwrap_or("");
+                let url = page.get("url").and_then(Value::as_str).unwrap_or("");
+                state
+                    .notes
+                    .push(format!("a new tab opened, and is the one used now: \"{}\" {url}", shorten(title, 80)));
+                state.tab = Some(tab);
+                state.refs.clear();
+            }
+        }
+        state.seen = ids;
+    }
+
+    fn info(&self, target: &str) -> (String, String) {
+        let info = self
+            .cdp
+            .call(None, "Target.getTargetInfo", json!({"targetId": target}))
+            .ok()
+            .and_then(|info| info.get("targetInfo").cloned())
+            .unwrap_or(Value::Null);
+        let field = |name: &str| info.get(name).and_then(Value::as_str).unwrap_or("").to_string();
+        (field("title"), field("url"))
+    }
+
+    /// Waits for a page to have loaded, and for what it fetches next to be
+    /// done with, for a little.
+    fn settle(&self, events: &mpsc::Receiver<Event>, session: &str) -> bool {
+        let began = Instant::now();
+        let mut loaded = false;
+        let mut loaded_at = began;
+        loop {
+            let waited = if loaded {
+                SETTLE_WITHIN.saturating_sub(loaded_at.elapsed())
+            } else {
+                LOAD_WITHIN.saturating_sub(began.elapsed())
+            };
+            if waited.is_zero() {
+                return loaded;
+            }
+            match events.recv_timeout(waited) {
+                Ok(event) if event.session.as_deref() == Some(session) => match event.method.as_str() {
+                    "Page.loadEventFired" => {
+                        loaded = true;
+                        loaded_at = Instant::now();
+                    }
+                    "Page.lifecycleEvent"
+                        if loaded
+                            && matches!(
+                                event.params.get("name").and_then(Value::as_str),
+                                Some("networkIdle" | "networkAlmostIdle")
+                            ) =>
+                    {
+                        return true;
+                    }
+                    _ => {}
+                },
+                Ok(_) => {}
+                Err(_) => return loaded,
+            }
+        }
+    }
+
+    fn navigated(&self, target: &str) -> String {
+        let (title, url) = self.info(target);
+        format!("\"{}\" {url}", shorten(&squash(&title), 120))
+    }
+
+    // ---- the commands
+
+    fn run(&self, cmd: Cmd) -> Result<String, String> {
+        if cmd == Cmd::Ping {
+            return Ok("here".to_string());
+        }
+        // A new tab that a click opened is told of before anything else.
+        if !matches!(cmd, Cmd::Status | Cmd::Stop | Cmd::Tabs | Cmd::Tab { .. } | Cmd::NewTab { .. } | Cmd::CloseTab { .. }) {
+            let _ = self.tab();
+            self.follow_new_tabs();
+        }
+        let answer = match cmd {
+            Cmd::Ping => Ok(String::new()),
+            Cmd::Status => self.status(),
+            Cmd::Stop => Ok("stopped".to_string()),
+            Cmd::Open { url } => self.open(&url),
+            Cmd::Snapshot { max } => self.snapshot(max),
+            Cmd::Click { target, double } => self.click(target, double),
+            Cmd::Type { target, text, enter, append } => self.type_in(target, &text, enter, append),
+            Cmd::Select { target, value } => self.select(target, &value),
+            Cmd::Press { key } => self.press(&key),
+            Cmd::Scroll { to } => self.scroll(&to),
+            Cmd::Shot { out, full } => self.shot(out, full),
+            Cmd::Text { max } => self.text(max),
+            Cmd::Eval { js } => self.eval(&js),
+            Cmd::Tabs => self.tabs(),
+            Cmd::Tab { index } => self.use_tab(index),
+            Cmd::NewTab { url } => self.new_tab(url),
+            Cmd::CloseTab { index } => self.close_tab(index),
+            Cmd::Back => self.history(-1),
+            Cmd::Forward => self.history(1),
+            Cmd::Reload => self.reload(),
+            Cmd::Wait { text, gone, seconds } => self.wait(text, gone, seconds),
+        };
+        let notes: Vec<String> = std::mem::take(&mut lock(&self.state).notes);
+        match answer {
+            Ok(mut text) => {
+                for note in notes {
+                    text.push_str(&format!("\nnote: {note}"));
+                }
+                Ok(text)
+            }
+            Err(error) => {
+                let mut text = error;
+                for note in notes {
+                    text.push_str(&format!("\nnote: {note}"));
+                }
+                Err(text)
+            }
+        }
+    }
+
+    fn status(&self) -> Result<String, String> {
+        let pages = self.pages()?;
+        Ok(format!(
+            "{} \u{b7} profile {} \u{b7} {} \u{b7} {} tab{}",
+            self.product,
+            self.profile,
+            if self.headed { "with a window" } else { "no window" },
+            pages.len(),
+            if pages.len() == 1 { "" } else { "s" }
+        ))
+    }
+
+    fn open(&self, url: &str) -> Result<String, String> {
+        let url = address(url)?;
+        let (target, session) = self.tab()?;
+        let events = self.cdp.listen();
+        let went = self.cdp.call(Some(&session), "Page.navigate", json!({"url": url}))?;
+        if let Some(error) = went.get("errorText").and_then(Value::as_str).filter(|error| !error.is_empty()) {
+            return Err(format!("{url} did not open: {error}"));
+        }
+        let done = self.settle(&events, &session);
+        lock(&self.state).refs.clear();
+        let shown = self.navigated(&target);
+        Ok(if done { format!("opened {shown}") } else { format!("opened {shown} (it was still loading after {} seconds)", LOAD_WITHIN.as_secs()) })
+    }
+
+    fn snapshot(&self, max: usize) -> Result<String, String> {
+        let (target, session) = self.tab()?;
+        let tree = self.cdp.call(Some(&session), "Accessibility.getFullAXTree", json!({}))?;
+        let nodes = tree.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let (title, url) = self.info(&target);
+        let outline = outline(&nodes, &title, &url, max);
+        lock(&self.state).refs = outline.refs;
+        Ok(outline.text.trim_end().to_string())
+    }
+
+    fn element(&self, number: usize) -> Result<i64, String> {
+        let state = lock(&self.state);
+        number
+            .checked_sub(1)
+            .and_then(|at| state.refs.get(at).copied())
+            .ok_or_else(|| {
+                if state.refs.is_empty() {
+                    "nothing is numbered yet: look at the page first (`cursio browser snapshot`)".to_string()
+                } else {
+                    format!("no [{number}] on the page: the numbers go up to {}", state.refs.len())
+                }
+            })
+    }
+
+    fn stale(error: String) -> String {
+        if error.contains("No node") || error.contains("Could not find node") || error.contains("not found") {
+            "that is not on the page any more: look at it again (`cursio browser snapshot`)".to_string()
+        } else {
+            error
+        }
+    }
+
+    /// Where the middle of an element is, brought into view.
+    fn centre(&self, session: &str, backend: i64) -> Result<(f64, f64), String> {
+        let _ = self.cdp.call(Some(session), "DOM.scrollIntoViewIfNeeded", json!({"backendNodeId": backend}));
+        let quads = self
+            .cdp
+            .call(Some(session), "DOM.getContentQuads", json!({"backendNodeId": backend}))
+            .map_err(Self::stale)?;
+        let quad = quads
+            .get("quads")
+            .and_then(Value::as_array)
+            .and_then(|quads| quads.iter().find(|quad| quad.as_array().is_some_and(|points| points.len() >= 8)))
+            .and_then(Value::as_array)
+            .ok_or("that has no place on the page (it may be hidden)")?;
+        let points: Vec<f64> = quad.iter().filter_map(Value::as_f64).collect();
+        let x = points.iter().step_by(2).sum::<f64>() / 4.0;
+        let y = points.iter().skip(1).step_by(2).sum::<f64>() / 4.0;
+        Ok((x, y))
+    }
+
+    fn mouse(&self, session: &str, kind: &str, x: f64, y: f64, count: i64) -> Result<(), String> {
+        self.cdp
+            .call(
+                Some(session),
+                "Input.dispatchMouseEvent",
+                json!({"type": kind, "x": x, "y": y, "button": "left", "buttons": if kind == "mousePressed" { 1 } else { 0 }, "clickCount": count}),
+            )
+            .map(|_| ())
+    }
+
+    fn click(&self, number: usize, double: bool) -> Result<String, String> {
+        let backend = self.element(number)?;
+        let (_, session) = self.tab()?;
+        let (x, y) = self.centre(&session, backend)?;
+        let events = self.cdp.listen();
+        self.mouse(&session, "mouseMoved", x, y, 0)?;
+        for count in if double { vec![1, 2] } else { vec![1] } {
+            self.mouse(&session, "mousePressed", x, y, count)?;
+            self.mouse(&session, "mouseReleased", x, y, count)?;
+        }
+        // A click may be a link that goes to another page.
+        let began = Instant::now();
+        let mut navigating = false;
+        while began.elapsed() < Duration::from_millis(600) {
+            match events.recv_timeout(Duration::from_millis(100)) {
+                Ok(event) if event.session.as_deref() == Some(&session) && event.method == "Page.frameStartedLoading" => {
+                    navigating = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if navigating {
+            self.settle(&events, &session);
+            lock(&self.state).refs.clear();
+            let (target, _) = self.tab()?;
+            return Ok(format!("clicked [{number}], and the page changed: {}", self.navigated(&target)));
+        }
+        Ok(format!("clicked [{number}]"))
+    }
+
+    fn press_key(&self, session: &str, press: &KeyPress) -> Result<(), String> {
+        let mut down = json!({
+            "type": if press.text.is_some() { "keyDown" } else { "rawKeyDown" },
+            "key": press.key, "code": press.code,
+            "windowsVirtualKeyCode": press.vk, "nativeVirtualKeyCode": press.vk,
+            "modifiers": press.modifiers,
+        });
+        if let Some(text) = &press.text {
+            down["text"] = json!(text);
+            down["unmodifiedText"] = json!(text);
+        }
+        self.cdp.call(Some(session), "Input.dispatchKeyEvent", down)?;
+        self.cdp.call(
+            Some(session),
+            "Input.dispatchKeyEvent",
+            json!({"type": "keyUp", "key": press.key, "code": press.code,
+                   "windowsVirtualKeyCode": press.vk, "nativeVirtualKeyCode": press.vk, "modifiers": press.modifiers}),
+        )?;
+        Ok(())
+    }
+
+    fn type_in(&self, number: usize, text: &str, enter: bool, append: bool) -> Result<String, String> {
+        let backend = self.element(number)?;
+        let (_, session) = self.tab()?;
+        self.cdp
+            .call(Some(&session), "DOM.focus", json!({"backendNodeId": backend}))
+            .map_err(Self::stale)?;
+        if !append {
+            // Whatever is in it is selected, and what is typed replaces it.
+            self.cdp.call(
+                Some(&session),
+                "Input.dispatchKeyEvent",
+                json!({"type": "rawKeyDown", "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65,
+                       "modifiers": if cfg!(target_os = "macos") { 4 } else { 2 }, "commands": ["selectAll"]}),
+            )?;
+            self.cdp.call(
+                Some(&session),
+                "Input.dispatchKeyEvent",
+                json!({"type": "keyUp", "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65}),
+            )?;
+        }
+        if text.is_empty() && !append {
+            self.press_key(&session, &key_press("Delete").ok_or("no such key")?)?;
+        } else if !text.is_empty() {
+            self.cdp.call(Some(&session), "Input.insertText", json!({"text": text}))?;
+        }
+        if enter {
+            let press = key_press("Enter").ok_or("no such key")?;
+            let events = self.cdp.listen();
+            self.press_key(&session, &press)?;
+            let began = Instant::now();
+            while began.elapsed() < Duration::from_millis(600) {
+                if let Ok(event) = events.recv_timeout(Duration::from_millis(100))
+                    && event.session.as_deref() == Some(&session) && event.method == "Page.frameStartedLoading" {
+                        self.settle(&events, &session);
+                        lock(&self.state).refs.clear();
+                        break;
+                    }
+            }
+        }
+        Ok(format!("typed {} characters in [{number}]{}", text.chars().count(), if enter { ", and pressed Enter" } else { "" }))
+    }
+
+    fn select(&self, number: usize, value: &str) -> Result<String, String> {
+        let backend = self.element(number)?;
+        let (_, session) = self.tab()?;
+        let node = self
+            .cdp
+            .call(Some(&session), "DOM.resolveNode", json!({"backendNodeId": backend}))
+            .map_err(Self::stale)?;
+        let object = node
+            .get("object")
+            .and_then(|object| object.get("objectId"))
+            .and_then(Value::as_str)
+            .ok_or("that is not on the page any more")?
+            .to_string();
+        // The option that is called that, or has that value, is the one chosen.
+        let done = self.cdp.call(
+            Some(&session),
+            "Runtime.callFunctionOn",
+            json!({
+                "objectId": object,
+                "returnByValue": true,
+                "arguments": [{"value": value}],
+                "functionDeclaration": "function(wanted) { \
+                    if (!this.options) return 'that is not a list to choose from'; \
+                    const want = wanted.trim().toLowerCase(); \
+                    for (const option of this.options) { \
+                        if (option.value.toLowerCase() === want || option.text.trim().toLowerCase() === want) { \
+                            this.value = option.value; \
+                            this.dispatchEvent(new Event('input', {bubbles: true})); \
+                            this.dispatchEvent(new Event('change', {bubbles: true})); \
+                            return 'ok: ' + option.text.trim(); \
+                        } } \
+                    return 'no such choice: ' + Array.from(this.options).map(o => o.text.trim()).join(' | '); }",
+            }),
+        )?;
+        let said = done
+            .get("result")
+            .and_then(|result| result.get("value"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match said.strip_prefix("ok: ") {
+            Some(chosen) => Ok(format!("chose \"{chosen}\" in [{number}]")),
+            None => Err(said.to_string()),
+        }
+    }
+
+    fn press(&self, key: &str) -> Result<String, String> {
+        let press = key_press(key).ok_or_else(|| format!("`{key}` is not a key (Enter, Tab, Escape, ArrowDown, Control+a, a, ...)"))?;
+        let (_, session) = self.tab()?;
+        self.press_key(&session, &press)?;
+        Ok(format!("pressed {key}"))
+    }
+
+    fn scroll(&self, to: &str) -> Result<String, String> {
+        let (_, session) = self.tab()?;
+        match to {
+            "down" | "up" => {
+                let delta = if to == "down" { 600 } else { -600 };
+                self.cdp.call(
+                    Some(&session),
+                    "Input.dispatchMouseEvent",
+                    json!({"type": "mouseWheel", "x": 400, "y": 300, "deltaX": 0, "deltaY": delta}),
+                )?;
+            }
+            "top" | "bottom" => {
+                let at = if to == "top" { "0" } else { "document.documentElement.scrollHeight" };
+                self.cdp.call(Some(&session), "Runtime.evaluate", json!({"expression": format!("window.scrollTo(0, {at})")}))?;
+            }
+            other => return Err(format!("scroll up, down, top or bottom, not {other}")),
+        }
+        Ok(format!("scrolled {to}"))
+    }
+
+    fn shot(&self, out: Option<String>, full: bool) -> Result<String, String> {
+        let (_, session) = self.tab()?;
+        let mut params = json!({"format": "png"});
+        if full {
+            let metrics = self.cdp.call(Some(&session), "Page.getLayoutMetrics", json!({}))?;
+            let size = metrics.get("cssContentSize").or_else(|| metrics.get("contentSize"));
+            if let Some(size) = size {
+                let width = size.get("width").and_then(Value::as_f64).unwrap_or(1280.0);
+                let height = size.get("height").and_then(Value::as_f64).unwrap_or(900.0).min(16000.0);
+                params["captureBeyondViewport"] = json!(true);
+                params["clip"] = json!({"x": 0, "y": 0, "width": width, "height": height, "scale": 1});
+            }
+        }
+        let shot = self.cdp.call_within(Some(&session), "Page.captureScreenshot", params, Duration::from_secs(60))?;
+        let data = shot.get("data").and_then(Value::as_str).ok_or("the browser sent no picture")?;
+        let bytes = unbase64(data).ok_or("the picture was garbled")?;
+        let path = match out {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let dir = std::env::temp_dir().join(format!("cursio-browser-{}", unsafe { libc::getuid() }));
+                std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                // Only for this user: what is on a page may be private.
+                let _ = std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|since| since.as_millis())
+                    .unwrap_or(0);
+                dir.join(format!("shot-{stamp}.png"))
+            }
+        };
+        std::fs::write(&path, &bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(format!("{} ({} KB)", path.display(), bytes.len().div_ceil(1024)))
+    }
+
+    fn evaluate(&self, session: &str, expression: &str) -> Result<Value, String> {
+        let result = self.cdp.call(
+            Some(session),
+            "Runtime.evaluate",
+            json!({"expression": expression, "returnByValue": true, "awaitPromise": true, "userGesture": true}),
+        )?;
+        if let Some(problem) = result.get("exceptionDetails") {
+            let words = problem
+                .get("exception")
+                .and_then(|exception| exception.get("description"))
+                .and_then(Value::as_str)
+                .or_else(|| problem.get("text").and_then(Value::as_str))
+                .unwrap_or("it failed");
+            return Err(words.lines().next().unwrap_or(words).to_string());
+        }
+        Ok(result.get("result").and_then(|result| result.get("value")).cloned().unwrap_or(Value::Null))
+    }
+
+    fn text(&self, max: usize) -> Result<String, String> {
+        let (_, session) = self.tab()?;
+        let value = self.evaluate(&session, "document.body ? document.body.innerText : ''")?;
+        let text = value.as_str().unwrap_or("").to_string();
+        if text.chars().count() > max {
+            let kept: String = text.chars().take(max).collect();
+            return Ok(format!("{kept}\n\u{2026} ({} more characters; see them with --max)", text.chars().count() - max));
+        }
+        Ok(text)
+    }
+
+    fn eval(&self, js: &str) -> Result<String, String> {
+        let (_, session) = self.tab()?;
+        let value = self.evaluate(&session, js)?;
+        Ok(match value {
+            Value::String(text) => text,
+            Value::Null => "null".to_string(),
+            other => other.to_string(),
+        })
+    }
+
+    fn tabs(&self) -> Result<String, String> {
+        let _ = self.tab();
+        let pages = self.pages()?;
+        let current = lock(&self.state).tab.as_ref().map(|tab| tab.target.clone());
+        let mut lines = Vec::new();
+        for (at, page) in pages.iter().enumerate() {
+            let id = page.get("targetId").and_then(Value::as_str).unwrap_or("");
+            let title = page.get("title").and_then(Value::as_str).unwrap_or("");
+            let url = page.get("url").and_then(Value::as_str).unwrap_or("");
+            lines.push(format!(
+                "{} {}  \"{}\" {url}",
+                if current.as_deref() == Some(id) { "*" } else { " " },
+                at + 1,
+                shorten(&squash(title), 80)
+            ));
+        }
+        Ok(lines.join("\n"))
+    }
+
+    fn nth_page(&self, index: usize) -> Result<String, String> {
+        let pages = self.pages()?;
+        index
+            .checked_sub(1)
+            .and_then(|at| pages.get(at))
+            .and_then(|page| page.get("targetId")?.as_str().map(str::to_string))
+            .ok_or_else(|| format!("no tab {index}: there are {}", pages.len()))
+    }
+
+    fn use_tab(&self, index: usize) -> Result<String, String> {
+        let target = self.nth_page(index)?;
+        let _ = self.cdp.call(None, "Target.activateTarget", json!({"targetId": target}));
+        let tab = self.attach(&target)?;
+        let shown = self.navigated(&target);
+        let mut state = lock(&self.state);
+        state.tab = Some(tab);
+        state.refs.clear();
+        Ok(format!("using tab {index}: {shown}"))
+    }
+
+    fn new_tab(&self, url: Option<String>) -> Result<String, String> {
+        let url = match url {
+            Some(url) => address(&url)?,
+            None => "about:blank".to_string(),
+        };
+        let created = self.cdp.call(None, "Target.createTarget", json!({"url": "about:blank"}))?;
+        let target = created
+            .get("targetId")
+            .and_then(Value::as_str)
+            .ok_or("the browser opened no tab")?
+            .to_string();
+        let tab = self.attach(&target)?;
+        let session = tab.session.clone();
+        {
+            let mut state = lock(&self.state);
+            state.tab = Some(tab);
+            state.refs.clear();
+        }
+        if url != "about:blank" {
+            let events = self.cdp.listen();
+            self.cdp.call(Some(&session), "Page.navigate", json!({"url": url}))?;
+            self.settle(&events, &session);
+        }
+        Ok(format!("a new tab, and it is the one used now: {}", self.navigated(&target)))
+    }
+
+    fn close_tab(&self, index: Option<usize>) -> Result<String, String> {
+        let target = match index {
+            Some(index) => self.nth_page(index)?,
+            None => self.tab()?.0,
+        };
+        if self.pages()?.len() <= 1 {
+            // A browser with no tab at all is one that may end: the last tab is
+            // emptied, not closed.
+            let (_, session) = self.tab()?;
+            let events = self.cdp.listen();
+            self.cdp.call(Some(&session), "Page.navigate", json!({"url": "about:blank"}))?;
+            self.settle(&events, &session);
+            lock(&self.state).refs.clear();
+            return Ok("it is the last tab, so it is emptied, not closed; 1 tab left".to_string());
+        }
+        self.cdp.call(None, "Target.closeTarget", json!({"targetId": target}))?;
+        {
+            let mut state = lock(&self.state);
+            if state.tab.as_ref().is_some_and(|tab| tab.target == target) {
+                state.tab = None;
+                state.refs.clear();
+            }
+        }
+        // It is gone when the browser stops listing it.
+        let until = Instant::now() + Duration::from_secs(3);
+        let mut left = self.pages()?;
+        while left.iter().any(|page| page.get("targetId").and_then(Value::as_str) == Some(target.as_str())) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+            left = self.pages()?;
+        }
+        Ok(format!("closed; {} tab{} left", left.len(), if left.len() == 1 { "" } else { "s" }))
+    }
+
+    fn history(&self, step: i64) -> Result<String, String> {
+        let (target, session) = self.tab()?;
+        let history = self.cdp.call(Some(&session), "Page.getNavigationHistory", json!({}))?;
+        let at = history.get("currentIndex").and_then(Value::as_i64).unwrap_or(0) + step;
+        let entry = history
+            .get("entries")
+            .and_then(Value::as_array)
+            .and_then(|entries| usize::try_from(at).ok().and_then(|at| entries.get(at)))
+            .and_then(|entry| entry.get("id").and_then(Value::as_i64))
+            .ok_or(if step < 0 { "there is no page before this one" } else { "there is no page after this one" })?;
+        let events = self.cdp.listen();
+        self.cdp.call(Some(&session), "Page.navigateToHistoryEntry", json!({"entryId": entry}))?;
+        self.settle(&events, &session);
+        lock(&self.state).refs.clear();
+        Ok(format!("{}: {}", if step < 0 { "back" } else { "forward" }, self.navigated(&target)))
+    }
+
+    fn reload(&self) -> Result<String, String> {
+        let (target, session) = self.tab()?;
+        let events = self.cdp.listen();
+        self.cdp.call(Some(&session), "Page.reload", json!({}))?;
+        self.settle(&events, &session);
+        lock(&self.state).refs.clear();
+        Ok(format!("reloaded {}", self.navigated(&target)))
+    }
+
+    fn wait(&self, text: Option<String>, gone: Option<String>, seconds: u64) -> Result<String, String> {
+        let (_, session) = self.tab()?;
+        if text.is_none() && gone.is_none() {
+            std::thread::sleep(Duration::from_secs(seconds.min(60)));
+            return Ok(format!("waited {seconds} seconds"));
+        }
+        let within = Duration::from_secs(seconds.clamp(1, 120));
+        let began = Instant::now();
+        loop {
+            let page = self.evaluate(&session, "document.body ? document.body.innerText : ''")?;
+            let page = page.as_str().unwrap_or("");
+            let there = text.as_deref().is_none_or(|wanted| page.contains(wanted));
+            let away = gone.as_deref().is_none_or(|unwanted| !page.contains(unwanted));
+            if there && away {
+                return Ok(format!("done after {:.1} seconds", began.elapsed().as_secs_f32()));
+            }
+            if began.elapsed() >= within {
+                return Err(format!("not there after {} seconds", within.as_secs()));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+// ---- serving ----------------------------------------------------------------------------
+
+const NO_BROWSER: &str = "no Chromium-based browser was found (Google Chrome, Chromium, Brave, Edge, Vivaldi); \
+                          CURSIO_BROWSER=/path/to/it says which to run";
+
+/// Runs the browser, and answers the commands that are sent to it, until it
+/// is told to stop, has not been used for `idle`, or the browser ends.
+fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
+    let browser = find_browser().ok_or(NO_BROWSER)?;
+    let (mut child, to, from) = launch(&browser, profile, headed).map_err(|error| format!("{}: {error}", browser.display()))?;
+    let cdp = Cdp::new(to, from);
+    let version = cdp.call_within(None, "Browser.getVersion", json!({}), Duration::from_secs(30));
+    let version = match version {
+        Ok(version) => version,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("the browser did not start: {error}"));
+        }
+    };
+    let product = version.get("product").and_then(Value::as_str).unwrap_or("a browser").to_string();
+    // A page is not to put files on the computer.
+    let _ = cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "deny"}));
+    let host = Arc::new(Host {
+        cdp: cdp.clone(),
+        state: Mutex::new(State { tab: None, refs: Vec::new(), seen: Vec::new(), notes: Vec::new() }),
+        order: Mutex::new(Vec::new()),
+        profile: profile.to_string(),
+        headed,
+        product,
+    });
+    // A dialog stops a page until it is answered: they are answered here, and
+    // the next thing the agent hears says so.
+    let news = cdp.listen();
+    let watcher = host.clone();
+    std::thread::spawn(move || {
+        for event in news {
+            if event.method != "Page.javascriptDialogOpening" {
+                continue;
+            }
+            let kind = event.params.get("type").and_then(Value::as_str).unwrap_or("alert").to_string();
+            let said = event.params.get("message").and_then(Value::as_str).unwrap_or("").to_string();
+            let accept = matches!(kind.as_str(), "alert" | "beforeunload");
+            let _ = watcher
+                .cdp
+                .call(event.session.as_deref(), "Page.handleJavaScriptDialog", json!({"accept": accept}));
+            let what = match kind.as_str() {
+                "alert" => "an alert".to_string(),
+                "beforeunload" => "a leave-this-page".to_string(),
+                other => format!("a {other}"),
+            };
+            lock(&watcher.state).notes.push(format!(
+                "{what} dialog said \"{}\", and was {}",
+                shorten(&squash(&said), 120),
+                if accept { "accepted" } else { "dismissed" }
+            ));
+        }
+    });
+    host.tab()?;
+    if let Ok(pages) = host.pages() {
+        lock(&host.state).seen = pages
+            .iter()
+            .filter_map(|page| page.get("targetId")?.as_str().map(str::to_string))
+            .collect();
+    }
+
+    let path = socket_for(profile);
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+
+    let mut last_used = Instant::now();
+    // Whoever said `stop` is answered when it is done, not before: what
+    // comes after it may be a start that must not find this one half gone.
+    let mut stopper = None;
+    loop {
+        if cdp.gone() || last_used.elapsed() > idle {
+            break;
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stopper = handle(&host, stream);
+                if stopper.is_some() {
+                    break;
+                }
+                last_used = Instant::now();
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+
+    // Nobody is let in from here on.
+    drop(listener);
+    let _ = std::fs::remove_file(&path);
+    let _ = cdp.call_within(None, "Browser.close", json!({}), Duration::from_secs(3));
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until && child.try_wait().ok().flatten().is_none() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Some(mut stopper) = stopper {
+        let _ = write_answer(&mut stopper, &Answer { ok: true, text: "stopped".to_string() });
+    }
+    Ok(())
+}
+
+/// One command from one client. A `stop` is not answered here: the stream is
+/// given back, to be answered when it is done.
+fn handle(host: &Host, mut stream: UnixStream) -> Option<UnixStream> {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let mut line = String::new();
+    let read = BufReader::new((&stream).take(1 << 20)).read_line(&mut line);
+    let answer = match (read, serde_json::from_str::<Cmd>(line.trim())) {
+        (Ok(read), Ok(cmd)) if read > 0 => {
+            if cmd == Cmd::Stop {
+                return Some(stream);
+            }
+            let (ok, text) = match host.run(cmd) {
+                Ok(text) => (true, text),
+                Err(text) => (false, text),
+            };
+            Answer { ok, text }
+        }
+        (_, Err(error)) => Answer { ok: false, text: format!("not understood: {error}") },
+        _ => Answer { ok: false, text: "nothing was said".to_string() },
+    };
+    let _ = write_answer(&mut stream, &answer);
+    None
+}
+
+fn write_answer(stream: &mut UnixStream, answer: &Answer) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(answer).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    stream.write_all(&line)
+}
+
+// ---- the command line ---------------------------------------------------------------------
+
+pub const USAGE: &str = "\
+usage: cursio browser COMMAND [options]
+       a Chromium of its own (nothing of your own browser is in it), run for
+       agents: what they read of a page is a few lines of text with a number on
+       everything that can be used
+
+  open URL                 go to a page
+  snapshot [--max N]       what is on the page, with numbers: [3] button \"Send\"
+  click N [--double]       click what [N] is
+  type N TEXT [--enter] [--append]
+                           put text in [N] (replacing what is there), and
+                           press Enter with --enter
+  select N CHOICE          choose from a list
+  press KEY                Enter, Tab, Escape, ArrowDown, Control+a, a, ...
+  scroll up|down|top|bottom
+  text [--max N]           the words of the page
+  shot [-o FILE] [--full]  a picture of the page (its path is printed)
+  eval JAVASCRIPT          run it in the page, and print what it gives
+  wait [--text T] [--gone T] [--timeout S]
+                           until the page says T (or no longer says it)
+  tabs | tab N | newtab [URL] | closetab [N]
+  back | forward | reload
+  start [--headed]         begin now (the other commands begin it if needed);
+                           --headed shows the window, to log in to a site by
+                           hand once: the profile keeps it for the agents
+  status | stop
+
+  --profile NAME           another browser, with its own logins (default: default)
+  The browser is found in the usual places; CURSIO_BROWSER=/path says which.
+  It ends by itself when it has not been used for 30 minutes (--idle MINUTES).
+";
+
+#[derive(Debug, PartialEq)]
+pub enum Job {
+    /// The process that has the browser.
+    Host,
+    Start,
+    Run(Cmd),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub profile: String,
+    pub headed: bool,
+    /// Minutes.
+    pub idle: f64,
+    pub job: Job,
+}
+
+/// A number as it is written on the page: `3` or `[3]`.
+fn number(word: &str) -> Result<usize, String> {
+    word.trim_matches(|ch| ch == '[' || ch == ']')
+        .parse::<usize>()
+        .ok()
+        .filter(|number| *number > 0)
+        .ok_or_else(|| format!("`{word}` is not a number from the page (`cursio browser snapshot` has them)"))
+}
+
+pub fn plan(args: &[String]) -> Result<Plan, String> {
+    let mut profile = "default".to_string();
+    let mut headed = false;
+    let mut idle = 30.0;
+    let mut max = None;
+    let mut out = None;
+    let mut full = false;
+    let mut enter = false;
+    let mut append = false;
+    let mut double = false;
+    let mut text = None;
+    let mut gone = None;
+    let mut timeout = None;
+    let mut host = false;
+    let mut words: Vec<String> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = |name: &str| rest.next().cloned().ok_or_else(|| format!("{name} wants a value"));
+        match arg.as_str() {
+            "--" => {
+                words.extend(rest.by_ref().cloned());
+                break;
+            }
+            "--host" => host = true,
+            "--profile" | "-p" => profile = value("--profile")?,
+            "--headed" => headed = true,
+            "--idle" => {
+                idle = value("--idle")?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|minutes| minutes.is_finite() && *minutes > 0.0)
+                    .ok_or_else(|| "--idle wants minutes".to_string())?
+            }
+            "--max" => max = Some(value("--max")?.parse::<usize>().map_err(|_| "--max wants a number".to_string())?),
+            "-o" | "--out" => out = Some(value("-o")?),
+            "--full" => full = true,
+            "--enter" => enter = true,
+            "--append" => append = true,
+            "--double" => double = true,
+            "--text" => text = Some(value("--text")?),
+            "--gone" => gone = Some(value("--gone")?),
+            "--timeout" => timeout = Some(value("--timeout")?.parse::<u64>().map_err(|_| "--timeout wants seconds".to_string())?),
+            "-h" | "--help" => return Err(String::new()),
+            // The words of a text or a script may begin with a dash after the
+            // first of them; before it, a dash is an option that is not known.
+            flag if flag.starts_with("--") && words.is_empty() => return Err(format!("no option {flag}")),
+            _ => words.push(arg.clone()),
+        }
+    }
+    let job = if host {
+        Job::Host
+    } else {
+        let (verb, args) = words.split_first().ok_or("which command?")?;
+        let joined = args.join(" ");
+        let need = |what: &str| -> Result<String, String> {
+            if joined.trim().is_empty() { Err(format!("{verb} wants {what}")) } else { Ok(joined.clone()) }
+        };
+        match verb.as_str() {
+            "start" => Job::Start,
+            "status" => Job::Run(Cmd::Status),
+            "stop" => Job::Run(Cmd::Stop),
+            "open" | "go" | "goto" => Job::Run(Cmd::Open { url: need("an address")? }),
+            "snapshot" | "look" => Job::Run(Cmd::Snapshot { max: max.unwrap_or(12_000) }),
+            "click" => {
+                let target = number(args.first().ok_or("click wants a number from the page")?)?;
+                Job::Run(Cmd::Click { target, double })
+            }
+            "type" | "fill" => {
+                // The text may be nothing at all, which clears the field; but it
+                // has to be said so.
+                let (target, text) = match args.split_first() {
+                    Some((target, text)) if !text.is_empty() => (target, text),
+                    _ => return Err("type wants a number from the page, and the text (\"\" clears the field)".to_string()),
+                };
+                Job::Run(Cmd::Type { target: number(target)?, text: text.join(" "), enter, append })
+            }
+            "select" | "choose" => {
+                let (target, value) = args.split_first().ok_or("select wants a number from the page, and a choice")?;
+                if value.is_empty() {
+                    return Err("select wants a choice".to_string());
+                }
+                Job::Run(Cmd::Select { target: number(target)?, value: value.join(" ") })
+            }
+            "press" | "key" => Job::Run(Cmd::Press { key: need("a key")? }),
+            "scroll" => Job::Run(Cmd::Scroll { to: need("up, down, top or bottom")? }),
+            "shot" | "screenshot" => Job::Run(Cmd::Shot { out, full }),
+            "text" => Job::Run(Cmd::Text { max: max.unwrap_or(20_000) }),
+            "eval" | "js" => Job::Run(Cmd::Eval { js: need("JavaScript")? }),
+            "tabs" => Job::Run(Cmd::Tabs),
+            "tab" => Job::Run(Cmd::Tab {
+                index: args.first().and_then(|word| word.parse().ok()).filter(|n| *n > 0).ok_or("tab wants the number of a tab (`tabs` lists them)")?,
+            }),
+            "newtab" => Job::Run(Cmd::NewTab { url: (!joined.trim().is_empty()).then_some(joined) }),
+            "closetab" => Job::Run(Cmd::CloseTab {
+                index: match args.first() {
+                    Some(word) => Some(word.parse().ok().filter(|n| *n > 0).ok_or("closetab wants the number of a tab")?),
+                    None => None,
+                },
+            }),
+            "back" => Job::Run(Cmd::Back),
+            "forward" => Job::Run(Cmd::Forward),
+            "reload" => Job::Run(Cmd::Reload),
+            "wait" => {
+                let plain = args.first().and_then(|word| word.parse::<u64>().ok());
+                let seconds = timeout.or(plain).unwrap_or(10);
+                if plain.is_none() && text.is_none() && gone.is_none() {
+                    return Err("wait wants --text, --gone, or a number of seconds".to_string());
+                }
+                Job::Run(Cmd::Wait { text, gone, seconds })
+            }
+            other => return Err(format!("no command {other}")),
+        }
+    };
+    Ok(Plan { profile, headed, idle, job })
+}
+
+fn say(answer: Answer) -> i32 {
+    if answer.ok {
+        println!("{}", answer.text);
+        0
+    } else {
+        eprintln!("cursio: browser: {}", answer.text);
+        1
+    }
+}
+
+/// Asks the process that has the browser to do something.
+fn send(profile: &str, cmd: &Cmd) -> std::io::Result<Answer> {
+    let mut stream = UnixStream::connect(socket_for(profile))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    // A wait may take as long as it was asked to.
+    stream.set_read_timeout(Some(Duration::from_secs(200)))?;
+    let mut line = serde_json::to_vec(cmd).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    stream.write_all(&line)?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply)?;
+    serde_json::from_str(&reply).map_err(|error| std::io::Error::other(format!("a garbled answer: {error}")))
+}
+
+/// Has the browser running, starting it if it is not.
+fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
+    if send(profile, &Cmd::Ping).is_ok() {
+        return Ok(());
+    }
+    if find_browser().is_none() {
+        return Err(NO_BROWSER.to_string());
+    }
+    let dir = data_for(profile);
+    std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let log = dir.join("host.log");
+    let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {error}", log.display()))?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = Command::new(exe);
+    command.args(["browser", "--host", "--profile", profile, "--idle", &idle.to_string()]);
+    if headed {
+        command.arg("--headed");
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(log_file.try_clone().map_err(|error| error.to_string())?)
+        .stderr(log_file);
+    // SAFETY: only starts a session of its own, so that the browser outlives
+    // whatever it was started from.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut host = command.spawn().map_err(|error| error.to_string())?;
+    let until = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < until {
+        if send(profile, &Cmd::Ping).is_ok() {
+            return Ok(());
+        }
+        if let Ok(Some(_)) = host.try_wait() {
+            let said = std::fs::read_to_string(&log).unwrap_or_default();
+            let said = said.trim();
+            return Err(if said.is_empty() { "the browser did not start".to_string() } else { said.to_string() });
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the browser did not start in a minute".to_string())
+}
+
+/// `cursio browser`.
+pub fn command(args: &[String]) -> i32 {
+    let plan = match plan(args) {
+        Ok(plan) => plan,
+        Err(message) if message.is_empty() => {
+            print!("{USAGE}");
+            return 0;
+        }
+        Err(message) => {
+            eprintln!("cursio: browser: {message}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    match plan.job {
+        Job::Host => match serve(&plan.profile, plan.headed, Duration::from_secs_f64(plan.idle * 60.0)) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("cursio: browser: {error}");
+                1
+            }
+        },
+        Job::Start => match ensure(&plan.profile, plan.headed, plan.idle) {
+            Ok(()) => match send(&plan.profile, &Cmd::Status) {
+                Ok(answer) => say(answer),
+                Err(error) => {
+                    eprintln!("cursio: browser: {error}");
+                    1
+                }
+            },
+            Err(error) => {
+                eprintln!("cursio: browser: {error}");
+                1
+            }
+        },
+        Job::Run(Cmd::Stop) => match send(&plan.profile, &Cmd::Stop) {
+            Ok(answer) => say(answer),
+            Err(_) => {
+                println!("not running");
+                0
+            }
+        },
+        Job::Run(Cmd::Status) => match send(&plan.profile, &Cmd::Status) {
+            Ok(answer) => say(answer),
+            Err(_) => {
+                println!("not running (any command starts it)");
+                0
+            }
+        },
+        Job::Run(cmd) => {
+            if let Err(error) = ensure(&plan.profile, plan.headed, plan.idle) {
+                eprintln!("cursio: browser: {error}");
+                return 1;
+            }
+            match send(&plan.profile, &cmd) {
+                Ok(answer) => say(answer),
+                Err(error) => {
+                    eprintln!("cursio: browser: {error}");
+                    1
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---- the pipes
+
+    #[test]
+    fn messages_are_cut_at_the_zero_bytes_whatever_the_pieces() {
+        let mut splitter = Splitter::default();
+        assert!(splitter.feed(b"{\"id\":1").is_empty());
+        let got = splitter.feed(b"}\0{\"id\":2}\0{\"id");
+        assert_eq!(got, vec![b"{\"id\":1}".to_vec(), b"{\"id\":2}".to_vec()]);
+        let got = splitter.feed(b"\":3}\0\0");
+        assert_eq!(got, vec![b"{\"id\":3}".to_vec()], "empty messages are nothing");
+    }
+
+    /// A browser that is not one: it answers what it is asked on a pair of pipes.
+    fn pretend_browser(
+        answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
+    ) -> (Arc<Cdp>, std::thread::JoinHandle<()>) {
+        let (read_at_it, write_to_it) = pipe().expect("a pipe");
+        let (read_from_it, write_at_it) = pipe().expect("a pipe");
+        // SAFETY: descriptors made here, that nothing else owns.
+        let (to, from, it_reads, it_writes) = unsafe {
+            (
+                std::fs::File::from_raw_fd(write_to_it),
+                std::fs::File::from_raw_fd(read_from_it),
+                std::fs::File::from_raw_fd(read_at_it),
+                std::fs::File::from_raw_fd(write_at_it),
+            )
+        };
+        let cdp = Cdp::new(to, from);
+        let thread = std::thread::spawn(move || {
+            let mut it_reads = it_reads;
+            let mut it_writes = it_writes;
+            let mut splitter = Splitter::default();
+            let mut buffer = [0_u8; 4096];
+            while let Ok(got) = it_reads.read(&mut buffer) {
+                if got == 0 {
+                    break;
+                }
+                for message in splitter.feed(&buffer[..got]) {
+                    let asked: Value = serde_json::from_slice(&message).expect("json");
+                    for reply in answer(&asked) {
+                        if reply.is_null() {
+                            return;
+                        }
+                        let mut bytes = serde_json::to_vec(&reply).expect("json");
+                        bytes.push(0);
+                        if it_writes.write_all(&bytes).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        (cdp, thread)
+    }
+
+    #[test]
+    fn a_call_is_answered_with_what_the_browser_says_or_what_it_refuses() {
+        let (cdp, _thread) = pretend_browser(|asked| {
+            let id = asked["id"].clone();
+            match asked["method"].as_str() {
+                Some("Browser.getVersion") => vec![json!({"id": id, "result": {"product": "Pretend/1"}})],
+                Some("Page.navigate") => vec![
+                    // News comes before the answer, as it does.
+                    json!({"method": "Page.loadEventFired", "params": {"timestamp": 1}, "sessionId": asked["sessionId"]}),
+                    json!({"id": id, "result": {"frameId": "f"}}),
+                ],
+                _ => vec![json!({"id": id, "error": {"code": -32601, "message": "no such method"}})],
+            }
+        });
+        let news = cdp.listen();
+        let version = cdp.call(None, "Browser.getVersion", json!({})).expect("answered");
+        assert_eq!(version["product"], "Pretend/1");
+        let went = cdp.call(Some("S1"), "Page.navigate", json!({"url": "about:blank"})).expect("answered");
+        assert_eq!(went["frameId"], "f");
+        let event = news.recv_timeout(Duration::from_secs(2)).expect("news");
+        assert_eq!(event.method, "Page.loadEventFired");
+        assert_eq!(event.session.as_deref(), Some("S1"));
+        let refused = cdp.call(None, "Nothing.at.all", json!({}));
+        assert_eq!(refused, Err("no such method".to_string()));
+    }
+
+    #[test]
+    fn a_browser_that_does_not_answer_is_given_up_on() {
+        let (cdp, thread) = pretend_browser(|_| Vec::new());
+        let slow = cdp.call_within(None, "Browser.getVersion", json!({}), Duration::from_millis(200));
+        assert!(slow.is_err_and(|error| error.contains("no answer")));
+        assert!(!cdp.gone(), "a slow browser is not one that has ended");
+        // It is the pipe to it closing that ends it.
+        drop(cdp);
+        thread.join().expect("the pretend browser ended with the pipe");
+    }
+
+    #[test]
+    fn a_browser_that_ends_in_the_middle_of_a_call_is_known_to_have() {
+        // `null` is the pretend browser going away.
+        let (cdp, thread) = pretend_browser(|_| vec![Value::Null]);
+        let said = cdp.call_within(None, "Page.enable", json!({}), Duration::from_secs(20));
+        assert_eq!(said, Err("the browser ended".to_string()));
+        thread.join().expect("it ended");
+        let until = Instant::now() + Duration::from_secs(2);
+        while !cdp.gone() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(cdp.gone());
+        let after = cdp.call(None, "Page.enable", json!({}));
+        assert_eq!(after, Err("the browser ended".to_string()));
+    }
+
+    // ---- what a page looks like
+
+    fn n(id: &str, role: &str, name: &str, kids: &[&str]) -> Value {
+        json!({
+            "nodeId": id,
+            "ignored": false,
+            "role": {"type": "role", "value": role},
+            "name": {"type": "computedString", "value": name},
+            "childIds": kids,
+            "backendDOMNodeId": 100 + id.parse::<i64>().unwrap_or(0),
+        })
+    }
+
+    fn with(mut node: Value, name: &str, value: Value) -> Value {
+        let kind = if value.is_boolean() { "booleanOrUndefined" } else { "string" };
+        let property = json!({"name": name, "value": {"type": kind, "value": value}});
+        match node.get_mut("properties").and_then(Value::as_array_mut) {
+            Some(properties) => properties.push(property),
+            None => node["properties"] = json!([property]),
+        }
+        node
+    }
+
+    fn valued(mut node: Value, value: &str) -> Value {
+        node["value"] = json!({"type": "string", "value": value});
+        node
+    }
+
+    fn ignored(mut node: Value) -> Value {
+        node["ignored"] = json!(true);
+        node
+    }
+
+    /// A tree as the browser sends it: each node knows its parent.
+    fn tree(mut nodes: Vec<Value>) -> Vec<Value> {
+        let kids: Vec<(String, Vec<String>)> = nodes
+            .iter()
+            .map(|node| {
+                (
+                    node["nodeId"].as_str().unwrap_or("").to_string(),
+                    node["childIds"]
+                        .as_array()
+                        .map(|kids| kids.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        for (parent, kids) in kids {
+            for kid in kids {
+                if let Some(node) = nodes.iter_mut().find(|node| node["nodeId"] == kid.as_str()) {
+                    node["parentId"] = json!(parent);
+                }
+            }
+        }
+        nodes
+    }
+
+    #[test]
+    fn a_page_is_a_few_lines_with_a_number_on_what_can_be_used() {
+        let nodes = tree(vec![
+            n("1", "RootWebArea", "Test page", &["2", "3", "4", "7", "9", "11"]),
+            n("2", "heading", "Welcome", &["20"]),
+            n("20", "StaticText", "Welcome", &[]),
+            n("3", "paragraph", "", &["21", "5", "22"]),
+            n("21", "StaticText", "Read the ", &[]),
+            with(n("5", "link", "docs", &["23"]), "url", json!("https://example.com/docs")),
+            n("23", "StaticText", "docs", &[]),
+            n("22", "StaticText", " first.", &[]),
+            n("4", "form", "Sign up", &["6", "8", "12", "10"]),
+            valued(n("6", "textbox", "Your name", &[]), "Ada"),
+            with(n("8", "checkbox", "Subscribe", &[]), "checked", json!("true")),
+            with(n("12", "button", "Send", &[]), "disabled", json!(true)),
+            n("10", "LabelText", "Your name", &["24"]),
+            n("24", "StaticText", "Your name", &[]),
+            n("7", "list", "", &["13", "14"]),
+            n("13", "listitem", "", &["15", "25"]),
+            n("15", "ListMarker", "\u{2022} ", &[]),
+            n("25", "StaticText", "one", &[]),
+            n("14", "listitem", "", &["16", "26"]),
+            n("16", "ListMarker", "\u{2022} ", &[]),
+            n("26", "StaticText", "two", &[]),
+            n("9", "image", "A cat", &[]),
+            n("11", "Iframe", "", &[]),
+        ]);
+        let page = outline(&nodes, "Test page", "http://localhost/", 10_000);
+        assert_eq!(
+            page.text,
+            "page \"Test page\" http://localhost/\n\
+             heading1 \"Welcome\"\n\
+             Read the\n\
+             [1] link \"docs\" \u{2192} https://example.com/docs\n\
+             first.\n\
+             form \"Sign up\"\n\
+             \x20 [2] textbox \"Your name\" = \"Ada\"\n\
+             \x20 [3] checkbox \"Subscribe\" [checked]\n\
+             \x20 [4] button \"Send\" (disabled)\n\
+             - one\n\
+             - two\n\
+             image \"A cat\"\n\
+             iframe (not shown)\n"
+        );
+        assert_eq!(page.refs, vec![105, 106, 108, 112], "each number is the browser's own for the element");
+    }
+
+    #[test]
+    fn a_list_to_choose_from_says_what_is_in_it_and_a_box_nobody_named_is_left_out() {
+        let nodes = tree(vec![
+            n("1", "RootWebArea", "", &["2", "3", "4", "5"]),
+            valued(n("2", "combobox", "Country", &["6"]), "France"),
+            n("6", "MenuListPopup", "", &["7", "8"]),
+            with(n("7", "option", "Germany", &[]), "selected", json!(false)),
+            with(n("8", "option", "France", &[]), "selected", json!(true)),
+            n("3", "generic", "", &["9"]),
+            n("9", "StaticText", "just words", &[]),
+            with(n("4", "generic", "Open the menu", &[]), "focusable", json!(true)),
+            ignored(n("5", "none", "", &["10"])),
+            with(n("10", "tab", "Settings", &[]), "selected", json!(true)),
+        ]);
+        let page = outline(&nodes, "", "about:blank", 10_000);
+        assert_eq!(
+            page.text,
+            "page \"\" about:blank\n\
+             [1] combobox \"Country\" = \"France\" (Germany | France)\n\
+             just words\n\
+             [2] clickable \"Open the menu\"\n\
+             [3] tab \"Settings\" [selected]\n"
+        );
+    }
+
+    #[test]
+    fn a_page_with_nothing_on_it_says_so_and_a_long_one_is_cut_with_a_count() {
+        let empty = tree(vec![n("1", "RootWebArea", "", &[])]);
+        assert_eq!(outline(&empty, "", "about:blank", 1000).text, "page \"\" about:blank\n(nothing to see on it)\n");
+
+        let mut nodes = vec![n("1", "RootWebArea", "Long", &[])];
+        let mut kids = Vec::new();
+        for at in 0..50 {
+            let id = format!("{}", at + 2);
+            nodes.push(n(&id, "button", &format!("Button {at}"), &[]));
+            kids.push(id);
+        }
+        nodes[0]["childIds"] = json!(kids);
+        let page = outline(&tree(nodes), "Long", "http://x/", 300);
+        let lines: Vec<&str> = page.text.lines().collect();
+        assert!(lines.len() < 15, "{}", page.text);
+        assert!(lines.last().is_some_and(|last| last.contains("more lines")), "{}", page.text);
+        assert!(page.text.len() < 400);
+        assert_eq!(page.refs.len(), 50, "everything that is not shown can still be told about by number");
+    }
+
+    #[test]
+    fn what_a_heading_says_is_said_once() {
+        let nodes = tree(vec![
+            n("1", "RootWebArea", "", &["2", "3"]),
+            with(n("2", "heading", "Chapter 2", &["4", "5"]), "level", json!(2)),
+            n("4", "StaticText", "Chapter ", &[]),
+            n("5", "StaticText", "2", &[]),
+            n("3", "StaticText", "After.", &[]),
+        ]);
+        let page = outline(&nodes, "T", "u", 1000);
+        assert_eq!(page.text, "page \"T\" u\nheading2 \"Chapter 2\"\nAfter.\n");
+    }
+
+    // ---- what is asked
+
+    #[test]
+    fn an_address_is_what_a_person_would_type() {
+        assert_eq!(address("example.com"), Ok("https://example.com".to_string()));
+        assert_eq!(address("  https://example.com/a?b=1 "), Ok("https://example.com/a?b=1".to_string()));
+        assert_eq!(address("localhost:8080/x"), Ok("http://localhost:8080/x".to_string()));
+        assert_eq!(address("127.0.0.1:9000"), Ok("http://127.0.0.1:9000".to_string()));
+        assert_eq!(address("example.com:3000"), Ok("https://example.com:3000".to_string()));
+        assert_eq!(address("file:///tmp/a.html"), Ok("file:///tmp/a.html".to_string()));
+        assert_eq!(address("about:blank"), Ok("about:blank".to_string()));
+        assert!(address("javascript:alert(1)").is_err_and(|error| error.contains("javascript")));
+        assert!(address("chrome://settings").is_err());
+        assert!(address("view-source:https://example.com").is_err());
+        assert!(address("").is_err());
+        assert!(address("two words").is_err());
+    }
+
+    #[test]
+    fn keys_are_told_as_a_page_expects_them() {
+        let enter = key_press("Enter").expect("enter");
+        assert_eq!((enter.key.as_str(), enter.vk, enter.text.as_deref(), enter.modifiers), ("Enter", 13, Some("\r"), 0));
+        let tab = key_press("shift+tab").expect("shift tab");
+        assert_eq!((tab.key.as_str(), tab.modifiers, tab.text), ("Tab", 8, None));
+        let all = key_press("Control+a").expect("select all");
+        assert_eq!((all.code.as_str(), all.modifiers, all.text), ("KeyA", 2, None), "a shortcut types nothing");
+        let letter = key_press("q").expect("a letter");
+        assert_eq!((letter.key.as_str(), letter.text.as_deref(), letter.vk), ("q", Some("q"), 81));
+        let digit = key_press("7").expect("a digit");
+        assert_eq!((digit.code.as_str(), digit.vk), ("Digit7", 55));
+        assert_eq!(key_press("ArrowDown").map(|key| key.vk), Some(40));
+        assert_eq!(key_press("down").map(|key| key.key), Some("ArrowDown".to_string()));
+        assert_eq!(key_press("F5").map(|key| key.vk), Some(116));
+        assert_eq!(key_press("Meta+Shift+z").map(|key| key.modifiers), Some(12));
+        assert_eq!(key_press("Control++").map(|key| (key.key, key.modifiers)), Some(("+".to_string(), 2)));
+        assert_eq!(key_press("+").map(|key| key.key), Some("+".to_string()));
+        assert!(key_press("Hyper+a").is_none());
+        assert!(key_press("Enterr").is_none());
+        assert!(key_press("").is_none());
+    }
+
+    #[test]
+    fn a_picture_comes_out_of_the_text_it_was_sent_as() {
+        assert_eq!(unbase64("aGVsbG8="), Some(b"hello".to_vec()));
+        assert_eq!(unbase64("aGVsbG8"), Some(b"hello".to_vec()));
+        assert_eq!(unbase64("aGVs\nbG8="), Some(b"hello".to_vec()));
+        assert_eq!(unbase64("iVBORw0KGgo="), Some(vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]));
+        assert_eq!(unbase64(""), Some(Vec::new()));
+        assert_eq!(unbase64("a$b"), None);
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn the_command_line_comes_to_the_commands() {
+        let run = |line: &str| plan(&words(line)).map(|plan| plan.job);
+        assert_eq!(run("open example.com"), Ok(Job::Run(Cmd::Open { url: "example.com".to_string() })));
+        assert_eq!(run("snapshot"), Ok(Job::Run(Cmd::Snapshot { max: 12_000 })));
+        assert_eq!(run("snapshot --max 500"), Ok(Job::Run(Cmd::Snapshot { max: 500 })));
+        assert_eq!(run("click [3]"), Ok(Job::Run(Cmd::Click { target: 3, double: false })));
+        assert_eq!(run("click 3 --double"), Ok(Job::Run(Cmd::Click { target: 3, double: true })));
+        assert_eq!(
+            run("type 2 hello there --enter"),
+            Ok(Job::Run(Cmd::Type { target: 2, text: "hello there".to_string(), enter: true, append: false }))
+        );
+        assert_eq!(
+            run("type 2 -- --not-an-option"),
+            Ok(Job::Run(Cmd::Type { target: 2, text: "--not-an-option".to_string(), enter: false, append: false }))
+        );
+        assert_eq!(
+            run("type 5 -- \"\""),
+            Ok(Job::Run(Cmd::Type { target: 5, text: "\"\"".to_string(), enter: false, append: false })),
+            "(the shell makes an empty word of it; here it is two quote marks)"
+        );
+        assert_eq!(run("select 4 New York"), Ok(Job::Run(Cmd::Select { target: 4, value: "New York".to_string() })));
+        assert_eq!(run("press Control+a"), Ok(Job::Run(Cmd::Press { key: "Control+a".to_string() })));
+        assert_eq!(run("shot -o /tmp/a.png --full"), Ok(Job::Run(Cmd::Shot { out: Some("/tmp/a.png".to_string()), full: true })));
+        assert_eq!(run("eval document.title"), Ok(Job::Run(Cmd::Eval { js: "document.title".to_string() })));
+        assert_eq!(run("eval 1 + 2"), Ok(Job::Run(Cmd::Eval { js: "1 + 2".to_string() })));
+        assert_eq!(run("tab 2"), Ok(Job::Run(Cmd::Tab { index: 2 })));
+        assert_eq!(run("newtab"), Ok(Job::Run(Cmd::NewTab { url: None })));
+        assert_eq!(run("newtab example.com"), Ok(Job::Run(Cmd::NewTab { url: Some("example.com".to_string()) })));
+        assert_eq!(run("closetab"), Ok(Job::Run(Cmd::CloseTab { index: None })));
+        assert_eq!(run("closetab 2"), Ok(Job::Run(Cmd::CloseTab { index: Some(2) })));
+        assert_eq!(
+            run("wait --text Done --timeout 5"),
+            Ok(Job::Run(Cmd::Wait { text: Some("Done".to_string()), gone: None, seconds: 5 }))
+        );
+        assert_eq!(run("wait 3"), Ok(Job::Run(Cmd::Wait { text: None, gone: None, seconds: 3 })));
+        assert_eq!(run("stop"), Ok(Job::Run(Cmd::Stop)));
+        assert_eq!(run("start --headed"), Ok(Job::Start));
+        let named = plan(&words("--profile work status")).expect("a plan");
+        assert_eq!(named.profile, "work");
+        assert_eq!(named.job, Job::Run(Cmd::Status));
+        assert!(plan(&words("--host --profile x --idle 5")).is_ok_and(|plan| plan.job == Job::Host && plan.idle == 5.0));
+        assert!(plan(&words("--host --idle 0.1")).is_ok_and(|plan| plan.idle == 0.1));
+        assert!(plan(&words("--host --idle 0")).is_err());
+        assert!(plan(&words("--host --idle soon")).is_err());
+    }
+
+    #[test]
+    fn what_cannot_be_done_is_said_before_anything_is() {
+        for line in [
+            "",
+            "open",
+            "click",
+            "click abc",
+            "click 0",
+            "type 2",
+            "type",
+            "select 2",
+            "tab",
+            "tab x",
+            "wait",
+            "frobnicate",
+            "snapshot --max",
+            "snapshot --max many",
+            "--nothing open x.com",
+        ] {
+            assert!(plan(&words(line)).is_err(), "`{line}` should not be a command");
+        }
+        assert_eq!(plan(&words("--help")), Err(String::new()));
+    }
+
+    #[test]
+    fn a_command_goes_over_the_socket_as_one_line_and_comes_back_the_same() {
+        let cmd = Cmd::Type { target: 3, text: "a \"quoted\"\nline".to_string(), enter: true, append: false };
+        let line = serde_json::to_string(&cmd).expect("json");
+        assert!(!line.contains('\n'));
+        assert_eq!(serde_json::from_str::<Cmd>(&line).expect("back"), cmd);
+        assert!(serde_json::from_str::<Cmd>(r#"{"cmd":"launch_missiles"}"#).is_err());
+    }
+
+    #[test]
+    fn profiles_cannot_leave_their_place() {
+        let path = data_for("../../etc");
+        assert!(path.ends_with("browser/______etc"), "{}", path.display());
+        assert!(socket_for("a b").ends_with("browser/a_b/host.sock"));
+    }
+}

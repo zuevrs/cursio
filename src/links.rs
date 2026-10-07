@@ -1,0 +1,286 @@
+//! Links in the output: web addresses written out in the text, and those a
+//! program marked as links (the `OSC 8` escape that `ls --hyperlink` and many
+//! tools use).
+//!
+//! Only a few kinds are ever opened. What a program prints is not to be
+//! trusted to pick what starts on the machine, so a link to anything else
+//! (`file:`, an application's own scheme) is left as plain text.
+
+use crate::lines::{self, Logical};
+use crate::search::Match;
+use alacritty_terminal::event::EventListener;
+use alacritty_terminal::grid::Dimensions as _;
+use alacritty_terminal::index::Point;
+use alacritty_terminal::term::Term;
+use std::ops::Range;
+
+/// A link under the pointer: where it goes and the cells it covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub uri: String,
+    pub span: Match,
+}
+
+const SCHEMES: &[&str] = &["https://", "http://", "ftp://", "mailto:"];
+
+/// Whether this address may be opened.
+pub fn allowed(uri: &str) -> bool {
+    let lower = uri.trim_start().to_ascii_lowercase();
+    SCHEMES
+        .iter()
+        .any(|scheme| lower.starts_with(scheme) && lower.len() > scheme.len())
+}
+
+fn scheme_at(text: &[char], at: usize) -> Option<usize> {
+    SCHEMES.iter().find_map(|scheme| {
+        let length = scheme.len();
+        let candidate = text.get(at..at + length)?;
+        candidate
+            .iter()
+            .zip(scheme.chars())
+            .all(|(have, want)| have.to_ascii_lowercase() == want)
+            .then_some(length)
+    })
+}
+
+fn in_address(ch: char) -> bool {
+    !ch.is_whitespace()
+        && !ch.is_control()
+        && !matches!(ch, '<' | '>' | '"' | '\'' | '`' | '\\' | '^' | '{' | '}' | '|')
+}
+
+/// Drops what follows an address in a sentence: its full stop, and a bracket
+/// that closes something outside it.
+fn trim_end(text: &[char], start: usize, mut end: usize) -> usize {
+    while end > start {
+        match text[end - 1] {
+            '.' | ',' | ';' | ':' | '!' | '?' => end -= 1,
+            closing @ (')' | ']') => {
+                let opening = if closing == ')' { '(' } else { '[' };
+                let opens = text[start..end].iter().filter(|ch| **ch == opening).count();
+                let closes = text[start..end].iter().filter(|ch| **ch == closing).count();
+                if closes > opens {
+                    end -= 1;
+                } else {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    end
+}
+
+/// The addresses written in a line, as ranges of its characters.
+pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let starts_word = at == 0 || !text[at - 1].is_alphanumeric();
+        if starts_word
+            && let Some(length) = scheme_at(text, at) {
+                let mut end = at + length;
+                while end < text.len() && in_address(text[end]) {
+                    end += 1;
+                }
+                let end = trim_end(text, at, end);
+                if end > at + length {
+                    found.push(at..end);
+                    at = end;
+                    continue;
+                }
+            }
+        at += 1;
+    }
+    found
+}
+
+/// Opens an address in the browser. A scripted run (a test) opens nothing:
+/// it only appends the address to the file named by `CURSIO_OPENED`, if any.
+pub fn open(uri: &str, cx: &gpui_kit::App) {
+    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+        if let Some(path) = std::env::var_os("CURSIO_OPENED") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "{uri}");
+            }
+        }
+        return;
+    }
+    cx.open_url(uri);
+}
+
+/// The link at a cell, if there is one.
+pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
+    let grid = term.grid();
+    if grid.columns() == 0
+        || point.line < grid.topmost_line()
+        || point.line > grid.bottommost_line()
+        || point.column.0 >= grid.columns()
+    {
+        return None;
+    }
+
+    let mut logical = Logical::default();
+    lines::read_line(term, lines::line_start(term, point.line), &mut logical);
+    let index = logical.index_of(point)?;
+
+    // A link the program marked: the cells around that carry the same one.
+    if let Some(marked) = grid[logical.glyphs[index].first].hyperlink() {
+        if !allowed(marked.uri()) {
+            return None;
+        }
+        let same = |at: usize| {
+            grid[logical.glyphs[at].first]
+                .hyperlink()
+                .is_some_and(|other| other.id() == marked.id() && other.uri() == marked.uri())
+        };
+        let mut first = index;
+        while first > 0 && same(first - 1) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < logical.glyphs.len() && same(last + 1) {
+            last += 1;
+        }
+        return Some(Link {
+            uri: marked.uri().to_string(),
+            span: Match {
+                start: logical.glyphs[first].first,
+                end: logical.glyphs[last].last,
+            },
+        });
+    }
+
+    // An address written out.
+    let text = logical.chars();
+    find_addresses(&text)
+        .into_iter()
+        .find(|range| range.contains(&index))
+        .map(|range| Link {
+            uri: text[range.clone()].iter().collect(),
+            span: Match {
+                start: logical.glyphs[range.start].first,
+                end: logical.glyphs[range.end - 1].last,
+            },
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lines::testing::{feed, terminal};
+    use alacritty_terminal::index::{Column, Line};
+
+    fn addresses(text: &str) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        find_addresses(&chars)
+            .into_iter()
+            .map(|range| chars[range].iter().collect())
+            .collect()
+    }
+
+    fn at(line: i32, column: usize) -> Point {
+        Point::new(Line(line), Column(column))
+    }
+
+    #[test]
+    fn addresses_end_where_the_sentence_does() {
+        assert_eq!(addresses("see https://example.com/a?b=1&c=2#top."), ["https://example.com/a?b=1&c=2#top"]);
+        assert_eq!(addresses("(https://example.com/x)"), ["https://example.com/x"]);
+        assert_eq!(
+            addresses("https://en.wikipedia.org/wiki/Rust_(language) is"),
+            ["https://en.wikipedia.org/wiki/Rust_(language)"]
+        );
+        assert_eq!(addresses("[a](http://a.io/b), and <https://c.d>"), ["http://a.io/b", "https://c.d"]);
+        assert_eq!(addresses("\"https://quoted.example\" ok"), ["https://quoted.example"]);
+        assert_eq!(addresses("mail mailto:me@example.com now"), ["mailto:me@example.com"]);
+        assert_eq!(addresses("HTTPS://UPPER.example/Path"), ["HTTPS://UPPER.example/Path"]);
+        assert_eq!(addresses("https://пример.рф/страница"), ["https://пример.рф/страница"]);
+    }
+
+    #[test]
+    fn what_is_not_an_address_is_left_alone() {
+        assert!(addresses("nothing here").is_empty());
+        assert!(addresses("https:// alone").is_empty());
+        assert!(addresses("xhttps://glued.example").is_empty());
+        // Not opened at all, though written the same way.
+        assert!(addresses("file:///etc/passwd and ssh://host and x-app://go").is_empty());
+        assert!(allowed("https://a.b"));
+        assert!(allowed("MAILTO:a@b.c"));
+        assert!(!allowed("file:///Applications/Some.app"));
+        assert!(!allowed("javascript:alert(1)"));
+        assert!(!allowed("https://"));
+    }
+
+    #[test]
+    fn a_written_address_is_found_under_any_of_its_cells() {
+        let mut term = terminal(60, 3);
+        feed(&mut term, "go to https://example.com/docs, then back\r\n");
+        let link = link_at(&term, at(0, 8)).expect("inside");
+        assert_eq!(link.uri, "https://example.com/docs");
+        assert_eq!(link.span.start, at(0, 6));
+        assert_eq!(link.span.end, at(0, 29));
+        assert!(link_at(&term, at(0, 6)).is_some());
+        assert!(link_at(&term, at(0, 29)).is_some());
+        // The comma, the words around it, and empty cells are not links.
+        assert!(link_at(&term, at(0, 30)).is_none());
+        assert!(link_at(&term, at(0, 2)).is_none());
+        assert!(link_at(&term, at(0, 50)).is_none());
+        assert!(link_at(&term, at(2, 0)).is_none());
+    }
+
+    #[test]
+    fn an_address_that_wrapped_is_one_link_from_either_row() {
+        let mut term = terminal(20, 4);
+        feed(&mut term, "https://example.com/a/long/path/indeed\r\n");
+        let first = link_at(&term, at(0, 3)).unwrap();
+        let second = link_at(&term, at(1, 3)).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.uri, "https://example.com/a/long/path/indeed");
+        assert_eq!(first.span.start, at(0, 0));
+        assert_eq!(first.span.end.line, Line(1));
+    }
+
+    #[test]
+    fn a_link_the_program_marked_covers_its_text_only() {
+        let mut term = terminal(60, 3);
+        feed(
+            &mut term,
+            "before \x1b]8;;https://example.org/page\x1b\\the docs\x1b]8;;\x1b\\ after\r\n",
+        );
+        let link = link_at(&term, at(0, 10)).expect("marked");
+        assert_eq!(link.uri, "https://example.org/page");
+        assert_eq!(link.span.start, at(0, 7));
+        assert_eq!(link.span.end, at(0, 14));
+        assert!(link_at(&term, at(0, 3)).is_none());
+        assert!(link_at(&term, at(0, 16)).is_none());
+    }
+
+    #[test]
+    fn a_marked_link_to_something_else_is_not_clickable() {
+        let mut term = terminal(60, 3);
+        feed(
+            &mut term,
+            "\x1b]8;;file:///Applications/Calculator.app\x1b\\open me\x1b]8;;\x1b\\ \
+             \x1b]8;;x-evil://go\x1b\\or me\x1b]8;;\x1b\\\r\n",
+        );
+        assert!(link_at(&term, at(0, 2)).is_none());
+        assert!(link_at(&term, at(0, 12)).is_none());
+    }
+
+    #[test]
+    fn two_marked_links_side_by_side_stay_two() {
+        let mut term = terminal(60, 3);
+        feed(
+            &mut term,
+            "\x1b]8;;https://a.example\x1b\\aaa\x1b]8;;\x1b\\\x1b]8;;https://b.example\x1b\\bbb\x1b]8;;\x1b\\\r\n",
+        );
+        let a = link_at(&term, at(0, 1)).unwrap();
+        let b = link_at(&term, at(0, 4)).unwrap();
+        assert_eq!(a.uri, "https://a.example");
+        assert_eq!(b.uri, "https://b.example");
+        assert_eq!(a.span.end, at(0, 2));
+        assert_eq!(b.span.start, at(0, 3));
+    }
+}

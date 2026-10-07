@@ -1,0 +1,515 @@
+//! What is worth telling the user while they are somewhere else, how it is
+//! told, and a record of it.
+//!
+//! Cursio speaks up when a program rang the bell, asked for a notification
+//! itself (coding agents do), when a command that ran for a while has
+//! finished, and when a coding agent that was busy has gone quiet: it is
+//! done, or waiting for an answer. Only while the window is not in front: in
+//! the window, a dot on the tab says it.
+
+use gpui_kit::{App, SharedString, SystemNotification};
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The bell.
+    Bell,
+    /// A program asked for a notification, with its own words.
+    Message,
+    /// A command ended after a while.
+    Finished,
+    /// A coding agent stopped, and wants something.
+    Waiting,
+    /// A coding agent stopped because something went wrong.
+    Failed,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Bell => "bell",
+            Kind::Message => "message",
+            Kind::Finished => "finished",
+            Kind::Waiting => "waiting",
+            Kind::Failed => "failed",
+        }
+    }
+}
+
+/// Something to tell the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// The machine the pane is on; `None` for this Mac.
+    pub machine: Option<String>,
+    pub pane: u32,
+    pub kind: Kind,
+    pub title: String,
+    pub body: String,
+}
+
+impl Note {
+    pub fn tag(&self) -> String {
+        tag(self.machine.as_deref(), self.pane)
+    }
+}
+
+/// What identifies a pane to the system: a click on a notification brings
+/// the pane back, and a pane has only the newest one on show.
+pub fn tag(machine: Option<&str>, pane: u32) -> String {
+    format!("cursio:{}:{}", machine.unwrap_or(""), pane)
+}
+
+/// The pane a tag, or the name of a notification, is about.
+pub fn untag(tag: &str) -> Option<(Option<String>, u32)> {
+    // A notification has a number after the tag of its pane, `#`, and digits.
+    let tag = match tag.rsplit_once('#') {
+        Some((tag, number)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => tag,
+        _ => tag,
+    };
+    let rest = tag.strip_prefix("cursio:")?;
+    let (machine, pane) = rest.rsplit_once(':')?;
+    let machine = (!machine.is_empty()).then(|| machine.to_string());
+    Some((machine, pane.parse().ok()?))
+}
+
+/// `8 s`, `2 min 14 s`, `1 h 05 min`.
+pub fn how_long(took: Duration) -> String {
+    let secs = took.as_secs();
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => match secs % 60 {
+            0 => format!("{} min", secs / 60),
+            rest => format!("{} min {rest} s", secs / 60),
+        },
+        _ => format!("{} h {:02} min", secs / 3600, secs % 3600 / 60),
+    }
+}
+
+/// A command has finished if what was in the foreground was a program and
+/// now is the shell again. The name is of the program that ended.
+pub fn program_finished<'a>(
+    before: Option<&'a str>,
+    now: &str,
+    is_shell: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let before = before?;
+    (!is_shell(before) && is_shell(now)).then_some(before)
+}
+
+/// A pause in the output shorter than this is the same stretch of work.
+const BREAK: Duration = Duration::from_secs(2);
+
+/// When a program printed, to tell an agent that is working from one that
+/// has stopped: working shows as output, a spinner at the least, for a while;
+/// stopped is quiet after that.
+#[derive(Default)]
+pub struct Activity {
+    last: Option<Instant>,
+    since: Option<Instant>,
+    said: bool,
+}
+
+impl Activity {
+    pub fn output(&mut self, now: Instant) {
+        match self.last {
+            Some(last) if now.saturating_duration_since(last) <= BREAK && self.since.is_some() => {}
+            _ => self.since = Some(now),
+        }
+        self.last = Some(now);
+        self.said = false;
+    }
+
+    /// Someone has already been told, by the program itself, that it is
+    /// waiting.
+    pub fn said(&mut self) {
+        self.said = true;
+        self.since = None;
+    }
+
+    /// How long it has been since the program printed anything; `born` is
+    /// when the terminal began to be watched, for one that has not yet.
+    pub fn silent_for(&self, now: Instant, born: Instant) -> Duration {
+        now.saturating_duration_since(self.last.unwrap_or(born).max(born))
+    }
+
+    /// Whether the program worked for `work` and has been quiet for `quiet`
+    /// since. It says yes once per stretch of work.
+    pub fn went_quiet(&mut self, now: Instant, quiet: Duration, work: Duration) -> bool {
+        let (Some(since), Some(last)) = (self.since, self.last) else {
+            return false;
+        };
+        if self.said
+            || last.saturating_duration_since(since) < work
+            || now.saturating_duration_since(last) < quiet
+        {
+            return false;
+        }
+        self.said = true;
+        self.since = None;
+        true
+    }
+}
+
+/// What the window is told about being in front, or not, by a script: for
+/// the tests, which never get the keyboard.
+static PRETEND: AtomicU8 = AtomicU8::new(0);
+
+pub fn pretend_active(active: Option<bool>) {
+    PRETEND.store(
+        match active {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+/// Whether the window is the one the user is working in.
+pub fn window_active(window: &gpui_kit::Window) -> bool {
+    match PRETEND.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => window.is_window_active(),
+    }
+}
+
+/// How soon a pane may speak again: a program in a loop must not fill the
+/// screen with banners.
+const GAP: Duration = Duration::from_millis(1000);
+
+/// The names of the notifications on show. Every one has a name of its own:
+/// the system treats a notification that takes the name of one still in the
+/// notification center as an update of it, and shows no banner. A pane has
+/// only its newest on show; the one before is taken away.
+struct Ledger {
+    serial: u64,
+    /// For each pane, the name of the notification on show.
+    on_show: HashMap<String, String>,
+}
+
+impl Ledger {
+    /// The numbers start from the time, so that a name is not the name of one
+    /// that an earlier run left in the notification center.
+    fn new() -> Ledger {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        Ledger::starting_at(now.as_millis() as u64)
+    }
+
+    fn starting_at(serial: u64) -> Ledger {
+        Ledger {
+            serial,
+            on_show: HashMap::new(),
+        }
+    }
+
+    /// The name of a new notification about the pane, and that of the one it
+    /// takes the place of.
+    fn post(&mut self, tag: &str) -> (String, Option<String>) {
+        self.serial += 1;
+        let name = format!("{tag}#{}", self.serial);
+        let before = self.on_show.insert(tag.to_string(), name.clone());
+        (name, before)
+    }
+
+    /// Every name on show, which are no longer.
+    fn clear(&mut self) -> Vec<String> {
+        self.on_show.drain().map(|(_, name)| name).collect()
+    }
+}
+
+/// Tells the system, and keeps a record.
+pub struct Notifier {
+    /// Whether to really tell the system. A script only writes the record.
+    system: bool,
+    /// Where the record is kept, for the tests.
+    log: Option<PathBuf>,
+    recent: HashMap<String, Instant>,
+    ledger: Ledger,
+    count: usize,
+    last: Option<Note>,
+}
+
+impl Notifier {
+    pub fn new(system: bool) -> Notifier {
+        Notifier {
+            system,
+            log: std::env::var_os("CURSIO_NOTIFY_LOG").map(PathBuf::from),
+            recent: HashMap::new(),
+            ledger: Ledger::new(),
+            count: 0,
+            last: None,
+        }
+    }
+
+    /// Says it, unless this pane said something a moment ago. Whether it
+    /// was said.
+    pub fn deliver(&mut self, note: Note, cx: &mut App) -> bool {
+        let tag = note.tag();
+        let now = Instant::now();
+        if self
+            .recent
+            .get(&tag)
+            .is_some_and(|last| now.saturating_duration_since(*last) < GAP)
+        {
+            return false;
+        }
+        self.recent.insert(tag.clone(), now);
+        self.record(&note);
+        if self.system {
+            let (name, before) = self.ledger.post(&tag);
+            if let Some(before) = before {
+                cx.dismiss_system_notification(&before);
+            }
+            cx.show_system_notification(SystemNotification {
+                tag: SharedString::from(name),
+                title: SharedString::from(note.title.clone()),
+                body: SharedString::from(note.body.clone()),
+                actions: Vec::new(),
+            });
+        }
+        self.count += 1;
+        self.last = Some(note);
+        true
+    }
+
+    /// Something about Cursio itself, which the user cannot see anywhere else:
+    /// said whether the window is in front or not.
+    pub fn announce(&mut self, title: &str, body: &str, cx: &mut App) -> bool {
+        self.deliver(
+            Note {
+                machine: None,
+                pane: 0,
+                kind: Kind::Message,
+                title: title.to_string(),
+                body: body.to_string(),
+            },
+            cx,
+        )
+    }
+
+    /// The user is back: what was said while they were away is out of date.
+    pub fn retract(&mut self, cx: &mut App) {
+        for name in self.ledger.clear() {
+            cx.dismiss_system_notification(&name);
+        }
+    }
+
+    pub fn last(&self) -> Option<&Note> {
+        self.last.as_ref()
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    fn record(&self, note: &Note) {
+        let Some(path) = &self.log else {
+            return;
+        };
+        let line = format!(
+            "{}\t{}\t{}\t{}\t{}\n",
+            note.kind.word(),
+            note.machine.as_deref().unwrap_or("-"),
+            note.pane,
+            note.title,
+            note.body
+        );
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    fn shell(name: &str) -> bool {
+        matches!(name, "zsh" | "bash" | "fish")
+    }
+
+    #[test]
+    fn durations_are_said_the_way_a_person_would() {
+        assert_eq!(how_long(secs(0)), "0 s");
+        assert_eq!(how_long(secs(8)), "8 s");
+        assert_eq!(how_long(secs(59)), "59 s");
+        assert_eq!(how_long(secs(60)), "1 min");
+        assert_eq!(how_long(secs(134)), "2 min 14 s");
+        assert_eq!(how_long(secs(3599)), "59 min 59 s");
+        assert_eq!(how_long(secs(3900)), "1 h 05 min");
+        assert_eq!(how_long(secs(7 * 3600 + 20 * 60)), "7 h 20 min");
+    }
+
+    #[test]
+    fn a_pane_is_known_by_its_tag() {
+        assert_eq!(tag(None, 7), "cursio::7");
+        assert_eq!(tag(Some("dev box"), 12), "cursio:dev box:12");
+        assert_eq!(untag("cursio::7"), Some((None, 7)));
+        assert_eq!(untag("cursio:dev box:12"), Some((Some("dev box".into()), 12)));
+        // A name with a colon in it still comes apart at the last one.
+        assert_eq!(untag(&tag(Some("a:b"), 3)), Some((Some("a:b".into()), 3)));
+        assert_eq!(untag("other:1"), None);
+        assert_eq!(untag("cursio:x:y"), None);
+        assert_eq!(untag("cursio:"), None);
+    }
+
+    #[test]
+    fn a_notification_is_known_by_the_pane_it_is_about() {
+        assert_eq!(untag("cursio::7#1790000000123"), Some((None, 7)));
+        assert_eq!(untag("cursio:dev box:12#5"), Some((Some("dev box".into()), 12)));
+        // A `#` that is part of a machine's name is no number.
+        assert_eq!(untag("cursio:dev#2:4"), Some((Some("dev#2".into()), 4)));
+        assert_eq!(untag("cursio:dev#2:4#9"), Some((Some("dev#2".into()), 4)));
+        assert_eq!(untag("cursio::7#"), None);
+        assert_eq!(untag("cursio::7#x"), None);
+    }
+
+    #[test]
+    fn every_notification_has_a_name_of_its_own() {
+        let mut ledger = Ledger::starting_at(100);
+        let pane = tag(None, 1);
+        let (first, before) = ledger.post(&pane);
+        assert_eq!(first, "cursio::1#101");
+        assert_eq!(before, None);
+        // The next one for the pane is named otherwise, and takes the first's
+        // place.
+        let (second, before) = ledger.post(&pane);
+        assert_ne!(second, first);
+        assert_eq!(before.as_deref(), Some(first.as_str()));
+        // Both are still about the pane.
+        assert_eq!(untag(&first), Some((None, 1)));
+        assert_eq!(untag(&second), Some((None, 1)));
+    }
+
+    #[test]
+    fn a_pane_has_one_on_show_and_the_user_coming_back_takes_them_all() {
+        let mut ledger = Ledger::starting_at(0);
+        let (a, _) = ledger.post(&tag(None, 1));
+        let (_, before) = ledger.post(&tag(Some("devbox"), 1));
+        assert_eq!(before, None, "another machine's pane 1 is another pane");
+        let (b, before) = ledger.post(&tag(None, 1));
+        assert_eq!(before.as_deref(), Some(a.as_str()));
+        let mut on_show = ledger.clear();
+        on_show.sort();
+        assert_eq!(on_show.len(), 2);
+        assert!(on_show.contains(&b));
+        assert!(!on_show.contains(&a), "the one that was taken away is not on show");
+        assert!(ledger.clear().is_empty());
+    }
+
+    #[test]
+    fn a_run_does_not_reuse_the_names_of_an_earlier_one() {
+        let first = Ledger::new();
+        std::thread::sleep(Duration::from_millis(3));
+        let later = Ledger::new();
+        assert!(later.serial > first.serial);
+    }
+
+    #[test]
+    fn a_command_finished_when_the_shell_is_back() {
+        assert_eq!(program_finished(Some("cargo"), "zsh", shell), Some("cargo"));
+        assert_eq!(program_finished(Some("zsh"), "zsh", shell), None);
+        assert_eq!(program_finished(Some("cargo"), "rustc", shell), None);
+        assert_eq!(program_finished(None, "zsh", shell), None);
+        assert_eq!(program_finished(Some("zsh"), "cargo", shell), None);
+    }
+
+    #[test]
+    fn an_agent_that_worked_and_stopped_is_waiting() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        // Output every second for six seconds: a spinner.
+        for second in 0..=6 {
+            activity.output(start + secs(second));
+        }
+        assert!(!activity.went_quiet(start + secs(8), secs(10), secs(3)));
+        assert!(activity.went_quiet(start + secs(17), secs(10), secs(3)));
+        // Once per stretch of work.
+        assert!(!activity.went_quiet(start + secs(60), secs(10), secs(3)));
+    }
+
+    #[test]
+    fn a_program_that_only_started_is_not_waiting() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        // A screen drawn in one go.
+        activity.output(start);
+        activity.output(start + Duration::from_millis(400));
+        assert!(!activity.went_quiet(start + secs(30), secs(10), secs(3)));
+    }
+
+    #[test]
+    fn a_pause_starts_a_new_stretch_of_work() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        for second in 0..=5 {
+            activity.output(start + secs(second));
+        }
+        // Quiet for a minute, then a short burst of output.
+        activity.output(start + secs(65));
+        activity.output(start + secs(66));
+        assert!(!activity.went_quiet(start + secs(100), secs(10), secs(3)));
+    }
+
+    #[test]
+    fn what_the_program_said_itself_is_not_said_again() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        for second in 0..=5 {
+            activity.output(start + secs(second));
+        }
+        activity.said();
+        assert!(!activity.went_quiet(start + secs(30), secs(10), secs(3)));
+        // Output afterwards that is not much of a stretch does not undo it.
+        activity.output(start + secs(31));
+        assert!(!activity.went_quiet(start + secs(60), secs(10), secs(3)));
+        // New work does.
+        for second in 70..=75 {
+            activity.output(start + secs(second));
+        }
+        assert!(activity.went_quiet(start + secs(90), secs(10), secs(3)));
+    }
+
+    #[test]
+    fn silence_is_counted_from_the_last_output_or_from_when_it_began_to_be_watched() {
+        let born = Instant::now();
+        let mut activity = Activity::default();
+        assert_eq!(activity.silent_for(born + secs(40), born), secs(40));
+        activity.output(born + secs(5));
+        assert_eq!(activity.silent_for(born + secs(40), born), secs(35));
+        // Output from before it was watched does not count.
+        let mut earlier = Activity::default();
+        earlier.output(born);
+        assert_eq!(earlier.silent_for(born + secs(3), born + secs(2)), secs(1));
+    }
+
+    #[test]
+    fn silence_alone_is_nothing() {
+        let mut activity = Activity::default();
+        assert!(!activity.went_quiet(Instant::now() + secs(100), secs(10), secs(3)));
+    }
+
+    #[test]
+    fn short_settings_work_for_tests() {
+        let start = Instant::now();
+        let mut activity = Activity::default();
+        for step in 0..=4 {
+            activity.output(start + Duration::from_millis(step * 300));
+        }
+        assert!(!activity.went_quiet(start + Duration::from_millis(1500), secs(1), secs(1)));
+        assert!(activity.went_quiet(start + Duration::from_millis(2300), secs(1), secs(1)));
+    }
+}

@@ -1,0 +1,349 @@
+//! The window: opening it, its keys and its menus, and handing it to GPUI.
+
+use crate::actions::*;
+use crate::config::{self, Config, State, ThemeChoice};
+#[cfg(target_os = "macos")]
+use crate::macos;
+use crate::session::Session;
+use crate::shell::Shell;
+use crate::theme::{self, Appearance};
+use crate::{assets, harness, rail_ui, summon};
+use futures::StreamExt as _;
+use gpui_kit::{
+    AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, TitlebarOptions,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point,
+    px, size,
+};
+
+/// Environment variables win over the file: handy for trying something once.
+fn apply_environment(config: &mut Config) {
+    if let Ok(family) = std::env::var("CURSIO_FONT") {
+        config.font.family = family;
+    }
+    if let Some(size) = std::env::var("CURSIO_FONT_SIZE").ok().and_then(|v| v.parse::<f32>().ok()) {
+        config.font.size = size.clamp(6.0, 72.0);
+    }
+    if let Some(lines) = std::env::var("CURSIO_SCROLLBACK").ok().and_then(|v| v.parse::<usize>().ok()) {
+        config.terminal.scrollback = lines.min(100_000);
+    }
+    if std::env::var("CURSIO_OPTION_AS_META").as_deref() == Ok("0") {
+        config.terminal.option_as_meta = false;
+    }
+    if let Some((width, height)) = env_pair("CURSIO_SIZE") {
+        config.window.width = width;
+        config.window.height = height;
+    }
+}
+
+pub fn run() {
+    crate::logging::init();
+    let (mut config, problem) = Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    apply_environment(&mut config);
+
+    // A scripted run is a test: it must not touch the user's sessions, take
+    // the keyboard, or leave anything behind.
+    let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
+    let persistent = match std::env::var("CURSIO_PERSIST").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => !scripted,
+    };
+    let session = match Session::connect(persistent) {
+        Ok(session) => session,
+        Err(error) => {
+            eprintln!(
+                "cursio: the session server is not available ({error}); \
+                 programs will end with this window"
+            );
+            Session::connect(false).expect("a server inside the window")
+        }
+    };
+    let state = if session.persistent() {
+        State::load()
+    } else {
+        State::default()
+    };
+
+    // What the shortcut and the menu bar icon ask for comes from the system's
+    // event loop, and is carried out in the app.
+    let (commands, mut asked) = futures::channel::mpsc::unbounded();
+    summon::install(commands);
+
+    let application = gpui_kit::application().with_assets(assets::Assets);
+    // The Dock icon was clicked while the window was away.
+    application.on_reopen(|_| summon::send(summon::Command::Show));
+    application.run(move |cx| {
+        gpui_kit::init(cx);
+
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        bind_keys(cx);
+        set_menus(cx);
+        cx.on_window_closed(|cx, _| {
+            // The rail's windows are not what keeps Cursio going.
+            if cx.windows().iter().all(|window| rail_ui::is_panel(window.window_id())) {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        let appearance = match std::env::var("CURSIO_THEME").as_deref() {
+            Ok("dark") => Appearance::Dark,
+            Ok("light") => Appearance::Light,
+            _ => match state.appearance.as_deref().filter(|_| session.persistent()) {
+                Some("dark") => Appearance::Dark,
+                Some("light") => Appearance::Light,
+                _ => match config.theme {
+                    ThemeChoice::Dark => Appearance::Dark,
+                    ThemeChoice::Light => Appearance::Light,
+                    ThemeChoice::Auto => match cx.window_appearance() {
+                        WindowAppearance::Dark | WindowAppearance::VibrantDark => Appearance::Dark,
+                        _ => Appearance::Light,
+                    },
+                },
+            },
+        };
+        theme::apply_component_theme(appearance, cx);
+
+        let window_size = (config.window.width, config.window.height);
+        let bounds = match env_pair("CURSIO_POS") {
+            Some((x, y)) => Bounds::new(
+                point(px(x), px(y)),
+                size(px(window_size.0), px(window_size.1)),
+            ),
+            None => saved_bounds(&state, session.persistent(), cx)
+                .unwrap_or_else(|| Bounds::centered(None, size(px(window_size.0), px(window_size.1)), cx)),
+        };
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Cursio".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(18.0), px(18.0))),
+            }),
+            focus: !scripted,
+            show: true,
+            kind: WindowKind::Normal,
+            window_background: WindowBackgroundAppearance::Transparent,
+            window_min_size: Some(size(px(560.0), px(360.0))),
+            app_id: Some("cursio".into()),
+            app_owns_titlebar_drag: true,
+            ..Default::default()
+        };
+
+        let opened = gpui_kit::open_window(options, cx, |window, cx| {
+            #[cfg(target_os = "macos")]
+            macos::prepare_window(window, appearance);
+            let shell =
+                cx.new(|cx| Shell::new(appearance, config, session, state, scripted, window, cx));
+            // Whatever ends the window, what it keeps is written down first.
+            window.on_window_should_close(cx, {
+                let shell = shell.downgrade();
+                move |window, cx| {
+                    shell
+                        .update(cx, |shell, cx| shell.closing(window, cx))
+                        .unwrap_or(true)
+                }
+            });
+            shell
+        });
+        let (window, shell) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                eprintln!("cursio: could not open a window: {error:#}");
+                cx.quit();
+                return;
+            }
+        };
+        if !scripted {
+            cx.activate(true);
+        }
+
+        cx.spawn({
+            let shell = shell.clone();
+            async move |cx| {
+                while let Some(command) = asked.next().await {
+                    let _ = window.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.command(command, window, cx))
+                    });
+                }
+            }
+        })
+        .detach();
+        // A notification was clicked: the pane it was about comes to the front.
+        cx.on_system_notification_response({
+            let shell = shell.clone();
+            move |response, cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    shell.update(cx, |shell, cx| shell.reveal(&response.tag, window, cx))
+                });
+            }
+        });
+
+        if let Ok(path) = std::env::var("CURSIO_SCRIPT") {
+            harness::run(path, shell, window, cx);
+        }
+    });
+}
+
+/// Where the window was last time, if that place can still be seen. The
+/// size given on the command line (a test) is not overridden.
+fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<Bounds<gpui_kit::Pixels>> {
+    if !persistent || std::env::var_os("CURSIO_SIZE").is_some() {
+        return None;
+    }
+    // A screen that is asleep is missing from the list of the active ones;
+    // the main one is still there to be asked.
+    let mut areas: Vec<_> = cx.displays().iter().map(|display| display.bounds()).collect();
+    if areas.is_empty() {
+        areas.extend(cx.primary_display().map(|display| display.bounds()));
+    }
+    let screens: Vec<config::Screen> = areas
+        .iter()
+        .map(|area| {
+            (
+                f32::from(area.origin.x),
+                f32::from(area.origin.y),
+                f32::from(area.size.width),
+                f32::from(area.size.height),
+            )
+        })
+        .collect();
+    let fitted = state.window?.fitted(&screens, (560.0, 360.0))?;
+    Some(Bounds::new(
+        point(px(fitted.x), px(fitted.y)),
+        size(px(fitted.width), px(fitted.height)),
+    ))
+}
+
+fn bind_keys(cx: &mut gpui_kit::App) {
+    let mut bindings = vec![
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-alt-q", QuitAndEndSessions, None),
+        // Inside a terminal.
+        KeyBinding::new("cmd-c", CopySelection, Some("Terminal")),
+        KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
+        KeyBinding::new("cmd-a", SelectAllText, Some("Terminal")),
+        KeyBinding::new("cmd-k", ClearScreen, Some("Terminal")),
+        // The window root binds Tab/Shift-Tab to focus navigation; a terminal
+        // needs them as plain keys.
+        KeyBinding::new("tab", gpui_kit::NoAction, Some("Terminal")),
+        KeyBinding::new("shift-tab", gpui_kit::NoAction, Some("Terminal")),
+        // Tabs and panes.
+        KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
+        KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
+        KeyBinding::new("cmd-shift-w", CloseTab, Some("Workspace")),
+        KeyBinding::new("cmd-d", SplitRight, Some("Workspace")),
+        KeyBinding::new("cmd-shift-d", SplitDown, Some("Workspace")),
+        KeyBinding::new("cmd-shift-]", NextTab, Some("Workspace")),
+        KeyBinding::new("cmd-shift-[", PreviousTab, Some("Workspace")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
+        KeyBinding::new("cmd-]", FocusNextPane, Some("Workspace")),
+        KeyBinding::new("cmd-[", FocusPreviousPane, Some("Workspace")),
+        KeyBinding::new("cmd-alt-left", FocusPaneLeft, Some("Workspace")),
+        KeyBinding::new("cmd-alt-right", FocusPaneRight, Some("Workspace")),
+        KeyBinding::new("cmd-alt-up", FocusPaneUp, Some("Workspace")),
+        KeyBinding::new("cmd-alt-down", FocusPaneDown, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-=", EqualizePanes, Some("Workspace")),
+        KeyBinding::new("cmd-j", NextAttention, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-]", NextMachine, Some("Workspace")),
+        KeyBinding::new("cmd-ctrl-[", PreviousMachine, Some("Workspace")),
+        // Looks.
+        KeyBinding::new("cmd-=", IncreaseFontSize, Some("Workspace")),
+        KeyBinding::new("cmd-+", IncreaseFontSize, Some("Workspace")),
+        KeyBinding::new("cmd--", DecreaseFontSize, Some("Workspace")),
+        KeyBinding::new("cmd-0", ResetFontSize, Some("Workspace")),
+        KeyBinding::new("cmd-shift-l", ToggleAppearance, Some("Workspace")),
+        KeyBinding::new("cmd-m", Minimize, Some("Workspace")),
+        KeyBinding::new("cmd-shift-p", TogglePalette, Some("Workspace")),
+        KeyBinding::new("cmd-p", TogglePalette, Some("Workspace")),
+        KeyBinding::new("cmd-,", OpenSettings, Some("Workspace")),
+        KeyBinding::new("cmd-f", OpenFind, Some("Workspace")),
+        KeyBinding::new("cmd-g", FindNext, Some("Workspace")),
+        KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
+    ];
+    for number in 1..=9 {
+        bindings.push(KeyBinding::new(
+            &format!("cmd-{number}"),
+            SelectTab(number - 1),
+            Some("Workspace"),
+        ));
+    }
+    // With the palette open the keys belong to it: shortcuts that would
+    // change the window behind it do nothing, and tab moves in its list.
+    for keys in [
+        "cmd-t", "cmd-w", "cmd-shift-w", "cmd-d", "cmd-shift-d", "cmd-shift-]", "cmd-shift-[",
+        "ctrl-tab", "ctrl-shift-tab", "cmd-]", "cmd-[", "cmd-alt-left", "cmd-alt-right",
+        "cmd-alt-up", "cmd-alt-down", "cmd-ctrl-=", "cmd-ctrl-]", "cmd-ctrl-[", "cmd-=", "cmd-+",
+        "cmd--", "cmd-0",
+        "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
+        "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g",
+    ] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
+    }
+    cx.bind_keys(bindings);
+}
+
+fn set_menus(cx: &mut gpui_kit::App) {
+    cx.set_menus(vec![
+        Menu::new("Cursio").items([
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit Cursio", Quit),
+            MenuItem::action("Quit and End All Sessions", QuitAndEndSessions),
+        ]),
+        Menu::new("Shell").items([
+            MenuItem::action("New Tab", NewTab),
+            MenuItem::action("Split Right", SplitRight),
+            MenuItem::action("Split Down", SplitDown),
+            MenuItem::separator(),
+            MenuItem::action("Close Pane", ClosePane),
+            MenuItem::action("Close Tab", CloseTab),
+            MenuItem::separator(),
+            MenuItem::action("Rename Tab…", RenameTab),
+        ]),
+        Menu::new("Edit").items([
+            MenuItem::os_action("Copy", CopySelection, OsAction::Copy),
+            MenuItem::os_action("Paste", PasteClipboard, OsAction::Paste),
+            MenuItem::os_action("Select All", SelectAllText, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Find…", OpenFind),
+            MenuItem::action("Find Next", FindNext),
+            MenuItem::action("Find Previous", FindPrevious),
+            MenuItem::separator(),
+            MenuItem::action("Clear Screen", ClearScreen),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Command Palette", TogglePalette),
+            MenuItem::separator(),
+            MenuItem::action("Bigger", IncreaseFontSize),
+            MenuItem::action("Smaller", DecreaseFontSize),
+            MenuItem::action("Actual Size", ResetFontSize),
+            MenuItem::separator(),
+            MenuItem::action("Equalize Panes", EqualizePanes),
+            MenuItem::action("Light or Dark", ToggleAppearance),
+        ]),
+        Menu::new("Window").items([
+            MenuItem::action("Minimize", Minimize),
+            MenuItem::action("Zoom", Zoom),
+            MenuItem::separator(),
+            MenuItem::action("Next Tab", NextTab),
+            MenuItem::action("Previous Tab", PreviousTab),
+            MenuItem::action("Next Pane", FocusNextPane),
+            MenuItem::action("Previous Pane", FocusPreviousPane),
+            MenuItem::action("Next Pane That Needs You", NextAttention),
+            MenuItem::separator(),
+            MenuItem::action("Next Machine", NextMachine),
+            MenuItem::action("Previous Machine", PreviousMachine),
+        ]),
+    ]);
+}
+
+fn env_pair(name: &str) -> Option<(f32, f32)> {
+    let value = std::env::var(name).ok()?;
+    let (a, b) = value.split_once(',')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}

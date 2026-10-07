@@ -1,0 +1,1473 @@
+//! `cursio screen`: the screen, for an agent to see and work like a person does.
+//!
+//! The windows that are on it, a picture of one of them, and the mouse and
+//! the keyboard, for real: what terminals and browsers cannot reach, an app
+//! of macOS can. That is a lot of power, so it is held back in these ways:
+//!
+//! - macOS asks the user for it, once for each of Screen Recording (pictures
+//!   of the windows of other apps) and Accessibility (the mouse and the
+//!   keyboard), and until he says yes nothing here works. `cursio screen check`
+//!   says how it stands; with `--ask` it has macOS ask.
+//! - A picture is of one window, never of the whole screen.
+//! - `--only APP` keeps a command to the windows (and the app in front) of
+//!   those apps, and refuses anything else.
+//! - What is done with the mouse and the keyboard is written to `screen.log`
+//!   (not the words that were typed), for the user to see: `cursio screen log`.
+
+use crate::control::Args;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+pub const USAGE: &str = "\
+usage: cursio screen windows [--app NAME] [--all] [--json]
+                              the windows on the screen, front to back
+       cursio screen front    the app that is in front
+       cursio screen shot (--window ID | --app NAME) [-o FILE] [--native]
+                              a picture of one window (never of the whole screen)
+       cursio screen click X Y [--window ID] [--right] [--double]
+       cursio screen move X Y [--window ID]
+       cursio screen drag X1 Y1 X2 Y2 [--window ID]
+       cursio screen scroll X Y LINES [--window ID]
+                              the mouse: X and Y are points of the screen, or with
+                              --window of that window (as in its picture); LINES
+                              to scroll down (negative: up)
+       cursio screen type [--] TEXT...
+                              type text, to whatever has the keyboard (TEXT of - is
+                              read from standard input)
+       cursio screen key KEY...
+                              press keys: cmd-s, enter, esc, tab, up, down, f5, ...
+       cursio screen check [--ask]
+                              whether macOS lets this read the screen and work the
+                              mouse and keyboard; --ask has it ask the user
+       cursio screen log [-n LINES]
+                              what was done with the mouse and keyboard
+       --only APP[,APP]       with any of them: only the windows of these apps, and
+                              only while one of them is in front, or it is refused
+";
+
+/// Said when what is wanted is not for this computer.
+#[cfg(not(target_os = "macos"))]
+const MACOS_ONLY: &str = "the screen tools are for macOS only";
+
+/// The most that is typed in one go.
+const MOST_TYPED: usize = 20_000;
+
+// ---- what is on the screen -----------------------------------------------------------------
+
+/// A window, as the system lists it; the points are those of the screen, with
+/// the corner of the main display at 0,0 and y going down.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Window {
+    pub id: u32,
+    pub pid: i32,
+    pub app: String,
+    pub title: String,
+    pub layer: i32,
+    pub alpha: f64,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Window {
+    fn holds(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+
+    /// Whether a person could see it: not clear glass, not a speck.
+    fn visible(&self) -> bool {
+        self.alpha > 0.05 && self.width >= 4.0 && self.height >= 4.0
+    }
+
+    /// What the window server itself keeps on the screen (the cursor, the
+    /// backdrop): nobody's windows. The menu bar is its, but is one.
+    fn is_the_systems(&self) -> bool {
+        self.app == "Window Server" && self.title != "Menubar"
+    }
+}
+
+/// The window that is at a point, in front: the first of the list (which is
+/// front to back) that has it.
+fn at(windows: &[Window], x: f64, y: f64) -> Option<&Window> {
+    windows.iter().find(|window| window.visible() && window.holds(x, y) && !window.is_the_systems())
+}
+
+/// The app that has the keyboard.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Front {
+    pub name: String,
+    pub bundle: Option<String>,
+    pub pid: Option<i32>,
+}
+
+/// Whether an app is one of those that a command is kept to. Names are not
+/// told apart by case; the bundle identifier (com.example.app) does as well.
+fn is_among(only: &[String], name: &str, bundle: Option<&str>) -> bool {
+    only.iter().any(|one| one.eq_ignore_ascii_case(name) || bundle.is_some_and(|bundle| one.eq_ignore_ascii_case(bundle)))
+}
+
+/// The apps `--only` names.
+fn only_of(args: &Args) -> Vec<String> {
+    args.option(&["--only"])
+        .map(|list| list.split(',').map(|one| one.trim().to_string()).filter(|one| !one.is_empty()).collect())
+        .unwrap_or_default()
+}
+
+/// What `lsappinfo info` says of the app in front.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_front(told: &str) -> Option<Front> {
+    let mut front = Front { name: String::new(), bundle: None, pid: None };
+    for line in told.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else { continue };
+        let key = key.trim_matches('"');
+        let value = value.trim().trim_matches('"');
+        match key {
+            "LSDisplayName" => front.name = value.to_string(),
+            "CFBundleIdentifier" => front.bundle = Some(value.to_string()).filter(|bundle| !bundle.is_empty()),
+            "pid" => front.pid = value.parse().ok(),
+            _ => {}
+        }
+    }
+    (!front.name.is_empty()).then_some(front)
+}
+
+// ---- where the mouse goes ----------------------------------------------------------------------
+
+/// A point of the screen, and the window it was said to be a point of.
+#[derive(Debug, PartialEq)]
+struct Aim {
+    x: f64,
+    y: f64,
+    window: Option<Window>,
+}
+
+/// The point on the screen that is meant; with a window, it is a point of
+/// that window, as in its picture.
+fn aim(windows: &[Window], window: Option<u32>, x: f64, y: f64) -> Result<Aim, String> {
+    let Some(id) = window else { return Ok(Aim { x, y, window: None }) };
+    let window = windows
+        .iter()
+        .find(|window| window.id == id)
+        .ok_or_else(|| format!("there is no window {id} on the screen (`cursio screen windows`)"))?;
+    if x < 0.0 || y < 0.0 || x >= window.width || y >= window.height {
+        return Err(format!(
+            "{},{} is outside window {id}, which is {}x{} points",
+            points(x),
+            points(y),
+            points(window.width),
+            points(window.height)
+        ));
+    }
+    Ok(Aim { x: window.x + x, y: window.y + y, window: Some(window.clone()) })
+}
+
+/// Says no, if the point is not where the command may act: where the window
+/// that was named is covered by another, or where no app of `only` is.
+fn allow_point(windows: &[Window], only: &[String], aim: &Aim) -> Result<(), String> {
+    let top = at(windows, aim.x, aim.y);
+    if let Some(wanted) = &aim.window {
+        match top {
+            Some(top) if top.id == wanted.id => {}
+            Some(top) => {
+                return Err(format!(
+                    "that place in window {} ({}) is covered by a window of {}; bring it to the front first",
+                    wanted.id, wanted.app, top.app
+                ));
+            }
+            None => return Err(format!("window {} cannot be seen there", wanted.id)),
+        }
+    }
+    if !only.is_empty() {
+        match top {
+            Some(top) if is_among(only, &top.app, None) => {}
+            Some(top) => {
+                return Err(format!(
+                    "that place is of a window of {}, and this is kept to {}",
+                    top.app,
+                    only.join(", ")
+                ));
+            }
+            None => return Err(format!("no window of {} is at that place", only.join(", "))),
+        }
+    }
+    Ok(())
+}
+
+// ---- what is typed -----------------------------------------------------------------------------
+
+/// A key with the keys that are held while it is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub code: u16,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub cmd: bool,
+}
+
+/// The keys by name, with the code of the physical key of an ANSI keyboard (a
+/// code is of the key, not of the letter it has in a layout).
+const KEYS: &[(&str, u16)] = &[
+    ("a", 0),
+    ("s", 1),
+    ("d", 2),
+    ("f", 3),
+    ("h", 4),
+    ("g", 5),
+    ("z", 6),
+    ("x", 7),
+    ("c", 8),
+    ("v", 9),
+    ("b", 11),
+    ("q", 12),
+    ("w", 13),
+    ("e", 14),
+    ("r", 15),
+    ("y", 16),
+    ("t", 17),
+    ("1", 18),
+    ("2", 19),
+    ("3", 20),
+    ("4", 21),
+    ("6", 22),
+    ("5", 23),
+    ("=", 24),
+    ("9", 25),
+    ("7", 26),
+    ("-", 27),
+    ("8", 28),
+    ("0", 29),
+    ("]", 30),
+    ("o", 31),
+    ("u", 32),
+    ("[", 33),
+    ("i", 34),
+    ("p", 35),
+    ("enter", 36),
+    ("l", 37),
+    ("j", 38),
+    ("'", 39),
+    ("k", 40),
+    (";", 41),
+    ("\\", 42),
+    (",", 43),
+    ("/", 44),
+    ("n", 45),
+    ("m", 46),
+    (".", 47),
+    ("tab", 48),
+    ("space", 49),
+    ("`", 50),
+    ("backspace", 51),
+    ("esc", 53),
+    ("f17", 64),
+    ("f18", 79),
+    ("f19", 80),
+    ("f20", 90),
+    ("f5", 96),
+    ("f6", 97),
+    ("f7", 98),
+    ("f3", 99),
+    ("f8", 100),
+    ("f9", 101),
+    ("f11", 103),
+    ("f13", 105),
+    ("f16", 106),
+    ("f14", 107),
+    ("f10", 109),
+    ("f12", 111),
+    ("f15", 113),
+    ("help", 114),
+    ("home", 115),
+    ("pageup", 116),
+    ("delete", 117),
+    ("f4", 118),
+    ("end", 119),
+    ("f2", 120),
+    ("pagedown", 121),
+    ("f1", 122),
+    ("left", 123),
+    ("right", 124),
+    ("down", 125),
+    ("up", 126),
+];
+
+/// Other names the keys are called.
+const ALIASES: &[(&str, &str)] = &[
+    ("return", "enter"),
+    ("escape", "esc"),
+    ("bs", "backspace"),
+    ("del", "delete"),
+    ("forwarddelete", "delete"),
+    ("pgup", "pageup"),
+    ("pgdn", "pagedown"),
+    ("equal", "="),
+    ("equals", "="),
+    ("plus", "="),
+    ("+", "="),
+    ("minus", "-"),
+    ("dash", "-"),
+    ("quote", "'"),
+    ("semicolon", ";"),
+    ("backslash", "\\"),
+    ("comma", ","),
+    ("slash", "/"),
+    ("period", "."),
+    ("dot", "."),
+    ("grave", "`"),
+    ("backtick", "`"),
+];
+
+fn code_of(name: &str) -> Option<u16> {
+    let name = ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, key)| *key);
+    KEYS.iter().find(|(key, _)| *key == name).map(|(_, code)| *code)
+}
+
+/// Whether a key types a character (and might be a part of a password).
+fn is_character(code: u16) -> bool {
+    matches!(code, 0..=35 | 37..=47 | 49 | 50)
+}
+
+/// A key as it is said: `enter`, `cmd-s`, `ctrl-alt-delete`, `shift-tab`,
+/// `cmd--` (the minus key).
+pub fn parse_key(spec: &str) -> Result<Key, String> {
+    let mut key = Key { code: 0, shift: false, ctrl: false, alt: false, cmd: false };
+    let lower = spec.trim().to_lowercase();
+    let mut rest = lower.as_str();
+    while let Some((word, after)) = rest.split_once(['-', '+']) {
+        // What follows must be there: `cmd--` is cmd and the minus key, and
+        // `cmd-` is nothing.
+        match word {
+            "cmd" | "command" | "super" | "meta" => key.cmd = true,
+            "shift" => key.shift = true,
+            "ctrl" | "control" => key.ctrl = true,
+            "alt" | "opt" | "option" => key.alt = true,
+            _ => break,
+        }
+        rest = after;
+    }
+    key.code = code_of(rest).ok_or_else(|| {
+        format!(
+            "{spec} is not a key: say enter, esc, tab, space, backspace, up, down, left, right, f1 ... f12, \
+             a letter or a digit, with cmd-, shift-, alt- or ctrl- before"
+        )
+    })?;
+    Ok(key)
+}
+
+/// What a key is called in the log: its name, unless it is a plain character
+/// (those may be what a password is made of), which are only counted.
+fn describe_keys(keys: &[Key]) -> String {
+    let mut told: Vec<String> = Vec::new();
+    let mut plains = 0;
+    for key in keys {
+        if is_character(key.code) && !(key.cmd || key.ctrl || key.alt) {
+            plains += 1;
+        } else {
+            told.push(name_of(key));
+        }
+    }
+    if plains > 0 {
+        told.push(format!("{plains} plain keys"));
+    }
+    told.join(" ")
+}
+
+fn name_of(key: &Key) -> String {
+    let mut name = String::new();
+    for (held, word) in [(key.cmd, "cmd-"), (key.shift, "shift-"), (key.alt, "alt-"), (key.ctrl, "ctrl-")] {
+        if held {
+            name.push_str(word);
+        }
+    }
+    match KEYS.iter().find(|(_, code)| *code == key.code) {
+        Some((word, _)) => name.push_str(word),
+        None => name.push_str(&format!("key {}", key.code)),
+    }
+    name
+}
+
+/// What typing a text is: runs of characters that are given as they are, and
+/// the Return and Tab that a line break and a tab stand for.
+#[derive(Debug, PartialEq, Eq)]
+enum Typed {
+    Chars(String),
+    Return,
+    Tab,
+}
+
+/// The text as it is typed. A character event holds a few characters at most,
+/// and all of one character: runs are cut to `most` characters.
+fn typing(text: &str, most: usize) -> Vec<Typed> {
+    let mut parts = Vec::new();
+    let mut run = String::new();
+    let mut length = 0;
+    for ch in text.chars() {
+        match ch {
+            '\r' => {}
+            '\n' | '\t' => {
+                if !run.is_empty() {
+                    parts.push(Typed::Chars(std::mem::take(&mut run)));
+                    length = 0;
+                }
+                parts.push(if ch == '\n' { Typed::Return } else { Typed::Tab });
+            }
+            ch => {
+                // A character that is two units of UTF-16 counts for two.
+                if length + ch.len_utf16() > most && !run.is_empty() {
+                    parts.push(Typed::Chars(std::mem::take(&mut run)));
+                    length = 0;
+                }
+                run.push(ch);
+                length += ch.len_utf16();
+            }
+        }
+    }
+    if !run.is_empty() {
+        parts.push(Typed::Chars(run));
+    }
+    parts
+}
+
+// ---- pictures ------------------------------------------------------------------------------------
+
+/// The size in pixels of a PNG, from its header.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 24 || !bytes.starts_with(SIGNATURE) || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let word = |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    Some((word(16), word(20)))
+}
+
+/// The pixels a window of these points is, taken at the scale of the screen:
+/// a whole number, at least 1.
+fn scale_of(pixels: u32, points: f64) -> u32 {
+    if points < 1.0 { 1 } else { ((pixels as f64 / points).round() as u32).max(1) }
+}
+
+// ---- the mouse in steps ----------------------------------------------------------------------------
+
+/// The way a scroll is done: a few lines at a time, so that none is lost.
+fn scroll_steps(lines: i32) -> Vec<i32> {
+    const AT_A_TIME: i32 = 3;
+    let mut steps = Vec::new();
+    let mut left = lines;
+    while left != 0 {
+        let step = left.clamp(-AT_A_TIME, AT_A_TIME);
+        steps.push(step);
+        left -= step;
+    }
+    steps
+}
+
+/// The points a drag goes through, from where it starts to where it ends.
+fn drag_path(from: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
+    let distance = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+    let steps = ((distance / 15.0).ceil() as usize).clamp(4, 60);
+    (1..=steps)
+        .map(|step| {
+            let part = step as f64 / steps as f64;
+            (from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part)
+        })
+        .collect()
+}
+
+// ---- what is told ----------------------------------------------------------------------------
+
+fn one_line(text: &str, most: usize) -> String {
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= most {
+        return text;
+    }
+    let mut clipped: String = text.chars().take(most.saturating_sub(1)).collect();
+    clipped.push('\u{2026}');
+    clipped
+}
+
+/// Points as people say them: whole when they are.
+fn points(number: f64) -> String {
+    if number.fract().abs() < 0.005 { format!("{}", number.round() as i64) } else { format!("{number:.1}") }
+}
+
+fn table(windows: &[Window]) -> String {
+    let mut text = format!("{:>7}  {:<18} {:<34} {:>11}  SIZE\n", "ID", "APP", "TITLE", "AT");
+    for window in windows {
+        let title = if window.title.is_empty() { "-".to_string() } else { one_line(&window.title, 34) };
+        text.push_str(&format!(
+            "{:>7}  {:<18} {:<34} {:>11}  {}x{}\n",
+            window.id,
+            one_line(&window.app, 18),
+            title,
+            format!("{},{}", points(window.x), points(window.y)),
+            points(window.width),
+            points(window.height),
+        ));
+    }
+    text
+}
+
+fn windows_json(windows: &[Window]) -> String {
+    let list: Vec<serde_json::Value> = windows
+        .iter()
+        .map(|window| {
+            serde_json::json!({
+                "id": window.id,
+                "app": window.app,
+                "title": window.title,
+                "x": window.x,
+                "y": window.y,
+                "width": window.width,
+                "height": window.height,
+                "layer": window.layer,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".to_string())
+}
+
+// ---- what was done ---------------------------------------------------------------------------------
+
+/// Where what was done with the mouse and the keyboard is written.
+fn log_path() -> PathBuf {
+    crate::config::data_dir().join("screen.log")
+}
+
+/// The log is kept to the last of what it said, when it has grown.
+const LOG_GROWS_TO: u64 = 256 * 1024;
+const LOG_KEEPS: usize = 600;
+
+fn stamp() -> String {
+    let mut text = [0 as libc::c_char; 32];
+    // SAFETY: plain calls of the C library, on memory of ours.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut local);
+        let length = libc::strftime(text.as_mut_ptr(), text.len(), c"%Y-%m-%d %H:%M:%S".as_ptr(), &local);
+        text[..length].iter().map(|byte| *byte as u8 as char).collect()
+    }
+}
+
+/// Writes down what is about to be done (and what was refused), where the
+/// user can look: `cursio screen log`.
+fn note(what: &str) {
+    let path = log_path();
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > LOG_GROWS_TO)
+        && let Ok(old) = std::fs::read_to_string(&path)
+    {
+        let lines: Vec<&str> = old.lines().collect();
+        let kept = lines[lines.len().saturating_sub(LOG_KEEPS)..].join("\n");
+        let _ = std::fs::write(&path, format!("{kept}\n"));
+    }
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{}  {what}", stamp());
+    }
+}
+
+// ---- the commands --------------------------------------------------------------------------
+
+type Done = Result<i32, String>;
+
+pub fn command(rest: &[String]) -> i32 {
+    let Some((verb, rest)) = rest.split_first() else {
+        eprint!("cursio: screen what?\n{USAGE}");
+        return 2;
+    };
+    let result = match verb.as_str() {
+        "windows" | "ls" => windows_command(rest),
+        "front" => front_command(),
+        "shot" => shot_command(rest),
+        "click" => click_command(rest),
+        "move" => move_command(rest),
+        "drag" => drag_command(rest),
+        "scroll" => scroll_command(rest),
+        "type" => type_command(rest),
+        "key" | "keys" => key_command(rest),
+        "check" => check_command(rest),
+        "log" => log_command(rest),
+        "--help" | "-h" | "help" => {
+            print!("{USAGE}");
+            Ok(0)
+        }
+        other => Err(format!("{other} is not a screen command (`cursio screen --help`)")),
+    };
+    match result {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            2
+        }
+    }
+}
+
+fn need_to_record() -> Result<(), String> {
+    if platform::can_record() {
+        return Ok(());
+    }
+    Err("macOS has not let this read the screen (Screen Recording): `cursio screen check --ask` has it ask, and the user says yes"
+        .to_string())
+}
+
+fn need_to_control() -> Result<(), String> {
+    if platform::can_control() {
+        return Ok(());
+    }
+    Err("macOS has not let this work the mouse and keyboard (Accessibility): `cursio screen check --ask` has it ask, and the user says yes"
+        .to_string())
+}
+
+fn windows_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json", "--all"], &["--app", "--only"])?;
+    let only = only_of(&args);
+    let wanted = args.option(&["--app"]);
+    let mut windows = platform::windows()?;
+    windows.retain(|window| {
+        window.visible()
+            && !window.is_the_systems()
+            && (args.flag(&["--all"]) || window.layer == 0)
+            && wanted.is_none_or(|name| window.app.eq_ignore_ascii_case(name))
+            && (only.is_empty() || is_among(&only, &window.app, None))
+    });
+    if args.flag(&["--json"]) {
+        println!("{}", windows_json(&windows));
+    } else if windows.is_empty() {
+        println!("no windows");
+    } else {
+        print!("{}", table(&windows));
+    }
+    Ok(0)
+}
+
+fn front_command() -> Done {
+    match platform::front() {
+        Some(front) => {
+            println!("{}", front.name);
+            Ok(0)
+        }
+        None => Err("no app is in front".into()),
+    }
+}
+
+fn check_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--ask"], &[])?;
+    if args.flag(&["--ask"]) {
+        platform::ask();
+    }
+    let (record, control) = (platform::can_record(), platform::can_control());
+    let say = |yes: bool| if yes { "yes" } else { "NO" };
+    println!("screen recording  {}   pictures of windows", say(record));
+    println!("accessibility     {}   the mouse and the keyboard", say(control));
+    if !(record && control) {
+        println!();
+        println!("macOS gives these to an app, and the app is the one that started this: a terminal, or Cursio.");
+        println!("System Settings > Privacy & Security > Screen & System Audio Recording, and Accessibility.");
+        println!("`cursio screen check --ask` has macOS ask; the user says yes.");
+    }
+    Ok(if record && control { 0 } else { 1 })
+}
+
+fn log_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["-n"])?;
+    let most = args.option(&["-n"]).and_then(|n| n.parse::<usize>().ok()).unwrap_or(40);
+    match std::fs::read_to_string(log_path()) {
+        Ok(text) => {
+            let lines: Vec<&str> = text.lines().collect();
+            for line in &lines[lines.len().saturating_sub(most)..] {
+                println!("{line}");
+            }
+        }
+        Err(_) => println!("nothing was done with the mouse or the keyboard"),
+    }
+    Ok(0)
+}
+
+/// The window a picture is of: the one named, or the front one of an app.
+fn window_for_picture(windows: &[Window], args: &Args, only: &[String]) -> Result<Window, String> {
+    let found = match (args.option(&["--window"]), args.option(&["--app"])) {
+        (Some(id), _) => {
+            let id: u32 = id.parse().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?;
+            windows
+                .iter()
+                .find(|window| window.id == id)
+                .ok_or_else(|| format!("there is no window {id} on the screen (`cursio screen windows`)"))?
+        }
+        (None, Some(app)) => windows
+            .iter()
+            .find(|window| window.visible() && window.layer == 0 && window.app.eq_ignore_ascii_case(app))
+            .ok_or_else(|| format!("{app} has no window on the screen (`cursio screen windows`)"))?,
+        (None, None) => return Err("of which window? (--window ID from `cursio screen windows`, or --app NAME)".into()),
+    };
+    if !only.is_empty() && !is_among(only, &found.app, None) {
+        return Err(format!("window {} is of {}, and this is kept to {}", found.id, found.app, only.join(", ")));
+    }
+    Ok(found.clone())
+}
+
+fn shot_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--native"], &["--window", "--app", "-o", "--out", "--only"])?;
+    need_to_record()?;
+    let only = only_of(&args);
+    let windows = platform::windows()?;
+    let window = window_for_picture(&windows, &args, &only)?;
+    let out = args
+        .option(&["-o", "--out"])
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("cursio-screen-{}.png", window.id)));
+    platform::capture(window.id, &out)?;
+    let bytes = std::fs::read(&out).map_err(|error| format!("the picture was not made: {error}"))?;
+    let (mut width, mut height) = png_size(&bytes).ok_or("the picture is not a PNG")?;
+    let scale = scale_of(width, window.width);
+    // One pixel to a point, so that a place in the picture is a place of the
+    // window, for the mouse; unless the sharper one is wanted.
+    if scale > 1 && !args.flag(&["--native"]) {
+        let (wide, high) = ((window.width.round() as u32).max(1), (window.height.round() as u32).max(1));
+        if platform::resize(&out, wide, high).is_ok() {
+            (width, height) = (wide, high);
+        }
+    }
+    let sharp = width != window.width.round() as u32;
+    let note = if sharp {
+        format!(" (the window is {}x{} points)", points(window.width), points(window.height))
+    } else {
+        String::new()
+    };
+    println!("{} {width}x{height}{note}", out.display());
+    Ok(0)
+}
+
+fn coordinate(word: Option<&String>, what: &str) -> Result<f64, String> {
+    let word = word.ok_or_else(|| format!("{what} is needed"))?;
+    word.trim().parse::<f64>().ok().filter(|number| number.is_finite()).ok_or_else(|| format!("{word} is not a number ({what})"))
+}
+
+/// A point asked for on the command line: checked, and written down.
+fn target(args: &Args, at_word: usize, what: &str, only: &[String], windows: &[Window]) -> Result<Aim, String> {
+    let x = coordinate(args.words.get(at_word), "x")?;
+    let y = coordinate(args.words.get(at_word + 1), "y")?;
+    let window = match args.option(&["--window"]) {
+        Some(id) => Some(id.parse::<u32>().map_err(|_| format!("{id} is not the number of a window (`cursio screen windows`)"))?),
+        None => None,
+    };
+    match aim(windows, window, x, y).and_then(|aim| allow_point(windows, only, &aim).map(|()| aim)) {
+        Ok(aim) => Ok(aim),
+        Err(why) => {
+            note(&format!("refused: {what} {},{}: {why}", points(x), points(y)));
+            Err(why)
+        }
+    }
+}
+
+/// Where a place is, in what the log says: the app whose window it is, and
+/// the window.
+fn where_is(windows: &[Window], aim: &Aim) -> String {
+    let there = at(windows, aim.x, aim.y);
+    format!(
+        "{},{} ({})",
+        points(aim.x),
+        points(aim.y),
+        there.map_or("no window".to_string(), |window| format!("{} window {}", window.app, window.id))
+    )
+}
+
+fn click_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--right", "--double"], &["--window", "--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    let windows = platform::windows()?;
+    let aim = target(&args, 0, "click", &only, &windows)?;
+    let (right, double) = (args.flag(&["--right"]), args.flag(&["--double"]));
+    let place = where_is(&windows, &aim);
+    let what = format!("{}{}", if right { "right-" } else { "" }, if double { "double-click" } else { "click" });
+    note(&format!("{what} {place}"));
+    platform::click(aim.x, aim.y, right, if double { 2 } else { 1 })?;
+    println!("{what}ed {place}");
+    Ok(0)
+}
+
+fn move_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    let windows = platform::windows()?;
+    let aim = target(&args, 0, "move", &only, &windows)?;
+    let place = where_is(&windows, &aim);
+    note(&format!("move {place}"));
+    platform::move_to(aim.x, aim.y)?;
+    println!("moved to {place}");
+    Ok(0)
+}
+
+fn drag_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    let windows = platform::windows()?;
+    let from = target(&args, 0, "drag from", &only, &windows)?;
+    let to = target(&args, 2, "drag to", &only, &windows)?;
+    let (start, end) = (where_is(&windows, &from), where_is(&windows, &to));
+    note(&format!("drag {start} to {end}"));
+    platform::drag((from.x, from.y), (to.x, to.y))?;
+    println!("dragged from {start} to {end}");
+    Ok(0)
+}
+
+fn scroll_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--window", "--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    let windows = platform::windows()?;
+    let aim = target(&args, 0, "scroll", &only, &windows)?;
+    let lines = coordinate(args.words.get(2), "the lines to scroll")?.round() as i32;
+    if lines == 0 || lines.abs() > 500 {
+        return Err("scroll by between 1 and 500 lines (negative to go up)".into());
+    }
+    let place = where_is(&windows, &aim);
+    note(&format!("scroll {lines} lines {place}"));
+    platform::scroll(aim.x, aim.y, lines)?;
+    println!("scrolled {lines} lines at {place}");
+    Ok(0)
+}
+
+/// Whether the app that has the keyboard is one of those that a command is
+/// kept to.
+fn allow_keyboard(only: &[String], what: &str) -> Result<(), String> {
+    if only.is_empty() {
+        return Ok(());
+    }
+    let front = platform::front().ok_or("no app is in front")?;
+    if is_among(only, &front.name, front.bundle.as_deref()) {
+        return Ok(());
+    }
+    let why = format!("{} has the keyboard, and this is kept to {}", front.name, only.join(", "));
+    note(&format!("refused: {what}: {why}"));
+    Err(why)
+}
+
+fn type_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    // What is piped in is typed as it is: its last line break is a Return.
+    let text = if args.words.len() == 1 && args.words[0] == "-" {
+        let mut piped = String::new();
+        std::io::stdin().read_to_string(&mut piped).map_err(|error| error.to_string())?;
+        piped
+    } else {
+        args.words.join(" ")
+    };
+    if text.is_empty() {
+        return Err("type what? (cursio screen type TEXT...)".into());
+    }
+    if text.chars().count() > MOST_TYPED {
+        return Err(format!("that is more than {MOST_TYPED} characters; type it in parts"));
+    }
+    allow_keyboard(&only, "type")?;
+    let count = text.chars().count();
+    let app = platform::front().map_or("?".to_string(), |front| front.name);
+    note(&format!("type {count} characters, to {app}"));
+    platform::type_text(&text)?;
+    println!("typed {count} characters, to {app}");
+    Ok(0)
+}
+
+fn key_command(rest: &[String]) -> Done {
+    let args = Args::read(rest, &[], &["--only"])?;
+    need_to_control()?;
+    let only = only_of(&args);
+    if args.words.is_empty() {
+        return Err("which keys? (cursio screen key cmd-s, enter, esc, ...)".into());
+    }
+    let keys = args.words.iter().map(|word| parse_key(word)).collect::<Result<Vec<_>, _>>()?;
+    allow_keyboard(&only, "key")?;
+    let app = platform::front().map_or("?".to_string(), |front| front.name);
+    note(&format!("key {}, to {app}", describe_keys(&keys)));
+    platform::press(&keys)?;
+    println!("pressed {}, to {app}", args.words.join(" "));
+    Ok(0)
+}
+
+/// What macOS lets this do: read the screen, and work the mouse and keyboard.
+/// `None` where there is nothing to ask (not a Mac).
+pub fn permissions() -> Option<(bool, bool)> {
+    cfg!(target_os = "macos").then(|| (platform::can_record(), platform::can_control()))
+}
+
+// ---- the platform ------------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+use mac as platform;
+#[cfg(not(target_os = "macos"))]
+use other as platform;
+
+#[cfg(not(target_os = "macos"))]
+mod other {
+    use super::*;
+
+    pub fn windows() -> Result<Vec<Window>, String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn front() -> Option<Front> {
+        None
+    }
+    pub fn can_record() -> bool {
+        false
+    }
+    pub fn can_control() -> bool {
+        false
+    }
+    pub fn ask() {}
+    pub fn capture(_: u32, _: &Path) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn resize(_: &Path, _: u32, _: u32) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn move_to(_: f64, _: f64) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn click(_: f64, _: f64, _: bool, _: u32) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn drag(_: (f64, f64), _: (f64, f64)) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn scroll(_: f64, _: f64, _: i32) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn type_text(_: &str) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+    pub fn press(_: &[Key]) -> Result<(), String> {
+        Err(MACOS_ONLY.into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::access::ScreenCaptureAccess;
+    use core_graphics::event::{
+        CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit,
+    };
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    use core_graphics::geometry::CGPoint;
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowName, kCGWindowNumber,
+        kCGWindowOwnerName, kCGWindowOwnerPID,
+    };
+
+    /// The windows on the screen, front to back.
+    pub fn windows() -> Result<Vec<Window>, String> {
+        let info =
+            copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)
+                .ok_or("the system does not give the list of windows")?;
+        let mut windows = Vec::new();
+        for item in info.iter() {
+            let dictionary: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(*item as CFDictionaryRef) };
+            let number = |key| -> Option<f64> {
+                let key = unsafe { CFString::wrap_under_get_rule(key) };
+                dictionary.find(&key)?.downcast::<CFNumber>()?.to_f64()
+            };
+            let text = |key| -> Option<String> {
+                let key = unsafe { CFString::wrap_under_get_rule(key) };
+                Some(dictionary.find(&key)?.downcast::<CFString>()?.to_string())
+            };
+            let bounds = {
+                let key = unsafe { CFString::wrap_under_get_rule(kCGWindowBounds) };
+                dictionary.find(&key).and_then(|value| value.downcast::<CFDictionary>())
+            };
+            let side = |name: &'static str| -> Option<f64> {
+                let key = CFString::from_static_string(name);
+                let value = bounds.as_ref()?.find(key.as_concrete_TypeRef() as *const _)?;
+                unsafe { CFType::wrap_under_get_rule(*value as _) }.downcast::<CFNumber>()?.to_f64()
+            };
+            let (Some(id), Some(width), Some(height)) =
+                (number(unsafe { kCGWindowNumber }), side("Width"), side("Height"))
+            else {
+                continue;
+            };
+            windows.push(Window {
+                id: id as u32,
+                pid: number(unsafe { kCGWindowOwnerPID }).unwrap_or(0.0) as i32,
+                app: text(unsafe { kCGWindowOwnerName }).unwrap_or_default(),
+                title: text(unsafe { kCGWindowName }).unwrap_or_default(),
+                layer: number(unsafe { kCGWindowLayer }).unwrap_or(0.0) as i32,
+                alpha: number(unsafe { kCGWindowAlpha }).unwrap_or(1.0),
+                x: side("X").unwrap_or(0.0),
+                y: side("Y").unwrap_or(0.0),
+                width,
+                height,
+            });
+        }
+        Ok(windows)
+    }
+
+    /// The app that has the keyboard, as Launch Services says (System Events
+    /// does not know the apps that have no Dock icon).
+    pub fn front() -> Option<Front> {
+        let run = |args: &[&str]| -> Option<String> {
+            let out = std::process::Command::new("/usr/bin/lsappinfo").args(args).output().ok()?;
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        let asn = run(&["front"])?;
+        let asn = asn.trim();
+        if !asn.starts_with("ASN:") {
+            return None;
+        }
+        let told = run(&["info", "-only", "name", "-only", "bundleid", "-only", "pid", asn])?;
+        parse_front(&told)
+    }
+
+    pub fn can_record() -> bool {
+        ScreenCaptureAccess.preflight()
+    }
+
+    pub fn can_control() -> bool {
+        unsafe { AXIsProcessTrusted() != 0 }
+    }
+
+    /// Has macOS ask the user, for what is not yet allowed.
+    pub fn ask() {
+        if !can_record() {
+            ScreenCaptureAccess.request();
+        }
+        if !can_control() {
+            use core_foundation::boolean::CFBoolean;
+            let key = unsafe { CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt) };
+            let options = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
+            unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) };
+        }
+    }
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        static kAXTrustedCheckOptionPrompt: core_foundation::string::CFStringRef;
+        fn AXIsProcessTrusted() -> u8;
+        fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> u8;
+    }
+
+    /// A picture of a window, in a file. (Without the shadow, and without a
+    /// sound.)
+    pub fn capture(id: u32, out: &Path) -> Result<(), String> {
+        let _ = std::fs::remove_file(out);
+        let done = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-o", "-t", "png", "-l", &id.to_string()])
+            .arg(out)
+            .output()
+            .map_err(|error| format!("screencapture could not be run: {error}"))?;
+        if !done.status.success() || !out.exists() {
+            let said = String::from_utf8_lossy(&done.stderr);
+            let said = said.trim();
+            return Err(format!(
+                "the window {id} could not be pictured{} (is it minimised, or on another desktop?)",
+                if said.is_empty() { String::new() } else { format!(": {said}") }
+            ));
+        }
+        Ok(())
+    }
+
+    /// A picture made smaller (or as it is: the system's tool does it).
+    pub fn resize(path: &Path, width: u32, height: u32) -> Result<(), String> {
+        let done = std::process::Command::new("/usr/bin/sips")
+            .args(["-z", &height.to_string(), &width.to_string()])
+            .arg(path)
+            .output()
+            .map_err(|error| format!("sips could not be run: {error}"))?;
+        if done.status.success() { Ok(()) } else { Err("the picture could not be made smaller".to_string()) }
+    }
+
+    fn source() -> Result<CGEventSource, String> {
+        CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|()| "the system gives no source of events".to_string())
+    }
+
+    fn pause(millis: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(millis));
+    }
+
+    fn mouse(
+        source: &CGEventSource,
+        kind: CGEventType,
+        place: (f64, f64),
+        button: CGMouseButton,
+        clicks: i64,
+    ) -> Result<(), String> {
+        let event = CGEvent::new_mouse_event(source.clone(), kind, CGPoint::new(place.0, place.1), button)
+            .map_err(|()| "a mouse event could not be made".to_string())?;
+        if clicks > 0 {
+            event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, clicks);
+        }
+        event.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+
+    pub fn move_to(x: f64, y: f64) -> Result<(), String> {
+        mouse(&source()?, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+        pause(30);
+        Ok(())
+    }
+
+    pub fn click(x: f64, y: f64, right: bool, clicks: u32) -> Result<(), String> {
+        let source = source()?;
+        let (down, up, button) = if right {
+            (CGEventType::RightMouseDown, CGEventType::RightMouseUp, CGMouseButton::Right)
+        } else {
+            (CGEventType::LeftMouseDown, CGEventType::LeftMouseUp, CGMouseButton::Left)
+        };
+        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+        pause(60);
+        for count in 1..=i64::from(clicks) {
+            mouse(&source, down, (x, y), button, count)?;
+            pause(40);
+            mouse(&source, up, (x, y), button, count)?;
+            pause(60);
+        }
+        Ok(())
+    }
+
+    pub fn drag(from: (f64, f64), to: (f64, f64)) -> Result<(), String> {
+        let source = source()?;
+        let button = CGMouseButton::Left;
+        mouse(&source, CGEventType::MouseMoved, from, button, 0)?;
+        pause(60);
+        mouse(&source, CGEventType::LeftMouseDown, from, button, 1)?;
+        pause(80);
+        for place in drag_path(from, to) {
+            mouse(&source, CGEventType::LeftMouseDragged, place, button, 1)?;
+            pause(15);
+        }
+        pause(60);
+        mouse(&source, CGEventType::LeftMouseUp, to, button, 1)?;
+        pause(60);
+        Ok(())
+    }
+
+    pub fn scroll(x: f64, y: f64, lines: i32) -> Result<(), String> {
+        let source = source()?;
+        mouse(&source, CGEventType::MouseMoved, (x, y), CGMouseButton::Left, 0)?;
+        pause(60);
+        for step in scroll_steps(lines) {
+            // The system counts what goes up as positive.
+            let event = CGEvent::new_scroll_event(source.clone(), ScrollEventUnit::LINE, 1, -step, 0, 0)
+                .map_err(|()| "a scroll event could not be made".to_string())?;
+            event.post(CGEventTapLocation::HID);
+            pause(25);
+        }
+        Ok(())
+    }
+
+    fn flags_of(key: &Key) -> CGEventFlags {
+        let mut flags = CGEventFlags::empty();
+        for (held, flag) in [
+            (key.shift, CGEventFlags::CGEventFlagShift),
+            (key.ctrl, CGEventFlags::CGEventFlagControl),
+            (key.alt, CGEventFlags::CGEventFlagAlternate),
+            (key.cmd, CGEventFlags::CGEventFlagCommand),
+        ] {
+            if held {
+                flags |= flag;
+            }
+        }
+        flags
+    }
+
+    fn key_event(source: &CGEventSource, code: u16, down: bool, flags: CGEventFlags) -> Result<(), String> {
+        let event = CGEvent::new_keyboard_event(source.clone(), code, down)
+            .map_err(|()| "a key event could not be made".to_string())?;
+        event.set_flags(flags);
+        event.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+
+    /// The keys of the modifiers, in the order they are pressed.
+    fn modifiers(key: &Key) -> Vec<(u16, CGEventFlags)> {
+        let mut held = Vec::new();
+        for (wanted, code, flag) in [
+            (key.ctrl, 59, CGEventFlags::CGEventFlagControl),
+            (key.alt, 58, CGEventFlags::CGEventFlagAlternate),
+            (key.shift, 56, CGEventFlags::CGEventFlagShift),
+            (key.cmd, 55, CGEventFlags::CGEventFlagCommand),
+        ] {
+            if wanted {
+                held.push((code, flag));
+            }
+        }
+        held
+    }
+
+    pub fn press(keys: &[Key]) -> Result<(), String> {
+        let source = source()?;
+        for key in keys {
+            let held = modifiers(key);
+            let mut flags = CGEventFlags::empty();
+            for (code, flag) in &held {
+                flags |= *flag;
+                key_event(&source, *code, true, flags)?;
+                pause(8);
+            }
+            let flags = flags_of(key);
+            key_event(&source, key.code, true, flags)?;
+            pause(25);
+            key_event(&source, key.code, false, flags)?;
+            pause(8);
+            let mut left = flags;
+            for (code, flag) in held.iter().rev() {
+                left.remove(*flag);
+                key_event(&source, *code, false, left)?;
+                pause(8);
+            }
+            pause(40);
+        }
+        Ok(())
+    }
+
+    /// Types a text as characters, not as the keys of a layout: what the
+    /// layout is makes no difference.
+    pub fn type_text(text: &str) -> Result<(), String> {
+        let source = source()?;
+        for part in typing(text, 12) {
+            match part {
+                Typed::Return => press(&[Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false }])?,
+                Typed::Tab => press(&[Key { code: 48, shift: false, ctrl: false, alt: false, cmd: false }])?,
+                Typed::Chars(chars) => {
+                    for down in [true, false] {
+                        let event = CGEvent::new_keyboard_event(source.clone(), 0, down)
+                            .map_err(|()| "a key event could not be made".to_string())?;
+                        event.set_string(&chars);
+                        event.post(CGEventTapLocation::HID);
+                        pause(6);
+                    }
+                    pause(10);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(id: u32, app: &str, title: &str, at: (f64, f64), size: (f64, f64)) -> Window {
+        Window {
+            id,
+            pid: id as i32,
+            app: app.to_string(),
+            title: title.to_string(),
+            layer: 0,
+            alpha: 1.0,
+            x: at.0,
+            y: at.1,
+            width: size.0,
+            height: size.1,
+        }
+    }
+
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn the_app_in_front_is_read_from_what_launch_services_says() {
+        let told = "\"LSDisplayName\"=\"Cursor\"\n\"CFBundleIdentifier\"=\"com.todesktop.230313mzl4w4u92\"\n\"pid\"=19033\n";
+        let front = parse_front(told).expect("an app");
+        assert_eq!(front.name, "Cursor");
+        assert_eq!(front.bundle.as_deref(), Some("com.todesktop.230313mzl4w4u92"));
+        assert_eq!(front.pid, Some(19033));
+        assert_eq!(parse_front("\"pid\"=5\n"), None);
+        assert_eq!(parse_front(""), None);
+    }
+
+    #[test]
+    fn a_point_is_in_the_window_that_is_in_front_of_those_that_have_it() {
+        let windows = vec![
+            window(1, "Window Server", "Cursor", (0.0, 0.0), (1000.0, 1000.0)),
+            window(2, "Cursio", "", (100.0, 100.0), (300.0, 200.0)),
+            window(3, "Editor", "notes", (0.0, 0.0), (800.0, 600.0)),
+        ];
+        assert_eq!(at(&windows, 150.0, 150.0).map(|window| window.id), Some(2));
+        assert_eq!(at(&windows, 50.0, 50.0).map(|window| window.id), Some(3));
+        // The edge is in the window; the far edge is not.
+        assert_eq!(at(&windows, 100.0, 100.0).map(|window| window.id), Some(2));
+        assert_eq!(at(&windows, 400.0, 150.0).map(|window| window.id), Some(3));
+        assert_eq!(at(&windows, 900.0, 900.0), None, "the system's own is nobody's");
+
+        let mut glass = windows.clone();
+        glass[1].alpha = 0.0;
+        assert_eq!(at(&glass, 150.0, 150.0).map(|window| window.id), Some(3), "clear glass is not in front");
+        let menubar = vec![window(9, "Window Server", "Menubar", (0.0, 0.0), (1000.0, 30.0))];
+        assert_eq!(at(&menubar, 10.0, 10.0).map(|window| window.id), Some(9));
+    }
+
+    #[test]
+    fn apps_are_named_by_name_or_bundle_without_regard_to_case() {
+        let only = words(&["cursio", "com.apple.Safari"]);
+        assert!(is_among(&only, "Cursio", None));
+        assert!(is_among(&only, "Safari", Some("com.apple.safari")));
+        assert!(!is_among(&only, "Cursor", Some("com.todesktop.x")));
+        assert!(!is_among(&[], "Cursio", None), "nothing named is not everything");
+        let args = Args::read(&words(&["--only", " Cursio, Safari ,,"]), &[], &["--only"]).unwrap();
+        assert_eq!(only_of(&args), words(&["Cursio", "Safari"]));
+        assert!(only_of(&Args::read(&[], &[], &["--only"]).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_place_of_a_window_is_a_place_of_the_screen() {
+        let windows = vec![window(2, "Cursio", "", (100.0, 50.0), (300.0, 200.0))];
+        let aimed = aim(&windows, Some(2), 10.0, 20.0).unwrap();
+        assert_eq!((aimed.x, aimed.y), (110.0, 70.0));
+        assert_eq!(aimed.window.as_ref().map(|window| window.id), Some(2));
+        // Without a window the point is the screen's.
+        let free = aim(&windows, None, 5.0, 6.0).unwrap();
+        assert_eq!((free.x, free.y, free.window), (5.0, 6.0, None));
+        // Outside the window is not the window.
+        assert!(aim(&windows, Some(2), 300.0, 0.0).unwrap_err().contains("outside window 2"));
+        assert!(aim(&windows, Some(2), -1.0, 0.0).is_err());
+        assert!(aim(&windows, Some(7), 0.0, 0.0).unwrap_err().contains("no window 7"));
+    }
+
+    #[test]
+    fn a_command_kept_to_apps_is_refused_where_they_are_not() {
+        let windows = vec![
+            window(5, "Notes", "", (150.0, 150.0), (100.0, 100.0)),
+            window(2, "Cursio", "", (100.0, 100.0), (300.0, 200.0)),
+        ];
+        let only = words(&["Cursio"]);
+        let inside = |x, y| aim(&windows, None, x, y).unwrap();
+        assert_eq!(allow_point(&windows, &only, &inside(110.0, 110.0)), Ok(()));
+        let over = allow_point(&windows, &only, &inside(160.0, 160.0)).unwrap_err();
+        assert!(over.contains("Notes") && over.contains("kept to Cursio"), "{over}");
+        let nowhere = allow_point(&windows, &only, &inside(900.0, 900.0)).unwrap_err();
+        assert!(nowhere.contains("no window of Cursio"), "{nowhere}");
+        // Where nothing is asked, anything goes.
+        assert_eq!(allow_point(&windows, &[], &inside(900.0, 900.0)), Ok(()));
+
+        // A window that was named must be the one that the click would reach.
+        let named = aim(&windows, Some(2), 60.0, 60.0).unwrap();
+        let covered = allow_point(&windows, &[], &named).unwrap_err();
+        assert!(covered.contains("covered by a window of Notes"), "{covered}");
+        let clear = aim(&windows, Some(2), 10.0, 10.0).unwrap();
+        assert_eq!(allow_point(&windows, &only, &clear), Ok(()));
+    }
+
+    #[test]
+    fn keys_are_said_with_what_is_held() {
+        let key = |spec: &str| parse_key(spec).unwrap();
+        assert_eq!(key("enter"), Key { code: 36, shift: false, ctrl: false, alt: false, cmd: false });
+        assert_eq!(key("ESC").code, 53);
+        assert_eq!(key("cmd-s"), Key { code: 1, shift: false, ctrl: false, alt: false, cmd: true });
+        assert_eq!(key("Command+Shift+4"), Key { code: 21, shift: true, ctrl: false, alt: false, cmd: true });
+        assert_eq!(key("ctrl-alt-delete"), Key { code: 117, shift: false, ctrl: true, alt: true, cmd: false });
+        assert_eq!(key("shift-tab"), Key { code: 48, shift: true, ctrl: false, alt: false, cmd: false });
+        assert_eq!(key("f5").code, 96);
+        assert_eq!(key("up").code, 126);
+        // A dash is a key too.
+        assert_eq!(key("-").code, 27);
+        assert_eq!(key("cmd--"), Key { code: 27, shift: false, ctrl: false, alt: false, cmd: true });
+        assert_eq!(key("cmd-+").code, 24);
+        assert!(parse_key("hyper-x").unwrap_err().contains("not a key"));
+        assert!(parse_key("").is_err());
+        assert!(parse_key("cmd-").is_err());
+    }
+
+    #[test]
+    fn the_log_says_what_keys_not_what_was_typed() {
+        let keys = |specs: &[&str]| specs.iter().map(|spec| parse_key(spec).unwrap()).collect::<Vec<_>>();
+        assert_eq!(describe_keys(&keys(&["cmd-s"])), "cmd-s");
+        assert_eq!(describe_keys(&keys(&["enter", "esc"])), "enter esc");
+        assert_eq!(describe_keys(&keys(&["shift-tab", "ctrl-c", "f5"])), "shift-tab ctrl-c f5");
+        let password = describe_keys(&keys(&["h", "u", "n", "t", "e", "r", "2"]));
+        assert_eq!(password, "7 plain keys");
+        assert_eq!(describe_keys(&keys(&["tab", "x", "enter"])), "tab enter 1 plain keys");
+    }
+
+    #[test]
+    fn a_text_is_typed_in_runs_with_return_and_tab_between() {
+        assert_eq!(typing("hello", 12), vec![Typed::Chars("hello".into())]);
+        assert_eq!(
+            typing("a\nb\tc", 12),
+            vec![Typed::Chars("a".into()), Typed::Return, Typed::Chars("b".into()), Typed::Tab, Typed::Chars("c".into())]
+        );
+        assert_eq!(typing("a\r\nb", 12), vec![Typed::Chars("a".into()), Typed::Return, Typed::Chars("b".into())]);
+        assert_eq!(typing("\n", 12), vec![Typed::Return]);
+        assert!(typing("", 12).is_empty());
+        // Cut to what an event holds, never in the middle of a character.
+        let runs = typing("abcdefghij", 4);
+        assert_eq!(runs, vec![Typed::Chars("abcd".into()), Typed::Chars("efgh".into()), Typed::Chars("ij".into())]);
+        let emoji = typing("a\u{1F600}\u{1F600}b", 4);
+        assert_eq!(emoji, vec![Typed::Chars("a\u{1F600}".into()), Typed::Chars("\u{1F600}b".into())]);
+        let russian = typing("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}", 4);
+        assert_eq!(russian.len(), 2);
+    }
+
+    #[test]
+    fn a_picture_is_measured_from_its_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&1800u32.to_be_bytes());
+        png.extend_from_slice(&1200u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        assert_eq!(png_size(&png), Some((1800, 1200)));
+        assert_eq!(png_size(b"not a png at all, nothing like it"), None);
+        assert_eq!(png_size(b""), None);
+        assert_eq!(scale_of(1800, 900.0), 2);
+        assert_eq!(scale_of(900, 900.0), 1);
+        assert_eq!(scale_of(2701, 900.0), 3);
+        assert_eq!(scale_of(10, 0.0), 1);
+    }
+
+    #[test]
+    fn a_scroll_and_a_drag_go_in_steps() {
+        assert_eq!(scroll_steps(7), vec![3, 3, 1]);
+        assert_eq!(scroll_steps(-4), vec![-3, -1]);
+        assert_eq!(scroll_steps(2), vec![2]);
+        assert!(scroll_steps(0).is_empty());
+        assert_eq!(scroll_steps(500).iter().sum::<i32>(), 500);
+
+        let path = drag_path((0.0, 0.0), (300.0, 0.0));
+        assert_eq!(path.len(), 20);
+        assert_eq!(path.last(), Some(&(300.0, 0.0)));
+        assert!(path.windows(2).all(|pair| pair[1].0 > pair[0].0));
+        assert_eq!(drag_path((5.0, 5.0), (5.0, 5.0)).len(), 4, "even a short one takes a few steps");
+        assert_eq!(drag_path((0.0, 0.0), (5000.0, 5000.0)).len(), 60);
+    }
+
+    #[test]
+    fn the_windows_are_told_in_a_table_and_in_json() {
+        let windows = vec![window(7, "Cursio", "A very long title that goes on and on and on", (10.0, 20.5), (900.0, 600.0))];
+        let text = table(&windows);
+        assert!(text.contains("ID"), "{text}");
+        assert!(text.contains("Cursio"), "{text}");
+        assert!(text.contains("10,20.5"), "{text}");
+        assert!(text.contains("900x600"), "{text}");
+        assert!(text.contains('\u{2026}'), "a long title is cut: {text}");
+        let json: serde_json::Value = serde_json::from_str(&windows_json(&windows)).unwrap();
+        assert_eq!(json[0]["id"], 7);
+        assert_eq!(json[0]["width"], 900.0);
+        assert_eq!(windows_json(&[]), "[]");
+    }
+
+    #[test]
+    fn what_a_command_needs_is_told_when_it_is_missing() {
+        let run = |words: &[&str]| command(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>());
+        assert_eq!(run(&[]), 2);
+        assert_eq!(run(&["nonsense"]), 2);
+        assert_eq!(run(&["--help"]), 0);
+        // These are told before anything is touched.
+        assert_eq!(run(&["shot"]), 2);
+        assert_eq!(run(&["key"]), 2);
+        assert_eq!(run(&["click", "x", "y"]), 2);
+    }
+}

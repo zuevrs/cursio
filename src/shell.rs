@@ -1,0 +1,1719 @@
+//! The window's root. It holds one workspace for every machine Cursio shows
+//! (this Mac, and any others reached over ssh) and puts the one in front into
+//! the window. A machine that is still being reached, or could not be, shows
+//! a page that says so instead.
+
+use crate::actions::*;
+use crate::config::{Config, MachineConfig, State, SummonStyle, WindowState};
+use crate::hotkey::{self, Hotkey};
+use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
+use crate::menu::{self, Press};
+use crate::rail::{self, Look, Show};
+use crate::rail_ui::{Host, RailEvent};
+use crate::notify::{self, Notifier};
+use crate::session::Session;
+use crate::summon::{self, Command, Frame};
+use crate::voice::{Senses, Voice};
+use crate::theme::Theme;
+use crate::workspace::{
+    self, BAR_HEIGHT, BAR_LEFT, CARD_RADIUS, Extras, Workspace, WorkspaceEvent, glyph,
+};
+use crate::{assets, theme};
+use futures::StreamExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
+    px, white,
+};
+use std::time::{Duration, Instant};
+
+/// What one machine is doing.
+enum Slot {
+    /// ssh is being asked for a connection.
+    Connecting { _task: Task<()> },
+    Ready {
+        workspace: Entity<Workspace>,
+        _events: Subscription,
+    },
+    /// It could not be reached; this says why.
+    Failed(String),
+}
+
+struct Machine {
+    name: String,
+    /// How to reach it; `None` for this Mac.
+    spec: Option<MachineConfig>,
+    slot: Slot,
+}
+
+pub struct Shell {
+    config: Config,
+    machines: Entity<Machines>,
+    /// One for every chip, in the same order; the first is this Mac.
+    list: Vec<Machine>,
+    active: usize,
+    /// The machine that was in front last time: it is brought to the front
+    /// once it is connected, unless the user went somewhere else meanwhile.
+    restore_front: Option<String>,
+    focus: FocusHandle,
+    pub window_number: Option<u32>,
+
+    /// A test: nothing outside the window is touched.
+    scripted: bool,
+    /// The window outlives being closed: it is hidden, and comes back with
+    /// the shortcut, the menu bar icon or the Dock icon.
+    resident: bool,
+    visible: bool,
+    style: SummonStyle,
+    shown_at: Instant,
+    /// Where the ordinary window was while the other kind is on show.
+    normal_frame: Option<Frame>,
+    /// A slide in progress.
+    motion: Option<Task<()>>,
+    hotkey: Option<Hotkey>,
+    /// Why the shortcut is not in use, when it is wanted and could not be had.
+    hotkey_problem: Option<String>,
+    /// The window comes over full-screen apps, and Cursio has no Dock icon.
+    over_fullscreen: bool,
+    /// Tells the system what happens while the window is away.
+    notifier: Notifier,
+    /// Dictation: the microphone, the words, and the pill that shows them.
+    voice: Voice,
+    voice_hotkey: Option<Hotkey>,
+    voice_problem: Option<String>,
+    /// Time is being told to the dictation.
+    voice_ticking: bool,
+    voice_tasks: Vec<Task<()>>,
+    #[cfg(target_os = "macos")]
+    _registration: Option<hotkey::Registration>,
+    #[cfg(target_os = "macos")]
+    _voice_registration: Option<hotkey::Registration>,
+    #[cfg(target_os = "macos")]
+    status: Option<crate::statusbar::StatusItem>,
+    /// The rail at the edge of the screen: the agents, and the card of one.
+    rail: Host,
+    /// The agent whose card is open.
+    rail_card: Option<rail::Key>,
+    /// Keeps the open card up to date while time passes.
+    rail_task: Option<Task<()>>,
+    /// Whether a card was open when the rail was last put in order.
+    rail_card_open: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Shell {
+    pub fn new(
+        appearance: theme::Appearance,
+        config: Config,
+        session: Session,
+        state: State,
+        scripted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        #[cfg(target_os = "macos")]
+        let window_number = crate::macos::window_number(window);
+        #[cfg(not(target_os = "macos"))]
+        let window_number = None;
+
+        let config_over_fullscreen = config.hotkey.over_fullscreen;
+        let (voice, heard) = Voice::new(config.voice.clone(), Senses::system(), scripted);
+        let this_mac = machines::this_mac();
+        let known: Vec<Known> = config
+            .machines
+            .iter()
+            .map(|machine| Known {
+                name: machine.name.clone().into(),
+                host: machine.host.clone().into(),
+            })
+            .collect();
+        let machines = cx.new(|_| Machines::new(this_mac.clone(), known));
+        let local = cx.new(|cx| {
+            Workspace::new(
+                appearance,
+                config.clone(),
+                session,
+                state.clone(),
+                None,
+                machines.clone(),
+                window,
+                cx,
+            )
+        });
+        let rail = Host::new(
+            local.read(cx).theme,
+            SharedString::from(config.font.family.clone()),
+            config.rail.show,
+            state.rail_side.unwrap_or(config.rail.side),
+            scripted,
+            cx,
+        );
+        let subscriptions = vec![
+            cx.subscribe_in(&rail.state, window, Self::on_rail),
+            // Whatever the agents do shows in the rail.
+            cx.observe_in(&local, window, |this, _, window, cx| this.refresh_rail(window, cx)),
+            cx.subscribe_in(&machines, window, Self::on_machines),
+            cx.observe_in(&machines, window, |this, _, window, cx| {
+                this.refresh_attention(window, cx);
+                this.refresh_rail(window, cx);
+                cx.notify();
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.activation_changed(window, cx)
+            }),
+        ];
+        let events = cx.subscribe_in(&local, window, Self::on_workspace);
+        let mut shell = Shell {
+            config,
+            machines,
+            list: vec![Machine {
+                name: this_mac,
+                spec: None,
+                slot: Slot::Ready {
+                    workspace: local,
+                    _events: events,
+                },
+            }],
+            active: 0,
+            restore_front: state.machine.clone(),
+            focus: cx.focus_handle(),
+            window_number,
+            scripted,
+            resident: false,
+            visible: true,
+            style: SummonStyle::Window,
+            shown_at: Instant::now(),
+            normal_frame: None,
+            motion: None,
+            hotkey: None,
+            hotkey_problem: None,
+            over_fullscreen: state.fullscreen.unwrap_or(config_over_fullscreen),
+            notifier: Notifier::new(!scripted),
+            voice,
+            voice_hotkey: None,
+            voice_problem: None,
+            voice_ticking: false,
+            voice_tasks: Vec::new(),
+            #[cfg(target_os = "macos")]
+            _registration: None,
+            #[cfg(target_os = "macos")]
+            _voice_registration: None,
+            #[cfg(target_os = "macos")]
+            status: None,
+            rail,
+            rail_card: None,
+            rail_task: None,
+            rail_card_open: false,
+            _subscriptions: subscriptions,
+        };
+        shell.style = state.style.unwrap_or(shell.config.hotkey.style);
+        // What the microphone and the recognizer say comes here, from any thread.
+        let mut heard = heard;
+        shell.voice_tasks.push(cx.spawn_in(window, async move |this, cx| {
+            while let Some(heard) = heard.next().await {
+                let told = this.update_in(cx, |this, window, cx| this.on_heard(heard, window, cx));
+                if told.is_err() {
+                    break;
+                }
+            }
+        }));
+        shell.set_up_summoning(window, cx);
+        // What was open last time is opened again, in the background.
+        for name in &state.machines {
+            shell.open_machine(name, false, window, cx);
+        }
+        shell.refresh_rail(window, cx);
+        shell
+    }
+
+    /// This Mac's workspace.
+    pub fn local(&self) -> Entity<Workspace> {
+        match &self.list[0].slot {
+            Slot::Ready { workspace, .. } => workspace.clone(),
+            _ => unreachable!("this Mac is always ready"),
+        }
+    }
+
+    /// The workspace in front, once it is connected.
+    pub fn workspace(&self) -> Option<Entity<Workspace>> {
+        match &self.list.get(self.active)?.slot {
+            Slot::Ready { workspace, .. } => Some(workspace.clone()),
+            _ => None,
+        }
+    }
+
+    fn position_of(&self, workspace: &Entity<Workspace>) -> Option<usize> {
+        self.list.iter().position(|machine| {
+            matches!(&machine.slot, Slot::Ready { workspace: other, .. } if other == workspace)
+        })
+    }
+
+    // ---- machines ----------------------------------------------------------
+
+    /// Brings a machine to the front, connecting to it first when it is not
+    /// open. With `front` false it is only opened.
+    pub fn open_machine(&mut self, name: &str, front: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.list.iter().position(|machine| machine.name == name) {
+            if front {
+                if matches!(self.list[ix].slot, Slot::Failed(_)) {
+                    self.retry(ix, window, cx);
+                }
+                self.select(ix, window, cx);
+            }
+            return;
+        }
+        let Some(spec) = self.config.machines.iter().find(|machine| machine.name == name).cloned()
+        else {
+            return;
+        };
+        let ix = self.list.len();
+        self.machines.update(cx, |machines, cx| {
+            machines.push(
+                Chip {
+                    name: spec.name.clone().into(),
+                    host: Some(spec.host.clone().into()),
+                    status: Status::Connecting,
+                    attention: 0,
+                },
+                cx,
+            );
+        });
+        let task = self.connect(spec.clone(), window, cx);
+        self.list.push(Machine {
+            name: spec.name.clone(),
+            spec: Some(spec),
+            slot: Slot::Connecting { _task: task },
+        });
+        if front {
+            self.select(ix, window, cx);
+        } else {
+            self.publish_extras(cx);
+            cx.notify();
+        }
+    }
+
+    /// Asks for the connection without holding up the window.
+    fn connect(&mut self, spec: MachineConfig, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        let name = spec.name.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { Session::remote(&spec) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| this.connected(&name, outcome, window, cx));
+        })
+    }
+
+    fn connected(
+        &mut self,
+        name: &str,
+        outcome: std::io::Result<Session>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
+            // Closed while it was being reached.
+            if let Ok(session) = outcome {
+                session.close();
+            }
+            return;
+        };
+        match outcome {
+            Ok(session) => {
+                let (appearance, font_size) = {
+                    let local = self.local();
+                    let local = local.read(cx);
+                    (local.theme.appearance, local.font_size())
+                };
+                let mut state = State::load_for(Some(name));
+                state.font_size = Some(font_size);
+                let config = self.config.clone();
+                let machines = self.machines.clone();
+                let machine = name.to_string();
+                let workspace = cx.new(|cx| {
+                    Workspace::new(appearance, config, session, state, Some(machine), machines, window, cx)
+                });
+                let events = cx.subscribe_in(&workspace, window, Self::on_workspace);
+                self._subscriptions.push(
+                    cx.observe_in(&workspace, window, |this, _, window, cx| this.refresh_rail(window, cx)),
+                );
+                let in_front = self.active == ix;
+                workspace.update(cx, |workspace, cx| workspace.set_in_front(in_front, cx));
+                self.list[ix].slot = Slot::Ready {
+                    workspace: workspace.clone(),
+                    _events: events,
+                };
+                self.machines
+                    .update(cx, |machines, cx| machines.set_status(name, Status::Ready, cx));
+                if self.restore_front.as_deref() == Some(name) {
+                    self.select(ix, window, cx);
+                } else if in_front {
+                    workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+                }
+            }
+            Err(error) => {
+                self.list[ix].slot = Slot::Failed(error.to_string());
+                self.machines
+                    .update(cx, |machines, cx| machines.set_status(name, Status::Failed, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn retry(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spec) = self.list.get(ix).and_then(|machine| machine.spec.clone()) else {
+            return;
+        };
+        let name = spec.name.clone();
+        let task = self.connect(spec, window, cx);
+        self.list[ix].slot = Slot::Connecting { _task: task };
+        self.machines
+            .update(cx, |machines, cx| machines.set_status(&name, Status::Connecting, cx));
+        cx.notify();
+    }
+
+    /// Lets go of the machine of that name, if it is open.
+    pub fn let_go(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.list.iter().position(|machine| machine.name == name) {
+            self.close_machine(ix, window, cx);
+        }
+    }
+
+    /// Lets go of a machine: the window stops showing it, and what runs there
+    /// carries on.
+    pub fn close_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix == 0 || ix >= self.list.len() {
+            return;
+        }
+        let machine = self.list.remove(ix);
+        if let Slot::Ready { workspace, .. } = &machine.slot {
+            workspace.update(cx, |workspace, cx| workspace.disconnect(cx));
+        }
+        drop(machine);
+        let was_front = self.active == ix;
+        self.machines.update(cx, |machines, cx| machines.remove(ix, cx));
+        if self.active > ix {
+            self.active -= 1;
+        }
+        if was_front {
+            self.select(0, window, cx);
+        } else {
+            self.publish_extras(cx);
+        }
+        self.refresh_rail(window, cx);
+        cx.notify();
+    }
+
+    pub fn select(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.list.len() {
+            return;
+        }
+        // Whatever was to be brought to the front is no longer the question:
+        // the user has decided.
+        self.restore_front = None;
+        self.active = ix;
+        self.machines.update(cx, |machines, cx| machines.set_active(ix, cx));
+        for (at, machine) in self.list.iter().enumerate() {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.set_in_front(at == ix, cx));
+            }
+        }
+        match &self.list[ix].slot {
+            Slot::Ready { workspace, .. } => {
+                workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+            }
+            _ => window.focus(&self.focus, cx),
+        }
+        self.publish_extras(cx);
+        cx.notify();
+    }
+
+    /// The next or previous machine, going round.
+    pub fn step_machine(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.list.len() as isize;
+        if count > 1 {
+            let ix = (self.active as isize + delta).rem_euclid(count) as usize;
+            self.select(ix, window, cx);
+        }
+    }
+
+    /// Shows the machines to choose from.
+    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = match self.workspace() {
+            Some(workspace) => workspace,
+            None => {
+                self.select(0, window, cx);
+                self.local()
+            }
+        };
+        target.update(cx, |workspace, cx| workspace.open_machine_list(window, cx));
+    }
+
+    fn extras(&self) -> Extras {
+        Extras {
+            machines: self.list.iter().skip(1).map(|machine| machine.name.clone()).collect(),
+            machine: (self.active != 0).then(|| self.list[self.active].name.clone()),
+            // Only a style that was chosen is kept; the config decides the rest.
+            style: (self.style != self.config.hotkey.style).then_some(self.style),
+            fullscreen: (self.over_fullscreen != self.config.hotkey.over_fullscreen)
+                .then_some(self.over_fullscreen),
+            rail_side: (self.rail.side != self.config.rail.side).then_some(self.rail.side),
+        }
+    }
+
+    /// Hands this Mac's workspace what is to be saved about the window.
+    fn publish_extras(&self, cx: &mut Context<Self>) {
+        let extras = self.extras();
+        self.local()
+            .update(cx, |workspace, cx| workspace.set_extras(extras, cx));
+    }
+
+    // ---- what the machines and workspaces say --------------------------------
+
+    fn on_machines(
+        &mut self,
+        _: &Entity<Machines>,
+        event: &MachinesEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            MachinesEvent::Selected(ix) => self.select(*ix, window, cx),
+            MachinesEvent::Closed(ix) => self.close_machine(*ix, window, cx),
+            MachinesEvent::Browse => self.browse(window, cx),
+        }
+    }
+
+    fn on_workspace(
+        &mut self,
+        source: &Entity<Workspace>,
+        event: &WorkspaceEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            WorkspaceEvent::Emptied => self.emptied(source, window, cx),
+            WorkspaceEvent::Appearance(appearance) => {
+                for machine in &self.list {
+                    if let Slot::Ready { workspace, .. } = &machine.slot
+                        && workspace != source {
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.sync_appearance(*appearance, window, cx)
+                            });
+                        }
+                }
+                cx.notify();
+            }
+            WorkspaceEvent::FontSize(size) => {
+                for machine in &self.list {
+                    if let Slot::Ready { workspace, .. } = &machine.slot
+                        && workspace != source {
+                            workspace.update(cx, |workspace, cx| workspace.sync_font_size(*size, cx));
+                        }
+                }
+            }
+            WorkspaceEvent::OpenMachine(name) => self.open_machine(name, true, window, cx),
+            WorkspaceEvent::Tell(text) => {
+                self.notifier.announce("Cursio", text, cx);
+            }
+            WorkspaceEvent::Quit => self.quit(window, cx),
+            WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx),
+            WorkspaceEvent::Notify(note) => {
+                self.notifier.deliver(note.clone(), cx);
+            }
+        }
+    }
+
+    /// The last tab of a machine was closed.
+    fn emptied(&mut self, source: &Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.position_of(source) else {
+            return;
+        };
+        if ix != 0 {
+            // Nothing is left to show of that machine.
+            self.close_machine(ix, window, cx);
+            return;
+        }
+        if self.resident {
+            // The window is always at hand: it goes away, with a fresh shell
+            // waiting in it for the next time.
+            source.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
+            self.hide(window, cx);
+        } else if self.list.len() > 1 {
+            // Other machines are open: this Mac keeps a shell to come back to.
+            source.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
+        } else {
+            cx.quit();
+        }
+    }
+
+    // ---- the window ----------------------------------------------------------
+
+    /// Notes where the window is, to open it there next time.
+    fn note_window(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // The window that drops down is not where the window lives.
+        if self.style == SummonStyle::Dropdown {
+            return;
+        }
+        let bounds = window.window_bounds().get_bounds();
+        let now = WindowState {
+            x: f32::from(bounds.origin.x),
+            y: f32::from(bounds.origin.y),
+            width: f32::from(bounds.size.width),
+            height: f32::from(bounds.size.height),
+        };
+        self.local()
+            .update(cx, |workspace, cx| workspace.set_window_state(now, cx));
+    }
+
+    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_window(window, cx);
+        self.local().update(cx, |workspace, cx| workspace.save_now(cx));
+        // Whoever quits is there to see what was said.
+        self.notifier.retract(cx);
+        cx.quit();
+    }
+
+    fn quit_and_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_window(window, cx);
+        self.notifier.retract(cx);
+        self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx));
+    }
+
+    /// The window is being closed: what is kept is written down first. A
+    /// window that is always at hand is only sent away.
+    pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.note_window(window, cx);
+        self.local().update(cx, |workspace, cx| workspace.save_now(cx));
+        if self.resident {
+            self.hide(window, cx);
+            return false;
+        }
+        true
+    }
+
+    // ---- being summoned --------------------------------------------------------
+
+    /// Registers the shortcut and puts the icon in the menu bar, as the config
+    /// says. A test touches none of it.
+    fn set_up_summoning(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.config.hotkey.enabled || self.config.menubar.icon;
+        if self.scripted {
+            // The logic of being always at hand can be tried without the
+            // system's part of it.
+            self.resident = wanted && std::env::var("CURSIO_RESIDENT").as_deref() == Ok("1");
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if self.config.hotkey.enabled {
+                match hotkey::parse(&self.config.hotkey.key) {
+                    Ok(hotkey) => match hotkey::register(hotkey::Slot::Window, hotkey, summon::shortcut) {
+                        Ok(registration) => {
+                            self._registration = Some(registration);
+                            self.hotkey = Some(hotkey);
+                        }
+                        Err(error) => {
+                            eprintln!("cursio: the shortcut {} is not available: {error}", hotkey.describe());
+                            self.hotkey_problem =
+                                Some(format!("{} is not available: {error}", hotkey.describe()));
+                        }
+                    },
+                    Err(error) => {
+                        eprintln!("cursio: [hotkey] key: {error}");
+                        self.hotkey_problem = Some(format!("The shortcut in the settings is not valid: {error}"));
+                    }
+                }
+            }
+            if self.config.voice.enabled {
+                match hotkey::parse(&self.config.voice.key) {
+                    Ok(key) => match hotkey::register(hotkey::Slot::Voice, key, summon::dictation_key) {
+                        Ok(registration) => {
+                            self._voice_registration = Some(registration);
+                            self.voice_hotkey = Some(key);
+                        }
+                        Err(error) => {
+                            eprintln!("cursio: the dictation shortcut {} is not available: {error}", key.describe());
+                            self.voice_problem =
+                                Some(format!("Dictation: {} is not available: {error}", key.describe()));
+                        }
+                    },
+                    Err(error) => {
+                        eprintln!("cursio: [voice] key: {error}");
+                        self.voice_problem = Some(format!("Dictation: the shortcut in the settings is not valid: {error}"));
+                    }
+                }
+            }
+            // Without a Dock icon the menu bar is the only place to find Cursio.
+            if self.config.menubar.icon || self.over_fullscreen {
+                self.make_status_item();
+            }
+            self.resident = self._registration.is_some() || self.status.is_some();
+            if self.over_fullscreen {
+                cx.set_activation_policy(gpui_kit::ActivationPolicy::Accessory);
+                crate::macos::set_spaces(window, true);
+            }
+            let problems = self.problems();
+            if !problems.is_empty() {
+                // Nobody looks at the log of a program that was started from
+                // the Dock; the menu bar menu says it too.
+                if self.config.notifications.enabled {
+                    self.notifier.announce("Cursio", &problems.join("\n"), cx);
+                }
+            }
+            if self.style == SummonStyle::Dropdown {
+                self.normal_frame = crate::macos::frame(window);
+                self.drop_down(true, window, cx);
+            }
+            self.refresh_status();
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (window, cx);
+    }
+
+    /// What is wrong with the shortcuts, for the menu to say.
+    fn problems(&self) -> Vec<String> {
+        [&self.hotkey_problem, &self.voice_problem]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn make_status_item(&mut self) {
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            self.status = Some(crate::statusbar::StatusItem::new(
+                self.hotkey,
+                self.config.voice.enabled.then_some(self.voice_hotkey),
+                &self.problems(),
+                mtm,
+            ));
+        }
+    }
+
+    /// Tells the menu bar icon how things stand.
+    fn refresh_status(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(status) = &self.status {
+            status.show_state(
+                self.visible,
+                self.style == SummonStyle::Dropdown,
+                self.over_fullscreen,
+                self.rail.enabled(),
+                self.hotkey,
+            );
+            status.show_listening(self.voice.listening(), self.voice_hotkey);
+        }
+    }
+
+    /// Whether the window goes away on its own when the user turns to
+    /// something else.
+    fn hides_on_blur(&self) -> bool {
+        self.config
+            .hotkey
+            .hide_on_blur
+            .unwrap_or(self.style == SummonStyle::Dropdown)
+    }
+
+    /// What the shortcut, the menu bar icon or its menu asks for.
+    pub fn command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::Toggle => self.toggle(window, cx),
+            Command::Show => self.show(window, cx),
+            Command::NewTab => {
+                self.show(window, cx);
+                let workspace = match self.workspace() {
+                    Some(workspace) => workspace,
+                    None => {
+                        self.select(0, window, cx);
+                        self.local()
+                    }
+                };
+                workspace.update(cx, |workspace, cx| workspace.open_fresh_tab(window, cx));
+            }
+            Command::ToggleFullscreen => {
+                self.set_over_fullscreen(!self.over_fullscreen, window, cx);
+            }
+            Command::VoiceDown => self.voice_key(true, window, cx),
+            Command::VoiceUp => self.voice_key(false, window, cx),
+            // From the menu: a tap, which listens until it is done or told.
+            Command::Dictate => {
+                self.voice_key(true, window, cx);
+                self.voice_key(false, window, cx);
+            }
+            Command::ToggleDropdown => {
+                let style = match self.style {
+                    SummonStyle::Window => SummonStyle::Dropdown,
+                    SummonStyle::Dropdown => SummonStyle::Window,
+                };
+                self.set_style(style, window, cx);
+            }
+            Command::ToggleRail => {
+                if self.rail.enabled() {
+                    self.rail.show = Show::Never;
+                    self.rail_card = None;
+                } else {
+                    self.rail.undismiss();
+                    self.rail.show = match self.config.rail.show {
+                        Show::Never => Show::Auto,
+                        configured => configured,
+                    };
+                }
+                self.refresh_rail(window, cx);
+            }
+            Command::Settings => {
+                if let Err(error) = crate::config::open_settings() {
+                    eprintln!("cursio: cannot open the settings: {error}");
+                }
+            }
+            Command::Quit => self.quit(window, cx),
+        }
+    }
+
+    /// Shows the window when it is not in front, and sends it away when it is.
+    pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let in_front = if self.scripted {
+            self.visible
+        } else {
+            window.is_window_active()
+        };
+        if in_front {
+            self.hide(window, cx);
+        } else {
+            self.show(window, cx);
+        }
+    }
+
+    /// Brings the window to the user, wherever he is, with the keyboard in it.
+    pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = true;
+        self.shown_at = Instant::now();
+        // Whoever has the keyboard now is to have it back when the window goes.
+        #[cfg(target_os = "macos")]
+        if !self.scripted {
+            crate::macos::remember_front();
+        }
+        if !self.scripted {
+            match self.style {
+                SummonStyle::Window => {
+                    self.stop_motion();
+                    #[cfg(target_os = "macos")]
+                    {
+                        crate::macos::set_spaces(window, self.over_fullscreen);
+                        self.come_to_the_pointer(window, cx);
+                    }
+                    cx.activate(true);
+                    window.activate_window();
+                }
+                SummonStyle::Dropdown => self.drop_down(!window.is_window_active(), window, cx),
+            }
+        }
+        match self.workspace() {
+            Some(workspace) => workspace.update(cx, |workspace, cx| workspace.focus(window, cx)),
+            None => window.focus(&self.focus, cx),
+        }
+        self.refresh_rail(window, cx);
+        cx.notify();
+    }
+
+    /// Sends the window away, and the keyboard back to where it was.
+    pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = false;
+        self.refresh_rail(window, cx);
+        if self.scripted {
+            cx.notify();
+            return;
+        }
+        match self.style {
+            SummonStyle::Window => {
+                self.stop_motion();
+                self.step_back(window, cx);
+            }
+            SummonStyle::Dropdown => self.slide_away(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Takes the window, and the keyboard, away from the user. Hiding the
+    /// app would take the rail's windows with it, so when the rail may be
+    /// on the screen only the window goes.
+    fn step_back(&mut self, window: &Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.rail.show != Show::Never && crate::macos::step_aside(window) {
+            return;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        cx.hide();
+    }
+
+    /// Ends the slide that is under way, if there is one.
+    fn stop_motion(&mut self) {
+        self.motion = None;
+        #[cfg(target_os = "macos")]
+        crate::macos::sliding(false);
+    }
+
+    /// Lets the window drop from the top of the screen the pointer is on.
+    /// `from_top` starts it out of sight; otherwise it goes from where it is.
+    #[cfg(target_os = "macos")]
+    fn drop_down(&mut self, from_top: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::macos;
+        let Some((area, ceiling)) = macos::usable_area_at_pointer() else {
+            cx.activate(true);
+            return;
+        };
+        let geometry = summon::dropdown(area, self.config.hotkey.height, ceiling);
+        macos::set_spaces(window, self.over_fullscreen);
+        // Out of sight is above the screen, where the system would not have
+        // a window: it is let there for as long as the motion lasts.
+        macos::sliding(true);
+        let native = macos::native(window);
+        let start = if from_top {
+            // Not there yet: nothing of it shows until it is in place.
+            macos::set_alpha(window, 0.0);
+            geometry.hidden
+        } else {
+            macos::frame(window).unwrap_or(geometry.shown)
+        };
+        cx.activate(true);
+        window.activate_window();
+        let frames = summon::slide(start, geometry.shown, 14);
+        self.motion = Some(cx.spawn_in(window, async move |this, cx| {
+            // The window is moved from here, and not from inside an update.
+            let Some(native) = native else {
+                return;
+            };
+            if from_top {
+                macos::place(&native, geometry.hidden, true);
+            }
+            for frame in frames {
+                cx.background_executor().timer(Duration::from_millis(15)).await;
+                if this.upgrade().is_none() {
+                    return;
+                }
+                macos::place(&native, frame, true);
+                macos::fade(&native, 1.0);
+            }
+            let _ = this.update(cx, |this, _| this.stop_motion());
+        }));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn drop_down(&mut self, _: bool, _: &mut Window, cx: &mut Context<Self>) {
+        cx.activate(true);
+    }
+
+    /// Takes the dropped window back up, and then the app out of the way.
+    #[cfg(target_os = "macos")]
+    fn slide_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::macos;
+        let Some((area, ceiling)) = macos::usable_area_at_pointer() else {
+            cx.hide();
+            return;
+        };
+        let geometry = summon::dropdown(area, self.config.hotkey.height, ceiling);
+        let here = macos::frame(window).unwrap_or(geometry.shown);
+        let hidden = Frame { y: geometry.hidden.y, ..here };
+        macos::sliding(true);
+        let native = macos::native(window);
+        // The way down, run backwards: it leaves slowly and gains speed.
+        let mut frames = summon::slide(hidden, here, 10);
+        frames.pop();
+        frames.reverse();
+        frames.push(hidden);
+        self.motion = Some(cx.spawn_in(window, async move |this, cx| {
+            // The window is moved from here, and not from inside an update.
+            let Some(native) = native else {
+                return;
+            };
+            for frame in frames {
+                cx.background_executor().timer(Duration::from_millis(15)).await;
+                if this.upgrade().is_none() {
+                    return;
+                }
+                macos::place(&native, frame, true);
+            }
+            // Out of the way first, and only then back to where it rests for
+            // the next time it is brought: the other way round, it would show
+            // there for a moment.
+            if this.update_in(cx, |this, window, cx| this.step_back(window, cx)).is_err() {
+                return;
+            }
+            macos::place(&native, here, false);
+            let _ = this.update(cx, |this, _| this.stop_motion());
+        }));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn slide_away(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        cx.hide();
+    }
+
+    /// The window changed hands: when it lost the keyboard to another program
+    /// and is meant to leave then, it leaves.
+    pub fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.is_window_active() {
+            // The system may have brought the window back itself, from the
+            // Dock or with ⌘-Tab: it is shown then, as far as the rest of
+            // this goes.
+            if !self.scripted && !self.visible && self.motion.is_none() {
+                self.visible = true;
+                self.shown_at = Instant::now();
+                self.refresh_status();
+            }
+            // The user is back: what was said while they were away is out of
+            // date.
+            self.notifier.retract(cx);
+        }
+        self.refresh_attention(window, cx);
+        self.refresh_rail(window, cx);
+        if self.scripted || !self.visible || window.is_window_active() {
+            return;
+        }
+        // The moments around being summoned are not the user turning away.
+        if self.hides_on_blur()
+            && self.motion.is_none()
+            && self.shown_at.elapsed() > Duration::from_millis(600)
+        {
+            self.hide(window, cx);
+        }
+    }
+
+    // ---- being told things ----------------------------------------------------
+
+    /// The Dock icon and the menu bar icon say that something waits for a
+    /// look, while the window is away.
+    fn refresh_attention(&mut self, window: &Window, cx: &App) {
+        if self.scripted {
+            return;
+        }
+        let waiting = self.machines.read(cx).waiting();
+        let away = waiting > 0 && !window.is_window_active();
+        #[cfg(target_os = "macos")]
+        {
+            let label = away.then(|| waiting.to_string());
+            crate::macos::set_badge(label.as_deref());
+            if let (Some(status), Some(mtm)) = (&self.status, objc2::MainThreadMarker::new()) {
+                status.set_attention(away, mtm);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = away;
+    }
+
+    // ---- the rail -------------------------------------------------------------
+
+    /// Every agent, on every machine, the most pressing first.
+    fn rail_agents(&self, cx: &App) -> Vec<rail::Agent> {
+        let mut agents = Vec::new();
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                agents.extend(workspace.read(cx).agents(cx));
+            }
+        }
+        rail::arrange(&mut agents);
+        agents
+    }
+
+    /// The workspace of a machine, once it is connected.
+    fn workspace_of(&self, machine: &Option<String>) -> Option<Entity<Workspace>> {
+        let ix = match machine {
+            None => 0,
+            Some(name) => self.list.iter().position(|slot| &slot.name == name)?,
+        };
+        match &self.list.get(ix)?.slot {
+            Slot::Ready { workspace, .. } => Some(workspace.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the card says of the agent that was picked: what it asks, and the
+    /// end of its screen.
+    fn rail_card_of(&self, agents: &[rail::Agent], cx: &App) -> Option<rail::Card> {
+        let key = self.rail_card.as_ref()?;
+        let agent = agents.iter().find(|agent| &agent.key == key)?.clone();
+        let screen = self
+            .workspace_of(&key.0)
+            .and_then(|workspace| workspace.read(cx).pane_screen(key.1, cx))
+            .unwrap_or_default();
+        let asked = self
+            .workspace_of(&key.0)
+            .and_then(|workspace| workspace.read(cx).pane_screen_marked(key.1, cx))
+            .unwrap_or_default();
+        let menu = (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten();
+        let tail = rail::tail_of(&screen, rail::TAIL);
+        Some(rail::Card { agent, menu, tail })
+    }
+
+    /// Puts the rail in order with how things are: who is there, what the
+    /// card says, and whether it is to be on the screen at all.
+    fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let theme = self.local().read(cx).theme;
+        self.rail.set_theme(theme, cx);
+        let agents = self.rail_agents(cx);
+        if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
+            // The agent is gone, and so is its card.
+            self.rail_card = None;
+        }
+        let in_front = self.visible && notify::window_active(window);
+        let wanted = self.rail.wanted(&agents, in_front);
+        let card = self.rail_card_of(&agents, cx);
+        self.rail.sync(agents, card, wanted, cx);
+        self.keep_card_current(window, cx);
+        self.refresh_status();
+        // The card may have taken the keyboard, for a reply to be typed: when
+        // it goes, and the window is not there, the keyboard goes back.
+        let open = self.rail_card.is_some();
+        if self.rail_card_open && !open && !self.visible && !self.scripted {
+            #[cfg(target_os = "macos")]
+            crate::macos::give_back();
+        }
+        self.rail_card_open = open;
+    }
+
+    /// An open card shows a screen, which changes without anyone saying so:
+    /// it is looked at again now and then.
+    fn keep_card_current(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.rail_card.is_none() {
+            self.rail_task = None;
+            return;
+        }
+        if self.rail_task.is_some() {
+            return;
+        }
+        self.rail_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(400)).await;
+                let open = this.update_in(cx, |this, window, cx| {
+                    this.refresh_rail(window, cx);
+                    this.rail_card.is_some()
+                });
+                if !open.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// What the rail shows, for tests.
+    pub fn rail_report(&self, cx: &App) -> String {
+        let state = self.rail.state.read(cx);
+        let mut out = format!(
+            "rail: {}\nenabled: {}\nside: {:?}\ntheme: {}\nagents: {}\n",
+            if self.rail.visible() { "shown" } else { "away" },
+            self.rail.enabled(),
+            self.rail.side,
+            if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
+            state.agents.len()
+        );
+        let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
+        for (ix, agent) in state.agents.iter().enumerate() {
+            out.push_str(&format!(
+                "{}: {} | {} | {} | machine {} | task {} | activity {} | said {}{}{}\n",
+                ix + 1,
+                agent.title(),
+                agent.look.word(),
+                dash(&agent.place),
+                agent.machine().unwrap_or("-"),
+                dash(&agent.task),
+                dash(&agent.activity),
+                dash(&agent.message),
+                if agent.guessed { " | guessed" } else { "" },
+                if agent.seat.is_some() { format!(" | is {}", agent.name) } else { String::new() },
+            ));
+        }
+        if let Some(card) = &state.card {
+            out.push_str(&format!("card: {} (pane {})\n", card.agent.title(), card.agent.key.1));
+            match &card.menu {
+                Some(menu) => {
+                    out.push_str(&format!(
+                        "menu: {:?} | {} | cursor {:?}\n",
+                        menu.kind,
+                        menu.question.as_deref().unwrap_or("-"),
+                        menu.cursor
+                    ));
+                    for (ix, option) in menu.options.iter().enumerate() {
+                        out.push_str(&format!("  {}. {option}\n", ix + 1));
+                    }
+                }
+                None => out.push_str("menu: none\n"),
+            }
+            out.push_str(&format!("tail: {} lines\n", card.tail.len()));
+            for line in &card.tail {
+                out.push_str(&format!("  | {line}\n"));
+            }
+        } else {
+            out.push_str("card: none\n");
+        }
+        for (name, frame) in [("pill", self.rail.pill_frame()), ("card", self.rail.card_frame())] {
+            if let Some(frame) = frame {
+                out.push_str(&format!("{name} frame: {:.0} {:.0} {:.0} {:.0}\n", frame.x, frame.y, frame.w, frame.h));
+            }
+        }
+        out
+    }
+
+    /// Whether the rail is on, for tests.
+    pub fn rail_enabled(&self) -> bool {
+        self.rail.enabled()
+    }
+
+    /// The rail's windows, for tests to look at and press.
+    pub fn rail_windows(&self) -> (Option<gpui_kit::AnyWindowHandle>, Option<gpui_kit::AnyWindowHandle>) {
+        (self.rail.pill_handle(), self.rail.card_handle())
+    }
+
+    /// The numbers the system knows the rail's windows by.
+    #[cfg(not(feature = "offscreen"))]
+    pub fn rail_numbers(&self) -> (Option<u32>, Option<u32>) {
+        (self.rail.pill_number(), self.rail.card_number())
+    }
+
+    /// The card's view, for tests to type into.
+    pub fn rail_card_view(&self) -> Option<Entity<crate::rail_ui::CardView>> {
+        self.rail.card_view()
+    }
+
+    /// What a click in the rail would have done, without the click, for
+    /// tests of what the shell makes of it.
+    pub fn rail_do(&mut self, what: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let card = self.rail_card.clone();
+        let event = match what {
+            "pick" => text.trim().parse::<usize>().ok().and_then(|n| {
+                self.rail.state.read(cx).agents.get(n.checked_sub(1)?).map(|agent| RailEvent::Pick(agent.key.clone()))
+            }),
+            "close" => Some(RailEvent::Close),
+            "reveal" => card.map(RailEvent::Reveal),
+            "reply" => card.map(|key| RailEvent::Reply(key, text.to_string())),
+            "choose" => card
+                .zip(text.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1)))
+                .map(|(key, option)| RailEvent::Choose(key, option)),
+            "stop" => card.map(RailEvent::Interrupt),
+            "seen" => card.map(RailEvent::Clear),
+            "flip" => Some(RailEvent::Flip),
+            "dismiss" => Some(RailEvent::Dismiss),
+            "cursio" => Some(RailEvent::ShowCursio),
+            _ => None,
+        };
+        match event {
+            Some(event) => {
+                let state = self.rail.state.clone();
+                self.on_rail(&state, &event, window, cx);
+            }
+            None => eprintln!("cursio: nothing to do for rail {what} {text}"),
+        }
+    }
+
+    /// What the user did in the rail.
+    fn on_rail(
+        &mut self,
+        _: &Entity<crate::rail_ui::RailState>,
+        event: &RailEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            RailEvent::Pick(key) => {
+                // The circle of the card that is open puts it away.
+                self.rail_card = if self.rail_card.as_ref() == Some(key) { None } else { Some(key.clone()) };
+            }
+            RailEvent::Close => self.rail_card = None,
+            RailEvent::Reveal(key) => {
+                self.rail_card = None;
+                self.reveal_pane(&key.0, key.1, window, cx);
+            }
+            RailEvent::Reply(key, text) => {
+                if let Some(workspace) = self.workspace_of(&key.0) {
+                    workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
+                }
+                // Said and done with: the user goes back to what they were doing.
+                self.rail_card = None;
+            }
+            RailEvent::Choose(key, option) => {
+                if let Some(workspace) = self.workspace_of(&key.0) {
+                    // What is asked is read again: the question may have moved
+                    // on since the card was drawn.
+                    let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
+                    if let Some(menu) = menu::find(&screen) {
+                        let keys = menu::answer(&menu, *option);
+                        if !keys.is_empty() {
+                            workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
+                        }
+                    }
+                }
+            }
+            RailEvent::Interrupt(key) => {
+                if let Some(workspace) = self.workspace_of(&key.0) {
+                    workspace.update(cx, |workspace, cx| {
+                        workspace.press_in(key.1, vec![Press::Escape], cx)
+                    });
+                }
+            }
+            RailEvent::Clear(key) => {
+                if let Some(workspace) = self.workspace_of(&key.0) {
+                    workspace.update(cx, |workspace, cx| workspace.clear_status(key.1, cx));
+                }
+            }
+            RailEvent::Flip => {
+                self.rail.side = self.rail.side.flipped();
+                self.rail_card = None;
+                self.publish_extras(cx);
+            }
+            RailEvent::Dismiss => {
+                let urgent = rail::Tally::of(&self.rail_agents(cx)).urgent();
+                self.rail.dismiss(urgent);
+                self.rail_card = None;
+            }
+            RailEvent::ShowCursio => {
+                self.rail_card = None;
+                self.show(window, cx);
+            }
+        }
+        self.refresh_rail(window, cx);
+    }
+
+    /// The user clicked a notification: the pane it was about comes to the
+    /// front.
+    pub fn reveal(&mut self, tag: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((machine, pane)) = notify::untag(tag) else {
+            return;
+        };
+        self.reveal_pane(&machine, pane, window, cx);
+    }
+
+    /// Brings a pane to the front of the window, and the window to the user.
+    pub fn reveal_pane(&mut self, machine: &Option<String>, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = match machine {
+            None => Some(0),
+            Some(name) => self.list.iter().position(|slot| &slot.name == name),
+        };
+        let Some(ix) = ix else {
+            return;
+        };
+        self.select(ix, window, cx);
+        if let Slot::Ready { workspace, .. } = &self.list[ix].slot {
+            workspace.update(cx, |workspace, cx| {
+                workspace.reveal(pane, window, cx);
+            });
+        }
+        self.show(window, cx);
+    }
+
+    /// The tag of the last notification, for tests.
+    pub fn last_note_tag(&self) -> Option<String> {
+        self.notifier.last().map(|note| note.tag())
+    }
+
+    /// What was said, for tests.
+    pub fn report(&self, cx: &App) -> String {
+        let mut out = format!("notified: {}\n", self.notifier.count());
+        if let Some(note) = self.notifier.last() {
+            out.push_str(&format!(
+                "last: {} | {} | {} | {}\n",
+                note.kind.word(),
+                note.machine.as_deref().unwrap_or("-"),
+                note.title,
+                note.body
+            ));
+        }
+        out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting()));
+        out
+    }
+
+    /// Moves the window to the screen the pointer is on, when it is on
+    /// another: the user summons it where they are. Done between two updates
+    /// (see `macos::native`).
+    #[cfg(target_os = "macos")]
+    fn come_to_the_pointer(&mut self, window: &Window, cx: &mut Context<Self>) {
+        use crate::macos;
+        let (Some((area, _)), Some(here), Some(native)) =
+            (macos::usable_area_at_pointer(), macos::frame(window), macos::native(window))
+        else {
+            return;
+        };
+        if let Some(there) = summon::bring_to(area, here) {
+            cx.spawn(async move |_, _| macos::place(&native, there, true)).detach();
+        }
+    }
+
+    /// Comes over full-screen apps, or stops. The system allows that only to
+    /// an app without a Dock icon, so the app's kind changes with it.
+    pub fn set_over_fullscreen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on == self.over_fullscreen {
+            return;
+        }
+        self.over_fullscreen = on;
+        self.publish_extras(cx);
+        #[cfg(target_os = "macos")]
+        if !self.scripted {
+            cx.set_activation_policy(if on {
+                gpui_kit::ActivationPolicy::Accessory
+            } else {
+                gpui_kit::ActivationPolicy::Regular
+            });
+            crate::macos::set_spaces(window, on);
+            if on && self.status.is_none() {
+                self.make_status_item();
+            }
+            if self.visible {
+                // A change of kind takes the keyboard away.
+                cx.activate(true);
+                window.activate_window();
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        self.refresh_status();
+        cx.notify();
+    }
+
+    /// Switches between the ordinary window and the one that drops down.
+    pub fn set_style(&mut self, style: SummonStyle, window: &mut Window, cx: &mut Context<Self>) {
+        if style == self.style {
+            return;
+        }
+        self.style = style;
+        self.publish_extras(cx);
+        #[cfg(target_os = "macos")]
+        if !self.scripted {
+            use crate::macos;
+            match style {
+                SummonStyle::Dropdown => {
+                    self.normal_frame = macos::frame(window);
+                    self.drop_down(false, window, cx);
+                }
+                SummonStyle::Window => {
+                    self.stop_motion();
+                    if let (Some(frame), Some(native)) = (self.normal_frame.take(), macos::native(window)) {
+                        // Between two updates, like every move of the window.
+                        cx.spawn(async move |_, _| macos::place(&native, frame, true)).detach();
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        self.refresh_status();
+        cx.notify();
+    }
+
+    // ---- dictation -----------------------------------------------------------
+
+    /// The dictation key went down, or came up.
+    pub fn voice_key(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let typed = if down { self.voice.pressed(now) } else { self.voice.released(now) };
+        self.voice_moved(typed, window, cx);
+    }
+
+    /// The microphone or the recognizer said something.
+    fn on_heard(&mut self, heard: crate::speech::Heard, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.voice.heard(heard, Instant::now());
+        self.voice_moved(typed, window, cx);
+    }
+
+    /// Whatever moved dictation on: its words are typed, and it is told the
+    /// time for as long as it is going on.
+    fn voice_moved(&mut self, typed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(words) = typed {
+            self.type_dictated(&words, cx);
+        }
+        self.refresh_status();
+        if self.voice.wants_ticks() && !self.voice_ticking {
+            self.voice_ticking = true;
+            self.voice_tasks.push(cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(200)).await;
+                    let more = this.update_in(cx, |this, _, cx| this.voice_tick(cx));
+                    if !matches!(more, Ok(true)) {
+                        break;
+                    }
+                }
+            }));
+        }
+        cx.notify();
+    }
+
+    fn voice_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(words) = self.voice.tick(Instant::now()) {
+            self.type_dictated(&words, cx);
+        }
+        let more = self.voice.wants_ticks();
+        if !more {
+            self.voice_ticking = false;
+        }
+        self.refresh_status();
+        cx.notify();
+        more
+    }
+
+    /// Types what was said into the pane the keyboard is in, on the machine in
+    /// front, whether the window is there or not.
+    fn type_dictated(&mut self, words: &str, cx: &mut Context<Self>) {
+        let Some(workspace) = self.workspace() else {
+            return;
+        };
+        let send = self.voice.sends();
+        workspace.update(cx, |workspace, cx| workspace.dictate(words, send, cx));
+    }
+
+    /// For tests: someone said these words, or the recognizer ended.
+    pub fn voice_hears(&mut self, heard: crate::speech::Heard, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_heard(heard, window, cx);
+    }
+
+    // ---- what the test harness needs ----------------------------------------
+
+    /// The machines, and the tabs and panes of the one in front, for tests.
+    pub fn describe(&self, cx: &App) -> String {
+        let mut out = String::new();
+        let machines = self.machines.read(cx);
+        if machines.chips.len() > 1 {
+            out.push_str(&machines.describe());
+        }
+        match &self.list[self.active].slot {
+            Slot::Ready { workspace, .. } => out.push_str(&workspace.read(cx).describe(cx)),
+            Slot::Connecting { .. } => out.push_str("    connecting\n"),
+            Slot::Failed(message) => out.push_str(&format!("    failed: {message}\n")),
+        }
+        if !self.visible {
+            out.push_str("window: hidden\n");
+        }
+        if self.style == SummonStyle::Dropdown {
+            out.push_str("window: drops down\n");
+        }
+        if self.over_fullscreen {
+            out.push_str("window: over full-screen apps\n");
+        }
+        if let Some(says) = self.voice.describe() {
+            out.push_str(&format!("voice: {says}\n"));
+        }
+        out
+    }
+
+    pub fn machines(&self) -> Entity<Machines> {
+        self.machines.clone()
+    }
+}
+
+impl Focusable for Shell {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+// ---- drawing -------------------------------------------------------------
+
+fn button(id: &'static str, label: &'static str, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(30.0))
+        .px(px(16.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .when(primary, |this| {
+            this.bg(theme.accent).text_color(white()).hover(|style| style.opacity(0.88))
+        })
+        .when(!primary, |this| {
+            this.bg(theme.chip)
+                .text_color(theme.text_dim)
+                .hover(|style| style.bg(theme.pill_hover))
+        })
+        .child(label)
+}
+
+impl Shell {
+    /// What the window shows for a machine that is not (yet) there.
+    fn render_status(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.local().read(cx).theme;
+        let machine = &self.list[ix];
+        let failure = match &machine.slot {
+            Slot::Failed(message) => Some(message.clone()),
+            _ => None,
+        };
+        let host = machine
+            .spec
+            .as_ref()
+            .map(|spec| spec.host.clone())
+            .unwrap_or_default();
+        let title = if failure.is_some() {
+            format!("Couldn’t reach {}", machine.name)
+        } else {
+            format!("Connecting to {}", machine.name)
+        };
+        let mono = SharedString::from(self.config.font.family.clone());
+
+        let bar = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(BAR_HEIGHT))
+            .pl(px(BAR_LEFT))
+            .pr(px(14.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(px(BAR_LEFT - 8.0))
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, workspace::drag_window),
+            )
+            .child(machines::chips(&self.machines, theme, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, workspace::drag_window),
+            );
+
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(if failure.is_some() {
+                glyph(assets::ALERT, 18.0, theme.danger).into_any_element()
+            } else {
+                div()
+                    .size(px(9.0))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(theme.accent)
+                    .with_animation(
+                        ("connecting-dot", ix),
+                        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+                        |dot, delta| dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs())),
+                    )
+                    .into_any_element()
+            })
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(SharedString::from(title)),
+            );
+
+        let mut card = div()
+            .w(px(440.0))
+            .max_w_full()
+            .p(px(22.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .rounded(px(CARD_RADIUS))
+            .bg(theme.card)
+            .border_1()
+            .border_color(theme.card_border)
+            .shadow(workspace::soft_shadow(theme.card_shadow, 18.0))
+            .child(heading)
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(host)),
+            );
+        if let Some(message) = failure {
+            card = card.child(
+                div()
+                    .max_h(px(150.0))
+                    .overflow_hidden()
+                    .p(px(10.0))
+                    .rounded(px(8.0))
+                    .bg(theme.chip)
+                    .font_family(mono)
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(message)),
+            );
+        }
+        let buttons = div().flex().justify_end().gap(px(8.0));
+        let buttons = if matches!(machine.slot, Slot::Failed(_)) {
+            buttons
+                .child(
+                    button("machine-close", "Close", false, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
+                    )),
+                )
+                .child(
+                    button("machine-retry", "Try again", true, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.retry(ix, window, cx),
+                    )),
+                )
+        } else {
+            buttons.child(
+                button("machine-cancel", "Cancel", false, theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
+                )),
+            )
+        };
+        card = card.child(buttons);
+
+        div()
+            .size_full()
+            .relative()
+            .track_focus(&self.focus)
+            .key_context("Shell")
+            .on_action(|_: &Minimize, window, _| window.minimize_window())
+            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .on_action(|_: &OpenSettings, _, _| {
+                if let Err(error) = crate::config::open_settings() {
+                    eprintln!("cursio: cannot open the settings: {error}");
+                }
+            })
+            .child(bar)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(BAR_HEIGHT))
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .pb(px(BAR_HEIGHT / 2.0))
+                    .px(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.note_window(window, cx);
+        let body = match &self.list[self.active].slot {
+            Slot::Ready { workspace, .. } => workspace.clone().into_any_element(),
+            _ => self.render_status(self.active, cx),
+        };
+        div()
+            .size_full()
+            .relative()
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
+            .on_action(cx.listener(|this, _: &QuitAndEndSessions, window, cx| {
+                this.quit_and_end(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextMachine, window, cx| {
+                this.step_machine(1, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousMachine, window, cx| {
+                this.step_machine(-1, window, cx)
+            }))
+            .child(body)
+    }
+}

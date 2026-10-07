@@ -1,0 +1,405 @@
+//! Dictation: the key, the words that are heard, and what comes of them.
+//!
+//! This is only the order of things, so that it can be tried without a
+//! microphone: the system's recognizer says what it hears through
+//! [`Input`], and what is to be done (listen, say something on the screen,
+//! type) comes back as [`Effect`]s.
+
+use crate::config::VoiceMode as Mode;
+use std::time::{Duration, Instant};
+
+/// A key held for this long was held to talk; for less, it was tapped.
+pub const HOLD: Duration = Duration::from_millis(400);
+/// Without the key held, this long without a new word is the end of it.
+pub const PAUSE: Duration = Duration::from_millis(2500);
+/// Without the key held, this long with not a word is given up on.
+pub const NOTHING: Duration = Duration::from_secs(8);
+/// The recognizer takes about a minute of speech at the most.
+pub const LONGEST: Duration = Duration::from_secs(55);
+/// After the audio has ended, the last words are waited for this long.
+pub const FINISH: Duration = Duration::from_secs(3);
+
+/// What the user is shown while it goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Caption {
+    /// The microphone is open; these are the words so far.
+    Listening(String),
+    /// The audio is over, and the last of the words is awaited.
+    Finishing(String),
+    /// These words were typed.
+    Typed(String),
+    /// It did not work, and why.
+    Failed(String),
+    /// A word about something else: what the user is to do.
+    Notice(String),
+}
+
+/// What the world tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// The key went down.
+    Down,
+    /// The key came up.
+    Up,
+    /// The words recognized so far, which may still change.
+    Heard(String),
+    /// The recognizer is done, and these are the words.
+    Said(String),
+    /// The recognizer could not go on.
+    Failed(String),
+    /// Time has passed.
+    Tick,
+}
+
+/// What is to be done about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Open the microphone.
+    Listen,
+    /// Close it, and have the recognizer give its last words.
+    Stop,
+    /// Close it, and forget the rest.
+    Cancel,
+    /// Show this.
+    Show(Caption),
+    /// Type these words into the pane.
+    Type(String),
+}
+
+enum Phase {
+    Idle,
+    Listening {
+        since: Instant,
+        /// The key is down.
+        held: bool,
+        text: String,
+        /// When the words last changed.
+        heard_at: Instant,
+    },
+    Finishing {
+        since: Instant,
+        text: String,
+    },
+}
+
+pub struct Dictation {
+    mode: Mode,
+    phase: Phase,
+}
+
+/// Words as they are typed: one line, single spaces, nothing that would be
+/// taken for a key.
+pub fn tidy(words: &str) -> String {
+    words
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl Dictation {
+    pub fn new(mode: Mode) -> Dictation {
+        Dictation { mode, phase: Phase::Idle }
+    }
+
+    /// Whether anything is going on: the microphone is open, or its last
+    /// words are awaited.
+    pub fn busy(&self) -> bool {
+        !matches!(self.phase, Phase::Idle)
+    }
+
+    /// Whether the microphone is open.
+    pub fn listening(&self) -> bool {
+        matches!(self.phase, Phase::Listening { .. })
+    }
+
+    pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
+        match (input, &mut self.phase) {
+            (Input::Down, Phase::Idle) => {
+                self.phase = Phase::Listening {
+                    since: now,
+                    held: true,
+                    text: String::new(),
+                    heard_at: now,
+                };
+                vec![Effect::Listen, Effect::Show(Caption::Listening(String::new()))]
+            }
+            // The key again: that was enough.
+            (Input::Down, Phase::Listening { text, .. }) => {
+                let text = std::mem::take(text);
+                self.finish(text, now)
+            }
+            (Input::Up, Phase::Listening { since, held, text, .. }) if *held => {
+                *held = false;
+                if self.mode == Mode::Hold && now.saturating_duration_since(*since) >= HOLD {
+                    let text = std::mem::take(text);
+                    self.finish(text, now)
+                } else {
+                    // A tap: it listens on.
+                    Vec::new()
+                }
+            }
+            (Input::Heard(words), Phase::Listening { text, heard_at, .. }) => {
+                if *text == words {
+                    return Vec::new();
+                }
+                *text = words.clone();
+                *heard_at = now;
+                vec![Effect::Show(Caption::Listening(words))]
+            }
+            (Input::Heard(words), Phase::Finishing { text, .. }) => {
+                if *text == words {
+                    return Vec::new();
+                }
+                *text = words.clone();
+                vec![Effect::Show(Caption::Finishing(words))]
+            }
+            (Input::Said(words), Phase::Listening { text, .. } | Phase::Finishing { text, .. }) => {
+                // The recognizer ended on its own, or when asked. An empty
+                // end keeps what was heard on the way.
+                let words = if tidy(&words).is_empty() { std::mem::take(text) } else { words };
+                self.conclude(&words, None)
+            }
+            (Input::Failed(why), Phase::Listening { text, .. } | Phase::Finishing { text, .. }) => {
+                // Words that were heard are not thrown away for what went
+                // wrong after them.
+                let heard = std::mem::take(text);
+                self.conclude(&heard, Some(why))
+            }
+            (Input::Tick, Phase::Listening { since, held, text, heard_at }) => {
+                let age = now.saturating_duration_since(*since);
+                let quiet = now.saturating_duration_since(*heard_at);
+                let words = tidy(text);
+                if age >= LONGEST || (!*held && !words.is_empty() && quiet >= PAUSE) {
+                    let text = std::mem::take(text);
+                    self.finish(text, now)
+                } else if !*held && words.is_empty() && age >= NOTHING {
+                    self.phase = Phase::Idle;
+                    vec![Effect::Cancel, Effect::Show(Caption::Failed("Heard nothing".to_string()))]
+                } else {
+                    Vec::new()
+                }
+            }
+            (Input::Tick, Phase::Finishing { since, text }) => {
+                if now.saturating_duration_since(*since) < FINISH {
+                    return Vec::new();
+                }
+                let heard = std::mem::take(text);
+                let mut effects = vec![Effect::Cancel];
+                effects.extend(self.conclude(&heard, None));
+                effects
+            }
+            // Anything else is late news, or a key pressed at a bad time.
+            _ => Vec::new(),
+        }
+    }
+
+    /// The audio ends; the last words are awaited.
+    fn finish(&mut self, text: String, now: Instant) -> Vec<Effect> {
+        self.phase = Phase::Finishing { since: now, text: text.clone() };
+        vec![Effect::Stop, Effect::Show(Caption::Finishing(text))]
+    }
+
+    /// It is over: what was said is typed, or the user is told why not.
+    fn conclude(&mut self, words: &str, why: Option<String>) -> Vec<Effect> {
+        self.phase = Phase::Idle;
+        let words = tidy(words);
+        match (words.is_empty(), why) {
+            (false, _) => vec![Effect::Type(words.clone()), Effect::Show(Caption::Typed(words))],
+            (true, Some(why)) => vec![Effect::Cancel, Effect::Show(Caption::Failed(why))],
+            (true, None) => vec![Effect::Show(Caption::Failed("Heard nothing".to_string()))],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    fn typed(effects: &[Effect]) -> Option<&str> {
+        effects.iter().find_map(|effect| match effect {
+            Effect::Type(words) => Some(words.as_str()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn words_are_typed_one_line_with_single_spaces() {
+        assert_eq!(tidy("  hello \n there\tworld  "), "hello there world");
+        assert_eq!(tidy("rm\u{1b}[31m -rf"), "rm [31m -rf");
+        assert_eq!(tidy("\n\r "), "");
+        assert_eq!(tidy("привет  мир"), "привет мир");
+    }
+
+    #[test]
+    fn what_is_said_while_the_key_is_held_is_typed_when_it_is_let_go() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        assert_eq!(
+            d.step(Input::Down, t0),
+            vec![Effect::Listen, Effect::Show(Caption::Listening(String::new()))]
+        );
+        assert!(d.listening());
+        assert_eq!(
+            d.step(Input::Heard("hello".into()), t0 + secs(1)),
+            vec![Effect::Show(Caption::Listening("hello".into()))]
+        );
+        // The same words again are not news.
+        assert!(d.step(Input::Heard("hello".into()), t0 + secs(1)).is_empty());
+        d.step(Input::Heard("hello world".into()), t0 + secs(2));
+        assert_eq!(
+            d.step(Input::Up, t0 + secs(3)),
+            vec![Effect::Stop, Effect::Show(Caption::Finishing("hello world".into()))]
+        );
+        assert!(!d.listening());
+        assert!(d.busy());
+        let end = d.step(Input::Said("Hello world.".into()), t0 + secs(3));
+        assert_eq!(typed(&end), Some("Hello world."));
+        assert_eq!(end.last(), Some(&Effect::Show(Caption::Typed("Hello world.".into()))));
+        assert!(!d.busy());
+    }
+
+    #[test]
+    fn a_tap_listens_until_a_pause_in_the_words() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        // Let go at once: it is not push to talk, it listens on.
+        assert!(d.step(Input::Up, t0 + Duration::from_millis(120)).is_empty());
+        assert!(d.listening());
+        d.step(Input::Heard("fix the login".into()), t0 + secs(2));
+        // Not yet a pause.
+        assert!(d.step(Input::Tick, t0 + secs(3)).is_empty());
+        let end = d.step(Input::Tick, t0 + secs(5));
+        assert_eq!(end[0], Effect::Stop);
+        assert!(!d.listening() && d.busy());
+        let end = d.step(Input::Said("fix the login".into()), t0 + secs(5));
+        assert_eq!(typed(&end), Some("fix the login"));
+    }
+
+    #[test]
+    fn a_tap_and_then_the_key_again_ends_it() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + Duration::from_millis(100));
+        d.step(Input::Heard("one two".into()), t0 + secs(1));
+        let effects = d.step(Input::Down, t0 + secs(2));
+        assert_eq!(effects[0], Effect::Stop);
+        // The key coming up after it is nothing.
+        assert!(d.step(Input::Up, t0 + secs(2)).is_empty());
+        assert_eq!(typed(&d.step(Input::Said("one two".into()), t0 + secs(2))), Some("one two"));
+    }
+
+    #[test]
+    fn with_the_key_held_a_pause_is_not_the_end() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("let me think".into()), t0 + secs(1));
+        // Ten seconds of silence while the key is down: it still listens.
+        assert!(d.step(Input::Tick, t0 + secs(11)).is_empty());
+        assert!(d.listening());
+        // But not for ever: the recognizer takes a minute at the most.
+        assert_eq!(d.step(Input::Tick, t0 + LONGEST + secs(1))[0], Effect::Stop);
+    }
+
+    #[test]
+    fn in_toggle_mode_letting_go_of_the_key_changes_nothing() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Toggle);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("hello".into()), t0 + secs(1));
+        assert!(d.step(Input::Up, t0 + secs(2)).is_empty());
+        assert!(d.listening());
+        assert_eq!(d.step(Input::Down, t0 + secs(4))[0], Effect::Stop);
+    }
+
+    #[test]
+    fn nothing_heard_is_said_so_and_nothing_is_typed() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + Duration::from_millis(100));
+        assert_eq!(d.step(Input::Up, t0 + Duration::from_millis(100)), vec![]);
+        // Hands free, and not a word: it gives up.
+        assert!(d.step(Input::Tick, t0 + secs(5)).is_empty());
+        assert_eq!(
+            d.step(Input::Tick, t0 + secs(9)),
+            vec![Effect::Cancel, Effect::Show(Caption::Failed("Heard nothing".into()))]
+        );
+        assert!(!d.busy());
+
+        // Held, let go, and the recognizer has nothing to say.
+        d.step(Input::Down, t0 + secs(20));
+        d.step(Input::Up, t0 + secs(23));
+        let end = d.step(Input::Said(String::new()), t0 + secs(23));
+        assert_eq!(typed(&end), None);
+        assert_eq!(end, vec![Effect::Show(Caption::Failed("Heard nothing".into()))]);
+    }
+
+    #[test]
+    fn an_end_without_words_keeps_what_was_heard_on_the_way() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("open the file".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        assert_eq!(typed(&d.step(Input::Said("  ".into()), t0 + secs(2))), Some("open the file"));
+    }
+
+    #[test]
+    fn a_recognizer_that_does_not_answer_is_given_up_on_with_what_it_had() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Heard("run the tests".into()), t0 + secs(1));
+        d.step(Input::Up, t0 + secs(2));
+        assert!(d.step(Input::Tick, t0 + secs(3)).is_empty());
+        let end = d.step(Input::Tick, t0 + secs(6));
+        assert_eq!(end[0], Effect::Cancel);
+        assert_eq!(typed(&end), Some("run the tests"));
+        assert!(!d.busy());
+    }
+
+    #[test]
+    fn a_failure_says_why_and_a_failure_after_words_keeps_the_words() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        let end = d.step(Input::Failed("The microphone is off".into()), t0);
+        assert_eq!(
+            end,
+            vec![Effect::Cancel, Effect::Show(Caption::Failed("The microphone is off".into()))]
+        );
+        // The key coming up afterwards is nothing.
+        assert!(d.step(Input::Up, t0 + secs(1)).is_empty());
+
+        d.step(Input::Down, t0 + secs(2));
+        d.step(Input::Heard("half a sentence".into()), t0 + secs(3));
+        let end = d.step(Input::Failed("network".into()), t0 + secs(4));
+        assert_eq!(typed(&end), Some("half a sentence"));
+        assert!(!d.busy());
+    }
+
+    #[test]
+    fn news_that_comes_late_is_ignored() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        assert!(d.step(Input::Heard("late".into()), t0).is_empty());
+        assert!(d.step(Input::Said("late".into()), t0).is_empty());
+        assert!(d.step(Input::Failed("late".into()), t0).is_empty());
+        assert!(d.step(Input::Up, t0).is_empty());
+        assert!(d.step(Input::Tick, t0).is_empty());
+        // A key pressed while the last words are awaited waits its turn.
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + secs(2));
+        assert!(d.busy() && !d.listening());
+        assert!(d.step(Input::Down, t0 + secs(2)).is_empty());
+        assert!(d.busy());
+    }
+}

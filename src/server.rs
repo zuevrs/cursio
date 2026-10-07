@@ -1,0 +1,2357 @@
+//! The session server. It owns the shells and the programs in them, and keeps
+//! a terminal of its own for each, so that the window can be closed and come
+//! back to find everything running and drawn as it was.
+//!
+//! One server per user, started by the first window, living as long as there
+//! is a pane to keep. The window can also run a private server inside itself
+//! (nothing then outlives the window): the conversation is the same.
+
+use crate::config;
+use crate::control;
+use crate::hooks::{self, Verdict};
+use crate::menu;
+use crate::osc::{self, Heard};
+use crate::procinfo;
+use crate::pty::{self, Size};
+use crate::snapshot;
+use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn};
+use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::term::{Config, Osc52, Term};
+use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufReader, Read as _, Write as _};
+use std::os::fd::AsRawFd as _;
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// A panic in one thread must not take the sessions of every other pane with
+/// it, so a lock that a dead thread held is simply used.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+type Frame = Arc<Vec<u8>>;
+
+// ---- one window's connection ---------------------------------------------
+
+struct Client {
+    id: u64,
+    out: SyncSender<Frame>,
+    stream: UnixStream,
+    alive: Arc<AtomicBool>,
+}
+
+impl Client {
+    /// Queues a frame. A window that is merely busy is waited for; one that
+    /// has stopped listening is disconnected, so that it cannot hold up the
+    /// program it is watching.
+    fn send(&self, mut frame: Frame) -> bool {
+        let started = Instant::now();
+        loop {
+            if !self.alive.load(Ordering::Acquire) {
+                return false;
+            }
+            match self.out.try_send(frame) {
+                Ok(()) => return true,
+                Err(TrySendError::Full(back)) => {
+                    if started.elapsed() > Duration::from_secs(10) {
+                        self.disconnect();
+                        return false;
+                    }
+                    frame = back;
+                    std::thread::sleep(Duration::from_micros(500));
+                }
+                Err(TrySendError::Disconnected(_)) => return false,
+            }
+        }
+    }
+
+    fn reply(&self, reply: &Reply) -> bool {
+        self.send(Arc::new(wire::control(reply)))
+    }
+
+    fn disconnect(&self) {
+        self.alive.store(false, Ordering::Release);
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+// ---- one pane ------------------------------------------------------------
+
+/// What the terminal inside the server wants to say to the outside. Collected
+/// while it parses, and dealt with once it is done.
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<PtyEvent>>>);
+
+impl EventListener for Events {
+    fn send_event(&self, event: PtyEvent) {
+        match event {
+            PtyEvent::Title(_)
+            | PtyEvent::ResetTitle
+            | PtyEvent::PtyWrite(_)
+            | PtyEvent::ColorRequest(..)
+            | PtyEvent::TextAreaSizeRequest(_)
+            | PtyEvent::ClipboardLoad(..) => lock(&self.0).push(event),
+            // What the window does with these, it does itself, from the same
+            // bytes.
+            _ => {}
+        }
+    }
+}
+
+struct GridSize(usize, usize);
+
+impl Dimensions for GridSize {
+    fn total_lines(&self) -> usize {
+        self.1
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.1
+    }
+
+    fn columns(&self) -> usize {
+        self.0
+    }
+}
+
+struct PaneInner {
+    term: Term<Events>,
+    parser: Processor<StdSyncHandler>,
+    events: Events,
+    subscribers: Vec<Arc<Client>>,
+    size: Size,
+    scrollback: usize,
+    title: Option<String>,
+    process: String,
+    cwd: Option<String>,
+    exited: Option<i32>,
+    /// What an agent in the pane said last: it is no longer true once the
+    /// shell is back in the foreground.
+    status: Option<PaneStatus>,
+    /// The last few steps the agent took in this turn, which is what its
+    /// status says it did lately.
+    trail: Vec<String>,
+    /// What the pane was named, to be asked for by that name.
+    name: Option<String>,
+    /// Looks through what the program prints for what an agent reports of
+    /// itself, in Warp's way (see `osc`).
+    reports: osc::Scanner,
+}
+
+/// How many steps of an agent's turn are kept to be shown.
+const TRAIL: usize = 3;
+
+/// How long what is said to a program rests before the Return that ends it:
+/// a program that takes a paste in a piece would take the Return as part of it.
+const SAY_DELAY: Duration = Duration::from_millis(160);
+
+/// How long a key rests before the next one is pressed.
+const KEY_GAP: Duration = Duration::from_millis(70);
+
+/// How large a pane that no window looks at is.
+const UNSEEN_SIZE: Size = Size { cols: 110, rows: 32, cell_w: 8, cell_h: 17 };
+
+struct Pane {
+    id: u32,
+    pid: u32,
+    inner: Mutex<PaneInner>,
+    master: File,
+    input: Mutex<mpsc::Sender<Vec<u8>>>,
+    /// Set once the last of the program's output has been read.
+    drained: AtomicBool,
+    /// Set while the screen is being watched for the program having been
+    /// stopped (see `Server::after_input`).
+    watching: AtomicBool,
+}
+
+impl Pane {
+    fn write(&self, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            let _ = lock(&self.input).send(bytes);
+        }
+    }
+
+    fn info(&self) -> PaneInfo {
+        let inner = lock(&self.inner);
+        PaneInfo {
+            id: self.id,
+            pid: self.pid,
+            cols: inner.size.cols,
+            rows: inner.size.rows,
+            scrollback: inner.scrollback,
+            process: inner.process.clone(),
+            cwd: inner.cwd.clone(),
+            title: inner.title.clone(),
+            exited: inner.exited,
+            status: inner.status.clone(),
+            name: inner.name.clone(),
+        }
+    }
+
+    /// What the windows are told about the pane's program.
+    fn info_reply(&self, inner: &PaneInner) -> Reply {
+        Reply::Info {
+            pane: self.id,
+            process: inner.process.clone(),
+            cwd: inner.cwd.clone(),
+            status: inner.status.clone(),
+        }
+    }
+}
+
+impl PaneInner {
+    fn broadcast(&mut self, frame: Frame) {
+        self.subscribers.retain(|client| client.send(frame.clone()));
+    }
+
+    fn broadcast_reply(&mut self, reply: &Reply) {
+        if !self.subscribers.is_empty() {
+            self.broadcast(Arc::new(wire::control(reply)));
+        }
+    }
+}
+
+// ---- the server ----------------------------------------------------------
+
+/// What an agent told the server about itself, as it was told.
+struct Said {
+    state: Option<AgentState>,
+    message: Option<String>,
+    task: Option<String>,
+    activity: Option<String>,
+    agent: Option<String>,
+}
+
+pub struct Server {
+    id: u64,
+    panes: Mutex<HashMap<u32, Arc<Pane>>>,
+    clients: Mutex<Vec<Arc<Client>>>,
+    palette: Mutex<Vec<Rgb>>,
+    next_client: AtomicU64,
+    /// Counts what agents have said, so that each word is told apart.
+    statuses: AtomicU64,
+    /// The number of the next pane that was not asked for by a window.
+    launched: AtomicU32,
+    /// Held while a pane is given a name, so that two never get the same.
+    naming: Mutex<()>,
+    /// Whether the process ends with the server: the standalone one does.
+    standalone: bool,
+}
+
+impl Server {
+    pub fn new(standalone: bool) -> Arc<Server> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.as_nanos() as u64)
+            .unwrap_or(1);
+        Arc::new(Server {
+            id: (nanos ^ (u64::from(std::process::id()) << 40)).max(1),
+            panes: Mutex::new(HashMap::new()),
+            clients: Mutex::new(Vec::new()),
+            palette: Mutex::new(Vec::new()),
+            next_client: AtomicU64::new(1),
+            statuses: AtomicU64::new(0),
+            launched: AtomicU32::new(wire::LAUNCHED_FROM),
+            naming: Mutex::new(()),
+            standalone,
+        })
+    }
+
+    /// What colour a program is told when it asks for one that nobody has set.
+    fn palette_color(&self, index: usize) -> Rgb {
+        lock(&self.palette)
+            .get(index)
+            .copied()
+            .unwrap_or(Rgb { r: 200, g: 200, b: 200 })
+    }
+
+    fn pane(&self, id: u32) -> Option<Arc<Pane>> {
+        lock(&self.panes).get(&id).cloned()
+    }
+
+    fn infos(&self) -> Vec<PaneInfo> {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        let mut infos: Vec<PaneInfo> = panes.iter().map(|pane| pane.info()).collect();
+        infos.sort_by_key(|info| info.id);
+        infos
+    }
+
+    // ---- panes -----------------------------------------------------------
+
+    fn spawn(self: &Arc<Self>, client: &Arc<Client>, spec: &Spawn) -> Result<(), String> {
+        self.start(Some(client), spec, None)
+    }
+
+    /// Starts a pane. The window that asked for it hears what it prints; a
+    /// pane that nobody asked for is looked at by none, until one does.
+    fn start(
+        self: &Arc<Self>,
+        client: Option<&Arc<Client>>,
+        spec: &Spawn,
+        name: Option<String>,
+    ) -> Result<(), String> {
+        if lock(&self.panes).contains_key(&spec.pane) {
+            return Err(format!("pane {} exists", spec.pane));
+        }
+        let size = Size {
+            cols: spec.cols.max(2),
+            rows: spec.rows.max(1),
+            cell_w: spec.cell_w,
+            cell_h: spec.cell_h,
+        };
+        let cwd = spec.cwd.as_ref().map(PathBuf::from);
+        // What a program in the pane needs to say how it is (`cursio status`).
+        // A server inside a window has no socket to be reached by: it is
+        // not to be mistaken for the one that has.
+        let mut extra = Vec::new();
+        if let Ok(path) = std::env::current_exe() {
+            extra.push(("CURSIO_BIN", path.to_string_lossy().into_owned()));
+        }
+        // Agents that report how they are in Warp's way (omp does, by itself)
+        // do so where this says that it is heard: it is, in `read_pane`.
+        extra.push(("WARP_CLI_AGENT_PROTOCOL_VERSION", "1".to_string()));
+        if self.standalone {
+            extra.push(("CURSIO_PANE", spec.pane.to_string()));
+            extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
+        }
+        let spawned = pty::spawn(cwd.as_deref(), size, &extra).map_err(|error| error.to_string())?;
+        let pid = spawned.child.id();
+
+        let events = Events::default();
+        let scrollback = spec.scrollback.min(100_000);
+        let term = Term::new(
+            Config {
+                scrolling_history: scrollback,
+                osc52: Osc52::OnlyCopy,
+                ..Config::default()
+            },
+            &GridSize(size.cols as usize, size.rows as usize),
+            events.clone(),
+        );
+        let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
+        let reader_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
+        let writer_file = spawned.master.try_clone().map_err(|e| e.to_string())?;
+        let pane = Arc::new(Pane {
+            id: spec.pane,
+            pid,
+            inner: Mutex::new(PaneInner {
+                term,
+                parser: Processor::new(),
+                events,
+                subscribers: client.cloned().into_iter().collect(),
+                size,
+                scrollback,
+                title: None,
+                process: pty::shell_name(),
+                cwd: spec.cwd.clone(),
+                exited: None,
+                status: None,
+                trail: Vec::new(),
+                name,
+                reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
+            }),
+            master: spawned.master,
+            input: Mutex::new(input_tx),
+            drained: AtomicBool::new(false),
+            watching: AtomicBool::new(false),
+        });
+        lock(&self.panes).insert(spec.pane, pane.clone());
+        if let Some(text) = spec.input.clone() {
+            // Handed over once the shell is ready for it: typed earlier, it
+            // would be echoed twice, raw and then by the shell.
+            let target = pane.clone();
+            std::thread::Builder::new()
+                .name(format!("pane {} input", spec.pane))
+                .spawn(move || {
+                    // (Before the wait: finding out may take a moment, which the
+                    // shell uses to start.)
+                    let text = typed_to_start(text);
+                    pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
+                    target.write(text.into_bytes());
+                })
+                .map_err(|e| e.to_string())?;
+        }
+
+        let server = self.clone();
+        let reading = pane.clone();
+        std::thread::Builder::new()
+            .name(format!("pane {} reads", spec.pane))
+            .spawn(move || read_pane(server, reading, reader_file))
+            .map_err(|e| e.to_string())?;
+        std::thread::Builder::new()
+            .name(format!("pane {} writes", spec.pane))
+            .spawn(move || write_pane(writer_file, input_rx))
+            .map_err(|e| e.to_string())?;
+        let waiting = pane.clone();
+        std::thread::Builder::new()
+            .name(format!("pane {} waits", spec.pane))
+            .spawn(move || wait_pane(waiting, spawned.child))
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn attach(&self, client: &Arc<Client>, id: u32, size: Option<Size>) {
+        let Some(pane) = self.pane(id) else {
+            client.reply(&Reply::Error {
+                pane: Some(id),
+                message: "no such pane".into(),
+            });
+            return;
+        };
+        let mut guard = lock(&pane.inner);
+        let inner = &mut *guard;
+        if let Some(size) = size {
+            resize(&pane, inner, size);
+        }
+        let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+        let frame = wire::snapshot(id, inner.size.cols, inner.size.rows, &bytes);
+        // The snapshot goes in the queue before anything that is printed
+        // after it, and after everything before it: both are queued under
+        // this lock.
+        if client.send(Arc::new(frame)) {
+            inner.subscribers.retain(|other| other.id != client.id);
+            inner.subscribers.push(client.clone());
+            if let Some(code) = inner.exited {
+                client.reply(&Reply::Exited { pane: id, code });
+            } else {
+                client.reply(&pane.info_reply(inner));
+            }
+        }
+    }
+
+    /// What an agent in a pane says about itself: kept for the pane, and
+    /// told to every window that is looking at it.
+    fn set_status(&self, client: &Arc<Client>, id: u32, said: Said) {
+        let Some(pane) = self.pane(id) else {
+            client.reply(&Reply::Error {
+                pane: Some(id),
+                message: "no such pane".into(),
+            });
+            return;
+        };
+        self.apply_said(&pane, &mut lock(&pane.inner), said);
+        client.reply(&Reply::Ok);
+    }
+
+    /// What an agent in the pane reported of itself in what it printed.
+    fn hear_report(&self, pane: &Pane, inner: &mut PaneInner, report: &str) {
+        let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
+            return;
+        };
+        let said = match hooks::warp(&report) {
+            Verdict::Say(told) => Said {
+                state: told.state,
+                message: told.message,
+                task: told.task,
+                activity: told.activity,
+                agent: told.agent,
+            },
+            Verdict::Clear => Said { state: None, message: None, task: None, activity: None, agent: None },
+            Verdict::Nothing => return,
+        };
+        self.apply_said(pane, inner, said);
+    }
+
+    fn apply_said(&self, pane: &Pane, inner: &mut PaneInner, said: Said) {
+        let message = said.message.as_deref().and_then(wire::tidy_message);
+        let task = said.task.as_deref().and_then(wire::tidy_task);
+        let step = said.activity.as_deref().and_then(wire::tidy_message);
+        let agent = said.agent.as_deref().and_then(wire::tidy_name_of_agent);
+        // A new task is a new turn: what was done in the last one is not
+        // what is being done.
+        if task.is_some() {
+            inner.trail.clear();
+        }
+        if let Some(step) = step
+            && inner.trail.last() != Some(&step) {
+                inner.trail.push(step);
+                if inner.trail.len() > TRAIL {
+                    inner.trail.remove(0);
+                }
+            }
+        let status = said.state.map(|state| PaneStatus {
+            state,
+            message,
+            serial: self.statuses.fetch_add(1, Ordering::Relaxed) + 1,
+            task: task.or_else(|| inner.status.as_ref().and_then(|before| before.task.clone())),
+            activity: (!inner.trail.is_empty()).then(|| inner.trail.join(" \u{b7} ")),
+            agent: agent.or_else(|| inner.status.as_ref().and_then(|before| before.agent.clone())),
+        });
+        if status.is_none() {
+            inner.trail.clear();
+        }
+        // A program at work says so after every step it takes; once is news,
+        // and so is every step that is a new one.
+        let repeat = match (&inner.status, &status) {
+            (None, None) => true,
+            (Some(before), Some(now)) => {
+                now.state == AgentState::Working
+                    && before.state == AgentState::Working
+                    && before.message == now.message
+                    && before.activity == now.activity
+                    && before.task == now.task
+                    && before.agent == now.agent
+            }
+            _ => false,
+        };
+        if !repeat && inner.exited.is_none() {
+            inner.status = status;
+            let reply = pane.info_reply(inner);
+            inner.broadcast_reply(&reply);
+        }
+    }
+
+    /// Something was typed into a pane whose agent says it is working or
+    /// waiting for the user. An agent that does not tell when it is stopped
+    /// (Claude Code does not: no hook comes of Escape, nor of a "no" to a
+    /// permission) would stay "working" for good; what it puts on its screen
+    /// when that happens is looked for, for a few seconds. And one that was
+    /// waiting for an answer to a menu goes on, with no word of it until its
+    /// next step is done, once the menu is gone from its screen.
+    fn after_input(self: &Arc<Self>, pane: &Arc<Pane>) {
+        let (serial, before, asked) = {
+            let inner = lock(&pane.inner);
+            match &inner.status {
+                Some(status)
+                    if inner.exited.is_none()
+                        && matches!(status.state, AgentState::Working | AgentState::Waiting) =>
+                {
+                    let screen = snapshot::text(&inner.term, 0);
+                    let asked = status.state == AgentState::Waiting
+                        && menu::find(&snapshot::text_marked(&inner.term, 0)).is_some();
+                    (status.serial, stops_on(&screen), asked)
+                }
+                _ => return,
+            }
+        };
+        if pane.watching.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (server, pane) = (self.clone(), pane.clone());
+        let spawned = std::thread::Builder::new().name(format!("pane {} stops", pane.id)).spawn({
+            let pane = pane.clone();
+            move || {
+                for _ in 0..STOP_LOOKS {
+                    std::thread::sleep(STOP_EVERY);
+                    let mut inner = lock(&pane.inner);
+                    // The agent said something since: it knows better.
+                    if inner.exited.is_some() || inner.status.as_ref().is_none_or(|status| status.serial != serial) {
+                        break;
+                    }
+                    let screen = snapshot::text(&inner.term, 0);
+                    if stops_on(&screen) > before {
+                        let said = Said {
+                            state: Some(AgentState::Done),
+                            message: Some("Interrupted".to_string()),
+                            task: None,
+                            activity: None,
+                            agent: None,
+                        };
+                        server.apply_said(&pane, &mut inner, said);
+                        break;
+                    }
+                    if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
+                        let said = Said { state: Some(AgentState::Working), message: None, task: None, activity: None, agent: None };
+                        server.apply_said(&pane, &mut inner, said);
+                        break;
+                    }
+                }
+                pane.watching.store(false, Ordering::Release);
+            }
+        });
+        if spawned.is_err() {
+            pane.watching.store(false, Ordering::Release);
+        }
+    }
+
+    /// Ends a pane. Says whether there was one.
+    fn close(&self, id: u32) -> bool {
+        let Some(pane) = lock(&self.panes).remove(&id) else {
+            return false;
+        };
+        let running = lock(&pane.inner).exited.is_none();
+        if running {
+            pty::hang_up(&pane.master, pane.pid);
+            std::thread::spawn(move || {
+                // A program that ignores the hang-up gets a moment, and then
+                // no choice.
+                for _ in 0..40 {
+                    std::thread::sleep(Duration::from_millis(50));
+                    if lock(&pane.inner).exited.is_some() {
+                        return;
+                    }
+                }
+                pty::kill(&pane.master, pane.pid);
+            });
+        }
+        true
+    }
+
+    /// Ends every program and, for the standalone server, the process.
+    fn shutdown(&self) {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
+        for pane in &panes {
+            if lock(&pane.inner).exited.is_none() {
+                pty::hang_up(&pane.master, pane.pid);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        for pane in &panes {
+            if lock(&pane.inner).exited.is_none() {
+                pty::kill(&pane.master, pane.pid);
+            }
+        }
+        if self.standalone {
+            let _ = std::fs::remove_file(config::socket_path());
+            std::process::exit(0);
+        }
+    }
+
+    // ---- what is asked of a pane from outside ------------------------------
+
+    /// Tells every window that is connected, whether or not it looks at the
+    /// pane the news is about.
+    fn tell_everyone(&self, reply: &Reply) {
+        let frame = Arc::new(wire::control(reply));
+        for client in lock(&self.clients).clone() {
+            client.send(frame.clone());
+        }
+    }
+
+    /// Whether a pane that is still running already has this name.
+    fn name_taken(&self, name: &str, except: Option<u32>) -> bool {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        panes.iter().any(|pane| {
+            let inner = lock(&pane.inner);
+            Some(pane.id) != except
+                && inner.exited.is_none()
+                && inner.name.as_deref().is_some_and(|other| other.eq_ignore_ascii_case(name))
+        })
+    }
+
+    /// Starts a pane for something that has no window: `cursio spawn`, a rig.
+    fn launch(self: &Arc<Self>, launch: Launch) -> Result<u32, String> {
+        let _naming = lock(&self.naming);
+        let name = match launch.name.as_deref().map(wire::tidy_name) {
+            Some(None) => return Err("that is not a name".into()),
+            Some(Some(name)) => {
+                if self.name_taken(&name, None) {
+                    return Err(format!("a pane is already called {name}"));
+                }
+                Some(name)
+            }
+            None => None,
+        };
+        let id = self.launched.fetch_add(1, Ordering::Relaxed);
+        let spec = Spawn {
+            pane: id,
+            cols: UNSEEN_SIZE.cols,
+            rows: UNSEEN_SIZE.rows,
+            cell_w: UNSEEN_SIZE.cell_w,
+            cell_h: UNSEEN_SIZE.cell_h,
+            // `~` is this computer's home: whoever asked may be on another
+            // computer, which has a home of its own.
+            cwd: launch.cwd.map(|cwd| crate::rigs::expand(&cwd, procinfo::home().as_deref())),
+            input: launch.input,
+            scrollback: 10_000,
+        };
+        self.start(None, &spec, name)?;
+        if let Some(pane) = self.pane(id) {
+            self.tell_everyone(&Reply::Appeared(pane.info()));
+        }
+        Ok(id)
+    }
+
+    /// What a pane shows, as plain text.
+    fn read(&self, id: u32, lines: usize, marked: bool) -> Result<String, String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        let inner = lock(&pane.inner);
+        Ok(if marked { snapshot::text_marked(&inner.term, lines) } else { snapshot::text(&inner.term, lines) })
+    }
+
+    fn rename(&self, id: u32, name: Option<String>) -> Result<(), String> {
+        let _naming = lock(&self.naming);
+        let name = match name.as_deref().map(wire::tidy_name) {
+            Some(None) => return Err("that is not a name".into()),
+            Some(Some(name)) => {
+                if self.name_taken(&name, Some(id)) {
+                    return Err(format!("a pane is already called {name}"));
+                }
+                Some(name)
+            }
+            None => None,
+        };
+        let pane = self.pane(id).ok_or("no such pane")?;
+        lock(&pane.inner).name = name.clone();
+        self.tell_everyone(&Reply::Named { pane: id, name });
+        Ok(())
+    }
+
+    /// Presses keys in a pane one after another, as a person would: a menu
+    /// that is read one key at a time would take them all at once for one.
+    /// `done` is called after the last.
+    fn press(
+        &self,
+        id: u32,
+        keys: Vec<String>,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
+        let Some(pane) = self.pane(id) else {
+            return done(Err("no such pane".into()));
+        };
+        if lock(&pane.inner).exited.is_some() {
+            return done(Err("the program in that pane has ended".into()));
+        }
+        if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
+            return done(Err(format!("{unknown} is not a key")));
+        }
+        let spawned = std::thread::Builder::new()
+            .name(format!("pane {id} keys"))
+            .spawn(move || {
+                for (at, key) in keys.iter().enumerate() {
+                    if at > 0 {
+                        std::thread::sleep(KEY_GAP);
+                    }
+                    let application = lock(&pane.inner)
+                        .term
+                        .mode()
+                        .contains(alacritty_terminal::term::TermMode::APP_CURSOR);
+                    if let Some(bytes) = control::key_bytes(key, application) {
+                        pane.write(bytes);
+                    }
+                }
+                done(Ok(()));
+            });
+        let _ = spawned;
+    }
+
+    /// Says something to the program in a pane, as pasting it would. With
+    /// `enter` the Return comes a moment later, and `done` is called once it
+    /// is out: whoever asked then knows the program has it.
+    fn say(
+        &self,
+        id: u32,
+        text: &str,
+        enter: bool,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) {
+        let Some(pane) = self.pane(id) else {
+            return done(Err("no such pane".into()));
+        };
+        let bracketed = {
+            let inner = lock(&pane.inner);
+            if inner.exited.is_some() {
+                return done(Err("the program in that pane has ended".into()));
+            }
+            inner.term.mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
+        };
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        let bytes = if bracketed {
+            // A paste must not be able to end itself early.
+            let text = text.replace("\x1b[201~", "");
+            format!("\x1b[200~{text}\x1b[201~").into_bytes()
+        } else {
+            text.into_bytes()
+        };
+        pane.write(bytes);
+        if !enter {
+            return done(Ok(()));
+        }
+        let spawned = std::thread::Builder::new()
+            .name(format!("pane {id} return"))
+            .spawn({
+                let pane = pane.clone();
+                move || {
+                    std::thread::sleep(SAY_DELAY);
+                    pane.write(b"\r".to_vec());
+                    done(Ok(()));
+                }
+            });
+        // Out of threads: the paste is in, and the Return is not worth a wait.
+        if spawned.is_err() {
+            pane.write(b"\r".to_vec());
+        }
+    }
+
+    fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
+        match request {
+            Request::Hello { .. } => {}
+            Request::Spawn(spec) => {
+                if let Err(message) = self.spawn(client, &spec) {
+                    client.reply(&Reply::Error {
+                        pane: Some(spec.pane),
+                        message,
+                    });
+                    // The window waits for output that will never come: say
+                    // that the program is gone.
+                    client.reply(&Reply::Exited {
+                        pane: spec.pane,
+                        code: 127,
+                    });
+                }
+            }
+            Request::Launch(launch) => match self.launch(launch) {
+                Ok(pane) => {
+                    client.reply(&Reply::Launched { pane });
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: None, message });
+                }
+            },
+            Request::Read { pane, lines, marked } => match self.read(pane, lines, marked) {
+                Ok(text) => {
+                    client.reply(&Reply::Text { pane, text });
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
+            Request::Rename { pane, name } => match self.rename(pane, name) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
+            Request::Say { pane, text, enter } => {
+                let client = client.clone();
+                self.say(pane, &text, enter, move |result| {
+                    match result {
+                        Ok(()) => client.reply(&Reply::Ok),
+                        Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                    };
+                });
+            }
+            Request::Keys { pane, keys } => {
+                let client = client.clone();
+                if let Some(pane) = self.pane(pane) {
+                    self.after_input(&pane);
+                }
+                self.press(pane, keys, move |result| {
+                    match result {
+                        Ok(()) => client.reply(&Reply::Ok),
+                        Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                    };
+                });
+            }
+            Request::Attach { pane, cols, rows, cell_w, cell_h } => {
+                let size = (cols > 0 && rows > 0).then_some(Size { cols, rows, cell_w, cell_h });
+                self.attach(client, pane, size);
+            }
+            Request::Detach { pane } => {
+                if let Some(pane) = self.pane(pane) {
+                    lock(&pane.inner)
+                        .subscribers
+                        .retain(|other| other.id != client.id);
+                }
+            }
+            Request::Resize { pane, cols, rows, cell_w, cell_h } => {
+                if let Some(pane) = self.pane(pane) {
+                    let mut guard = lock(&pane.inner);
+                    resize(&pane, &mut guard, Size { cols, rows, cell_w, cell_h });
+                }
+            }
+            Request::Close { pane } => {
+                let existed = self.close(pane);
+                if existed {
+                    // The other windows that show it have nothing to show.
+                    self.tell_everyone(&Reply::Gone { pane });
+                }
+                // A window that closes a pane has no use for an answer; the
+                // command line does.
+                client.reply(&Reply::Ok);
+            }
+            Request::Palette { colors } => {
+                *lock(&self.palette) = colors
+                    .into_iter()
+                    .map(|[r, g, b]| Rgb { r, g, b })
+                    .collect();
+            }
+            Request::List => {
+                client.reply(&Reply::Panes(self.infos()));
+            }
+            Request::Status { pane, state, message, task, activity, agent } => {
+                self.set_status(client, pane, Said { state, message, task, activity, agent });
+            }
+            Request::Shutdown => {
+                self.shutdown();
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Serves one window until it goes away.
+    pub fn serve(self: &Arc<Self>, stream: UnixStream) {
+        let Ok(read_half) = stream.try_clone() else {
+            return;
+        };
+        let Ok(write_half) = stream.try_clone() else {
+            return;
+        };
+        let mut reader = BufReader::new(read_half);
+
+        // The first word must be a greeting from a build that speaks this
+        // language.
+        match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
+            Ok(Incoming::Request(Request::Hello { version })) if version == wire::VERSION => {}
+            Ok(Incoming::Request(Request::Hello { version })) => {
+                let mut stream = stream;
+                let _ = stream.write_all(&wire::control(&Reply::Error {
+                    pane: None,
+                    message: format!(
+                        "the session server speaks version {}, this window {version}; \
+                         run `cursio --kill-server` and start again",
+                        wire::VERSION
+                    ),
+                }));
+                return;
+            }
+            _ => return,
+        }
+
+        let (out, queue) = mpsc::sync_channel::<Frame>(1024);
+        let alive = Arc::new(AtomicBool::new(true));
+        let client = Arc::new(Client {
+            id: self.next_client.fetch_add(1, Ordering::Relaxed),
+            out,
+            stream,
+            alive: alive.clone(),
+        });
+        lock(&self.clients).push(client.clone());
+        std::thread::Builder::new()
+            .name("client writes".into())
+            .spawn(move || {
+                // Holds no reference to the client: it ends when the last
+                // one is gone.
+                let mut stream = write_half;
+                while let Ok(frame) = queue.recv() {
+                    if stream.write_all(&frame).is_err() {
+                        break;
+                    }
+                }
+                alive.store(false, Ordering::Release);
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            })
+            .ok();
+        client.reply(&Reply::Welcome {
+            version: wire::VERSION,
+            server_id: self.id,
+            pid: std::process::id(),
+            panes: self.infos(),
+        });
+
+        while client.alive.load(Ordering::Acquire) {
+            match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
+                Ok(Incoming::Request(request)) => {
+                    if !self.handle(&client, request) {
+                        break;
+                    }
+                }
+                Ok(Incoming::Input { pane, data }) => {
+                    if let Some(pane) = self.pane(pane) {
+                        pane.write(data);
+                        self.after_input(&pane);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+
+        // The window is gone; what it was watching carries on.
+        client.disconnect();
+        lock(&self.clients).retain(|other| other.id != client.id);
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        for pane in panes {
+            lock(&pane.inner)
+                .subscribers
+                .retain(|other| other.id != client.id);
+        }
+    }
+}
+
+fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
+    let size = Size {
+        cols: size.cols.max(2),
+        rows: size.rows.max(1),
+        ..size
+    };
+    if inner.size == size {
+        return;
+    }
+    if (inner.size.cols, inner.size.rows) != (size.cols, size.rows) {
+        inner.term.resize(GridSize(size.cols as usize, size.rows as usize));
+    }
+    inner.size = size;
+    pty::set_size(&pane.master, size);
+}
+
+// ---- the threads of a pane -------------------------------------------------
+
+/// Reads what the program prints, keeps the server's terminal up to date, and
+/// passes the bytes on to every window that is looking.
+fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
+    let mut buffer = vec![0_u8; 128 * 1024];
+    loop {
+        // A synchronized update that never ends is cut short, as in the window.
+        let deadline = lock(&pane.inner).parser.sync_timeout().sync_timeout();
+        let read = match deadline {
+            None => {
+                use std::io::Read as _;
+                let mut file = &file;
+                match file.read(&mut buffer) {
+                    Ok(read) => Some(read),
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => None,
+                    Err(_) => break,
+                }
+            }
+            Some(deadline) => {
+                let wait = deadline.saturating_duration_since(Instant::now());
+                match pty::read_timeout(&file, &mut buffer, wait.as_millis().min(1000) as i32 + 1)
+                {
+                    Ok(Some(read)) => Some(read),
+                    Ok(None) => {
+                        let mut guard = lock(&pane.inner);
+                        let inner = &mut *guard;
+                        if inner
+                            .parser
+                            .sync_timeout()
+                            .sync_timeout()
+                            .is_some_and(|d| d <= Instant::now())
+                        {
+                            inner.parser.stop_sync(&mut inner.term);
+                        }
+                        None
+                    }
+                    Err(_) => break,
+                }
+            }
+        };
+        let Some(read) = read else {
+            continue;
+        };
+        if read == 0 {
+            break;
+        }
+        let bytes = &buffer[..read];
+
+        let mut guard = lock(&pane.inner);
+        let inner = &mut *guard;
+        inner.parser.advance(&mut inner.term, bytes);
+        answer(&server, &pane, inner);
+        for heard in inner.reports.hear(bytes) {
+            if let Heard::Report(report) = heard {
+                server.hear_report(&pane, inner, &report);
+            }
+        }
+        if !inner.subscribers.is_empty() {
+            inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
+        }
+    }
+    pane.drained.store(true, Ordering::Release);
+}
+
+/// Deals with what the server's terminal collected while parsing.
+fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
+    let events = std::mem::take(&mut *lock(&inner.events.0));
+    for event in events {
+        match event {
+            PtyEvent::Title(title) => inner.title = Some(title),
+            PtyEvent::ResetTitle => inner.title = None,
+            PtyEvent::PtyWrite(text) => pane.write(text.into_bytes()),
+            PtyEvent::ColorRequest(index, format) => {
+                let color = inner
+                    .term
+                    .colors()[index]
+                    .unwrap_or_else(|| server.palette_color(index));
+                pane.write(format(color).into_bytes());
+            }
+            PtyEvent::TextAreaSizeRequest(format) => {
+                let size = WindowSize {
+                    num_lines: inner.size.rows,
+                    num_cols: inner.size.cols,
+                    cell_width: inner.size.cell_w,
+                    cell_height: inner.size.cell_h,
+                };
+                pane.write(format(size).into_bytes());
+            }
+            // A program asking for the clipboard gets an empty one.
+            PtyEvent::ClipboardLoad(_, format) => pane.write(format("").into_bytes()),
+            _ => {}
+        }
+    }
+}
+
+fn write_pane(mut file: File, input: Receiver<Vec<u8>>) {
+    while let Ok(bytes) = input.recv() {
+        if file.write_all(&bytes).is_err() {
+            break;
+        }
+    }
+}
+
+/// Notices when the shell has ended and tells the windows, after the last of
+/// its output.
+fn wait_pane(pane: Arc<Pane>, mut child: Child) {
+    let status = child.wait();
+    let code = status.map(pty::exit_code).unwrap_or(-1);
+    // What it printed last is still in the pipe; let it through first.
+    for _ in 0..60 {
+        if pane.drained.load(Ordering::Acquire) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    {
+        let mut inner = lock(&pane.inner);
+        inner.exited = Some(code);
+        inner.status = None;
+        inner.trail.clear();
+        inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
+    }
+}
+
+/// Every so often, looks at what is running in each pane and tells the
+/// windows when it changes.
+fn watch_panes(server: Arc<Server>) {
+    let mut pause = 200;
+    loop {
+        std::thread::sleep(Duration::from_millis(pause));
+        pause = 700;
+        let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+        for pane in panes {
+            if lock(&pane.inner).exited.is_some() {
+                continue;
+            }
+            let fd = pane.master.as_raw_fd();
+            let Some((process, cwd)) = procinfo::foreground(fd) else {
+                continue;
+            };
+            let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
+            // The shell is in front again: whatever agent said how it was,
+            // it is gone.
+            let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
+            let mut inner = lock(&pane.inner);
+            let forgotten = at_the_prompt && inner.status.is_some();
+            if inner.process != process || inner.cwd != cwd || forgotten {
+                inner.process = process;
+                inner.cwd = cwd;
+                if forgotten {
+                    inner.status = None;
+                    inner.trail.clear();
+                }
+                let reply = pane.info_reply(&inner);
+                inner.broadcast_reply(&reply);
+            }
+        }
+    }
+}
+
+// ---- running ---------------------------------------------------------------
+
+/// A server inside this process, for one window.
+pub fn embedded() -> UnixStream {
+    let server = Server::new(false);
+    let (window, serving) = UnixStream::pair().expect("a socket pair");
+    start_watching(&server);
+    std::thread::Builder::new()
+        .name("embedded server".into())
+        .spawn(move || server.serve(serving))
+        .expect("a thread");
+    window
+}
+
+fn start_watching(server: &Arc<Server>) {
+    let server = server.clone();
+    std::thread::Builder::new()
+        .name("process watch".into())
+        .spawn(move || watch_panes(server))
+        .ok();
+}
+
+/// The standalone server: listens on the socket until there is nothing left
+/// to keep.
+pub fn run_daemon() -> std::io::Result<()> {
+    let dir = config::data_dir();
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    let path = config::socket_path();
+
+    // Only one server at a time: if someone answers, they are it.
+    if UnixStream::connect(&path).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+
+    let server = Server::new(true);
+    start_watching(&server);
+
+    // Ends itself once nothing is left to keep: no panes and no window.
+    {
+        let server = server.clone();
+        std::thread::Builder::new()
+            .name("idle".into())
+            .spawn(move || {
+                let mut idle = 0;
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let live = lock(&server.panes)
+                        .values()
+                        .any(|pane| lock(&pane.inner).exited.is_none());
+                    let empty = !live && lock(&server.clients).is_empty();
+                    idle = if empty { idle + 1 } else { 0 };
+                    if idle >= 5 {
+                        let _ = std::fs::remove_file(config::socket_path());
+                        std::process::exit(0);
+                    }
+                }
+            })
+            .ok();
+    }
+
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else {
+            continue;
+        };
+        if !same_user(&stream) {
+            continue;
+        }
+        let server = server.clone();
+        std::thread::Builder::new()
+            .name("client reads".into())
+            .spawn(move || server.serve(stream))
+            .ok();
+    }
+    Ok(())
+}
+
+/// Only the user who started the server may talk to it: a socket is a shell.
+#[cfg(not(target_os = "linux"))]
+fn same_user(stream: &UnixStream) -> bool {
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: out-pointers are valid for the call.
+    let status = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+    // SAFETY: getuid cannot fail.
+    status == 0 && uid == unsafe { libc::getuid() }
+}
+
+/// Only the user who started the server may talk to it: a socket is a shell.
+#[cfg(target_os = "linux")]
+fn same_user(stream: &UnixStream) -> bool {
+    // SAFETY: a zeroed credentials struct is a valid value, and the kernel
+    // fills it in through pointers that are valid for the call.
+    unsafe {
+        let mut credentials: libc::ucred = std::mem::zeroed();
+        let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        let status = libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut credentials).cast(),
+            &mut size,
+        );
+        status == 0 && credentials.uid == libc::getuid()
+    }
+}
+
+// ---- the window's side of starting one ---------------------------------------
+
+/// Connects to the standalone server if it is running, and says so if not.
+pub fn connect_existing() -> std::io::Result<UnixStream> {
+    UnixStream::connect(config::socket_path())
+}
+
+/// Connects to the standalone server, starting it if it is not running.
+pub fn connect() -> std::io::Result<UnixStream> {
+    let path = config::socket_path();
+    if let Ok(stream) = UnixStream::connect(&path) {
+        return Ok(stream);
+    }
+    start_daemon()?;
+    let mut last = None;
+    for _ in 0..120 {
+        std::thread::sleep(Duration::from_millis(25));
+        match UnixStream::connect(&path) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("the session server did not start")))
+}
+
+fn start_daemon() -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+    let dir = config::data_dir();
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(config::log_path())?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .arg("--daemon")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log))
+        .env_remove("CURSIO_SCRIPT");
+    // Its own session: closing the window's terminal or logging the window
+    // out of anything must not reach it.
+    // SAFETY: setsid and the signal mask are async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            libc::setsid();
+            Ok(())
+        });
+    }
+    command.spawn()?;
+    Ok(())
+}
+
+/// For `cursio --kill-server` and `cursio --list`: one request, one answer.
+pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
+    let mut stream = UnixStream::connect(config::socket_path())?;
+    stream.write_all(&wire::control(&Request::Hello {
+        version: wire::VERSION,
+    }))?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    // The welcome.
+    let _ = wire::read_raw(&mut reader)?;
+    let wants_answer = matches!(request, Request::List);
+    stream.write_all(&wire::control(&request))?;
+    if !wants_answer {
+        // Give the server a moment to act before the connection closes.
+        let mut sink = [0_u8; 1];
+        let _ = reader.read(&mut sink);
+        return Ok(None);
+    }
+    loop {
+        match wire::read_raw(&mut reader)?.into_outgoing()? {
+            wire::Outgoing::Reply(reply @ Reply::Panes(_)) => return Ok(Some(reply)),
+            _ => continue,
+        }
+    }
+}
+
+/// What is at the socket, as `cursio doctor` looks at it: it only greets, and
+/// never starts a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Probe {
+    NotRunning,
+    /// A server, with this many panes.
+    Running(usize),
+    /// Something is there that does not answer as a server of this build
+    /// should, and why.
+    Troubled(String),
+}
+
+pub fn probe() -> Probe {
+    let mut stream = match UnixStream::connect(socket()) {
+        Ok(stream) => stream,
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
+            return Probe::NotRunning;
+        }
+        Err(error) => return Probe::Troubled(error.to_string()),
+    };
+    let timeout = Some(Duration::from_secs(3));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION })) {
+        return Probe::Troubled(error.to_string());
+    }
+    let Ok(read_half) = stream.try_clone() else {
+        return Probe::Troubled("the connection cannot be used".to_string());
+    };
+    let mut reader = BufReader::new(read_half);
+    match wire::read_raw(&mut reader).and_then(|raw| raw.into_outgoing()) {
+        Ok(wire::Outgoing::Reply(Reply::Welcome { panes, .. })) => Probe::Running(panes.len()),
+        Ok(wire::Outgoing::Reply(Reply::Error { message, .. })) => Probe::Troubled(message),
+        Ok(_) => Probe::Troubled("it did not greet back".to_string()),
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+            Probe::Troubled("it did not answer within 3 seconds".to_string())
+        }
+        Err(error) => Probe::Troubled(error.to_string()),
+    }
+}
+
+/// Which socket the command line talks to: the one of the server whose pane
+/// it runs in, if it runs in one, else this user's.
+pub fn socket() -> PathBuf {
+    std::env::var_os("CURSIO_SOCK")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(config::socket_path)
+}
+
+/// The command line's conversation with the server: one connection, and any
+/// number of requests on it, each answered before the next is made.
+pub struct Line {
+    stream: UnixStream,
+    reader: BufReader<UnixStream>,
+}
+
+/// Whether `reply` is the answer to `request`, rather than news.
+fn answers(request: &Request, reply: &Reply) -> bool {
+    matches!(
+        (request, reply),
+        (_, Reply::Error { .. })
+            | (Request::List, Reply::Panes(_))
+            | (Request::Launch(_), Reply::Launched { .. })
+            | (Request::Read { .. }, Reply::Text { .. })
+            | (
+                Request::Rename { .. }
+                    | Request::Say { .. }
+                    | Request::Keys { .. }
+                    | Request::Close { .. }
+                    | Request::Status { .. },
+                Reply::Ok,
+            )
+    )
+}
+
+impl Line {
+    /// Connects to the server. `start` has a server that is not running
+    /// started: for a command that is about to want panes.
+    pub fn open(start: bool) -> std::io::Result<Line> {
+        let socket = socket();
+        let stream = match UnixStream::connect(&socket) {
+            Ok(stream) => stream,
+            Err(_) if start => connect()?,
+            Err(error) => return Err(error),
+        };
+        Line::over(stream)
+    }
+
+    /// The conversation over a connection that is already made: the one to
+    /// the server of another computer, which ssh carries.
+    pub fn over(stream: UnixStream) -> std::io::Result<Line> {
+        stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+        let mut line = Line {
+            reader: BufReader::new(stream.try_clone()?),
+            stream,
+        };
+        line.stream.write_all(&wire::control(&Request::Hello {
+            version: wire::VERSION,
+        }))?;
+        // The welcome, or the refusal of a server of another build.
+        loop {
+            match wire::read_raw(&mut line.reader)?.into_outgoing()? {
+                wire::Outgoing::Reply(Reply::Welcome { .. }) => return Ok(line),
+                wire::Outgoing::Reply(Reply::Error { message, .. }) => {
+                    return Err(std::io::Error::other(message));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Makes a request and waits for its answer.
+    pub fn call(&mut self, request: &Request) -> std::io::Result<Reply> {
+        self.stream.write_all(&wire::control(request))?;
+        loop {
+            if let wire::Outgoing::Reply(reply) = wire::read_raw(&mut self.reader)?.into_outgoing()?
+                && answers(request, &reply) {
+                    return Ok(reply);
+                }
+        }
+    }
+}
+
+/// For `cursio status`: one request to the server at `socket`, and its word
+/// that it was done. Never waits long: an agent runs this between two steps.
+pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
+    let mut stream = UnixStream::connect(socket)?;
+    let timeout = Some(Duration::from_secs(3));
+    stream.set_read_timeout(timeout)?;
+    stream.set_write_timeout(timeout)?;
+    stream.write_all(&wire::control(&Request::Hello {
+        version: wire::VERSION,
+    }))?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    // The welcome, or the refusal of a server of another build.
+    if let wire::Outgoing::Reply(Reply::Error { message, .. }) =
+        wire::read_raw(&mut reader)?.into_outgoing()?
+    {
+        return Err(std::io::Error::other(message));
+    }
+    stream.write_all(&wire::control(&request))?;
+    loop {
+        match wire::read_raw(&mut reader)?.into_outgoing()? {
+            wire::Outgoing::Reply(Reply::Ok) => return Ok(()),
+            wire::Outgoing::Reply(Reply::Error { message, .. }) => {
+                return Err(std::io::Error::other(message));
+            }
+            _ => continue,
+        }
+    }
+}
+
+/// How often, and how many times, the screen is looked at after something was
+/// typed (see `Server::after_input`).
+const STOP_EVERY: Duration = Duration::from_millis(250);
+const STOP_LOOKS: u32 = 16;
+
+/// How many lines of a screen say that the user stopped the agent: what Claude
+/// Code writes when Escape (or a "no") ended its turn, and Codex.
+fn stops_on(screen: &str) -> usize {
+    screen
+        .lines()
+        .filter(|line| {
+            line.contains("What should Claude do instead?")
+                || line.contains("Conversation interrupted")
+                || line.contains("interrupted by user")
+        })
+        .count()
+}
+
+/// What is typed into a new pane to start a program. Codex, once Cursio's hooks
+/// are in it, is told to run in the pane's own process and not in its shared
+/// server, where the hooks could not know which pane they are in (see
+/// `agents::with_no_daemon`).
+fn typed_to_start(text: String) -> String {
+    match crate::agents::with_no_daemon(&text) {
+        Some(changed)
+            if crate::install::hooked("codex").0 == crate::install::Hooked::Yes
+                && crate::agents::codex_has_no_daemon() =>
+        {
+            changed
+        }
+        _ => text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::{AgentState, Outgoing};
+    use std::path::Path;
+
+    /// A server that listens on a socket in a folder of its own, with the
+    /// pane watcher running.
+    fn serve_in(dir: &Path) -> PathBuf {
+        let path = dir.join("cursio.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = Server::new(false);
+        start_watching(&server);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let server = server.clone();
+                std::thread::spawn(move || server.serve(stream));
+            }
+        });
+        path
+    }
+
+    /// A window: what the server says to it arrives on a channel.
+    struct Window {
+        stream: UnixStream,
+        heard: mpsc::Receiver<Reply>,
+    }
+
+    impl Window {
+        fn open(path: &Path) -> Window {
+            let mut stream = UnixStream::connect(path).unwrap();
+            stream
+                .write_all(&wire::control(&Request::Hello { version: wire::VERSION }))
+                .unwrap();
+            let reader_stream = stream.try_clone().unwrap();
+            let (tx, heard) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(reader_stream);
+                while let Ok(raw) = wire::read_raw(&mut reader) {
+                    if let Ok(Outgoing::Reply(reply)) = raw.into_outgoing()
+                        && tx.send(reply).is_err() {
+                            break;
+                        }
+                }
+            });
+            Window { stream, heard }
+        }
+
+        fn send(&mut self, request: &Request) {
+            self.stream.write_all(&wire::control(request)).unwrap();
+        }
+
+        /// The next thing about this pane's status or program that satisfies
+        /// `wanted`, within `within`.
+        fn hear(
+            &self,
+            within: Duration,
+            mut wanted: impl FnMut(&str, &Option<wire::PaneStatus>) -> bool,
+        ) -> Option<(String, Option<wire::PaneStatus>)> {
+            let deadline = Instant::now() + within;
+            loop {
+                let left = deadline.checked_duration_since(Instant::now())?;
+                match self.heard.recv_timeout(left) {
+                    Ok(Reply::Info { process, status, .. }) if wanted(&process, &status) => {
+                        return Some((process, status));
+                    }
+                    Ok(_) => {}
+                    Err(_) => return None,
+                }
+            }
+        }
+    }
+
+    impl Window {
+        /// The first thing this window is told, within `within`, that
+        /// `wanted` picks out.
+        fn wait_for<T>(&self, within: Duration, mut wanted: impl FnMut(&Reply) -> Option<T>) -> Option<T> {
+            let deadline = Instant::now() + within;
+            loop {
+                let left = deadline.checked_duration_since(Instant::now())?;
+                match self.heard.recv_timeout(left) {
+                    Ok(reply) => {
+                        if let Some(found) = wanted(&reply) {
+                            return Some(found);
+                        }
+                    }
+                    Err(_) => return None,
+                }
+            }
+        }
+
+        /// What a pane shows, asked again until it satisfies `wanted`.
+        fn read_until(
+            &mut self,
+            pane: u32,
+            lines: usize,
+            within: Duration,
+            wanted: impl Fn(&str) -> bool,
+        ) -> Option<String> {
+            let deadline = Instant::now() + within;
+            while Instant::now() < deadline {
+                self.send(&Request::Read { pane, lines, marked: false });
+                let text = self.wait_for(Duration::from_secs(2), |reply| match reply {
+                    Reply::Text { pane: from, text } if *from == pane => Some(text.clone()),
+                    _ => None,
+                })?;
+                if wanted(&text) {
+                    return Some(text);
+                }
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            None
+        }
+    }
+
+    fn launching(name: Option<&str>, input: Option<&str>) -> Request {
+        Request::Launch(Launch {
+            cwd: Some("/tmp".into()),
+            name: name.map(str::to_string),
+            input: input.map(str::to_string),
+        })
+    }
+
+    fn spawn(pane: u32, input: Option<&str>) -> Request {
+        Request::Spawn(Spawn {
+            pane,
+            cols: 80,
+            rows: 24,
+            cell_w: 8,
+            cell_h: 16,
+            cwd: Some("/tmp".into()),
+            input: input.map(str::to_string),
+            scrollback: 100,
+        })
+    }
+
+    fn says(pane: u32, state: Option<AgentState>, message: Option<String>) -> Request {
+        Request::Status { pane, state, message, task: None, activity: None, agent: None }
+    }
+
+    fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
+        Request::Status {
+            pane,
+            state: Some(AgentState::Working),
+            message: None,
+            task: task.map(str::to_string),
+            activity: activity.map(str::to_string),
+            agent: None,
+        }
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn what_an_agent_says_is_told_to_the_windows_and_forgotten_at_the_prompt() {
+        let dir = folder("status-prompt");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(1, None));
+        wait_for_pane(&path, 1);
+
+        // Said by another program, as `cursio status` does.
+        tell(
+            &path,
+            Request::Status {
+                pane: 1,
+                state: Some(AgentState::Waiting),
+                message: Some("  needs\n a permission ".into()),
+                task: None,
+                activity: None,
+                agent: None,
+            },
+        )
+        .unwrap();
+        let (_, status) = window
+            .hear(Duration::from_secs(5), |_, status| status.is_some())
+            .expect("the window is told");
+        let status = status.unwrap();
+        assert_eq!(status.state, AgentState::Waiting);
+        assert_eq!(status.message.as_deref(), Some("needs a permission"));
+
+        // Nothing is running but the shell: it is no longer true.
+        let (_, status) = window
+            .hear(Duration::from_secs(8), |_, status| status.is_none())
+            .expect("forgotten once the shell is in front");
+        assert_eq!(status, None);
+
+        // A pane that is not there is said so.
+        let error = tell(&path, says(99, Some(AgentState::Done), None))
+            .unwrap_err();
+        assert!(error.to_string().contains("no such pane"), "{error}");
+
+        window.send(&Request::Close { pane: 1 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_an_agent_says_stays_while_it_runs() {
+        let dir = folder("status-runs");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        // Typed into the shell once it is up: a program that takes a while.
+        window.send(&spawn(2, Some("sleep 8\r")));
+        window
+            .hear(Duration::from_secs(10), |process, _| process == "sleep")
+            .expect("the program is in front");
+
+        tell(&path, says(2, Some(AgentState::Done), None)).unwrap();
+        window
+            .hear(Duration::from_secs(3), |_, status| status.is_some())
+            .expect("told");
+        // Three rounds of the watcher later, it is still said.
+        assert!(
+            window
+                .hear(Duration::from_millis(2200), |_, status| status.is_none())
+                .is_none(),
+            "forgotten while the program still runs"
+        );
+
+        // The same word again is news again: a second turn is done.
+        tell(&path, says(2, Some(AgentState::Done), None)).unwrap();
+        let (_, second) = window
+            .hear(Duration::from_secs(3), |_, status| status.is_some())
+            .expect("told again");
+        assert!(second.unwrap().serial > 1);
+
+        // Working, over and over, is said once.
+        for _ in 0..3 {
+            tell(&path, says(2, Some(AgentState::Working), None))
+                .unwrap();
+        }
+        assert!(window.hear(Duration::from_secs(2), |_, status| {
+            status.as_ref().is_some_and(|status| status.state == AgentState::Working)
+        }).is_some());
+        assert!(
+            window
+                .hear(Duration::from_millis(700), |_, status| {
+                    status.as_ref().is_some_and(|status| status.state == AgentState::Working)
+                })
+                .is_none(),
+            "the same word was told twice"
+        );
+
+        // The program ends (^C): the shell is back, and the word is gone.
+        window
+            .stream
+            .write_all(&wire::input(2, b"\x03"))
+            .unwrap();
+        window
+            .hear(Duration::from_secs(8), |_, status| status.is_none())
+            .expect("forgotten when the program is gone");
+
+        window.send(&Request::Close { pane: 2 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What real agents had on their screens when their turn was stopped.
+    const CLAUDE_STOPPED: &str = "\
+❯ Run the shell command: sleep 60. Then say finished.
+  Thought for 1s, ran 1 shell command
+  ⎿  Interrupted · What should Claude do instead?
+────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────
+  ⏸ manual mode on · ← for agents
+";
+    const CLAUDE_RUNNING: &str = "\
+❯ Run the shell command: sleep 60. Then say finished.
+  Sleeping for 60 seconds · 8s
+  ⎿  $ sleep 60 (9s)
+     (ctrl+b to run in background)
+✽ Marinating… (11s · ↓ 134 tokens)
+────────────────────────────────────────────────
+❯
+";
+    const CODEX_STOPPED: &str = "\
+› Run the shell command: sleep 90. Then say finished.
+
+• I’ll run sleep 90 and report when it finishes.
+■ Conversation interrupted - use /feedback if something went wrong
+";
+
+    /// An agent that says how it is in Warp's way (omp does, by itself, where
+    /// it is told that it is heard) is heard in what it prints, with no hook
+    /// and no socket: the whole turn, from its prompt to its answer.
+    #[test]
+    fn an_agent_that_reports_in_warps_way_is_heard_in_what_it_prints() {
+        let dir = folder("warp-report");
+        let script = dir.join("agent.sh");
+        std::fs::write(
+            &script,
+            r#"say() { printf '\033]777;notify;warp://cli-agent;%s\007' "$1"; }
+say '{"v":1,"agent":"omp","event":"session_start","session_id":"s"}'
+say '{"v":1,"agent":"omp","event":"prompt_submit","query":"fix the build"}'
+sleep 1
+say '{"v":1,"agent":"omp","event":"tool_complete","tool_name":"bash"}'
+sleep 1
+say '{"v":1,"agent":"omp","event":"permission_request","summary":"omp wants to run bash","tool_input":{"command":"ls; ls"}}'
+sleep 1
+say '{"v":1,"agent":"omp","event":"permission_replied"}'
+sleep 1
+say '{"v":1,"agent":"omp","event":"stop","query":"fix the build","response":"Done; the build passes."}'
+sleep 6
+"#,
+        )
+        .unwrap();
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(6, Some(&format!("sh {}\r", script.display()))));
+
+        let within = Duration::from_secs(12);
+        let (_, status) = window
+            .hear(within, |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Working))
+            .expect("told that it works");
+        let status = status.unwrap();
+        assert_eq!(status.task.as_deref(), Some("fix the build"));
+        assert_eq!(status.agent.as_deref(), Some("omp"));
+
+        let (_, status) = window
+            .hear(within, |_, status| status.as_ref().is_some_and(|status| status.activity.is_some()))
+            .expect("told what it did");
+        assert_eq!(status.unwrap().activity.as_deref(), Some("Used bash"));
+
+        let (_, status) = window
+            .hear(within, |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Waiting))
+            .expect("told that it waits");
+        let status = status.unwrap();
+        assert_eq!(status.message.as_deref(), Some("omp wants to run bash"));
+        // What it was asked, and what it did, are kept through the wait.
+        assert_eq!(status.task.as_deref(), Some("fix the build"));
+
+        window
+            .hear(within, |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Working))
+            .expect("told that it goes on once it is let");
+
+        let (_, status) = window
+            .hear(within, |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Done))
+            .expect("told that it is done");
+        let status = status.unwrap();
+        assert_eq!(status.message.as_deref(), Some("Done; the build passes."));
+        assert_eq!(status.task.as_deref(), Some("fix the build"));
+
+        window.send(&Request::Close { pane: 6 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What is said in Warp's way is not drawn, and is not a message for the user.
+    #[test]
+    fn a_report_is_not_on_the_screen_of_the_pane() {
+        let dir = folder("warp-screen");
+        // (From a file: what is typed to the shell is echoed, and the echo
+        // would put the very words on the screen.)
+        let script = dir.join("say.sh");
+        std::fs::write(
+            &script,
+            "printf 'before\\033]777;notify;warp://cli-agent;{\"event\":\"stop\"}\\007after\\n'\nsleep 6\n",
+        )
+        .unwrap();
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(7, Some(&format!("sh {}\r", script.display()))));
+        let screen = window
+            .read_until(7, 10, Duration::from_secs(10), |text| text.contains("beforeafter"))
+            .expect("the text around it is there, with nothing between");
+        assert!(!screen.contains("warp://"), "{screen}");
+        window.send(&Request::Close { pane: 7 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_screens_of_stopped_agents_are_told_from_those_that_run() {
+        assert_eq!(stops_on(CLAUDE_STOPPED), 1);
+        assert_eq!(stops_on(CODEX_STOPPED), 1);
+        assert_eq!(stops_on(CLAUDE_RUNNING), 0);
+        assert_eq!(stops_on(&format!("{CLAUDE_STOPPED}{CLAUDE_STOPPED}")), 2);
+        assert_eq!(stops_on(""), 0);
+    }
+
+    #[test]
+    fn an_agent_that_does_not_say_it_was_stopped_is_done_when_its_screen_says_so() {
+        let dir = folder("status-stopped");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        // An "agent" that, once it is given a line, says what Claude Code says.
+        window.send(&spawn(
+            7,
+            Some("sh -c 'read x; echo \"  ⎿  Interrupted · What should Claude do instead?\"; sleep 20'\r"),
+        ));
+        window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        tell(&path, says(7, Some(AgentState::Working), None)).unwrap();
+        window
+            .hear(Duration::from_secs(3), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Working))
+            .expect("working");
+
+        // Escape (and the Return the fake needs to go on): the screen says it.
+        window.stream.write_all(&wire::input(7, b"\x1b\r")).unwrap();
+        let (_, status) = window
+            .hear(Duration::from_secs(6), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Done))
+            .expect("done, though nothing was said");
+        assert_eq!(status.unwrap().message.as_deref(), Some("Interrupted"));
+
+        window.send(&Request::Close { pane: 7 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_that_was_asking_goes_on_when_its_question_is_answered() {
+        let dir = folder("status-answered");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        // An "agent" that asks, and when it is answered clears the screen.
+        window.send(&spawn(
+            9,
+            Some(
+                "sh -c 'printf \"Do you want to proceed?\\n \\342\\235\\257 1. Yes\\n   2. No\\n\\n Esc to cancel\\n\"; \
+                 read x; printf \"\\033[2J\\033[H\"; echo running; sleep 20'\r",
+            ),
+        ));
+        window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        window
+            .read_until(9, 0, Duration::from_secs(5), |text| text.contains("2. No"))
+            .expect("it asks");
+        tell(&path, says(9, Some(AgentState::Waiting), Some("needs your permission".to_string()))).unwrap();
+        window
+            .hear(Duration::from_secs(3), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Waiting))
+            .expect("waiting");
+
+        window.stream.write_all(&wire::input(9, b"\r")).unwrap();
+        let (_, status) = window
+            .hear(Duration::from_secs(6), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Working))
+            .expect("working again, though nothing was said");
+        assert_eq!(status.unwrap().message, None);
+
+        window.send(&Request::Close { pane: 9 });
+
+        // Keys typed where nothing is asked do not make an agent that waits
+        // for the user work.
+        window.send(&spawn(10, Some("sh -c 'read x; read y; sleep 20'\r")));
+        window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        tell(&path, says(10, Some(AgentState::Waiting), None)).unwrap();
+        window
+            .hear(Duration::from_secs(3), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Waiting))
+            .expect("waiting");
+        window.stream.write_all(&wire::input(10, b"\r")).unwrap();
+        assert!(
+            window
+                .hear(Duration::from_secs(5), |_, status| {
+                    status.as_ref().is_some_and(|s| s.state == AgentState::Working)
+                })
+                .is_none(),
+            "nothing was asked, so nothing was answered"
+        );
+
+        window.send(&Request::Close { pane: 10 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_that_was_on_the_screen_already_is_not_news() {
+        let dir = folder("status-not-stopped");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        // The words are on the screen from the start: an earlier turn's.
+        window.send(&spawn(
+            8,
+            Some("sh -c 'echo \"  ⎿  Interrupted · What should Claude do instead?\"; read x; sleep 20'\r"),
+        ));
+        window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        window
+            .read_until(8, 0, Duration::from_secs(5), |text| text.contains("What should Claude do instead?"))
+            .expect("it is on the screen");
+        tell(&path, says(8, Some(AgentState::Working), None)).unwrap();
+        window
+            .hear(Duration::from_secs(3), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Working))
+            .expect("working");
+        window.stream.write_all(&wire::input(8, b"\r")).unwrap();
+        assert!(
+            window
+                .hear(Duration::from_secs(5), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Done))
+                .is_none(),
+            "an old line is not a new stop"
+        );
+
+        window.send(&Request::Close { pane: 8 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_it_was_asked_and_what_it_did_is_kept_for_the_turn() {
+        let dir = folder("status-trail");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(5, Some("sleep 12\r")));
+        window
+            .hear(Duration::from_secs(10), |process, _| process == "sleep")
+            .expect("the program is in front");
+
+        let heard = |window: &Window| -> wire::PaneStatus {
+            window
+                .hear(Duration::from_secs(3), |_, status| status.is_some())
+                .expect("told")
+                .1
+                .unwrap()
+        };
+        tell(&path, step(5, Some("  fix the\n build  "), None)).unwrap();
+        let first = heard(&window);
+        assert_eq!(first.task.as_deref(), Some("fix the build"));
+        assert_eq!(first.activity, None);
+
+        // Every step is added, up to three, and the same one twice is one.
+        for what in ["Read main.rs", "Ran cargo test", "Ran cargo test", "Edited lib.rs", "Ran cargo fmt"] {
+            tell(&path, step(5, None, Some(what))).unwrap();
+        }
+        let mut last = heard(&window);
+        while let Some((_, Some(more))) = window.hear(Duration::from_millis(400), |_, status| status.is_some()) {
+            last = more;
+        }
+        assert_eq!(last.activity.as_deref(), Some("Ran cargo test \u{b7} Edited lib.rs \u{b7} Ran cargo fmt"));
+        // The task stays, though what was said last did not mention it.
+        assert_eq!(last.task.as_deref(), Some("fix the build"));
+
+        // Waiting for the user keeps both: that is what the card shows.
+        tell(&path, says(5, Some(AgentState::Waiting), Some("needs a permission".into()))).unwrap();
+        let waiting = heard(&window);
+        assert_eq!(waiting.state, AgentState::Waiting);
+        assert_eq!(waiting.task.as_deref(), Some("fix the build"));
+        assert!(waiting.activity.as_deref().is_some_and(|steps| steps.ends_with("Ran cargo fmt")));
+
+        // A new task is a new turn: the steps start again.
+        tell(&path, step(5, Some("now the docs"), None)).unwrap();
+        let next = heard(&window);
+        assert_eq!(next.task.as_deref(), Some("now the docs"));
+        assert_eq!(next.activity, None);
+
+        // Said to be nothing, it is all gone.
+        tell(&path, says(5, None, None)).unwrap();
+        let (_, gone) = window
+            .hear(Duration::from_secs(3), |_, status| status.is_none())
+            .expect("told");
+        assert_eq!(gone, None);
+
+        window.send(&Request::Close { pane: 5 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_that_comes_later_finds_what_was_said() {
+        let dir = folder("status-late");
+        let path = serve_in(&dir);
+        let mut first = Window::open(&path);
+        first.send(&spawn(3, Some("sleep 8\r")));
+        first
+            .hear(Duration::from_secs(10), |process, _| process == "sleep")
+            .expect("the program is in front");
+        tell(&path, says(3, Some(AgentState::Error), Some("out of tokens".into())))
+            .unwrap();
+
+        // In the list a window asks for, and when it takes the pane over.
+        let Some(Reply::Panes(panes)) = ask_at(&path, Request::List) else {
+            panic!("no list");
+        };
+        let status = panes[0].status.clone().expect("in the list");
+        assert_eq!((status.state, status.message.as_deref()), (AgentState::Error, Some("out of tokens")));
+
+        let mut second = Window::open(&path);
+        second.send(&Request::Attach { pane: 3, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
+        let (_, told) = second
+            .hear(Duration::from_secs(3), |_, status| status.is_some())
+            .expect("told on attaching");
+        assert_eq!(told.unwrap().state, AgentState::Error);
+
+        first.send(&Request::Close { pane: 3 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pane_nobody_asked_for_is_told_to_every_window_and_can_be_read() {
+        let dir = folder("launch");
+        let path = serve_in(&dir);
+        let mut asker = Window::open(&path);
+        let watcher = Window::open(&path);
+
+        asker.send(&launching(Some("builder"), Some("echo launched-$((6*7))\r")));
+        let pane = asker
+            .wait_for(Duration::from_secs(5), |reply| match reply {
+                Reply::Launched { pane } => Some(*pane),
+                _ => None,
+            })
+            .expect("answered with the pane's number");
+        assert!(pane >= wire::LAUNCHED_FROM, "a number of its own: {pane}");
+
+        // Every window hears of it, the one that is only watching too.
+        let info = watcher
+            .wait_for(Duration::from_secs(5), |reply| match reply {
+                Reply::Appeared(info) => Some(info.clone()),
+                _ => None,
+            })
+            .expect("the watching window is told");
+        assert_eq!((info.id, info.name.as_deref()), (pane, Some("builder")));
+
+        // What the program printed can be read without looking at the pane.
+        let text = asker
+            .read_until(pane, 0, Duration::from_secs(8), |text| text.contains("launched-42"))
+            .expect("the screen shows the output");
+        assert!(text.ends_with('\n') && !text.ends_with("\n\n"), "no empty rows at the end: {text:?}");
+
+        // It is in the list under its name, and a second one cannot take it.
+        let Some(Reply::Panes(panes)) = ask_at(&path, Request::List) else {
+            panic!("no list");
+        };
+        assert_eq!(panes.iter().find(|p| p.id == pane).unwrap().name.as_deref(), Some("builder"));
+        asker.send(&launching(Some("Builder"), None));
+        let refused = asker.wait_for(Duration::from_secs(3), |reply| match reply {
+            Reply::Error { message, .. } => Some(message.clone()),
+            _ => None,
+        });
+        assert!(refused.expect("refused").contains("already called"));
+        asker.send(&launching(Some("42"), None));
+        assert!(
+            asker
+                .wait_for(Duration::from_secs(3), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
+                .is_some(),
+            "a number is not a name"
+        );
+
+        asker.send(&Request::Close { pane });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_said_to_a_pane_is_typed_and_entered() {
+        let dir = folder("say");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&launching(None, None));
+        let pane = window
+            .wait_for(Duration::from_secs(5), |reply| match reply {
+                Reply::Launched { pane } => Some(*pane),
+                _ => None,
+            })
+            .expect("started");
+
+        // Said with the Return: the shell runs it, and the answer comes back
+        // only after the Return has gone out.
+        window.send(&Request::Say { pane, text: "echo said-$((6*7))".into(), enter: true });
+        assert!(window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+        window
+            .read_until(pane, 0, Duration::from_secs(8), |text| {
+                text.lines().any(|line| line == "said-42")
+            })
+            .expect("the shell ran what was said");
+
+        // Said without it: it waits at the prompt, and can be added to.
+        window.send(&Request::Say { pane, text: "echo then".into(), enter: false });
+        window.send(&Request::Say { pane, text: "-$((7*7))".into(), enter: true });
+        window
+            .read_until(pane, 0, Duration::from_secs(8), |text| {
+                text.lines().any(|line| line == "then-49")
+            })
+            .expect("the two pieces made one line");
+
+        // A pane that is not there, and one whose program has ended.
+        window.send(&Request::Say { pane: 999, text: "x".into(), enter: false });
+        assert!(
+            window
+                .wait_for(Duration::from_secs(3), |reply| match reply {
+                    Reply::Error { pane: Some(999), .. } => Some(()),
+                    _ => None,
+                })
+                .is_some()
+        );
+        window.send(&Request::Say { pane, text: "exit".into(), enter: true });
+        let _ = window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(()));
+        let mut ended = false;
+        for _ in 0..100 {
+            let Some(Reply::Panes(panes)) = ask_at(&path, Request::List) else { break };
+            if panes.iter().any(|p| p.id == pane && p.exited.is_some()) {
+                ended = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(ended, "the shell exited");
+        window.send(&Request::Say { pane, text: "x".into(), enter: false });
+        let message = window
+            .wait_for(Duration::from_secs(3), |reply| match reply {
+                Reply::Error { pane: Some(from), message } if *from == pane => Some(message.clone()),
+                _ => None,
+            })
+            .expect("told that it has ended");
+        assert!(message.contains("ended"), "{message}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_last_lines_include_what_has_scrolled_off() {
+        let dir = folder("lines");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&launching(None, Some("for i in $(seq 1 60); do echo row-$i; done\r")));
+        let pane = window
+            .wait_for(Duration::from_secs(5), |reply| match reply {
+                Reply::Launched { pane } => Some(*pane),
+                _ => None,
+            })
+            .expect("started");
+        // The screen is 32 rows tall, and sixty rows were printed.
+        window
+            .read_until(pane, 0, Duration::from_secs(8), |text| text.contains("row-60"))
+            .expect("printed");
+        let screen = window.read_until(pane, 0, Duration::from_secs(3), |_| true).unwrap();
+        assert!(!screen.contains("row-1\n"), "the first rows are above the screen");
+        let all = window.read_until(pane, 100, Duration::from_secs(3), |_| true).unwrap();
+        assert!(all.lines().any(|line| line == "row-1"), "history is included: {all:?}");
+        // Asking for a few lines gives the last of them, the prompt included.
+        let last = window.read_until(pane, 3, Duration::from_secs(3), |_| true).unwrap();
+        assert_eq!(last.lines().count(), 3, "{last:?}");
+        assert!(all.ends_with(&last), "the same lines the long answer ends with");
+        window.send(&Request::Read { pane: 999, lines: 0, marked: false });
+        assert!(
+            window
+                .wait_for(Duration::from_secs(3), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
+                .is_some()
+        );
+        window.send(&Request::Close { pane });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pane_can_be_renamed_and_every_window_is_told() {
+        let dir = folder("rename");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        let watcher = Window::open(&path);
+        window.send(&launching(Some("first"), None));
+        window.send(&launching(Some("second"), None));
+        let mut panes = Vec::new();
+        while panes.len() < 2 {
+            panes.push(
+                window
+                    .wait_for(Duration::from_secs(5), |reply| match reply {
+                        Reply::Launched { pane } => Some(*pane),
+                        _ => None,
+                    })
+                    .expect("started"),
+            );
+        }
+        window.send(&Request::Rename { pane: panes[0], name: Some("renamed pane".into()) });
+        let named = watcher
+            .wait_for(Duration::from_secs(5), |reply| match reply {
+                Reply::Named { pane, name } => Some((*pane, name.clone())),
+                _ => None,
+            })
+            .expect("told");
+        assert_eq!(named, (panes[0], Some("renamed-pane".into())));
+
+        // The name another pane has is not to be had; its own is.
+        window.send(&Request::Rename { pane: panes[0], name: Some("second".into()) });
+        assert!(
+            window
+                .wait_for(Duration::from_secs(3), |reply| match reply {
+                    Reply::Error { message, .. } => Some(message.contains("already")),
+                    _ => None,
+                })
+                .unwrap()
+        );
+        window.send(&Request::Rename { pane: panes[1], name: Some("second".into()) });
+        // A name can be taken away.
+        window.send(&Request::Rename { pane: panes[1], name: None });
+        let removed = watcher.wait_for(Duration::from_secs(5), |reply| match reply {
+            Reply::Named { pane, name: None } if *pane == panes[1] => Some(()),
+            _ => None,
+        });
+        assert!(removed.is_some());
+        for pane in panes {
+            window.send(&Request::Close { pane });
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A request is served when the server gets to it: a pane asked for is
+    /// not there the moment after.
+    fn wait_for_pane(path: &Path, id: u32) {
+        for _ in 0..200 {
+            if let Some(Reply::Panes(panes)) = ask_at(path, Request::List)
+                && panes.iter().any(|pane| pane.id == id) {
+                    return;
+                }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("pane {id} never came up");
+    }
+
+    /// `ask`, at a given socket.
+    fn ask_at(path: &Path, request: Request) -> Option<Reply> {
+        let mut stream = UnixStream::connect(path).ok()?;
+        stream
+            .write_all(&wire::control(&Request::Hello { version: wire::VERSION }))
+            .ok()?;
+        let mut reader = BufReader::new(stream.try_clone().ok()?);
+        let _ = wire::read_raw(&mut reader).ok()?;
+        stream.write_all(&wire::control(&request)).ok()?;
+        loop {
+            match wire::read_raw(&mut reader).ok()?.into_outgoing().ok()? {
+                Outgoing::Reply(reply @ Reply::Panes(_)) => return Some(reply),
+                _ => continue,
+            }
+        }
+    }
+}

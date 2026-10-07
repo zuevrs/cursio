@@ -1,0 +1,798 @@
+//! The terminal of a program that has a screen of its own to run: keys as they
+//! are pressed, a line to edit, and a list to choose from. What `cursio acp`
+//! shows its conversation on; it knows nothing of what is said in it.
+
+use std::sync::OnceLock;
+
+use unicode_width::UnicodeWidthChar;
+
+/// How the terminal was before the keys were made raw, for a signal handler
+/// to be able to put it back.
+static BEFORE: OnceLock<(i32, libc::termios)> = OnceLock::new();
+
+/// Puts the terminal back as it was, if it was changed. Safe to call from a
+/// signal handler.
+pub fn restore_now() {
+    if let Some((fd, saved)) = BEFORE.get() {
+        // SAFETY: tcsetattr is async-signal-safe, and `saved` is not written
+        // after it is set.
+        unsafe {
+            libc::tcsetattr(*fd, libc::TCSANOW, saved);
+        }
+    }
+}
+
+/// The terminal's keys, raw: no echo, no line at a time, and Control-C is a
+/// key like another. Put back as it was when this goes.
+pub struct Raw {
+    fd: i32,
+    saved: libc::termios,
+}
+
+impl Raw {
+    /// `None` when the descriptor is not a terminal.
+    pub fn on(fd: i32) -> Option<Raw> {
+        // SAFETY: plain termios calls on a descriptor that is only read from
+        // and written to by this process.
+        unsafe {
+            if libc::isatty(fd) == 0 {
+                return None;
+            }
+            let mut mode: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(fd, &mut mode) != 0 {
+                return None;
+            }
+            let saved = mode;
+            mode.c_iflag &= !(libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON);
+            // What is written still has its newlines turned into line ends.
+            mode.c_lflag &= !(libc::ECHO | libc::ICANON | libc::IEXTEN | libc::ISIG);
+            mode.c_cc[libc::VMIN] = 1;
+            mode.c_cc[libc::VTIME] = 0;
+            if libc::tcsetattr(fd, libc::TCSANOW, &mode) != 0 {
+                return None;
+            }
+            let _ = BEFORE.set((fd, saved));
+            Some(Raw { fd, saved })
+        }
+    }
+}
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        // SAFETY: as in `on`.
+        unsafe {
+            libc::tcsetattr(self.fd, libc::TCSANOW, &self.saved);
+        }
+    }
+}
+
+/// How wide the terminal is, in columns.
+pub fn columns(fd: i32) -> usize {
+    // SAFETY: an ioctl that fills in a struct of our own.
+    unsafe {
+        let mut size: libc::winsize = std::mem::zeroed();
+        if libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) == 0 && size.ws_col > 0 {
+            return usize::from(size.ws_col);
+        }
+    }
+    80
+}
+
+pub fn is_tty(fd: i32) -> bool {
+    // SAFETY: asks about a descriptor.
+    unsafe { libc::isatty(fd) != 0 }
+}
+
+/// Asks the terminal to say where text was pasted from where it was typed.
+pub const PASTE_ON: &str = "\x1b[?2004h";
+pub const PASTE_OFF: &str = "\x1b[?2004l";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    Char(char),
+    Enter,
+    Tab,
+    Backspace,
+    Delete,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    Esc,
+    /// Control and a letter: `Ctrl('c')`.
+    Ctrl(char),
+    /// Alt and a letter: `Alt('b')`; `Alt('\x7f')` is Alt and Backspace.
+    Alt(char),
+    /// Text that was pasted, which is not to be taken for typing.
+    Paste(String),
+}
+
+/// Bytes from a terminal, made into keys. Pieces of a key that arrive apart
+/// are put together, and so is a paste.
+#[derive(Default)]
+pub struct Decoder {
+    pending: Vec<u8>,
+    paste: Option<Vec<u8>>,
+}
+
+const PASTE_START: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
+
+impl Decoder {
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Key> {
+        self.pending.extend_from_slice(bytes);
+        let mut keys = Vec::new();
+        loop {
+            if let Some(text) = &mut self.paste {
+                // Everything up to the end of the paste is the paste.
+                match find(&self.pending, PASTE_END) {
+                    Some(at) => {
+                        text.extend_from_slice(&self.pending[..at]);
+                        let text = String::from_utf8_lossy(text).into_owned();
+                        self.pending.drain(..at + PASTE_END.len());
+                        self.paste = None;
+                        keys.push(Key::Paste(text));
+                        continue;
+                    }
+                    None => {
+                        // What could be the start of the end stays.
+                        let keep = (1..PASTE_END.len())
+                            .rev()
+                            .find(|&n| self.pending.ends_with(&PASTE_END[..n]))
+                            .unwrap_or(0);
+                        let take = self.pending.len() - keep;
+                        text.extend_from_slice(&self.pending[..take]);
+                        self.pending.drain(..take);
+                        break;
+                    }
+                }
+            }
+            match one(&self.pending) {
+                Step::Need => break,
+                Step::PasteStart(used) => {
+                    self.pending.drain(..used);
+                    self.paste = Some(Vec::new());
+                }
+                Step::Key(key, used) => {
+                    self.pending.drain(..used);
+                    keys.extend(key);
+                }
+            }
+        }
+        keys
+    }
+
+    /// Nothing more came, so a lone Escape was the Escape key.
+    pub fn quiet(&mut self) -> Vec<Key> {
+        if self.pending == b"\x1b" {
+            self.pending.clear();
+            return vec![Key::Esc];
+        }
+        Vec::new()
+    }
+
+    /// Whether a key is half there.
+    pub fn waiting(&self) -> bool {
+        !self.pending.is_empty() && self.paste.is_none()
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|window| window == needle)
+}
+
+enum Step {
+    /// More bytes are needed to tell.
+    Need,
+    PasteStart(usize),
+    Key(Option<Key>, usize),
+}
+
+fn one(bytes: &[u8]) -> Step {
+    let Some(&first) = bytes.first() else {
+        return Step::Need;
+    };
+    match first {
+        0x1b => escape(bytes),
+        b'\r' | b'\n' => Step::Key(Some(Key::Enter), 1),
+        b'\t' => Step::Key(Some(Key::Tab), 1),
+        0x7f | 0x08 => Step::Key(Some(Key::Backspace), 1),
+        0x00 => Step::Key(None, 1),
+        1..=26 => Step::Key(Some(Key::Ctrl((b'a' + first - 1) as char)), 1),
+        28..=31 => Step::Key(None, 1),
+        _ => {
+            let width = match first {
+                0x00..=0x7f => 1,
+                0xc0..=0xdf => 2,
+                0xe0..=0xef => 3,
+                0xf0..=0xf7 => 4,
+                // A byte in the middle of a letter, with no start: dropped.
+                _ => return Step::Key(None, 1),
+            };
+            if bytes.len() < width {
+                return Step::Need;
+            }
+            match std::str::from_utf8(&bytes[..width]).ok().and_then(|text| text.chars().next()) {
+                Some(ch) => Step::Key(Some(Key::Char(ch)), width),
+                None => Step::Key(None, 1),
+            }
+        }
+    }
+}
+
+fn escape(bytes: &[u8]) -> Step {
+    if bytes.len() == 1 {
+        return Step::Need;
+    }
+    match bytes[1] {
+        b'[' => {
+            // A control sequence ends with a letter or a tilde.
+            let Some(end) = bytes[2..].iter().position(|byte| (0x40..=0x7e).contains(byte)) else {
+                return if bytes.len() > 16 { Step::Key(None, bytes.len()) } else { Step::Need };
+            };
+            let used = end + 3;
+            let body = &bytes[2..used - 1];
+            if bytes[..used] == *PASTE_START {
+                return Step::PasteStart(used);
+            }
+            let key = match (body, bytes[used - 1]) {
+                (_, b'A') => Some(Key::Up),
+                (_, b'B') => Some(Key::Down),
+                (_, b'C') => Some(Key::Right),
+                (_, b'D') => Some(Key::Left),
+                (_, b'H') => Some(Key::Home),
+                (_, b'F') => Some(Key::End),
+                (b"1" | b"7", b'~') => Some(Key::Home),
+                (b"4" | b"8", b'~') => Some(Key::End),
+                (b"3", b'~') => Some(Key::Delete),
+                _ => None,
+            };
+            Step::Key(key, used)
+        }
+        b'O' => {
+            let Some(&letter) = bytes.get(2) else {
+                return Step::Need;
+            };
+            let key = match letter {
+                b'A' => Some(Key::Up),
+                b'B' => Some(Key::Down),
+                b'C' => Some(Key::Right),
+                b'D' => Some(Key::Left),
+                b'H' => Some(Key::Home),
+                b'F' => Some(Key::End),
+                _ => None,
+            };
+            Step::Key(key, 3)
+        }
+        0x1b => Step::Key(Some(Key::Esc), 1),
+        0x7f => Step::Key(Some(Key::Alt('\x7f')), 2),
+        other if other.is_ascii_graphic() => Step::Key(Some(Key::Alt(other as char)), 2),
+        _ => Step::Key(Some(Key::Esc), 1),
+    }
+}
+
+// ---- a line to edit --------------------------------------------------------------
+
+/// What an edit came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// Nothing that shows.
+    Same,
+    /// The line looks different.
+    Changed,
+    /// Enter: this is what was written.
+    Submit(String),
+    /// Control-C with nothing to clear.
+    Interrupt,
+    /// Control-D with nothing to delete.
+    End,
+}
+
+/// A line of text with a cursor in it, the way a shell lets one write: what
+/// was typed before comes back with the arrows.
+#[derive(Default)]
+pub struct Line {
+    text: Vec<char>,
+    cursor: usize,
+    history: Vec<String>,
+    /// Which of the history is shown, if one is, and what was being written.
+    recall: Option<(usize, Vec<char>)>,
+}
+
+impl Line {
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    pub fn apply(&mut self, key: &Key) -> Edit {
+        match key {
+            Key::Enter => {
+                let said: String = self.text.iter().collect();
+                if said.trim().is_empty() {
+                    return Edit::Same;
+                }
+                if self.history.last() != Some(&said) {
+                    self.history.push(said.clone());
+                }
+                self.text.clear();
+                self.cursor = 0;
+                self.recall = None;
+                Edit::Submit(said)
+            }
+            Key::Char(ch) => {
+                self.insert(&[*ch]);
+                Edit::Changed
+            }
+            Key::Paste(text) => {
+                let clean: Vec<char> = text
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .chars()
+                    .filter(|ch| *ch == '\n' || !ch.is_control())
+                    .collect();
+                if clean.is_empty() {
+                    return Edit::Same;
+                }
+                self.insert(&clean);
+                Edit::Changed
+            }
+            Key::Backspace if self.cursor > 0 => {
+                self.recall = None;
+                self.cursor -= 1;
+                self.text.remove(self.cursor);
+                Edit::Changed
+            }
+            Key::Delete | Key::Ctrl('d') if self.cursor < self.text.len() => {
+                self.recall = None;
+                self.text.remove(self.cursor);
+                Edit::Changed
+            }
+            Key::Ctrl('d') if self.text.is_empty() => Edit::End,
+            Key::Ctrl('c') => {
+                if self.text.is_empty() {
+                    Edit::Interrupt
+                } else {
+                    self.text.clear();
+                    self.cursor = 0;
+                    self.recall = None;
+                    Edit::Changed
+                }
+            }
+            Key::Left | Key::Ctrl('b') if self.cursor > 0 => {
+                self.cursor -= 1;
+                Edit::Changed
+            }
+            Key::Right | Key::Ctrl('f') if self.cursor < self.text.len() => {
+                self.cursor += 1;
+                Edit::Changed
+            }
+            Key::Home | Key::Ctrl('a') if self.cursor > 0 => {
+                self.cursor = 0;
+                Edit::Changed
+            }
+            Key::End | Key::Ctrl('e') if self.cursor < self.text.len() => {
+                self.cursor = self.text.len();
+                Edit::Changed
+            }
+            Key::Ctrl('u') if self.cursor > 0 => {
+                self.recall = None;
+                self.text.drain(..self.cursor);
+                self.cursor = 0;
+                Edit::Changed
+            }
+            Key::Ctrl('k') if self.cursor < self.text.len() => {
+                self.recall = None;
+                self.text.truncate(self.cursor);
+                Edit::Changed
+            }
+            Key::Ctrl('w') | Key::Alt('\x7f') if self.cursor > 0 => {
+                self.recall = None;
+                let start = self.word_start();
+                self.text.drain(start..self.cursor);
+                self.cursor = start;
+                Edit::Changed
+            }
+            Key::Alt('b') if self.cursor > 0 => {
+                self.cursor = self.word_start();
+                Edit::Changed
+            }
+            Key::Alt('f') if self.cursor < self.text.len() => {
+                let mut at = self.cursor;
+                while at < self.text.len() && self.text[at].is_whitespace() {
+                    at += 1;
+                }
+                while at < self.text.len() && !self.text[at].is_whitespace() {
+                    at += 1;
+                }
+                self.cursor = at;
+                Edit::Changed
+            }
+            Key::Up => self.older(),
+            Key::Down => self.newer(),
+            _ => Edit::Same,
+        }
+    }
+
+    fn insert(&mut self, chars: &[char]) {
+        self.recall = None;
+        for (offset, ch) in chars.iter().enumerate() {
+            self.text.insert(self.cursor + offset, *ch);
+        }
+        self.cursor += chars.len();
+    }
+
+    fn word_start(&self) -> usize {
+        let mut at = self.cursor;
+        while at > 0 && self.text[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        while at > 0 && !self.text[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        at
+    }
+
+    fn older(&mut self) -> Edit {
+        let next = match &self.recall {
+            Some((at, _)) if *at > 0 => *at - 1,
+            Some(_) => return Edit::Same,
+            None if self.history.is_empty() => return Edit::Same,
+            None => self.history.len() - 1,
+        };
+        let keep = match self.recall.take() {
+            Some((_, keep)) => keep,
+            None => std::mem::take(&mut self.text),
+        };
+        self.text = self.history[next].chars().collect();
+        self.cursor = self.text.len();
+        self.recall = Some((next, keep));
+        Edit::Changed
+    }
+
+    fn newer(&mut self) -> Edit {
+        let Some((at, keep)) = self.recall.take() else {
+            return Edit::Same;
+        };
+        if at + 1 < self.history.len() {
+            self.text = self.history[at + 1].chars().collect();
+            self.recall = Some((at + 1, keep));
+        } else {
+            self.text = keep;
+        }
+        self.cursor = self.text.len();
+        Edit::Changed
+    }
+
+    /// What to show of the line in `room` columns, and the column the cursor
+    /// is at in it: a line longer than that slides under the cursor. A
+    /// newline in it shows as a mark.
+    pub fn view(&self, room: usize) -> (String, usize) {
+        let room = room.max(4);
+        let shown: Vec<char> = self.text.iter().map(|ch| if *ch == '\n' { '\u{23ce}' } else { *ch }).collect();
+        let width = |chars: &[char]| -> usize { chars.iter().map(|ch| ch.width().unwrap_or(0)).sum() };
+        // Start so that the cursor, and a column after it, are in the room.
+        let mut start = 0;
+        while width(&shown[start..self.cursor]) + 1 > room && start < self.cursor {
+            start += 1;
+        }
+        let mut end = start;
+        let mut used = 0;
+        while end < shown.len() {
+            let step = shown[end].width().unwrap_or(0);
+            if used + step > room.saturating_sub(1) && end > self.cursor {
+                break;
+            }
+            used += step;
+            end += 1;
+        }
+        (shown[start..end].iter().collect(), width(&shown[start..self.cursor]))
+    }
+}
+
+/// How many columns a text takes.
+#[cfg(test)]
+pub fn cells(text: &str) -> usize {
+    text.chars().map(|ch| ch.width().unwrap_or(0)).sum()
+}
+
+// ---- a list to choose from ---------------------------------------------------------
+
+/// What choosing came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Picked {
+    Option(usize),
+    /// Escape, or Control-C.
+    Dismissed,
+}
+
+/// A numbered list with a cursor, as the agents of the terminal draw theirs:
+/// something else that reads a screen (the rail's card) can then answer it
+/// with the keys that answer any of them.
+pub struct Choice {
+    pub question: String,
+    pub options: Vec<String>,
+    pub cursor: usize,
+}
+
+impl Choice {
+    pub fn new(question: String, options: Vec<String>) -> Choice {
+        Choice { question, options, cursor: 0 }
+    }
+
+    /// The lines of the list, from the question to the hint.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = vec![self.question.clone()];
+        lines.extend(self.option_lines());
+        lines.push(self.hint());
+        lines
+    }
+
+    fn option_lines(&self) -> Vec<String> {
+        self.options
+            .iter()
+            .enumerate()
+            .map(|(at, name)| {
+                let mark = if at == self.cursor { "\u{276f}" } else { " " };
+                format!(" {mark} {}. {name}", at + 1)
+            })
+            .collect()
+    }
+
+    fn hint(&self) -> String {
+        "   \u{2191}/\u{2193} to select \u{b7} Enter to confirm \u{b7} Esc to cancel".to_string()
+    }
+
+    pub fn apply(&mut self, key: &Key) -> Option<Picked> {
+        match key {
+            Key::Up | Key::Ctrl('p') | Key::Char('k') => {
+                self.cursor = self.cursor.saturating_sub(1);
+                None
+            }
+            Key::Down | Key::Ctrl('n') | Key::Char('j') => {
+                self.cursor = (self.cursor + 1).min(self.options.len().saturating_sub(1));
+                None
+            }
+            Key::Enter => Some(Picked::Option(self.cursor)),
+            Key::Char(digit) if digit.is_ascii_digit() => {
+                let number = digit.to_digit(10)? as usize;
+                (number >= 1 && number <= self.options.len()).then(|| Picked::Option(number - 1))
+            }
+            Key::Esc | Key::Ctrl('c') => Some(Picked::Dismissed),
+            _ => None,
+        }
+    }
+
+    /// What to write to draw the options again, over where they were: the
+    /// cursor is on the line below the hint.
+    pub fn redraw(&self) -> String {
+        let mut out = format!("\x1b[{}A\r", self.options.len() + 1);
+        for line in self.option_lines() {
+            out.push_str("\x1b[K");
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out.push_str("\x1b[K");
+        out.push_str(&self.hint());
+        out.push('\n');
+        out
+    }
+
+    /// What to write to take the whole list off the screen.
+    pub fn erase(&self) -> String {
+        format!("\x1b[{}A\r\x1b[J", self.options.len() + 2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(bytes: &[u8]) -> Vec<Key> {
+        Decoder::default().feed(bytes)
+    }
+
+    #[test]
+    fn letters_and_controls_are_keys() {
+        assert_eq!(keys(b"ab"), [Key::Char('a'), Key::Char('b')]);
+        assert_eq!(keys(b"\r"), [Key::Enter]);
+        assert_eq!(keys(&[0x03]), [Key::Ctrl('c')]);
+        assert_eq!(keys(&[0x04]), [Key::Ctrl('d')]);
+        assert_eq!(keys(&[0x7f]), [Key::Backspace]);
+        assert_eq!(keys("привет".as_bytes()).len(), 6);
+        assert_eq!(keys("я".as_bytes()), [Key::Char('я')]);
+    }
+
+    #[test]
+    fn arrows_come_both_ways() {
+        assert_eq!(keys(b"\x1b[A\x1b[B\x1b[C\x1b[D"), [Key::Up, Key::Down, Key::Right, Key::Left]);
+        assert_eq!(keys(b"\x1bOA\x1bOB"), [Key::Up, Key::Down]);
+        assert_eq!(keys(b"\x1b[3~"), [Key::Delete]);
+        assert_eq!(keys(b"\x1b[H\x1b[F"), [Key::Home, Key::End]);
+        assert_eq!(keys(b"\x1bb"), [Key::Alt('b')]);
+    }
+
+    #[test]
+    fn a_key_in_two_pieces_is_one_key() {
+        let mut decoder = Decoder::default();
+        assert_eq!(decoder.feed(b"\x1b"), []);
+        assert!(decoder.waiting());
+        assert_eq!(decoder.feed(b"[A"), [Key::Up]);
+        // A letter cut in half.
+        let bytes = "я".as_bytes();
+        assert_eq!(decoder.feed(&bytes[..1]), []);
+        assert_eq!(decoder.feed(&bytes[1..]), [Key::Char('я')]);
+        // And a lone Escape is one when nothing comes after it.
+        assert_eq!(decoder.feed(b"\x1b"), []);
+        assert_eq!(decoder.quiet(), [Key::Esc]);
+        assert!(!decoder.waiting());
+    }
+
+    #[test]
+    fn what_is_pasted_is_not_what_is_typed() {
+        let mut decoder = Decoder::default();
+        assert_eq!(
+            decoder.feed(b"\x1b[200~one\ntwo \x1b[A three\x1b[201~x"),
+            [Key::Paste("one\ntwo \x1b[A three".to_string()), Key::Char('x')]
+        );
+        // A paste that arrives in pieces, with its end cut in half.
+        assert_eq!(decoder.feed(b"\x1b[200~ab"), []);
+        assert_eq!(decoder.feed(b"cd\x1b[20"), []);
+        assert_eq!(decoder.feed(b"1~"), [Key::Paste("abcd".to_string())]);
+    }
+
+    fn type_in(line: &mut Line, text: &str) {
+        for ch in text.chars() {
+            line.apply(&Key::Char(ch));
+        }
+    }
+
+    #[test]
+    fn a_line_is_written_and_sent() {
+        let mut line = Line::default();
+        type_in(&mut line, "helo");
+        line.apply(&Key::Left);
+        line.apply(&Key::Char('l'));
+        assert_eq!(line.text(), "hello");
+        line.apply(&Key::End);
+        line.apply(&Key::Backspace);
+        assert_eq!(line.text(), "hell");
+        assert_eq!(line.apply(&Key::Enter), Edit::Submit("hell".to_string()));
+        assert!(line.is_empty());
+        // Nothing to send is not sent.
+        type_in(&mut line, "   ");
+        assert_eq!(line.apply(&Key::Enter), Edit::Same);
+    }
+
+    #[test]
+    fn the_line_has_the_shortcuts_of_a_shell() {
+        let mut line = Line::default();
+        type_in(&mut line, "one two three");
+        line.apply(&Key::Ctrl('w'));
+        assert_eq!(line.text(), "one two ");
+        line.apply(&Key::Alt('b'));
+        line.apply(&Key::Ctrl('k'));
+        assert_eq!(line.text(), "one ");
+        line.apply(&Key::Ctrl('a'));
+        line.apply(&Key::Ctrl('k'));
+        assert_eq!(line.text(), "");
+        type_in(&mut line, "abc");
+        line.apply(&Key::Ctrl('u'));
+        assert_eq!(line.text(), "");
+        // Control-C clears what is there, and then is an interrupt; so is
+        // Control-D an end only when there is nothing to delete.
+        type_in(&mut line, "x");
+        assert_eq!(line.apply(&Key::Ctrl('c')), Edit::Changed);
+        assert_eq!(line.apply(&Key::Ctrl('c')), Edit::Interrupt);
+        type_in(&mut line, "x");
+        assert_eq!(line.apply(&Key::Ctrl('d')), Edit::Same);
+        line.apply(&Key::Left);
+        assert_eq!(line.apply(&Key::Ctrl('d')), Edit::Changed);
+        assert_eq!(line.apply(&Key::Ctrl('d')), Edit::End);
+    }
+
+    #[test]
+    fn what_was_sent_comes_back_with_the_arrows() {
+        let mut line = Line::default();
+        for said in ["first", "second"] {
+            type_in(&mut line, said);
+            line.apply(&Key::Enter);
+        }
+        type_in(&mut line, "draft");
+        assert_eq!(line.apply(&Key::Up), Edit::Changed);
+        assert_eq!(line.text(), "second");
+        line.apply(&Key::Up);
+        assert_eq!(line.text(), "first");
+        assert_eq!(line.apply(&Key::Up), Edit::Same);
+        line.apply(&Key::Down);
+        assert_eq!(line.text(), "second");
+        line.apply(&Key::Down);
+        assert_eq!(line.text(), "draft");
+    }
+
+    #[test]
+    fn a_paste_may_have_lines_and_a_view_marks_them() {
+        let mut line = Line::default();
+        line.apply(&Key::Paste("a\r\nb\u{7}c".to_string()));
+        assert_eq!(line.text(), "a\nbc");
+        let (shown, cursor) = line.view(40);
+        assert_eq!(shown, "a\u{23ce}bc");
+        assert_eq!(cursor, 4);
+        assert_eq!(line.apply(&Key::Enter), Edit::Submit("a\nbc".to_string()));
+    }
+
+    #[test]
+    fn a_long_line_slides_under_the_cursor() {
+        let mut line = Line::default();
+        type_in(&mut line, &"x".repeat(30));
+        type_in(&mut line, "end");
+        let (shown, cursor) = line.view(10);
+        assert!(shown.ends_with("end"), "{shown}");
+        assert!(cursor < 10, "{cursor}");
+        assert!(cells(&shown) <= 10);
+        line.apply(&Key::Home);
+        let (shown, cursor) = line.view(10);
+        assert!(shown.starts_with("xxx"));
+        assert_eq!(cursor, 0);
+        // Letters of another script are one column each.
+        let mut line = Line::default();
+        type_in(&mut line, "привет");
+        assert_eq!(line.view(40), ("привет".to_string(), 6));
+    }
+
+    #[test]
+    fn a_choice_is_made_with_the_arrows_or_a_number() {
+        let mut choice = Choice::new("Allow it?".into(), vec!["Once".into(), "Always".into(), "No".into()]);
+        assert_eq!(choice.apply(&Key::Down), None);
+        assert_eq!(choice.cursor, 1);
+        assert_eq!(choice.apply(&Key::Down), None);
+        assert_eq!(choice.apply(&Key::Down), None);
+        assert_eq!(choice.cursor, 2);
+        assert_eq!(choice.apply(&Key::Up), None);
+        assert_eq!(choice.apply(&Key::Enter), Some(Picked::Option(1)));
+        assert_eq!(choice.apply(&Key::Char('3')), Some(Picked::Option(2)));
+        assert_eq!(choice.apply(&Key::Char('4')), None);
+        assert_eq!(choice.apply(&Key::Char('0')), None);
+        assert_eq!(choice.apply(&Key::Esc), Some(Picked::Dismissed));
+        assert_eq!(choice.apply(&Key::Ctrl('c')), Some(Picked::Dismissed));
+    }
+
+    #[test]
+    fn a_choice_is_read_off_the_screen_as_the_agents_ones_are() {
+        let mut choice = Choice::new("Allow \u{201c}cargo test\u{201d}?".into(), vec!["Allow once".into(), "Reject".into()]);
+        choice.apply(&Key::Down);
+        let screen = choice.lines().join("\n");
+        let menu = crate::menu::find(&screen).expect("the rail can read it");
+        assert_eq!(menu.kind, crate::menu::Kind::List);
+        assert_eq!(menu.question.as_deref(), Some("Allow \u{201c}cargo test\u{201d}?"));
+        assert_eq!(menu.options, ["Allow once", "Reject"]);
+        assert_eq!(menu.cursor, Some(1));
+        // And what the rail presses to choose the first one is understood.
+        let keys = crate::menu::answer(&menu, 0);
+        let mut again = Choice::new(choice.question.clone(), choice.options.clone());
+        again.cursor = 1;
+        let mut got = None;
+        for press in keys {
+            let bytes = press.bytes(false);
+            for key in Decoder::default().feed(&bytes) {
+                got = again.apply(&key).or(got);
+            }
+        }
+        assert_eq!(got, Some(Picked::Option(0)));
+    }
+
+    #[test]
+    fn a_choice_redraws_over_itself() {
+        let choice = Choice::new("Q?".into(), vec!["A".into(), "B".into()]);
+        assert!(choice.redraw().starts_with("\x1b[3A\r"));
+        assert!(choice.erase().starts_with("\x1b[4A"));
+        assert_eq!(choice.lines().len(), 4);
+    }
+}
