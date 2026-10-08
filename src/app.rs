@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 
 /// Environment variables win over the file: handy for trying something once.
-fn apply_environment(config: &mut Config) {
+pub(crate) fn apply_environment(config: &mut Config) {
     if let Ok(family) = std::env::var("CURSIO_FONT") {
         config.font.family = family;
     }
@@ -85,6 +85,10 @@ pub fn run() {
         gpui_kit::init(cx);
 
         cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &About, _| {
+            #[cfg(target_os = "macos")]
+            crate::macos::show_about();
+        });
         bind_keys(cx);
         set_menus(cx);
         cx.on_window_closed(|cx, _| {
@@ -296,7 +300,10 @@ fn bind_keys(cx: &mut gpui_kit::App) {
 fn set_menus(cx: &mut gpui_kit::App) {
     cx.set_menus(vec![
         Menu::new("Cursio").items([
+            MenuItem::action("About Cursio", About),
+            MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action("Welcome and Setup…", OpenWelcome),
             MenuItem::separator(),
             MenuItem::action("Quit Cursio", Quit),
             MenuItem::action("Quit and End All Sessions", QuitAndEndSessions),

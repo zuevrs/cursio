@@ -62,8 +62,26 @@ fn pretend() -> Option<String> {
     std::env::var("CURSIO_VOICE_SAY").ok()
 }
 
+/// What the tests say of the system's leave, with `CURSIO_VOICE_ACCESS`:
+/// `undecided` until it is asked, `refused:` and why, or anything else for yes.
+fn pretend_access() -> Option<String> {
+    std::env::var("CURSIO_VOICE_ACCESS").ok()
+}
+
+/// A pretended question was asked, and answered with a yes.
+static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn access() -> Access {
-    if pretend().is_some() {
+    use std::sync::atomic::Ordering;
+    if let Some(state) = pretend_access() {
+        return match state.strip_prefix("refused:") {
+            Some(why) => Access::Refused(why.trim().to_string()),
+            None if state == "undecided" && !ASKED.load(Ordering::SeqCst) => Access::Undecided,
+            None => Access::Ready,
+        };
+    }
+    // A window that is drawn for a test never asks the system anything.
+    if pretend().is_some() || cfg!(feature = "offscreen") {
         return Access::Ready;
     }
     system::access()
@@ -72,7 +90,8 @@ pub fn access() -> Access {
 /// Asks the system, which shows its dialogs. The answer comes as
 /// [`Heard::Access`].
 pub fn ask(sink: Sink) {
-    if pretend().is_some() {
+    if pretend().is_some() || pretend_access().is_some() || cfg!(feature = "offscreen") {
+        ASKED.store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = sink.unbounded_send(Heard::Access(Ok(())));
         return;
     }
@@ -86,6 +105,10 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
     }
     if let Some(words) = pretend() {
         return Ok(Box::new(Pretending::start(&words, sink)));
+    }
+    // A window that is drawn for a test has no microphone to open.
+    if cfg!(feature = "offscreen") {
+        return Err("There is no microphone in a test window".to_string());
     }
     system::listen(settings, sink).map(|ear| Box::new(ear) as Box<dyn Ear>)
 }

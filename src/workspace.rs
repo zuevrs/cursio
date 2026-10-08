@@ -56,12 +56,14 @@ struct PaneNote {
     text: String,
     /// It says that something went wrong.
     bad: bool,
+    /// How long it stays.
+    lasts: Duration,
 }
 
 /// The small note in the corner of a pane. It stays for a moment and fades;
 /// for someone who asked for less motion it stays, and goes.
 fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
-    let (copy, said, bad) = (note.id, note.text.clone(), note.bad);
+    let (copy, said, bad, lasts) = (note.id, note.text.clone(), note.bad, note.lasts);
     let note = div()
         .absolute()
         .right(px(18.0))
@@ -75,6 +77,7 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         .bg(theme.overlay)
         .border_1()
         .border_color(theme.overlay_border)
+        .max_w(px(640.0))
         .text_size(px(11.5))
         .text_color(theme.text_dim)
         .child(if bad {
@@ -82,13 +85,13 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         } else {
             glyph(assets::CHECK, 12.0, theme.accent)
         })
-        .child(SharedString::from(said));
+        .child(div().min_w_0().truncate().child(SharedString::from(said)));
     if still {
         note.into_any_element()
     } else {
         note.with_animation(
             ("note", copy),
-            Animation::new(NOTED).with_easing(|delta| if delta < 0.7 { 1.0 } else { 1.0 - (delta - 0.7) / 0.3 }),
+            Animation::new(lasts).with_easing(|delta| if delta < 0.7 { 1.0 } else { 1.0 - (delta - 0.7) / 0.3 }),
             |note, delta| note.opacity(delta.clamp(0.0, 1.0)),
         )
         .into_any_element()
@@ -137,6 +140,10 @@ const FLASH: Duration = Duration::from_millis(320);
 /// How long a pane says that something was copied, or done.
 const NOTED: Duration = Duration::from_millis(1100);
 
+/// How long a word about the whole window stays, and one about a trouble.
+const SETTLED: Duration = Duration::from_millis(2600);
+const TROUBLED: Duration = Duration::from_secs(7);
+
 /// How long a program has to have run before it is looked at for being an
 /// agent: a command that is over in a moment is not one.
 const SENSE_AFTER: Duration = Duration::from_secs(5);
@@ -179,6 +186,10 @@ pub enum WorkspaceEvent {
     ConfigChanged,
     /// The settings are asked for, from the palette or the menu.
     Settings,
+    /// The welcome is asked for, from the palette or the menu.
+    Welcome,
+    /// The settings are to be opened at the other computers.
+    AddComputer,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -1261,15 +1272,29 @@ impl Workspace {
 
     /// Says something in the corner of a pane, for a moment.
     fn say(&mut self, id: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
+        self.say_for(id, text, bad, NOTED, cx);
+    }
+
+    /// Says something about the whole window, in the corner of the pane that
+    /// has the keyboard: that the settings were taken up, or what is wrong
+    /// with them.
+    pub fn say_here(&mut self, text: String, bad: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return;
+        };
+        self.say_for(id, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
+    }
+
+    fn say_for(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
         self.notes += 1;
         let which = self.notes;
-        pane.note = Some(PaneNote { id: which, text, bad });
+        pane.note = Some(PaneNote { id: which, text, bad, lasts });
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTED).await;
+            cx.background_executor().timer(lasts).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(pane) = this.panes.get_mut(&id)
                     && pane.note.as_ref().is_some_and(|now| now.id == which)
@@ -1854,6 +1879,9 @@ impl Workspace {
                         if self.suggestion(id).is_some() {
                             link.push_str(" [looks like an agent]");
                         }
+                        if let Some(note) = self.panes.get(&id).and_then(|pane| pane.note.as_ref()) {
+                            link.push_str(&format!(" [note{}: {}]", if note.bad { " (trouble)" } else { "" }, note.text));
+                        }
                         (terminal.heading(), link)
                     })
                     .unwrap_or_default();
@@ -1914,6 +1942,8 @@ impl Workspace {
             Command::FindNext => self.find_step(true, window, cx),
             Command::FindPrevious => self.find_step(false, window, cx),
             Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
+            Command::OpenWelcome => cx.emit(WorkspaceEvent::Welcome),
+            Command::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
         }
@@ -2005,6 +2035,10 @@ impl Workspace {
 
     fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::OpenSettings, window, cx);
+    }
+
+    fn on_open_welcome(&mut self, _: &OpenWelcome, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenWelcome, window, cx);
     }
 
     fn on_open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
@@ -2995,6 +3029,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_toggle_palette))
             .on_action(cx.listener(Self::on_open_settings))
+            .on_action(cx.listener(Self::on_open_welcome))
             .on_action(cx.listener(Self::on_open_find))
             .on_action(cx.listener(Self::on_find_next))
             .on_action(cx.listener(Self::on_find_previous))

@@ -17,6 +17,8 @@ use crate::settings_ui::{SettingsEvent, SettingsView};
 use crate::summon::{self, Command, Frame};
 use crate::voice::{Senses, Voice};
 use crate::theme::Theme;
+use crate::welcome;
+use crate::welcome_ui::{WelcomeEvent, WelcomeView};
 use crate::workspace::{
     self, BAR_HEIGHT, BAR_LEFT, CARD_RADIUS, Extras, Workspace, WorkspaceEvent, glyph,
 };
@@ -29,7 +31,42 @@ use gpui_kit::{
     SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     px, white,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How often the config file is looked at, to take up what was changed in it
+/// by hand.
+const CONFIG_POLL: Duration = Duration::from_millis(1000);
+
+/// What the config file was when it was last looked at: when it was written,
+/// and how long it was.
+type Stamp = (SystemTime, u64);
+
+fn config_stamp() -> Option<Stamp> {
+    let meta = std::fs::metadata(crate::config::config_path()).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// What is set in the file that a running window cannot take up: it is for
+/// the next time Cursio opens.
+fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
+    let mut later = Vec::new();
+    if old.font.family != new.font.family {
+        later.push("the font");
+    }
+    if old.terminal.scrollback != new.terminal.scrollback {
+        later.push("the scrollback");
+    }
+    if old.window.width != new.window.width || old.window.height != new.window.height {
+        later.push("the window size");
+    }
+    if old.hotkey.over_fullscreen != new.hotkey.over_fullscreen {
+        later.push("showing over full-screen apps");
+    }
+    later
+}
 
 /// What one machine is doing.
 enum Slot {
@@ -88,6 +125,9 @@ pub struct Shell {
     /// The key that brings the card of the agent that wants the user most.
     inbox_hotkey: Option<Hotkey>,
     inbox_problem: Option<String>,
+    /// The shortcuts are let go of while one is recorded in the settings:
+    /// what is pressed is then a key to be named, rather than a command.
+    shortcuts_paused: bool,
     /// Time is being told to the dictation.
     voice_ticking: bool,
     voice_tasks: Vec<Task<()>>,
@@ -119,6 +159,14 @@ pub struct Shell {
     /// The settings, while they are open over the window.
     settings: Option<Entity<SettingsView>>,
     _settings_events: Option<Subscription>,
+    /// The welcome, while it is open over the window.
+    welcome: Option<Entity<WelcomeView>>,
+    _welcome_events: Option<Subscription>,
+    /// What the config file was when it was last looked at (by the window
+    /// itself, when it wrote it, or by the clock).
+    config_seen: Option<Stamp>,
+    /// Looks at the config file now and then.
+    config_watch: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -215,6 +263,7 @@ impl Shell {
             voice_problem: None,
             inbox_hotkey: None,
             inbox_problem: None,
+            shortcuts_paused: false,
             voice_ticking: false,
             voice_tasks: Vec::new(),
             #[cfg(target_os = "macos")]
@@ -235,6 +284,10 @@ impl Shell {
             rail_inbox: false,
             settings: None,
             _settings_events: None,
+            welcome: None,
+            _welcome_events: None,
+            config_seen: config_stamp(),
+            config_watch: None,
             _subscriptions: subscriptions,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
@@ -249,6 +302,11 @@ impl Shell {
             }
         }));
         shell.set_up_summoning(window, cx);
+        shell.watch_config(window, cx);
+        // The first time, the welcome comes by itself.
+        if !scripted {
+            shell.show_welcome_once(window, cx);
+        }
         // What was open last time is opened again, in the background.
         for name in &state.machines {
             shell.open_machine(name, false, window, cx);
@@ -549,10 +607,18 @@ impl Shell {
             }
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
+            WorkspaceEvent::Welcome => self.open_welcome(window, cx),
+            WorkspaceEvent::AddComputer => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_machines(window, cx));
+                }
+            }
             // A machine changed the file (it was told to follow a program):
             // they all read it again.
             WorkspaceEvent::ConfigChanged => {
                 let config = crate::app::reloaded_config();
+                self.config_seen = config_stamp();
                 self.apply_config(config, window, cx);
             }
             WorkspaceEvent::Quit => self.quit(window, cx),
@@ -586,6 +652,63 @@ impl Shell {
         }
     }
 
+    // ---- the welcome ---------------------------------------------------------
+
+    /// Opens the welcome over the window (what it shows is looked at now), or
+    /// brings it back to the keyboard. Nothing is changed by opening it.
+    pub fn open_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
+            return;
+        }
+        self.close_settings(window, cx);
+        let theme = self.local().read(cx).theme;
+        let config = self.config.clone();
+        let welcome = cx.new(|cx| WelcomeView::new(&config, theme, window, cx));
+        self._welcome_events = Some(cx.subscribe_in(&welcome, window, Self::on_welcome));
+        self.welcome = Some(welcome);
+        cx.notify();
+    }
+
+    /// Opens the welcome if it was never shown here: the first time Cursio is
+    /// opened, and no other.
+    pub fn show_welcome_once(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !welcome::seen() {
+            self.open_welcome(window, cx);
+        }
+    }
+
+    fn close_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.welcome.take().is_none() {
+            return;
+        }
+        self._welcome_events = None;
+        // It was shown, and read: it comes by itself no more.
+        welcome::mark_seen();
+        // The keyboard goes back to the pane that had it.
+        if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn on_welcome(
+        &mut self,
+        _: &Entity<WelcomeView>,
+        event: &WelcomeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            WelcomeEvent::Done => self.close_welcome(window, cx),
+            WelcomeEvent::Settings => {
+                self.close_welcome(window, cx);
+                self.open_settings(window, cx);
+            }
+            WelcomeEvent::AllowVoice => self.allow_voice(window, cx),
+        }
+    }
+
     // ---- the settings --------------------------------------------------------
 
     /// The settings, while they are open, for tests.
@@ -599,13 +722,19 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
             return;
         }
+        self.close_welcome(window, cx);
         let local = self.local();
         let (theme, choice) = {
             let workspace = local.read(cx);
             (workspace.theme, workspace.theme_choice())
         };
         let config = self.config.clone();
-        let settings = cx.new(|cx| SettingsView::new(&config, theme, choice, window, cx));
+        let trouble = self.problems();
+        let settings = cx.new(|cx| {
+            let mut view = SettingsView::new(&config, theme, choice, window, cx);
+            view.set_trouble(trouble, cx);
+            view
+        });
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
         self.settings = Some(settings);
         cx.notify();
@@ -616,6 +745,8 @@ impl Shell {
             return;
         }
         self._settings_events = None;
+        // A shortcut that was being recorded is not any more.
+        self.pause_shortcuts(false, cx);
         // The keyboard goes back to the pane that had it.
         if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
@@ -638,7 +769,29 @@ impl Shell {
                 }
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
+            SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
+            SettingsEvent::Welcome => self.open_welcome(window, cx),
+            SettingsEvent::AllowVoice => self.allow_voice(window, cx),
+            SettingsEvent::OpenMachine(name) => {
+                self.close_settings(window, cx);
+                self.open_machine(name, true, window, cx);
+            }
         }
+    }
+
+    /// Lets go of the shortcuts that work from anywhere, while the settings
+    /// record one, and takes them up again after.
+    fn pause_shortcuts(&mut self, paused: bool, cx: &mut Context<Self>) {
+        if self.shortcuts_paused == paused {
+            return;
+        }
+        self.shortcuts_paused = paused;
+        #[cfg(target_os = "macos")]
+        if !self.scripted {
+            self.register_shortcuts();
+            self.refresh_status();
+        }
+        cx.notify();
     }
 
     /// A setting was picked: it is written in the file, and takes effect.
@@ -651,6 +804,7 @@ impl Shell {
             return;
         }
         let config = crate::app::reloaded_config();
+        self.config_seen = config_stamp();
         // What was picked is what is: whatever the keyboard, or a click on the
         // rail, had made of it before.
         match pick {
@@ -677,25 +831,168 @@ impl Shell {
     /// The file was changed: what can be taken up while the window is open
     /// is, on every machine, in the rail and in the settings.
     fn apply_config(&mut self, new: Config, window: &mut Window, cx: &mut Context<Self>) {
-        self.config = new.clone();
+        let old = std::mem::replace(&mut self.config, new.clone());
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));
             }
         }
+        if new.theme != old.theme {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.choose_theme(new.theme, window, cx));
+                }
+            }
+        }
+        if new.rail.show != old.rail.show {
+            self.rail.undismiss();
+            self.rail.show = new.rail.show;
+        }
+        if new.rail.side != old.rail.side {
+            self.rail.side = new.rail.side;
+            self.rail_card = None;
+        }
+        if new.voice != old.voice {
+            self.voice.reconfigure(new.voice.clone());
+        }
+        if new.machines != old.machines {
+            let known = new
+                .machines
+                .iter()
+                .map(|machine| Known { name: machine.name.clone().into(), host: machine.host.clone().into() })
+                .collect();
+            self.machines.update(cx, |machines, cx| machines.set_known(known, cx));
+        }
+        self.reset_shortcuts(&old, cx);
         self.publish_extras(cx);
         if let Some(settings) = &self.settings {
             let (theme, choice) = {
                 let workspace = self.local().read(cx);
                 (workspace.theme, workspace.theme_choice())
             };
+            let trouble = self.problems();
             settings.update(cx, |settings, cx| {
                 settings.set_theme(theme, cx);
                 settings.show(&new, choice, cx);
+                settings.set_trouble(trouble, cx);
+            });
+        }
+        if let Some(welcome) = &self.welcome {
+            let theme = self.local().read(cx).theme;
+            welcome.update(cx, |welcome, cx| {
+                welcome.set_theme(theme, cx);
+                welcome.show(&new, cx);
             });
         }
         self.refresh_rail(window, cx);
         cx.notify();
+    }
+
+    /// The shortcuts and the menu bar icon, put as the file now says, when it
+    /// says something else than it did.
+    fn reset_shortcuts(&mut self, old: &Config, cx: &mut Context<Self>) {
+        let new = &self.config;
+        let changed = new.hotkey.enabled != old.hotkey.enabled
+            || new.hotkey.key != old.hotkey.key
+            || new.voice.enabled != old.voice.enabled
+            || new.voice.key != old.voice.key
+            || new.rail.key != old.rail.key
+            || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
+            || new.menubar.icon != old.menubar.icon;
+        if !changed || self.scripted {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.register_shortcuts();
+            self.status = None;
+            if self.config.menubar.icon || self.over_fullscreen {
+                self.make_status_item();
+            }
+            self.resident = self._registration.is_some() || self.status.is_some();
+            self.refresh_status();
+            if let Some(workspace) = self.workspace()
+                && let Some(problem) = self.problems().into_iter().next()
+            {
+                workspace.update(cx, |workspace, cx| workspace.say_here(problem, true, cx));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
+    }
+
+    // ---- the config file, as it is changed by hand ---------------------------
+
+    /// Looks at the config file now and then: what is changed in it by hand
+    /// is taken up at once, as what is changed in the settings is.
+    fn watch_config(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.config_watch = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(CONFIG_POLL).await;
+                if this.update_in(cx, |this, window, cx| this.config_file_looked_at(window, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn config_file_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stamp = config_stamp();
+        if stamp == self.config_seen {
+            return;
+        }
+        self.config_seen = stamp;
+        // A file that is gone leaves things as they are.
+        if stamp.is_none() {
+            return;
+        }
+        let path = crate::config::config_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.config_trouble(format!("cannot read config.toml: {error}"), cx);
+                return;
+            }
+        };
+        let mut fresh = match Config::parse(&text) {
+            Ok(config) => config,
+            Err(error) => {
+                let at = Config::mistake_in(&text, &error);
+                self.config_trouble(format!("config.toml has a mistake at {at}; the settings in use stay"), cx);
+                return;
+            }
+        };
+        crate::app::apply_environment(&mut fresh);
+        if fresh == self.config {
+            return;
+        }
+        let later = for_next_time(&self.config, &fresh);
+        self.apply_config(fresh, window, cx);
+        let said = if later.is_empty() {
+            "config.toml taken up".to_string()
+        } else {
+            format!(
+                "config.toml taken up; {} {} for the next time",
+                later.join(" and "),
+                if later.len() == 1 { "is" } else { "are" }
+            )
+        };
+        if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.say_here(said, false, cx));
+        }
+    }
+
+    /// Something is wrong with the file that was changed: the user is told, in
+    /// the window and, since the editor is probably what is in front, by the
+    /// system.
+    fn config_trouble(&mut self, problem: String, cx: &mut Context<Self>) {
+        eprintln!("cursio: {problem}");
+        if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.say_here(problem.clone(), true, cx));
+        }
+        if self.config.notifications.enabled {
+            self.notifier.announce("Cursio", &problem, cx);
+        }
     }
 
     // ---- the window ----------------------------------------------------------
@@ -757,64 +1054,7 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         {
-            if self.config.hotkey.enabled {
-                match hotkey::parse(&self.config.hotkey.key) {
-                    Ok(hotkey) => match hotkey::register(hotkey::Slot::Window, hotkey, summon::shortcut) {
-                        Ok(registration) => {
-                            self._registration = Some(registration);
-                            self.hotkey = Some(hotkey);
-                        }
-                        Err(error) => {
-                            eprintln!("cursio: the shortcut {} is not available: {error}", hotkey.describe());
-                            self.hotkey_problem =
-                                Some(format!("{} is not available: {error}", hotkey.describe()));
-                        }
-                    },
-                    Err(error) => {
-                        eprintln!("cursio: [hotkey] key: {error}");
-                        self.hotkey_problem = Some(format!("The shortcut in the settings is not valid: {error}"));
-                    }
-                }
-            }
-            if self.config.voice.enabled {
-                match hotkey::parse(&self.config.voice.key) {
-                    Ok(key) => match hotkey::register(hotkey::Slot::Voice, key, summon::dictation_key) {
-                        Ok(registration) => {
-                            self._voice_registration = Some(registration);
-                            self.voice_hotkey = Some(key);
-                        }
-                        Err(error) => {
-                            eprintln!("cursio: the dictation shortcut {} is not available: {error}", key.describe());
-                            self.voice_problem =
-                                Some(format!("Dictation: {} is not available: {error}", key.describe()));
-                        }
-                    },
-                    Err(error) => {
-                        eprintln!("cursio: [voice] key: {error}");
-                        self.voice_problem = Some(format!("Dictation: the shortcut in the settings is not valid: {error}"));
-                    }
-                }
-            }
-            if self.config.rail.show != Show::Never && !self.config.rail.key.trim().is_empty() {
-                match hotkey::parse(&self.config.rail.key) {
-                    Ok(key) => match hotkey::register(hotkey::Slot::Rail, key, summon::inbox_key) {
-                        Ok(registration) => {
-                            self._inbox_registration = Some(registration);
-                            self.inbox_hotkey = Some(key);
-                        }
-                        Err(error) => {
-                            eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
-                            self.inbox_problem =
-                                Some(format!("Answering agents: {} is not available: {error}", key.describe()));
-                        }
-                    },
-                    Err(error) => {
-                        eprintln!("cursio: [rail] key: {error}");
-                        self.inbox_problem =
-                            Some(format!("Answering agents: the shortcut in the settings is not valid: {error}"));
-                    }
-                }
-            }
+            self.register_shortcuts();
             // Without a Dock icon the menu bar is the only place to find Cursio.
             if self.config.menubar.icon || self.over_fullscreen {
                 self.make_status_item();
@@ -840,6 +1080,83 @@ impl Shell {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (window, cx);
+    }
+
+    /// Registers the shortcuts the config asks for with the system, in the
+    /// place of those there were: a key that was let go of can be taken by
+    /// another, and a new one is had at once.
+    #[cfg(target_os = "macos")]
+    fn register_shortcuts(&mut self) {
+        self._registration = None;
+        self._voice_registration = None;
+        self._inbox_registration = None;
+        self.hotkey = None;
+        self.voice_hotkey = None;
+        self.inbox_hotkey = None;
+        self.hotkey_problem = None;
+        self.voice_problem = None;
+        self.inbox_problem = None;
+        if self.shortcuts_paused {
+            return;
+        }
+        if self.config.hotkey.enabled {
+            match hotkey::parse(&self.config.hotkey.key) {
+                Ok(hotkey) => match hotkey::register(hotkey::Slot::Window, hotkey, summon::shortcut) {
+                    Ok(registration) => {
+                        self._registration = Some(registration);
+                        self.hotkey = Some(hotkey);
+                    }
+                    Err(error) => {
+                        eprintln!("cursio: the shortcut {} is not available: {error}", hotkey.describe());
+                        self.hotkey_problem =
+                            Some(format!("{} is not available: {error}", hotkey.describe()));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("cursio: [hotkey] key: {error}");
+                    self.hotkey_problem = Some(format!("The shortcut in the settings is not valid: {error}"));
+                }
+            }
+        }
+        if self.config.voice.enabled {
+            match hotkey::parse(&self.config.voice.key) {
+                Ok(key) => match hotkey::register(hotkey::Slot::Voice, key, summon::dictation_key) {
+                    Ok(registration) => {
+                        self._voice_registration = Some(registration);
+                        self.voice_hotkey = Some(key);
+                    }
+                    Err(error) => {
+                        eprintln!("cursio: the dictation shortcut {} is not available: {error}", key.describe());
+                        self.voice_problem =
+                            Some(format!("Dictation: {} is not available: {error}", key.describe()));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("cursio: [voice] key: {error}");
+                    self.voice_problem = Some(format!("Dictation: the shortcut in the settings is not valid: {error}"));
+                }
+            }
+        }
+        if self.config.rail.show != Show::Never && !self.config.rail.key.trim().is_empty() {
+            match hotkey::parse(&self.config.rail.key) {
+                Ok(key) => match hotkey::register(hotkey::Slot::Rail, key, summon::inbox_key) {
+                    Ok(registration) => {
+                        self._inbox_registration = Some(registration);
+                        self.inbox_hotkey = Some(key);
+                    }
+                    Err(error) => {
+                        eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                        self.inbox_problem =
+                            Some(format!("Answering agents: {} is not available: {error}", key.describe()));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("cursio: [rail] key: {error}");
+                    self.inbox_problem =
+                        Some(format!("Answering agents: the shortcut in the settings is not valid: {error}"));
+                }
+            }
+        }
     }
 
     /// What is wrong with the shortcuts, for the menu to say.
@@ -1754,8 +2071,31 @@ impl Shell {
 
     /// The microphone or the recognizer said something.
     fn on_heard(&mut self, heard: crate::speech::Heard, window: &mut Window, cx: &mut Context<Self>) {
+        // The answer to the system's question is news to what shows the state of it.
+        let answer = matches!(heard, crate::speech::Heard::Access(_));
         let typed = self.voice.heard(heard, Instant::now());
         self.voice_moved(typed, window, cx);
+        if answer {
+            self.refresh_voice_access(cx);
+        }
+    }
+
+    /// Asks macOS now for the microphone and speech recognition, as the first
+    /// press of the dictation key would.
+    fn allow_voice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.voice.ask_access(Instant::now());
+        self.voice_moved(None, window, cx);
+        self.refresh_voice_access(cx);
+    }
+
+    /// What is shown of the system's leave is read again.
+    fn refresh_voice_access(&mut self, cx: &mut Context<Self>) {
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| welcome.refresh_access(cx));
+        }
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.refresh_access(cx));
+        }
     }
 
     /// Whatever moved dictation on: its words are typed, and it is told the
@@ -1817,6 +2157,12 @@ impl Shell {
         if machines.chips.len() > 1 {
             out.push_str(&machines.describe());
         }
+        if !machines.known.is_empty() {
+            out.push_str(&format!(
+                "machines known: {}\n",
+                machines.known.iter().map(|known| format!("{} ({})", known.name, known.host)).collect::<Vec<_>>().join(", ")
+            ));
+        }
         match &self.list[self.active].slot {
             Slot::Ready { workspace, .. } => out.push_str(&workspace.read(cx).describe(cx)),
             Slot::Connecting { .. } => out.push_str("    connecting\n"),
@@ -1834,6 +2180,10 @@ impl Shell {
         if let Some(says) = self.voice.describe() {
             out.push_str(&format!("voice: {says}\n"));
         }
+        out.push_str(&self.describe_shortcuts());
+        if let Some(welcome) = &self.welcome {
+            out.push_str(&welcome.read(cx).describe());
+        }
         if let Some(settings) = &self.settings {
             out.push_str(&settings.read(cx).describe());
             let local = self.local();
@@ -1841,6 +2191,28 @@ impl Shell {
             out.push_str(&format!("  in use: text {}, {:?}\n", local.font_size(), local.theme.appearance));
         }
         out
+    }
+
+    /// What the config asks of the shortcuts (a test cannot see what the system
+    /// was told).
+    fn describe_shortcuts(&self) -> String {
+        let word = |wanted: bool, key: &str| {
+            if !wanted || key.trim().is_empty() {
+                "off".to_string()
+            } else {
+                match hotkey::parse(key) {
+                    Ok(key) => key.describe(),
+                    Err(error) => format!("not valid ({error})"),
+                }
+            }
+        };
+        format!(
+            "shortcuts: window {}, dictation {}, agents {}{}\n",
+            word(self.config.hotkey.enabled, &self.config.hotkey.key),
+            word(self.config.voice.enabled, &self.config.voice.key),
+            word(self.config.rail.show != Show::Never, &self.config.rail.key),
+            if self.shortcuts_paused { " (let go of while a key is recorded)" } else { "" },
+        )
     }
 
     pub fn machines(&self) -> Entity<Machines> {
@@ -2019,6 +2391,7 @@ impl Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
             .child(
                 div()
@@ -2058,8 +2431,14 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &PreviousMachine, window, cx| {
                 this.step_machine(-1, window, cx)
             }))
+            // The settings and the welcome are asked for while one of them is
+            // in front, and from any machine's page: the pane that would
+            // answer is not where the keyboard is then.
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.
             .children(self.settings.clone())
+            .children(self.welcome.clone())
     }
 }

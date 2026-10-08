@@ -181,6 +181,82 @@ pub fn parse(spec: &str) -> Result<Hotkey, String> {
     Ok(Hotkey { code, modifiers })
 }
 
+/// The name a key has in the config, for what a key press says it is: `i`,
+/// `space`, `f5`. A letter of the Russian layout is the key that sits where the
+/// Latin letter does on a US keyboard, which is how keys are named here.
+pub fn key_name(key: &str) -> Option<String> {
+    let lower = key.to_lowercase();
+    let name = match lower.as_str() {
+        "enter" => "return",
+        "-" => "minus",
+        other => other,
+    };
+    if KEYS.iter().any(|(known, ..)| *known == name) {
+        return Some(name.to_string());
+    }
+    let mut chars = name.chars();
+    let (Some(letter), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    let latin = match letter {
+        'й' => 'q',
+        'ц' => 'w',
+        'у' => 'e',
+        'к' => 'r',
+        'е' => 't',
+        'н' => 'y',
+        'г' => 'u',
+        'ш' => 'i',
+        'щ' => 'o',
+        'з' => 'p',
+        'х' => '[',
+        'ъ' => ']',
+        'ф' => 'a',
+        'ы' => 's',
+        'в' => 'd',
+        'а' => 'f',
+        'п' => 'g',
+        'р' => 'h',
+        'о' => 'j',
+        'л' => 'k',
+        'д' => 'l',
+        'ж' => ';',
+        'э' => '\'',
+        'я' => 'z',
+        'ч' => 'x',
+        'с' => 'c',
+        'м' => 'v',
+        'и' => 'b',
+        'т' => 'n',
+        'ь' => 'm',
+        'б' => ',',
+        'ю' => '.',
+        'ё' => '`',
+        _ => return None,
+    };
+    KEYS.iter().find(|(known, ..)| known.chars().eq(std::iter::once(latin))).map(|(known, ..)| known.to_string())
+}
+
+/// What is written in the config for a key that was pressed with these
+/// modifiers: `ctrl-alt-i`. Or why it cannot be a shortcut.
+pub fn spec_for(key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Result<String, String> {
+    let Some(name) = key_name(key) else {
+        return Err("That key cannot be a shortcut".to_string());
+    };
+    let mut spec = String::new();
+    for (held, word) in [(ctrl, "ctrl"), (alt, "alt"), (shift, "shift"), (cmd, "cmd")] {
+        if held {
+            spec.push_str(word);
+            spec.push('-');
+        }
+    }
+    spec.push_str(&name);
+    match parse(&spec) {
+        Ok(_) => Ok(spec),
+        Err(_) => Err("Hold \u{2303} or \u{2318} with the key, so that typing is left alone".to_string()),
+    }
+}
+
 impl Hotkey {
     /// How it is written on a Mac: ⌃⌥W.
     pub fn describe(&self) -> String {
@@ -416,6 +492,37 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_was_pressed_is_named_as_the_config_names_it() {
+        assert_eq!(spec_for("i", true, true, false, false), Ok("ctrl-alt-i".to_string()));
+        assert_eq!(spec_for("space", false, false, true, true), Ok("shift-cmd-space".to_string()));
+        assert_eq!(spec_for("enter", true, false, false, false), Ok("ctrl-return".to_string()));
+        assert_eq!(spec_for("-", true, true, false, false), Ok("ctrl-alt-minus".to_string()));
+        assert_eq!(spec_for("F5", false, false, false, false), Ok("f5".to_string()));
+        // Whatever it is named, the config reads it back as the key it was.
+        for key in ["i", ",", "space", "enter", "-", "f12", "left"] {
+            let spec = spec_for(key, true, false, false, false).unwrap();
+            assert!(parse(&spec).is_ok(), "{spec}");
+        }
+    }
+
+    #[test]
+    fn a_russian_letter_is_the_key_where_the_latin_one_sits() {
+        assert_eq!(spec_for("ш", true, true, false, false), Ok("ctrl-alt-i".to_string()));
+        assert_eq!(spec_for("с", true, true, false, false), Ok("ctrl-alt-c".to_string()));
+        assert_eq!(spec_for("ё", true, false, false, false), Ok("ctrl-`".to_string()));
+        assert_eq!(parse("ctrl-alt-i"), parse(&spec_for("ш", true, true, false, false).unwrap()));
+        assert!(spec_for("щщ", true, false, false, false).is_err());
+    }
+
+    #[test]
+    fn a_shortcut_that_would_take_typing_is_not_made() {
+        assert!(spec_for("a", false, false, false, false).is_err());
+        assert!(spec_for("a", false, true, true, false).is_err());
+        assert!(spec_for("a", false, false, false, true).is_ok());
+        assert!(spec_for("f5", false, false, false, false).is_ok());
+    }
+
+    #[test]
     fn punctuation_has_names_and_a_minus_is_not_a_separator() {
         assert_eq!(parse("ctrl-backtick").unwrap().code, 0x32);
         assert_eq!(parse("ctrl-`").unwrap().code, 0x32);
@@ -457,5 +564,28 @@ mod tests {
         assert_eq!(parse("ctrl-alt-w").unwrap().menu_key(), Some('w'));
         assert_eq!(parse("ctrl-space").unwrap().menu_key(), None);
         assert_eq!(parse("ctrl-backslash").unwrap().menu_key(), None);
+    }
+}
+
+/// The part that asks the system for keys, tried on the system (it needs no
+/// window, and no permission).
+#[cfg(all(test, target_os = "macos"))]
+mod system {
+    use super::*;
+
+    fn nothing(_: bool) {}
+
+    #[test]
+    fn a_key_is_the_systems_until_it_is_let_go_of() {
+        // F19 with three modifiers is a combination nobody has.
+        let key = parse("ctrl-alt-shift-f19").unwrap();
+        let first = register(Slot::Window, key, nothing).expect("the key is free");
+        assert!(register(Slot::Rail, key, nothing).is_err(), "it is taken while the first holds it");
+        drop(first);
+        let again = register(Slot::Rail, key, nothing).expect("it is free again once it was let go of");
+        // Another key is had at the same time.
+        let other = parse("ctrl-alt-shift-f18").unwrap();
+        let second = register(Slot::Voice, other, nothing).expect("another key is free");
+        drop((again, second));
     }
 }

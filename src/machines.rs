@@ -81,6 +81,12 @@ impl Machines {
         self.chips.iter().position(|chip| chip.name.as_ref() == name)
     }
 
+    /// The config names other machines than it did.
+    pub fn set_known(&mut self, known: Vec<Known>, cx: &mut Context<Self>) {
+        self.known = known;
+        cx.notify();
+    }
+
     /// The machines that could be opened and are not.
     pub fn unopened(&self) -> impl Iterator<Item = &Known> {
         self.known

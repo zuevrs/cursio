@@ -72,6 +72,28 @@ impl Voice {
         (voice, heard)
     }
 
+    /// The config was changed: what it says is taken up at once, but for a
+    /// way of keeping the key, which waits until the talk that is going on is
+    /// over.
+    pub fn reconfigure(&mut self, config: VoiceConfig) {
+        self.config = config;
+        if !self.dictation.busy() {
+            self.dictation = Dictation::new(self.config.mode);
+        }
+    }
+
+    /// Asks the system for what dictation needs now, as the first press of the
+    /// key would, without anyone having to talk. Nothing is asked if it is
+    /// decided already, or the question is on the screen.
+    pub fn ask_access(&mut self, now: Instant) {
+        if self.asking || self.dictation.busy() || (self.senses.access)() != Access::Undecided {
+            return;
+        }
+        self.asking = true;
+        (self.senses.ask)(self.sink.clone());
+        self.show(Caption::Notice("Allow the microphone and speech recognition when macOS asks".to_string()), now);
+    }
+
     /// The key went down. The words that are done with, if this was the end
     /// of it, are returned: they are to be typed.
     pub fn pressed(&mut self, now: Instant) -> Option<String> {
@@ -357,6 +379,30 @@ mod tests {
         assert!(voice.describe().unwrap().starts_with("notice: Allowed"));
         voice.heard(Heard::Access(Err("Speech Recognition is off for Cursio".into())), t0 + secs(6));
         assert_eq!(voice.describe().as_deref(), Some("failed: Speech Recognition is off for Cursio"));
+    }
+
+    #[test]
+    fn the_user_can_be_asked_without_the_key() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+        let mut voice = voice(undecided, open);
+        let t0 = Instant::now();
+        voice.ask_access(t0);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        assert!(voice.describe().unwrap().starts_with("notice: Allow the microphone"));
+        // The question is on the screen: asking again asks nothing more.
+        voice.ask_access(t0 + secs(1));
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        // Answered, it can be asked again (the system decides if it shows anything).
+        voice.heard(Heard::Access(Ok(())), t0 + secs(3));
+        voice.ask_access(t0 + secs(4));
+        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+        // Nothing is asked of what is decided already, either way.
+        for access in [allowed as fn() -> Access, refused] {
+            let mut decided = self::voice(access, open);
+            decided.ask_access(t0);
+            assert_eq!(ASKED.load(Ordering::SeqCst), 0, "{:?}", access());
+            assert_eq!(decided.describe(), None);
+        }
     }
 
     #[test]

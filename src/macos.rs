@@ -295,6 +295,21 @@ pub fn step_aside(window: &Window) -> bool {
     true
 }
 
+/// Shows the system's About panel: the icon, the name and the version of the
+/// bundle, which it reads from the bundle itself.
+pub fn show_about() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: both are `NSApplication`'s own methods and take what is given:
+    // a flag, and the object that asked for it (none).
+    unsafe {
+        let _: () = msg_send![&*app, activateIgnoringOtherApps: Bool::YES];
+        let _: () = msg_send![&*app, orderFrontStandardAboutPanel: std::ptr::null::<AnyObject>()];
+    }
+}
+
 /// Gives the keyboard back to the program that had it before this app took
 /// it, if this app has it still: when the user went elsewhere on their own,
 /// there is nothing to give back.
