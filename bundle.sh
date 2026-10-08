@@ -14,6 +14,57 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target/release/cursio" "$app/Contents/MacOS/cursio"
 # The icon is drawn by icon/make_icon.py; the result is kept next to it.
 cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# The programs "Install there" (Settings, Other computers) puts on a Linux
+# server: the part of Cursio that has no window, built for musl so that it
+# needs nothing of the system and runs on any Linux. Linking is done by the
+# linker that comes with Rust, so the only things needed are the two targets:
+#
+#   rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+#
+# Without them the app is made without these programs, and says so. Another
+# kind of computer is given the program of this app (when it is a Mac like
+# this one) or has to build Cursio itself. CURSIO_LINUX=0 leaves them out.
+mkdir -p "$app/Contents/Resources/remote"
+if [ "${CURSIO_LINUX:-1}" != "0" ]; then
+    for arch in x86_64 aarch64; do
+        triple="$arch-unknown-linux-musl"
+        if [ ! -d "$(rustc --print target-libdir --target "$triple" 2>/dev/null)" ]; then
+            echo "note: no program for Linux $arch in the app (rustup target add $triple)"
+            continue
+        fi
+        linker="CARGO_TARGET_$(echo "$triple" | tr 'a-z-' 'A-Z_')_LINKER"
+        if env "$linker=rust-lld" cargo build --release --no-default-features \
+            --target "$triple" --target-dir "$target/linux"; then
+            cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch"
+        else
+            echo "note: the program for Linux $arch could not be built; the app is made without it"
+        fi
+    done
+fi
+rmdir "$app/Contents/Resources/remote" 2>/dev/null || true
+# macOS 26 puts an icon in the old form (the .icns above) into a plate of its
+# own. The new form is made in Icon Composer, from the layers that
+# `python3 icon/make_icon.py --layers` draws (icon/layers), and saved as
+# icon/AppIcon.icon. When that is there, and Xcode (which has the tool that
+# compiles it) is too, it is put in the app, and the old form stays as what
+# older systems show. Without either, the old form is all there is.
+icon_name=""
+if [ -d icon/AppIcon.icon ] && xcrun --find actool >/dev/null 2>&1; then
+    partial="$(mktemp -d)"
+    if xcrun actool icon/AppIcon.icon --compile "$app/Contents/Resources" \
+        --output-format human-readable-text --notices --warnings --errors \
+        --output-partial-info-plist "$partial/icon.plist" --app-icon AppIcon \
+        --include-all-app-icons --enable-on-demand-resources NO \
+        --development-region en --target-device mac \
+        --minimum-deployment-target 13.0 --platform macosx >/dev/null; then
+        icon_name='<key>CFBundleIconName</key><string>AppIcon</string>'
+    else
+        echo "note: icon/AppIcon.icon could not be compiled; the old form of the icon is used"
+        rm -f "$app/Contents/Resources/Assets.car"
+        cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+    fi
+    rm -rf "$partial"
+fi
 version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,6 +79,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>cursio</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
+    $icon_name
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

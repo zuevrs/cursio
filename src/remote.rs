@@ -14,6 +14,7 @@ use crate::stdio;
 use std::io::{self, BufRead as _, BufReader, Read};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -229,39 +230,101 @@ fn run_there(program: &str, machine: &MachineConfig, script: &str) -> Result<Str
     }
 }
 
-/// Puts the program that is running here on the other computer, where
-/// `cursio` is looked for there (`~/.local/bin`), if that computer is of the
-/// same kind as this one. The program goes to a new file first, and replaces
-/// the old only when it is whole; what is there is run, and must say it is
-/// this version. Says where it is, or why not.
+/// What the programs made for a kind of computer are called, from what
+/// `uname -sm` says on it. Only Linux has any: they are built to need nothing
+/// of the system, and so run on whichever Linux is there.
+fn kind_of(platform: &str) -> Option<&'static str> {
+    let mut words = platform.split_whitespace();
+    match (words.next(), words.next(), words.next()) {
+        (Some("Linux"), Some("x86_64" | "amd64"), None) => Some("linux-x86_64"),
+        (Some("Linux"), Some("aarch64" | "arm64"), None) => Some("linux-aarch64"),
+        _ => None,
+    }
+}
+
+/// Where the programs made for other kinds of computer are looked for: where
+/// `CURSIO_HELPERS` says, then in the app (`Cursio.app/Contents/Resources/remote`,
+/// which is where `bundle.sh` puts them), then next to this program.
+fn helper_dirs(exe: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os("CURSIO_HELPERS").filter(|dir| !dir.is_empty()) {
+        dirs.push(PathBuf::from(dir));
+    }
+    if let Some(here) = exe.parent() {
+        dirs.push(here.join("../Resources/remote"));
+        dirs.push(here.join("remote"));
+    }
+    dirs
+}
+
+/// The program to put on a computer that says `theirs` to `uname -sm`: this
+/// one, when that is the kind of computer this runs on, and otherwise the one
+/// made for that kind (`cursio-linux-x86_64`, `cursio-linux-aarch64`), found
+/// in one of `dirs`.
+fn program_for(host: &str, theirs: &str, ours: &str, exe: &Path, dirs: &[PathBuf]) -> Result<PathBuf, String> {
+    if theirs == ours {
+        return Ok(exe.to_path_buf());
+    }
+    let Some(kind) = kind_of(theirs) else {
+        return Err(format!(
+            "{host} is a {theirs}, and this is a {ours}: this program would not run there. \
+             Build Cursio on it (cargo build --release --no-default-features), and put it \
+             on its PATH."
+        ));
+    };
+    let name = format!("cursio-{kind}");
+    dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
+        format!(
+            "{host} is a {theirs}, and this is a {ours}: this program would not run there, \
+             and the one for it is not in this copy of Cursio. ./bundle.sh puts it in, when \
+             `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` has been \
+             run. Or build Cursio on {host} (cargo build --release --no-default-features), \
+             and put it on its PATH."
+        )
+    })
+}
+
+/// Puts Cursio on the other computer, where `cursio` is looked for there
+/// (`~/.local/bin`): the program that is running here, if that computer is of
+/// the same kind as this one, and the one made for it (a Linux one is carried
+/// in the app) if not. The program goes to a new file first, and is run
+/// there; it replaces what was there only when it says it is this version.
+/// Says where it is, or why not.
 pub fn install(machine: &MachineConfig) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {error}"))?;
     // Tests put it somewhere that is theirs.
     let dir = std::env::var("CURSIO_REMOTE_DIR").ok().filter(|dir| !dir.trim().is_empty());
-    install_with(&program(), machine, &exe, dir.as_deref(), env!("CARGO_PKG_VERSION"))
+    let helpers = helper_dirs(&exe);
+    install_with(&program(), machine, &exe, &helpers, dir.as_deref(), env!("CARGO_PKG_VERSION"))
 }
+
+/// What the far end's script ends with when what was copied is not the
+/// program that was meant.
+const NOT_THE_PROGRAM: i32 = 42;
 
 fn install_with(
     program: &str,
     machine: &MachineConfig,
-    exe: &std::path::Path,
+    exe: &Path,
+    helpers: &[PathBuf],
     dir: Option<&str>,
     version: &str,
 ) -> Result<String, String> {
     let theirs = run_there(program, machine, "uname -sm")?.trim().to_string();
-    let ours = own_platform();
-    if theirs != ours {
-        return Err(format!(
-            "{} is a {theirs}, and this is a {ours}: this program would not run there. \
-             Build Cursio on it (cargo build --release --no-default-features), and put it \
-             on its PATH.",
-            machine.host
-        ));
-    }
+    let sent = program_for(&machine.host, &theirs, &own_platform(), exe, helpers)?;
     let target = dir.map_or_else(|| format!("\"{THERE_DIR}\""), quote);
+    let expected = format!("cursio {version}");
+    // The new file is run before it takes the place of the old one: a program
+    // that does not run there (a half of it, one for another kind of computer)
+    // must not be what is left of a Cursio that did.
     let copy = format!(
         "set -e; dir={target}; mkdir -p \"$dir\"; cat > \"$dir/.cursio-new\"; \
-         chmod 755 \"$dir/.cursio-new\"; mv -f \"$dir/.cursio-new\" \"$dir/cursio\""
+         chmod 755 \"$dir/.cursio-new\"; \
+         said=$(\"$dir/.cursio-new\" --version 2>&1 || true); \
+         if [ \"$said\" != {want} ]; then rm -f \"$dir/.cursio-new\"; \
+         printf '%s\\n' \"$said\" >&2; exit {NOT_THE_PROGRAM}; fi; \
+         mv -f \"$dir/.cursio-new\" \"$dir/cursio\"",
+        want = quote(&expected)
     );
     let mut child = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(&copy))))
         .stdin(Stdio::piped())
@@ -269,7 +332,7 @@ fn install_with(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    let mut file = std::fs::File::open(exe).map_err(|error| format!("cannot read {}: {error}", exe.display()))?;
+    let mut file = std::fs::File::open(&sent).map_err(|error| format!("cannot read {}: {error}", sent.display()))?;
     let copied = child.stdin.take().map(|mut stdin| io::copy(&mut file, &mut stdin));
     // Its input is closed here, which is how the far end is told the file is over.
     let output = child.wait_with_output().map_err(|error| format!("cannot wait for {program}: {error}"))?;
@@ -277,20 +340,17 @@ fn install_with(
     if !output.status.success() {
         return Err(match output.status.code() {
             Some(255) | None => explain(&said, &machine.host),
+            Some(NOT_THE_PROGRAM) => format!(
+                "it was copied to {}, but what runs there says {:?}, not {expected:?}: \
+                 nothing was replaced",
+                machine.host,
+                said.trim().chars().take(300).collect::<String>()
+            ),
             Some(_) => format!("{} could not take it: {}", machine.host, said.trim()),
         });
     }
     if let Some(Err(error)) = copied {
         return Err(format!("the copy to {} broke: {error}", machine.host));
-    }
-    let says = run_there(program, machine, &format!("dir={target}; \"$dir/cursio\" --version"))?;
-    let expected = format!("cursio {version}");
-    if says.trim() != expected {
-        return Err(format!(
-            "it was copied to {}, but what is there says {:?}, not {expected:?}",
-            machine.host,
-            says.trim()
-        ));
     }
     Ok(format!("{}/cursio", dir.unwrap_or("~/.local/bin")))
 }
@@ -571,13 +631,10 @@ mod tests {
         assert_eq!(&lines[..args.len()], &args.iter().map(String::as_str).collect::<Vec<_>>()[..], "{said:?}");
     }
 
-    /// A stand-in for ssh that runs what it is told to run, here.
-    fn here() -> Fake {
-        here_called("ssh-here")
-    }
-
-    /// The same, called something else: tests that run side by side must not
-    /// remove each other's.
+    /// A stand-in for ssh that runs what it is told to run, here. Every test
+    /// gives its own the name it is called by: tests that run side by side
+    /// must not write over, or remove, each other's (a half-written program
+    /// ends with a code that has nothing to do with what the test is for).
     fn here_called(name: &str) -> Fake {
         Fake::new(name, "for last; do :; done; exec sh -c \"$last\"")
     }
@@ -588,7 +645,7 @@ mod tests {
 
     #[test]
     fn a_command_run_on_a_machine_says_what_it_printed_and_how_it_ended() {
-        let fake = here();
+        let fake = here_called("ssh-here-printed");
         let done = exec_with(
             fake.program(),
             &running("sh -c 'echo \"ran: $1 $2\"; echo oops >&2; exit 3' --"),
@@ -607,7 +664,7 @@ mod tests {
         let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err();
         assert!(error.to_string().contains("ssh-copy-id"), "{error}");
         // A command of its own that ends with a code is one that ran.
-        let fake = here();
+        let fake = here_called("ssh-here-ended");
         let done = exec_with(fake.program(), &running("sh -c 'exit 1' --"), &["x".to_string()], false).unwrap();
         assert_eq!(done.code, 1);
     }
@@ -749,7 +806,7 @@ mod tests {
     fn the_program_is_put_where_cursio_is_looked_for_and_found_to_be_the_right_one() {
         let fake = here_called("ssh-here-copy");
         let place = Place::new("copy", "cursio 9.9.9");
-        let put = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap();
+        let put = install_with(fake.program(), &machine(), &place.exe, &[], Some(&place.bin()), "9.9.9").unwrap();
         assert_eq!(put, format!("{}/cursio", place.bin()));
         let there = std::path::Path::new(&place.bin()).join("cursio");
         assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&place.exe).unwrap());
@@ -757,7 +814,7 @@ mod tests {
         assert!(!std::path::Path::new(&place.bin()).join(".cursio-new").exists(), "no half of it is left");
         // A newer one replaces it, as one file.
         let newer = Place::new("newer", "cursio 10.0.0");
-        install_with(fake.program(), &machine(), &newer.exe, Some(&place.bin()), "10.0.0").unwrap();
+        install_with(fake.program(), &machine(), &newer.exe, &[], Some(&place.bin()), "10.0.0").unwrap();
         assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&newer.exe).unwrap());
     }
 
@@ -768,7 +825,7 @@ mod tests {
             "for last; do :; done; case \"$last\" in *uname*) echo 'Plan9 mips';; *) exec sh -c \"$last\";; esac",
         );
         let place = Place::new("other", "cursio 9.9.9");
-        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        let error = install_with(fake.program(), &machine(), &place.exe, &[], Some(&place.bin()), "9.9.9").unwrap_err();
         assert!(error.contains("Plan9 mips"), "{error}");
         assert!(error.contains(&own_platform()), "{error}");
         assert!(!std::path::Path::new(&place.bin()).exists(), "nothing was written there");
@@ -778,15 +835,129 @@ mod tests {
     fn what_was_put_there_must_say_it_is_this_version() {
         let fake = here_called("ssh-here-version");
         let place = Place::new("old", "cursio 1.0.0");
-        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        let error = install_with(fake.program(), &machine(), &place.exe, &[], Some(&place.bin()), "9.9.9").unwrap_err();
         assert!(error.contains("cursio 1.0.0") && error.contains("cursio 9.9.9"), "{error}");
+        assert!(error.contains("nothing was replaced"), "{error}");
+        // It does not stay there: no `cursio`, and no half-made file.
+        let bin = std::path::Path::new(&place.bin()).to_path_buf();
+        assert!(!bin.join("cursio").exists(), "it was not put in place");
+        assert!(!bin.join(".cursio-new").exists(), "and not left beside");
+    }
+
+    #[test]
+    fn a_program_that_does_not_run_there_does_not_replace_the_one_that_did() {
+        let fake = here_called("ssh-here-replace");
+        let good = Place::new("good", "cursio 9.9.9");
+        install_with(fake.program(), &machine(), &good.exe, &[], Some(&good.bin()), "9.9.9").unwrap();
+        let there = std::path::Path::new(&good.bin()).join("cursio");
+        let before = std::fs::read(&there).unwrap();
+        // A program that will not run at all (not one that says anything).
+        let broken = Place::new("broken", "cursio 9.9.9");
+        std::fs::write(&broken.exe, "this is not a program\n").unwrap();
+        let error = install_with(fake.program(), &machine(), &broken.exe, &[], Some(&good.bin()), "9.9.9").unwrap_err();
+        assert!(error.contains("nothing was replaced"), "{error}");
+        assert_eq!(std::fs::read(&there).unwrap(), before, "what ran before still is there");
+        assert!(!std::path::Path::new(&good.bin()).join(".cursio-new").exists());
+    }
+
+    /// A stand-in for ssh on a computer that says `platform` to `uname -sm`,
+    /// and runs the rest here.
+    fn said_to_be(name: &str, platform: &str) -> Fake {
+        Fake::new(
+            name,
+            &format!(
+                "for last; do :; done; case \"$last\" in *uname*) echo '{platform}';; *) exec sh -c \"$last\";; esac"
+            ),
+        )
+    }
+
+    /// A kind of Linux that is not the one this runs on.
+    fn another_kind() -> &'static str {
+        if own_platform() == "Linux x86_64" { "Linux aarch64" } else { "Linux x86_64" }
+    }
+
+    /// A folder with a program for each kind of Linux, each saying which it is.
+    fn helpers_in(place: &Place) -> std::path::PathBuf {
+        let dir = place.root.join("helpers");
+        std::fs::create_dir_all(&dir).unwrap();
+        for kind in ["linux-x86_64", "linux-aarch64"] {
+            let file = dir.join(format!("cursio-{kind}"));
+            std::fs::write(&file, format!("#!/bin/sh\n# for {kind}\necho 'cursio 9.9.9'\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn programs_are_made_for_the_kinds_of_linux_that_there_are() {
+        for (said, kind) in [
+            ("Linux x86_64", "linux-x86_64"),
+            ("Linux amd64", "linux-x86_64"),
+            ("Linux aarch64", "linux-aarch64"),
+            ("Linux arm64", "linux-aarch64"),
+            ("  Linux   aarch64 ", "linux-aarch64"),
+        ] {
+            assert_eq!(kind_of(said), Some(kind), "{said:?}");
+        }
+        for said in ["Darwin arm64", "Darwin x86_64", "FreeBSD amd64", "Linux riscv64", "Linux x86_64 extra", "Linux", ""] {
+            assert_eq!(kind_of(said), None, "{said:?}");
+        }
+    }
+
+    #[test]
+    fn the_program_for_a_kind_of_computer_is_the_one_made_for_it() {
+        let place = Place::new("kinds", "cursio 9.9.9");
+        let dir = helpers_in(&place);
+        let dirs = [place.root.join("nowhere"), dir.clone()];
+        let found = |theirs: &str| program_for("devbox", theirs, "Darwin arm64", &place.exe, &dirs);
+        assert_eq!(found("Linux x86_64").unwrap(), dir.join("cursio-linux-x86_64"));
+        assert_eq!(found("Linux arm64").unwrap(), dir.join("cursio-linux-aarch64"));
+        assert_eq!(found("Linux aarch64").unwrap(), dir.join("cursio-linux-aarch64"));
+        // A computer of this kind is given this program, whatever is in the folders.
+        assert_eq!(program_for("devbox", "Darwin arm64", "Darwin arm64", &place.exe, &dirs).unwrap(), place.exe);
+        // Kinds that have none are told to build it there.
+        let error = found("Darwin x86_64").unwrap_err();
+        assert!(error.contains("Darwin x86_64") && error.contains("cargo build"), "{error}");
+        assert!(!is_missing(&error), "{error}");
+    }
+
+    #[test]
+    fn programs_are_looked_for_in_the_app_and_next_to_the_program() {
+        let dirs = helper_dirs(std::path::Path::new("/Applications/Cursio.app/Contents/MacOS/cursio"));
+        assert!(dirs.contains(&std::path::PathBuf::from("/Applications/Cursio.app/Contents/MacOS/../Resources/remote")));
+        assert!(dirs.contains(&std::path::PathBuf::from("/Applications/Cursio.app/Contents/MacOS/remote")));
+    }
+
+    #[test]
+    fn a_linux_computer_is_given_the_program_made_for_it_and_not_this_one() {
+        let platform = another_kind();
+        let fake = said_to_be("ssh-linux", platform);
+        let place = Place::new("linux", "cursio 9.9.9");
+        let dir = helpers_in(&place);
+        let put = install_with(fake.program(), &machine(), &place.exe, std::slice::from_ref(&dir), Some(&place.bin()), "9.9.9")
+            .unwrap();
+        assert_eq!(put, format!("{}/cursio", place.bin()));
+        let there = std::path::Path::new(&place.bin()).join("cursio");
+        let made_for = dir.join(format!("cursio-{}", kind_of(platform).unwrap()));
+        assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&made_for).unwrap());
+        assert_ne!(std::fs::read(&there).unwrap(), std::fs::read(&place.exe).unwrap());
+        assert_ne!(std::fs::metadata(&there).unwrap().permissions().mode() & 0o111, 0, "it runs");
+    }
+
+    #[test]
+    fn a_linux_computer_is_told_how_to_have_the_program_made_for_it_put_in() {
+        let fake = said_to_be("ssh-linux-none", another_kind());
+        let place = Place::new("linux-none", "cursio 9.9.9");
+        let error = install_with(fake.program(), &machine(), &place.exe, &[], Some(&place.bin()), "9.9.9").unwrap_err();
+        assert!(error.contains(another_kind()) && error.contains("bundle.sh") && error.contains("musl"), "{error}");
+        assert!(!std::path::Path::new(&place.bin()).exists(), "nothing was written there");
     }
 
     #[test]
     fn a_machine_that_cannot_be_reached_is_told_as_when_it_is_connected_to() {
         let fake = Fake::new("ssh-closed", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
         let place = Place::new("closed", "cursio 9.9.9");
-        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        let error = install_with(fake.program(), &machine(), &place.exe, &[], Some(&place.bin()), "9.9.9").unwrap_err();
         assert!(error.contains("ssh-copy-id"), "{error}");
         assert!(!is_missing(&error), "{error}");
     }

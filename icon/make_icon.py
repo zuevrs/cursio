@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draws the app icon and packs it as AppIcon.icns.
 
-    python3 icon/make_icon.py
+    python3 icon/make_icon.py            the icon, as AppIcon.icns
+    python3 icon/make_icon.py --layers   the same as layers, for Icon Composer
 
 Needs Pillow and macOS's iconutil. Everything is drawn at four times the size
 and scaled down, so the edges are smooth at every size of the set.
@@ -88,6 +89,15 @@ def glyph():
     return letter, block
 
 
+def centred_glyph():
+    """The C and the cursor, both together in the middle."""
+    letter, block = glyph()
+    left, top, right, bottom = ImageChops.lighter(letter, block).getbbox()
+    dx = BIG // 2 - (left + right) // 2
+    dy = BIG // 2 - (top + bottom) // 2
+    return ImageChops.offset(letter, dx, dy), ImageChops.offset(block, dx, dy)
+
+
 def draw_icon():
     inset = 100 * SCALE
     body_mask = squircle(BIG, inset)
@@ -127,13 +137,7 @@ def draw_icon():
     canvas.paste(rim_colour, (0, 0), rim)
 
     # The C of the name, and the cursor after it.
-    letter, block = glyph()
-    # Both together sit in the middle of the body.
-    left, top, right, bottom = ImageChops.lighter(letter, block).getbbox()
-    dx = BIG // 2 - (left + right) // 2
-    dy = BIG // 2 - (top + bottom) // 2
-    letter = ImageChops.offset(letter, dx, dy)
-    block = ImageChops.offset(block, dx, dy)
+    letter, block = centred_glyph()
 
     fill = gradient((BIG, BIG), (255, 255, 255, 255), (150, 190, 255, 255), 55)
     halo = letter.filter(ImageFilter.GaussianBlur(34 * SCALE)).point(lambda v: int(v * 0.55))
@@ -146,7 +150,37 @@ def draw_icon():
     return canvas.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+def draw_layers():
+    """The same icon as the layers Icon Composer takes (see bundle.sh): a
+    background that fills the whole square, and the C and the cursor each by
+    itself, on nothing. The system cuts the shape and adds the light and the
+    glass, so none of that is drawn here."""
+    body = gradient((BIG, BIG), (46, 52, 84, 255), (12, 14, 24, 255), 90)
+    glow = Image.new("RGBA", (BIG, BIG), (0, 0, 0, 0))
+    cx, cy, r = 600 * SCALE, 470 * SCALE, 330 * SCALE
+    ImageDraw.Draw(glow).ellipse([cx - r, cy - r, cx + r, cy + r], fill=(90, 120, 255, 120))
+    background = Image.alpha_composite(body, glow.filter(ImageFilter.GaussianBlur(150 * SCALE)))
+
+    letter, block = centred_glyph()
+    fill = gradient((BIG, BIG), (255, 255, 255, 255), (150, 190, 255, 255), 55)
+    c = Image.new("RGBA", (BIG, BIG), (0, 0, 0, 0))
+    c.paste(fill, (0, 0), letter)
+    cursor = Image.new("RGBA", (BIG, BIG), (0, 0, 0, 0))
+    cursor.paste(Image.new("RGBA", (BIG, BIG), (255, 255, 255, 255)), (0, 0), block)
+    return [
+        (name, layer.resize((SIZE, SIZE), Image.LANCZOS))
+        for name, layer in (("background", background), ("letter", c), ("cursor", cursor))
+    ]
+
+
 def main():
+    if "--layers" in sys.argv[1:]:
+        folder = os.path.join(HERE, "layers")
+        os.makedirs(folder, exist_ok=True)
+        for name, layer in draw_layers():
+            layer.save(os.path.join(folder, name + ".png"))
+            print("wrote", os.path.join(folder, name + ".png"))
+        return
     icon = draw_icon()
     icon.save(os.path.join(HERE, "AppIcon-1024.png"))
 
