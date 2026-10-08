@@ -182,6 +182,8 @@ pub enum WorkspaceEvent {
     Tell(String),
     /// The rail's card is asked for, as the inbox key asks for it.
     Inbox,
+    /// A frame is to be drawn over the screen, as its key asks for it.
+    PointAtScreen,
     /// The config file was changed from here: every machine takes it up.
     ConfigChanged,
     /// The settings are asked for, from the palette or the menu.
@@ -610,6 +612,19 @@ impl Workspace {
             // Dictating is answering whatever the program asked.
             terminal.acknowledge(cx);
         });
+    }
+
+    /// Types text into the pane the keyboard is in, as a paste would, with a
+    /// space after it for what follows. It is not an answer to what the
+    /// program asked, and does not say it is. Whether there was a pane to type
+    /// into is told.
+    pub fn paste_into_focused(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.focused_pane() else {
+            return false;
+        };
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.paste(&format!("{text} ")));
+        true
     }
 
     fn focused_pane(&self) -> Option<&Pane> {
@@ -1915,6 +1930,7 @@ impl Workspace {
             Command::RenameTab => self.start_rename(self.active, window, cx),
             Command::NextAttention => self.next_attention(window, cx),
             Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
+            Command::PointAtScreen => cx.emit(WorkspaceEvent::PointAtScreen),
             Command::NextTab => self.step_tab(1, window, cx),
             Command::PreviousTab => self.step_tab(-1, window, cx),
             Command::NextPane => self.step_pane(1, window, cx),

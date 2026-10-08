@@ -283,6 +283,17 @@ fn own_pid() -> i32 {
     i32::try_from(std::process::id()).unwrap_or(-1)
 }
 
+/// Takes the window off the screen again if it is on it, and leaves the app
+/// and the keyboard as they are. A window ordered in while the app is hidden
+/// brings back with it everything that hiding took away.
+pub fn keep_away(window: &Window) {
+    if let Some(native) = ns_window(window)
+        && native.isVisible()
+    {
+        native.orderOut(None);
+    }
+}
+
 /// Takes the window off the screen without hiding the app, which would take
 /// the rail's windows too, and gives the keyboard back to the program that
 /// had it before the window came. Says whether it could.
@@ -359,6 +370,14 @@ pub fn fade(native: &NSWindow, alpha: f64) {
     native.setAlphaValue(alpha);
 }
 
+/// Where the pointer is, in the system's coordinates. Any program may ask:
+/// where it is is not what it is doing there.
+pub fn pointer() -> Option<(f64, f64)> {
+    MainThreadMarker::new()?;
+    let at = NSEvent::mouseLocation();
+    Some((at.x, at.y))
+}
+
 /// The part of the screen with the pointer that windows may take: not under
 /// the menu bar, and not under the Dock; and where that screen ends at the
 /// top, which a window that is out of sight has to be above.
@@ -376,6 +395,27 @@ pub fn usable_area_at_pointer() -> Option<(Frame, f64)> {
     let screen = under_pointer.or_else(|| NSScreen::mainScreen(mtm))?;
     let whole = screen.frame();
     Some((frame_of(screen.visibleFrame()), whole.origin.y + whole.size.height))
+}
+
+/// The whole of the screen with the pointer, the menu bar and the Dock
+/// included, and how tall the main screen is, which is what a window's place
+/// is counted from.
+pub fn screen_at_pointer() -> Option<(Frame, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    let pointer = NSEvent::mouseLocation();
+    let screens = NSScreen::screens(mtm);
+    // The first of the screens is the one with the menu bar.
+    let main = screens.iter().next().or_else(|| NSScreen::mainScreen(mtm))?;
+    let main_height = main.frame().size.height;
+    let under_pointer = screens.iter().find(|screen| {
+        let area = screen.frame();
+        pointer.x >= area.origin.x
+            && pointer.x < area.origin.x + area.size.width
+            && pointer.y >= area.origin.y
+            && pointer.y < area.origin.y + area.size.height
+    });
+    let screen = under_pointer.unwrap_or(main);
+    Some((frame_of(screen.frame()), main_height))
 }
 
 /// What the Dock icon says: a count, a mark, or nothing.

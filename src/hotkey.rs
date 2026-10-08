@@ -297,6 +297,8 @@ pub enum Slot {
     Voice = 2,
     /// The card of the agent that wants the user most.
     Rail = 3,
+    /// A frame drawn round something on the screen.
+    Region = 4,
 }
 
 /// The system's own way to listen for a key everywhere. It needs no
@@ -369,7 +371,7 @@ mod carbon {
     type Callback = fn(bool);
     /// What to call for each slot: with `true` when its key goes down, and
     /// with `false` when it comes up.
-    static CALLBACKS: Mutex<[Option<Callback>; 4]> = Mutex::new([None; 4]);
+    static CALLBACKS: Mutex<[Option<Callback>; 5]> = Mutex::new([None; 5]);
 
     extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _user: *mut c_void) -> i32 {
         let mut id = EventHotKeyId { signature: 0, id: 0 };

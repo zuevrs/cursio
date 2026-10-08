@@ -91,6 +91,10 @@ mod rail;
 #[cfg(feature = "gui")]
 mod rail_ui;
 #[cfg(feature = "gui")]
+mod region;
+#[cfg(feature = "gui")]
+mod region_ui;
+#[cfg(feature = "gui")]
 mod search;
 #[cfg(feature = "gui")]
 mod session;

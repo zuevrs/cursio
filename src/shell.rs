@@ -11,6 +11,8 @@ use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
 use crate::menu::{self, Press};
 use crate::rail::{self, Look, Show};
 use crate::rail_ui::{Host, RailEvent};
+use crate::region::{self, Rect};
+use crate::region_ui::{Mode as RegionMode, RegionEvent, RegionView};
 use crate::notify::{self, Notifier};
 use crate::session::Session;
 use crate::settings_ui::{SettingsEvent, SettingsView};
@@ -31,6 +33,7 @@ use gpui_kit::{
     SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     px, white,
 };
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 /// How often the config file is looked at, to take up what was changed in it
@@ -87,6 +90,22 @@ struct Machine {
     slot: Slot,
 }
 
+/// The frame that is being drawn over the screen: its window, and what it
+/// covers.
+struct RegionPanel {
+    handle: gpui_kit::AnyWindowHandle,
+    view: Entity<RegionView>,
+    /// The screen it covers, and how tall the main screen is.
+    screen: Frame,
+    main_height: f64,
+    /// Cursio's own window had the keyboard when the frame was asked for: it
+    /// is to have it back.
+    window_had_keyboard: bool,
+    /// Whether what is said is listened to once the picture is taken.
+    talk: bool,
+    _events: Subscription,
+}
+
 pub struct Shell {
     config: Config,
     machines: Entity<Machines>,
@@ -125,6 +144,18 @@ pub struct Shell {
     /// The key that brings the card of the agent that wants the user most.
     inbox_hotkey: Option<Hotkey>,
     inbox_problem: Option<String>,
+    /// The key that has the user draw a frame round something on the screen.
+    region_hotkey: Option<Hotkey>,
+    region_problem: Option<String>,
+    /// The frame, while it is up.
+    region: Option<RegionPanel>,
+    /// The picture that was taken last, and what was last said of the
+    /// pointing, for a test to look at.
+    region_last: Option<PathBuf>,
+    region_note: Option<String>,
+    /// How many pictures were asked for, to tell them apart.
+    region_count: u32,
+    region_task: Option<Task<()>>,
     /// The shortcuts are let go of while one is recorded in the settings:
     /// what is pressed is then a key to be named, rather than a command.
     shortcuts_paused: bool,
@@ -137,6 +168,8 @@ pub struct Shell {
     _voice_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     _inbox_registration: Option<hotkey::Registration>,
+    #[cfg(target_os = "macos")]
+    _region_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     status: Option<crate::statusbar::StatusItem>,
     /// The rail at the edge of the screen: the agents, and the card of one.
@@ -151,6 +184,10 @@ pub struct Shell {
     /// take it back; at most one is held at a time.
     rail_pending: Option<rail::Pending>,
     rail_pending_task: Option<Task<()>>,
+    /// Whether the pointer is on the rail, from the looks that are taken at
+    /// it now and then while the rail can shrink to a strip.
+    rail_pointer: rail::Pointer,
+    rail_watch: Option<Task<()>>,
     /// How many answers were picked, to tell them apart.
     rail_answers: u64,
     /// The card was brought with the inbox key: when it is answered, the next
@@ -263,6 +300,13 @@ impl Shell {
             voice_problem: None,
             inbox_hotkey: None,
             inbox_problem: None,
+            region_hotkey: None,
+            region_problem: None,
+            region: None,
+            region_last: None,
+            region_note: None,
+            region_count: 0,
+            region_task: None,
             shortcuts_paused: false,
             voice_ticking: false,
             voice_tasks: Vec::new(),
@@ -273,6 +317,8 @@ impl Shell {
             #[cfg(target_os = "macos")]
             _inbox_registration: None,
             #[cfg(target_os = "macos")]
+            _region_registration: None,
+            #[cfg(target_os = "macos")]
             status: None,
             rail,
             rail_card: None,
@@ -280,6 +326,8 @@ impl Shell {
             rail_card_open: false,
             rail_pending: None,
             rail_pending_task: None,
+            rail_pointer: rail::Pointer::default(),
+            rail_watch: None,
             rail_answers: 0,
             rail_inbox: false,
             settings: None,
@@ -606,6 +654,7 @@ impl Shell {
                 self.notifier.announce("Cursio", text, cx);
             }
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
+            WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             WorkspaceEvent::AddComputer => {
@@ -897,6 +946,8 @@ impl Shell {
             || new.voice.enabled != old.voice.enabled
             || new.voice.key != old.voice.key
             || new.rail.key != old.rail.key
+            || new.region.enabled != old.region.enabled
+            || new.region.key != old.region.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
             || new.menubar.icon != old.menubar.icon;
         if !changed || self.scripted {
@@ -1090,12 +1141,15 @@ impl Shell {
         self._registration = None;
         self._voice_registration = None;
         self._inbox_registration = None;
+        self._region_registration = None;
         self.hotkey = None;
         self.voice_hotkey = None;
         self.inbox_hotkey = None;
+        self.region_hotkey = None;
         self.hotkey_problem = None;
         self.voice_problem = None;
         self.inbox_problem = None;
+        self.region_problem = None;
         if self.shortcuts_paused {
             return;
         }
@@ -1157,11 +1211,31 @@ impl Shell {
                 }
             }
         }
+        if self.config.region.enabled && !self.config.region.key.trim().is_empty() {
+            match hotkey::parse(&self.config.region.key) {
+                Ok(key) => match hotkey::register(hotkey::Slot::Region, key, summon::region_key) {
+                    Ok(registration) => {
+                        self._region_registration = Some(registration);
+                        self.region_hotkey = Some(key);
+                    }
+                    Err(error) => {
+                        eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                        self.region_problem =
+                            Some(format!("Pointing at the screen: {} is not available: {error}", key.describe()));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("cursio: [region] key: {error}");
+                    self.region_problem =
+                        Some(format!("Pointing at the screen: the shortcut in the settings is not valid: {error}"));
+                }
+            }
+        }
     }
 
     /// What is wrong with the shortcuts, for the menu to say.
     fn problems(&self) -> Vec<String> {
-        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem]
+        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem, &self.region_problem]
             .into_iter()
             .flatten()
             .cloned()
@@ -1175,6 +1249,7 @@ impl Shell {
                 self.hotkey,
                 self.config.voice.enabled.then_some(self.voice_hotkey),
                 self.inbox_hotkey,
+                self.config.region.enabled.then_some(self.region_hotkey),
                 &self.problems(),
                 mtm,
             ));
@@ -1252,6 +1327,7 @@ impl Shell {
                 self.refresh_rail(window, cx);
             }
             Command::Inbox => self.open_inbox(window, cx),
+            Command::PointAtScreen => self.point_at_screen(window, cx),
             Command::Settings => {
                 self.show(window, cx);
                 self.open_settings(window, cx);
@@ -1458,7 +1534,8 @@ impl Shell {
         }
         self.refresh_attention(window, cx);
         self.refresh_rail(window, cx);
-        if self.scripted || !self.visible || window.is_window_active() {
+        // The frame over the screen has the keyboard: that is not turning away.
+        if self.scripted || !self.visible || window.is_window_active() || self.region.is_some() {
             return;
         }
         // The moments around being summoned are not the user turning away.
@@ -1556,6 +1633,7 @@ impl Shell {
         let card = self.rail_card_of(&agents, cx);
         self.rail.sync(agents, card, wanted, cx);
         self.keep_card_current(window, cx);
+        self.keep_pointer_watched(window, cx);
         self.refresh_status();
         // The card may have taken the keyboard, for a reply to be typed: when
         // it goes, and the window is not there, the keyboard goes back.
@@ -1565,6 +1643,42 @@ impl Shell {
             crate::macos::give_back();
         }
         self.rail_card_open = open;
+    }
+
+    /// While the rail is a strip that opens for the pointer, the pointer is
+    /// looked for now and then: where it is on the screen is for anyone to
+    /// ask, and a window that is not in front is not told when it is on it
+    /// or leaves it, by the toolkit, in a way that can be relied on.
+    fn keep_pointer_watched(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.rail.watches_the_pointer() {
+            self.rail_watch = None;
+            self.rail_pointer.set(false);
+            return;
+        }
+        if self.rail_watch.is_some() {
+            return;
+        }
+        self.rail_watch = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(rail::LOOK_EVERY)).await;
+                let go = this.update_in(cx, |this, window, cx| {
+                    if !this.rail.watches_the_pointer() {
+                        this.rail_watch = None;
+                        return false;
+                    }
+                    let inside = crate::panel::pointer(false).is_some_and(|at| this.rail.pointer_on(at));
+                    let on = this.rail_pointer.seen(inside);
+                    if on != this.rail.hovered() {
+                        this.rail.set_hovered(on);
+                        this.refresh_rail(window, cx);
+                    }
+                    true
+                });
+                if !go.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
     }
 
     /// An open card shows a screen, which changes without anyone saying so:
@@ -1735,12 +1849,13 @@ impl Shell {
     pub fn rail_report(&self, cx: &App) -> String {
         let state = self.rail.state.read(cx);
         let mut out = format!(
-            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\ntheme: {}\nagents: {}\n",
+            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\ntheme: {}\nstrip: {}\nagents: {}\n",
             if self.rail.visible() { "shown" } else { "away" },
             self.rail.enabled(),
             if self.rail_inbox { "yes" } else { "no" },
             self.rail.side,
             if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
+            if state.tucked { "yes" } else { "no" },
             state.agents.len()
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
@@ -1856,6 +1971,8 @@ impl Shell {
             "flip" => Some(RailEvent::Flip),
             "dismiss" => Some(RailEvent::Dismiss),
             "cursio" => Some(RailEvent::ShowCursio),
+            // The pointer comes onto the rail, or goes off it.
+            "hover" => Some(RailEvent::Hover(text.trim() != "off")),
             _ => None,
         };
         match event {
@@ -1930,6 +2047,11 @@ impl Shell {
             RailEvent::ShowCursio => {
                 self.rail_card = None;
                 self.show(window, cx);
+            }
+            RailEvent::Hover(on) => {
+                // A test says where the pointer is: the looks at it go on from there.
+                self.rail_pointer.set(*on);
+                self.rail.set_hovered(*on);
             }
         }
         self.refresh_rail(window, cx);
@@ -2058,6 +2180,217 @@ impl Shell {
         let _ = window;
         self.refresh_status();
         cx.notify();
+    }
+
+    // ---- pointing at the screen -----------------------------------------------
+
+    /// The key for pointing at the screen: the screen goes dim for the user to
+    /// draw a frame round something, and the picture of what is inside is put
+    /// in the pane they are in, with what they say about it after it. The key
+    /// again puts the frame away.
+    pub fn point_at_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.region.is_some() {
+            self.close_region(window, cx);
+            return;
+        }
+        if !cfg!(target_os = "macos") {
+            self.voice.trouble("Pointing at the screen is for the Mac".to_string(), Instant::now());
+            self.voice_moved(None, window, cx);
+            return;
+        }
+        // The picture is a file on this Mac: a pane on another computer cannot read it.
+        if self.list.get(self.active).is_some_and(|machine| machine.spec.is_some()) {
+            self.voice.trouble("That pane is on another computer: it cannot read a picture from this Mac".to_string(), Instant::now());
+            self.voice_moved(None, window, cx);
+            return;
+        }
+        // The picture is for a pane: there is to be one.
+        if self.workspace().is_none() {
+            self.voice.trouble("There is no pane to show the picture to".to_string(), Instant::now());
+            self.voice_moved(None, window, cx);
+            return;
+        }
+        let mode = if region::may_record() { RegionMode::Frame } else { RegionMode::Access };
+        let talk = self.config.region.talk && self.voice.ready();
+        let theme = self.local().read(cx).theme;
+        let dark = theme.appearance == theme::Appearance::Dark;
+        let (screen, main_height) = crate::panel::screen(self.scripted);
+        let options = crate::panel::options(screen, main_height, true);
+        let window_had_keyboard = notify::window_active(window);
+        let opened = crate::panel::open(options, &[], dark, cx, |window, cx| {
+            cx.new(|cx| RegionView::new(theme, mode, talk, window, cx))
+        });
+        let (handle, view) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                eprintln!("cursio: could not draw the frame over the screen: {error:#}");
+                self.voice.trouble("The frame could not be drawn over the screen".to_string(), Instant::now());
+                self.voice_moved(None, window, cx);
+                return;
+            }
+        };
+        // The system keeps a window below the menu bar, where it can; the
+        // frame is to cover all of the screen.
+        if let Ok(Some(native)) = handle.update(cx, |_, window, _| crate::panel::Native::of(window)) {
+            native.show(&crate::panel::Look { frame: screen, shapes: Vec::new() });
+        }
+        let subscription = cx.subscribe_in(&view, window, Self::on_region);
+        self.region = Some(RegionPanel { handle, view, screen, main_height, window_had_keyboard, talk, _events: subscription });
+        // Cursio's own window is away, and is to stay so. When the app was
+        // hidden to send it away, opening a window brings the app back, and
+        // the window with it, a moment later.
+        #[cfg(target_os = "macos")]
+        if !self.visible && !self.scripted {
+            crate::macos::keep_away(window);
+            cx.spawn_in(window, async move |this, cx| {
+                for _ in 0..3 {
+                    cx.background_executor().timer(Duration::from_millis(60)).await;
+                    let _ = this.update_in(cx, |this, window, _| {
+                        if !this.visible {
+                            crate::macos::keep_away(window);
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// What was done in the frame.
+    fn on_region(&mut self, _: &Entity<RegionView>, event: &RegionEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            RegionEvent::Cancelled => {
+                self.close_region(window, cx);
+            }
+            RegionEvent::Allow => {
+                region::ask_to_record(self.scripted);
+                self.close_region(window, cx);
+            }
+            RegionEvent::Framed(rect) => {
+                if let Some(panel) = self.close_region(window, cx) {
+                    self.take_picture(*rect, &panel, window, cx);
+                }
+            }
+        }
+    }
+
+    /// Puts the frame away, and the keyboard back to Cursio's window if that
+    /// is where it was; whoever else had it has it again by themselves.
+    fn close_region(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<RegionPanel> {
+        let panel = self.region.take()?;
+        let _ = panel.handle.update(cx, |_, window, _| window.remove_window());
+        if panel.window_had_keyboard && !self.scripted {
+            window.activate_window();
+        }
+        cx.notify();
+        Some(panel)
+    }
+
+    /// The picture of what was framed is taken, a moment after the frame is
+    /// gone: it would be in the picture otherwise.
+    fn take_picture(&mut self, rect: Rect, panel: &RegionPanel, window: &mut Window, cx: &mut Context<Self>) {
+        self.region_count += 1;
+        let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let out = region::directory().join(region::picture_name(secs, self.region_count));
+        let area = region::on_display(rect, panel.screen, panel.main_height);
+        let (stand_in, talk) = (self.scripted, panel.talk);
+        let size = region::size_text(rect);
+        let delay = Duration::from_millis(if stand_in { 40 } else { 160 });
+        self.region_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let shot = out.clone();
+            let made = cx
+                .background_executor()
+                .spawn(async move { region::take(area, &shot, stand_in).map(|()| shot) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| this.pointed(made, &size, talk, window, cx));
+        }));
+    }
+
+    /// The picture is taken, or could not be: where it is is typed in the
+    /// pane, and what is said about it is listened to.
+    fn pointed(&mut self, made: Result<PathBuf, String>, size: &str, talk: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        match made {
+            Err(why) => {
+                self.region_note = Some(format!("no picture: {why}"));
+                self.voice.trouble(format!("The picture could not be taken: {why}"), now);
+                self.voice_moved(None, window, cx);
+            }
+            Ok(path) => {
+                region::prune(&region::directory(), region::KEEP);
+                let typed = region::typed(&path);
+                let into = self.workspace().is_some_and(|workspace| {
+                    workspace.update(cx, |workspace, cx| workspace.paste_into_focused(&typed, cx))
+                });
+                self.region_last = Some(path);
+                if !into {
+                    self.region_note = Some("no pane to put the picture in".to_string());
+                    self.voice.trouble("There was no pane to show the picture to".to_string(), now);
+                    self.voice_moved(None, window, cx);
+                    return;
+                }
+                self.region_note = Some(format!("picture of {size} put in the pane"));
+                self.voice.notice(format!("Picture sent \u{b7} {size}"), now);
+                self.voice_moved(None, window, cx);
+                // What the user says about it comes after it.
+                if talk && self.voice.ready() {
+                    self.command(Command::Dictate, window, cx);
+                }
+            }
+        }
+    }
+
+    /// For tests: the frame, as a test window.
+    pub fn region_window(&self) -> Option<gpui_kit::AnyWindowHandle> {
+        self.region.as_ref().map(|panel| panel.handle)
+    }
+
+    pub fn region_view(&self) -> Option<Entity<RegionView>> {
+        self.region.as_ref().map(|panel| panel.view.clone())
+    }
+
+    /// What there is to say of pointing at the screen, for tests.
+    pub fn region_report(&self, cx: &App) -> String {
+        let mut out = String::new();
+        match &self.region {
+            Some(panel) => {
+                let view = panel.view.read(cx);
+                out.push_str(&format!(
+                    "frame: up, {}\n",
+                    match view.mode() {
+                        RegionMode::Frame => "to be drawn on",
+                        RegionMode::Access => "asks for the screen to be allowed",
+                    }
+                ));
+                match view.frame() {
+                    Some(rect) => out.push_str(&format!("drawn: {}\n", region::size_text(rect))),
+                    None => out.push_str("drawn: nothing\n"),
+                }
+            }
+            None => out.push_str("frame: away\n"),
+        }
+        out.push_str(&format!("asked of the system: {}\n", region::times_asked()));
+        out.push_str(&format!(
+            "key: {}\n",
+            match (&self.region_hotkey, &self.region_problem) {
+                (Some(key), _) => key.describe(),
+                (None, Some(problem)) => format!("trouble: {problem}"),
+                (None, None) => "off".to_string(),
+            }
+        ));
+        match &self.region_last {
+            Some(path) => {
+                let bytes = std::fs::metadata(path).map_or(0, |meta| meta.len());
+                out.push_str(&format!("picture: {} ({bytes} bytes)\n", path.display()));
+            }
+            None => out.push_str("picture: none\n"),
+        }
+        if let Some(note) = &self.region_note {
+            out.push_str(&format!("said: {note}\n"));
+        }
+        out
     }
 
     // ---- dictation -----------------------------------------------------------

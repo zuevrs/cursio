@@ -63,6 +63,9 @@ pub enum RailEvent {
     Dismiss,
     /// The round button: bring Cursio's window.
     ShowCursio,
+    /// The pointer is on the rail, or is not: the shell looks for it now and
+    /// then, and a test tells it. The strip the rail shrinks to opens for it.
+    Hover(bool),
 }
 
 /// What the rail's windows show.
@@ -72,6 +75,9 @@ pub struct RailState {
     pub agents: Vec<Agent>,
     pub card: Option<Card>,
     pub side: Side,
+    /// The rail is the strip at the edge, not the pill: nothing wants the
+    /// user, and the pointer is elsewhere.
+    pub tucked: bool,
 }
 
 impl EventEmitter<RailEvent> for RailState {}
@@ -278,16 +284,57 @@ fn tool(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit
     round_button(id, icon, theme, 24.0)
 }
 
+/// The strip the rail shrinks to: a thin line at the edge in the colour of
+/// what the agents are doing, that breathes while they work. It is glass with
+/// a core of colour, so that it is seen and does not shout.
+fn strip(agents: &[Agent], theme: Theme, clock: Duration) -> gpui_kit::Div {
+    let working = agents.iter().any(|agent| agent.look == Look::Working);
+    let core = tone(if working { Look::Working } else { Look::Idle }, &theme);
+    let alpha = if working { 0.55 + 0.45 * wave(turn_of(clock, BREATH)) } else { 0.55 };
+    div()
+        .w(px(rail::NOTCH as f32))
+        .h(px(rail::NOTCH_HEIGHT as f32))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(theme.card_border)
+        // The core is inside the glass, and a little shorter.
+        .child(
+            div()
+                .w(px(rail::NOTCH as f32 - 3.0))
+                .h(px(rail::NOTCH_HEIGHT as f32 - 14.0))
+                .rounded_full()
+                .bg(core.opacity(alpha)),
+        )
+}
+
 impl Render for Pill {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let theme = state.theme;
         let agents = state.agents.clone();
         let open = state.card.as_ref().map(|card| card.agent.key.clone());
+        let (tucked, side) = (state.tucked, state.side);
         let tally = Tally::of(&agents);
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
         let clock = self.since.elapsed();
+
+        // Where the pointer is, the shell looks for itself: a window that is
+        // not the one in front, and is redrawn all the time, is told by the
+        // toolkit that the pointer is on it long after it has left.
+        let root = div().id("rail").size_full();
+        if tucked {
+            // The strip lies against the edge, and its window has no margin there.
+            let aligned = match side {
+                Side::Left => root.flex().items_center().justify_start(),
+                Side::Right => root.flex().items_center().justify_end(),
+            };
+            return aligned.child(strip(&agents, theme, clock));
+        }
 
         let top = div()
             .id("cursio")
@@ -400,19 +447,16 @@ impl Render for Pill {
             })
             .child(tools);
 
-        div()
-            .size_full()
-            .p(px(PAD as f32))
-            .child(
-                div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(GAP as f32))
-                    .child(top)
-                    .child(capsule),
-            )
+        root.p(px(PAD as f32)).child(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(GAP as f32))
+                .child(top)
+                .child(capsule),
+        )
     }
 }
 
@@ -1149,6 +1193,11 @@ pub struct Host {
     /// The card was asked for with the inbox key: the rail is there for it
     /// whether or not Cursio's window is in front.
     forced: bool,
+    /// The pointer is on the rail: the strip it shrinks to is the pill for as
+    /// long as it is.
+    hovered: bool,
+    /// What the pill is now: the strip at the edge, or the pill.
+    tucked: bool,
     /// A test: windows open only where there is no real screen to put them on.
     panels_allowed: bool,
     scripted: bool,
@@ -1175,19 +1224,33 @@ pub fn pill_shapes(n: usize) -> Vec<Shape> {
     ]
 }
 
+/// The shapes of the glass of the strip the pill shrinks to. There are as
+/// many as the pill has, lying on one another, so that when the rail grows
+/// and shrinks the glass runs from the one to the other.
+pub fn strip_shapes(side: Side) -> Vec<Shape> {
+    let (x, y) = rail::notch_glass(side);
+    let glass = Shape { x, y, w: rail::NOTCH, h: rail::NOTCH_HEIGHT, radius: rail::NOTCH / 2.0 };
+    vec![glass, glass]
+}
+
 /// The shape of the card's glass, in a window of this size.
 pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
     vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
 }
 
 /// Where the rail's pieces are for the given agents and card: the pill's look
-/// and, when a card is open, the card's.
+/// (or the strip's, when `tucked`) and, when a card is open, the card's.
 pub fn looks(
     area: Frame,
     side: Side,
     agents: &[Agent],
     card: Option<&Card>,
+    tucked: bool,
 ) -> (PanelLook, Option<PanelLook>) {
+    if tucked {
+        let strip = PanelLook { frame: rail::notch_frame(area, side), shapes: strip_shapes(side) };
+        return (strip, None);
+    }
     let size = rail::rail_size(agents.len());
     let frame = rail::rail_frame(area, size, side);
     let pill = PanelLook { frame, shapes: pill_shapes(agents.len()) };
@@ -1212,7 +1275,7 @@ impl Host {
         scripted: bool,
         cx: &mut App,
     ) -> Host {
-        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side });
+        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side, tucked: false });
         Host {
             state,
             pill: None,
@@ -1221,6 +1284,8 @@ impl Host {
             side,
             dismissed: Dismissal::none(),
             forced: false,
+            hovered: false,
+            tucked: false,
             // A scripted run on a real screen must not put windows on it; one
             // that has no screen (the offscreen build) may.
             panels_allowed: !scripted || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_RAIL_PANELS").is_some(),
@@ -1245,6 +1310,31 @@ impl Host {
 
     pub fn force(&mut self, on: bool) {
         self.forced = on;
+    }
+
+    /// The pointer is on the rail, or is not.
+    pub fn set_hovered(&mut self, on: bool) {
+        self.hovered = on;
+    }
+
+    pub fn hovered(&self) -> bool {
+        self.hovered
+    }
+
+    /// Whether the pointer is to be looked for: only the rail that shrinks
+    /// when nothing wants the user opens for it.
+    pub fn watches_the_pointer(&self) -> bool {
+        self.show == Show::Auto && self.pill.is_some() && self.panels_allowed && !self.scripted
+    }
+
+    /// Whether the pointer, at `at`, is on the rail: on the pill, or on the
+    /// strip, as it is where it is going (a window that is still on its way
+    /// is not what the hand is aiming at).
+    pub fn pointer_on(&self, at: (f64, f64)) -> bool {
+        let Some(panel) = &self.pill else {
+            return false;
+        };
+        rail::on_the_rail(panel.target.frame, self.tucked, self.side, at)
     }
 
     pub fn visible(&self) -> bool {
@@ -1298,21 +1388,34 @@ impl Host {
     ) {
         let card = card.filter(|_| wanted);
         let side = self.side;
+        if !wanted {
+            // Away, the pointer is not on it.
+            self.hovered = false;
+        }
+        let tucked = rail::tucked(
+            self.show,
+            &Tally::of(&agents),
+            card.is_some(),
+            self.forced,
+            self.hovered,
+        );
         self.state.update(cx, |state, cx| {
-            if state.agents != agents || state.card != card || state.side != side {
+            if state.agents != agents || state.card != card || state.side != side || state.tucked != tucked {
                 state.agents = agents.clone();
                 state.card = card.clone();
                 state.side = side;
+                state.tucked = tucked;
                 cx.notify();
             }
         });
+        self.tucked = tucked;
         if !wanted || !self.panels_allowed {
             self.close(true, cx);
             self.close_card(true, cx);
             return;
         }
         let (area, ceiling) = panel::area(self.scripted);
-        let (pill, card_look) = looks(area, self.side, &agents, card.as_ref());
+        let (pill, card_look) = looks(area, self.side, &agents, card.as_ref(), tucked);
         self.place_pill(pill, ceiling, cx);
         match card_look {
             Some(look) => self.place_card(look, ceiling, cx),

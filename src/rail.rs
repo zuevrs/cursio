@@ -526,6 +526,125 @@ pub fn card_frame(area: Frame, rail: Frame, size: (f64, f64), side: Side, level:
     Frame { x, y: (level - h / 2.0).clamp(lowest, highest), w, h }
 }
 
+// ---- the strip -----------------------------------------------------------
+
+/// How wide the strip is that the rail shrinks to when nothing wants the
+/// user: it lies against the edge of the screen, and shows the colour of
+/// what the agents are doing.
+pub const NOTCH: f64 = 6.0;
+/// How tall it is. It is easy to hit for its place at the very edge, where
+/// the pointer stops of itself, so it need not be wide.
+pub const NOTCH_HEIGHT: f64 = 64.0;
+
+/// Whether the rail is the strip: only the ones that are working, or
+/// resting, are there; the user did not ask for the rail, has no card open,
+/// and the pointer is not on it. With `Always` the rail is never less than
+/// the pill: the strip is what `Auto` does with an idle edge.
+pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool) -> bool {
+    show == Show::Auto
+        && tally.urgent() == 0
+        && tally.done == 0
+        && !card_open
+        && !forced
+        && !hovered
+}
+
+/// The strip's window: a margin on the side that faces the screen, where its
+/// shadow falls, and none on the side at the edge, so that it does not reach
+/// into a neighbouring display.
+pub fn notch_size() -> (f64, f64) {
+    (PAD + NOTCH, PAD * 2.0 + NOTCH_HEIGHT)
+}
+
+/// Where the strip's window goes: against the edge of `area`, at its
+/// vertical middle, as the pill is.
+pub fn notch_frame(area: Frame, side: Side) -> Frame {
+    let (w, h) = notch_size();
+    let x = match side {
+        Side::Left => area.x,
+        Side::Right => area.x + area.w - w,
+    };
+    Frame { x, y: area.y + (area.h - h) / 2.0, w, h }
+}
+
+/// Where the strip's glass is, in its window: the side at the edge has no
+/// margin.
+pub fn notch_glass(side: Side) -> (f64, f64) {
+    match side {
+        Side::Left => (0.0, PAD),
+        Side::Right => (PAD, PAD),
+    }
+}
+
+/// How far from the glass the pointer is still taken to be on it. The strip
+/// is thin, and a hand does not aim at points.
+const NEAR: f64 = 8.0;
+
+/// Whether the pointer, at `at` (in the system's coordinates), is on the rail
+/// whose window is `frame`: on the strip at the edge, or on the pill. Past
+/// the edge of the screen there is nothing to be on: the strip is not
+/// reached from the display next to it.
+pub fn on_the_rail(frame: Frame, strip: bool, side: Side, at: (f64, f64)) -> bool {
+    let (mut left, mut right) = (frame.x + PAD - NEAR, frame.x + frame.w - PAD + NEAR);
+    if strip {
+        // Its glass lies against the edge, and has no margin there.
+        match side {
+            Side::Left => left = frame.x,
+            Side::Right => right = frame.x + frame.w,
+        }
+    }
+    let (bottom, top) = (frame.y + PAD - NEAR, frame.y + frame.h - PAD + NEAR);
+    at.0 >= left && at.0 <= right && at.1 >= bottom && at.1 <= top
+}
+
+/// How often the pointer is looked for, in milliseconds.
+pub const LOOK_EVERY: u64 = 90;
+/// How many looks in a row the pointer has to be on the rail for it to be
+/// taken to have come: a hand that crosses the edge on its way somewhere
+/// else does not open it.
+const DWELL: u32 = 2;
+/// How many looks in a row it has to be off the rail for it to be taken to
+/// have gone: the rail changes size under the pointer when it opens, and a
+/// hand slips.
+const GRACE: u32 = 7;
+
+/// Whether the pointer is taken to be on the rail, from one look to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pointer {
+    on: bool,
+    near: u32,
+    away: u32,
+}
+
+impl Pointer {
+    /// What a look says (`inside`: the pointer is on the rail), and whether
+    /// the pointer is taken to be on it now.
+    pub fn seen(&mut self, inside: bool) -> bool {
+        if inside {
+            self.away = 0;
+            if !self.on {
+                self.near += 1;
+                self.on = self.near >= DWELL;
+            }
+        } else {
+            self.near = 0;
+            if self.on {
+                self.away += 1;
+                if self.away >= GRACE {
+                    self.on = false;
+                    self.away = 0;
+                }
+            }
+        }
+        self.on
+    }
+
+    /// It is told: a test says where the pointer is.
+    pub fn set(&mut self, on: bool) {
+        *self = Pointer { on, near: 0, away: 0 };
+    }
+}
+
 /// Where the circle of the agent at `at` (counting from the top) is, in the
 /// system's coordinates, given the rail's frame and the number of agents.
 pub fn dot_level(rail: Frame, at: usize) -> f64 {
@@ -654,6 +773,108 @@ mod tests {
             Tally { waiting: 1, failed: 2, done: 1, working: 1, idle: 1 }
         );
         assert_eq!(tally.urgent(), 3);
+    }
+
+    #[test]
+    fn the_rail_shrinks_to_a_strip_only_when_nothing_wants_a_look() {
+        let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
+        assert!(tucked(Show::Auto, &quiet, false, false, false));
+        // The pointer on it, a card open, or the inbox key: it is the pill.
+        assert!(!tucked(Show::Auto, &quiet, false, false, true));
+        assert!(!tucked(Show::Auto, &quiet, true, false, false));
+        assert!(!tucked(Show::Auto, &quiet, false, true, false));
+        // `Always` is always the pill.
+        assert!(!tucked(Show::Always, &quiet, false, false, false));
+        // A question, a failure, or what is done and not looked at: the pill.
+        for look in [Look::Waiting, Look::Error, Look::Done] {
+            let tally = Tally::of(&[agent(1, Look::Working), agent(2, look)]);
+            assert!(!tucked(Show::Auto, &tally, false, false, false), "{look:?}");
+        }
+    }
+
+    #[test]
+    fn the_strip_lies_against_the_edge_in_the_middle_and_never_past_it() {
+        let area = laptop();
+        for side in [Side::Left, Side::Right] {
+            let frame = notch_frame(area, side);
+            assert!(inside(area, frame), "{side:?}");
+            assert_eq!(frame.y + frame.h / 2.0, area.y + area.h / 2.0);
+            // The glass is what touches the edge: there is no margin there.
+            let (gx, gy) = notch_glass(side);
+            let (left, right) = (frame.x + gx, frame.x + gx + NOTCH);
+            match side {
+                Side::Left => assert_eq!(left, area.x),
+                Side::Right => assert_eq!(right, area.x + area.w),
+            }
+            assert_eq!(gy, PAD);
+            assert!(left >= frame.x && right <= frame.x + frame.w);
+        }
+        // And it is much smaller than the pill, whatever the agents.
+        let (w, h) = notch_size();
+        assert!(w < rail_size(1).0 / 2.0 && h < rail_size(1).1 / 2.0);
+    }
+
+    #[test]
+    fn the_pointer_is_on_the_strip_at_the_edge_and_not_beyond_it() {
+        let area = laptop();
+        for side in [Side::Left, Side::Right] {
+            let strip = notch_frame(area, side);
+            let middle = strip.y + strip.h / 2.0;
+            let (edge, inward) = match side {
+                Side::Left => (area.x, 1.0),
+                Side::Right => (area.x + area.w, -1.0),
+            };
+            // At the very edge, and a hand's width in from it.
+            assert!(on_the_rail(strip, true, side, (edge + inward * 0.5, middle)), "{side:?}");
+            assert!(on_the_rail(strip, true, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
+            // Far from it, or above or below it.
+            assert!(!on_the_rail(strip, true, side, (edge + inward * 200.0, middle)), "{side:?}");
+            assert!(!on_the_rail(strip, true, side, (edge + inward * 2.0, middle + strip.h)), "{side:?}");
+            assert!(!on_the_rail(strip, true, side, (edge + inward * 2.0, middle - strip.h)), "{side:?}");
+            // Past the edge there is another display, not the rail.
+            assert!(!on_the_rail(strip, true, side, (edge - inward * 3.0, middle)), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_is_on_the_pill_where_its_glass_is() {
+        let area = laptop();
+        for side in [Side::Left, Side::Right] {
+            let pill = rail_frame(area, rail_size(2), side);
+            let (cx, cy) = (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0);
+            assert!(on_the_rail(pill, false, side, (cx, cy)), "{side:?}");
+            // The margin round the glass is not the pill, but near it is.
+            assert!(on_the_rail(pill, false, side, (pill.x + PAD - 3.0, cy)), "{side:?}");
+            assert!(!on_the_rail(pill, false, side, (pill.x + PAD - 30.0, cy)), "{side:?}");
+            assert!(!on_the_rail(pill, false, side, (cx, pill.y + pill.h + 20.0)), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_has_to_stay_a_moment_to_open_the_rail_and_to_leave_a_moment_to_close_it() {
+        // Across the edge on its way somewhere else: it does not open it.
+        let mut pointer = Pointer::default();
+        assert!(!pointer.seen(true));
+        assert!(!pointer.seen(false));
+        assert!(!pointer.seen(true));
+        // Staying does.
+        assert!(pointer.seen(true));
+        // Off it for a moment, and back: it is still on it.
+        for _ in 0..GRACE - 1 {
+            assert!(pointer.seen(false));
+        }
+        assert!(pointer.seen(true));
+        // Off it for good: gone after the grace, not before.
+        for _ in 0..GRACE - 1 {
+            assert!(pointer.seen(false));
+        }
+        assert!(!pointer.seen(false));
+        assert!(!pointer.seen(false));
+        // Told by a test: at once, both ways.
+        pointer.set(true);
+        assert!(pointer.seen(true));
+        pointer.set(false);
+        assert!(!pointer.seen(false));
     }
 
     #[test]

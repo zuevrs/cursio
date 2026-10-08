@@ -30,6 +30,9 @@ pub enum Command {
     /// The card of the agent that wants the user most, with the keyboard: the
     /// number keys answer it. Again, it goes.
     Inbox,
+    /// Draw a frame round something on the screen, for the agent in the pane
+    /// to be shown it.
+    PointAtScreen,
 }
 
 impl Command {
@@ -48,6 +51,7 @@ impl Command {
             Command::Dictate => 10,
             Command::ToggleRail => 11,
             Command::Inbox => 12,
+            Command::PointAtScreen => 13,
         }
     }
 
@@ -65,6 +69,7 @@ impl Command {
             10 => Command::Dictate,
             11 => Command::ToggleRail,
             12 => Command::Inbox,
+            13 => Command::PointAtScreen,
             _ => return None,
         })
     }
@@ -100,6 +105,13 @@ pub fn dictation_key(down: bool) {
 pub fn inbox_key(down: bool) {
     if down {
         send(Command::Inbox);
+    }
+}
+
+/// The shortcut for pointing at the screen went down, or came up.
+pub fn region_key(down: bool) {
+    if down {
+        send(Command::PointAtScreen);
     }
 }
 
@@ -308,6 +320,7 @@ mod tests {
             Command::Dictate,
             Command::ToggleRail,
             Command::Inbox,
+            Command::PointAtScreen,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }

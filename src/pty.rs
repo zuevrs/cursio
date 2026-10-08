@@ -61,6 +61,52 @@ pub fn shell_name() -> String {
     user_shell().rsplit('/').next().unwrap_or("sh").to_string()
 }
 
+/// Whether what the environment says under this name is about whatever started
+/// Cursio (or its server), and not about the panes.
+///
+/// * `NO_COLOR` and `FORCE_COLOR` are put there by the tools that run commands
+///   for a program (an editor's agent, a CI job) so that what comes back is
+///   plain. A server started by one of them would make every program in every
+///   pane plain for as long as it lives: no colour, and nothing to see which
+///   line is chosen in a menu. Someone who wants it plain says so in the files
+///   a login shell reads, which are read again in the pane.
+/// * The size of a screen that is not this one, and the name of the terminal,
+///   multiplexer or editor that started it, are not true here.
+fn belongs_to_the_starter(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "NO_COLOR",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+        "COLORFGBG",
+        "COLUMNS",
+        "LINES",
+        "TERM_SESSION_ID",
+        "LC_TERMINAL",
+        "LC_TERMINAL_VERSION",
+        "TMUX",
+        "TMUX_PANE",
+        "STY",
+        "VTE_VERSION",
+        "WT_SESSION",
+        "WT_PROFILE_ID",
+        "KONSOLE_VERSION",
+        // The app that started it; the shell is told it is Cursio instead.
+        "__CFBundleIdentifier",
+    ];
+    const PREFIXES: &[&str] = &["ITERM_", "KITTY_", "WEZTERM_", "GHOSTTY_", "ALACRITTY_", "WARP_", "VSCODE_", "CURSOR_"];
+    NAMES.contains(&name) || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// Takes out of what a program is started with, of the variables named, those
+/// that are about whatever started Cursio.
+fn forget_the_starter(command: &mut Command, names: impl IntoIterator<Item = std::ffi::OsString>) {
+    for name in names {
+        if name.to_str().is_some_and(belongs_to_the_starter) {
+            command.env_remove(&name);
+        }
+    }
+}
+
 /// `extra` is what the shell is told about where it is: the pane, and how to
 /// reach the server (see `hooks`).
 pub fn spawn(cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Result<Spawned> {
@@ -104,9 +150,14 @@ pub fn spawn(cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Re
     command.stdout(Stdio::from(slave.try_clone()?));
     command.stderr(Stdio::from(slave));
 
+    forget_the_starter(&mut command, std::env::vars_os().map(|(name, _)| name));
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     command.env("TERM_PROGRAM", "Cursio");
+    if cfg!(target_os = "macos") {
+        // What Terminal and iTerm say too: which app the shell is in.
+        command.env("__CFBundleIdentifier", "dev.cursio.terminal");
+    }
     command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
     command.env("SHELL", &shell);
     for (name, value) in extra {
@@ -328,6 +379,47 @@ mod tests {
         })
         .join()
         .unwrap()
+    }
+
+    #[test]
+    fn what_a_starter_says_about_itself_is_told_apart_from_what_a_person_sets() {
+        for name in [
+            "NO_COLOR",
+            "FORCE_COLOR",
+            "COLUMNS",
+            "LINES",
+            "TMUX",
+            "TERM_SESSION_ID",
+            "ITERM_SESSION_ID",
+            "KITTY_WINDOW_ID",
+            "VSCODE_PID",
+            "CURSOR_AGENT",
+            "__CFBundleIdentifier",
+        ] {
+            assert!(belongs_to_the_starter(name), "{name}");
+        }
+        for name in ["PATH", "HOME", "LANG", "SSH_AUTH_SOCK", "CLICOLOR", "XCURSOR_SIZE", "EDITOR", "CURSIO_HOME", "OLLAMA_API_KEY"] {
+            assert!(!belongs_to_the_starter(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pane_is_not_made_plain_by_the_tool_that_started_cursio() {
+        let mut command = Command::new("/usr/bin/env");
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", "/home/me")
+            .env("NO_COLOR", "1")
+            .env("FORCE_COLOR", "0")
+            .env("VSCODE_PID", "42");
+        let names = ["PATH", "HOME", "NO_COLOR", "FORCE_COLOR", "VSCODE_PID"].map(std::ffi::OsString::from);
+        forget_the_starter(&mut command, names);
+        let said = String::from_utf8(command.output().unwrap().stdout).unwrap();
+        let lines: Vec<&str> = said.lines().collect();
+        assert!(lines.contains(&"HOME=/home/me"), "{lines:?}");
+        assert!(lines.contains(&"PATH=/usr/bin:/bin"), "{lines:?}");
+        assert!(!said.contains("NO_COLOR") && !said.contains("FORCE_COLOR") && !said.contains("VSCODE"), "{said}");
     }
 
     #[test]

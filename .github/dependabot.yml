@@ -1,0 +1,32 @@
+version: 2
+
+updates:
+  # The libraries. One pull request a week at most per group, so that the
+  # window's libraries, which are updated together, arrive together.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      gpui:
+        patterns:
+          - "gpui*"
+          - "zed-*"
+      macos:
+        patterns:
+          - "objc2*"
+          - "block2"
+          - "core-foundation*"
+          - "core-graphics*"
+      everything-else:
+        update-types:
+          - minor
+          - patch
+
+  # The steps of the workflow in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

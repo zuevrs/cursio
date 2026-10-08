@@ -286,10 +286,13 @@ impl Default for VoiceConfig {
 #[serde(rename_all = "lowercase")]
 pub enum RailShow {
     /// While there are agents and Cursio's window is not in front: it is the
-    /// way to see them from somewhere else.
+    /// way to see them from somewhere else. When none of them wants a look
+    /// (they are working, or resting) it is a thin strip against the edge,
+    /// which opens into the pill when the pointer comes to it, and as soon
+    /// as one asks, fails, or is done.
     #[default]
     Auto,
-    /// While there are agents.
+    /// While there are agents, as the pill.
     Always,
     Never,
 }
@@ -330,6 +333,25 @@ pub struct RailConfig {
 impl Default for RailConfig {
     fn default() -> Self {
         RailConfig { show: RailShow::default(), side: RailSide::default(), undo: 2.0, key: "ctrl-alt-i".to_string() }
+    }
+}
+
+/// Pointing at the screen: a frame drawn round something, and a picture of what
+/// is inside it for the agent in the pane you are in.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RegionConfig {
+    pub enabled: bool,
+    /// Modifiers and a key, joined by dashes, as for the window.
+    pub key: String,
+    /// Listen for what you say about it once the frame is drawn, when
+    /// dictation is on: the words are typed after the picture.
+    pub talk: bool,
+}
+
+impl Default for RegionConfig {
+    fn default() -> Self {
+        RegionConfig { enabled: true, key: "ctrl-alt-p".to_string(), talk: true }
     }
 }
 
@@ -419,6 +441,7 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub voice: VoiceConfig,
     pub rail: RailConfig,
+    pub region: RegionConfig,
     /// Added to the agents Cursio knows about.
     pub agents: Vec<AgentConfig>,
     /// Hide the built-in list and show only `agents`.
@@ -648,6 +671,19 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # side = "right"
 # undo = 2
 # key = "ctrl-alt-i"
+
+# Pointing at the screen. The key dims the screen for you to drag a frame round
+# something, an error in another window, a part of a page; let go, and a picture
+# of what is inside goes into the pane you are in, as the path of a file (Claude
+# Code and others read it as an image). Esc, or a click, takes the frame away.
+# With talk on, and dictation allowed, what you say next is typed after the path.
+# The first time, macOS asks to let Cursio record the screen; it takes a picture
+# of what is inside the frame only, when you let go. The last 30 are kept, in
+# ~/Library/Caches/Cursio/points, readable by you alone.
+# [region]
+# enabled = true
+# key = "ctrl-alt-p"
+# talk = true
 
 # Programs that are agents though Cursio does not know them by name: the rail
 # follows them, and tells when they want you, as it does the ones it knows.
@@ -939,6 +975,8 @@ mod tests {
         assert_eq!(config.voice.language, defaults.voice.language);
         assert_eq!(config.voice.send, defaults.voice.send);
         assert_eq!(config.voice.on_device, defaults.voice.on_device);
+        // And pointing at the screen.
+        assert_eq!(config.region, defaults.region);
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
@@ -1191,6 +1229,19 @@ mod tests {
         assert_eq!(config.rail.side, RailSide::Left);
         assert!(Config::parse("[rail]\nshow = \"sometimes\"").is_err());
         assert!(Config::parse("[rail]\nside = \"top\"").is_err());
+    }
+
+    #[test]
+    fn pointing_at_the_screen_is_on_with_a_key_and_can_be_set() {
+        let config = Config::parse("").unwrap();
+        assert!(config.region.enabled);
+        assert!(config.region.talk);
+        assert_eq!(config.region.key, "ctrl-alt-p");
+        let config = Config::parse("[region]\nenabled = false\nkey = \"ctrl-alt-o\"\ntalk = false").unwrap();
+        assert!(!config.region.enabled);
+        assert!(!config.region.talk);
+        assert_eq!(config.region.key, "ctrl-alt-o");
+        assert!(Config::parse("[region]\nenabled = 3").is_err());
     }
 
     #[test]
