@@ -284,6 +284,20 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                     "task": status.and_then(|status| status.task.as_deref()),
                     "activity": status.and_then(|status| status.activity.as_deref()),
                     "agent": status.and_then(|status| status.agent.as_deref()),
+                    "subagents": status.map(|status| {
+                        status
+                            .subagents
+                            .iter()
+                            .map(|sub| {
+                                json!({
+                                    "name": sub.name,
+                                    "task": sub.task,
+                                    "activity": sub.activity,
+                                    "done": sub.done,
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    }).unwrap_or_default(),
                 })
             })
             .collect(),
@@ -1171,6 +1185,7 @@ mod tests {
             task: None,
             activity: None,
             agent: None,
+            subagents: Vec::new(),
         })
     }
 
@@ -1328,8 +1343,19 @@ mod tests {
             task: Some("fix the build".into()),
             activity: Some("Ran cargo test".into()),
             agent: Some("Gemini".into()),
+            subagents: vec![crate::wire::Subagent {
+                id: "a1".into(),
+                name: "Explore".into(),
+                task: None,
+                activity: Some("Read main.rs".into()),
+                done: false,
+            }],
         });
         let value = json(&[pane(1, None, "zsh"), working]);
+        assert_eq!(value[0]["subagents"], json!([]));
+        assert_eq!(value[1]["subagents"][0]["name"], "Explore");
+        assert_eq!(value[1]["subagents"][0]["activity"], "Read main.rs");
+        assert_eq!(value[1]["subagents"][0]["done"], false);
         assert_eq!(value[0]["pane"], 1);
         assert_eq!(value[0]["state"], Value::Null);
         assert_eq!(value[1]["name"], "builder");

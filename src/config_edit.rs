@@ -1,0 +1,536 @@
+//! Changes to the config file that are made from the window, and leave
+//! everything else in the file as the user wrote it: the comments, the order,
+//! the spacing. (A setting that is changed there is the user's own file's: it
+//! was written by hand, and may have been since.)
+//!
+//! A file that is not valid TOML is not touched: it says where the mistake is,
+//! and it is for the user to put right. What is written is read back as a
+//! config first, and a change that would leave one that cannot be read is not
+//! made. The file as it was before Cursio first changed it is kept beside it.
+
+use crate::config::{self, Config};
+use crate::install::{self, Wrote};
+use std::path::Path;
+use toml_edit::{Array, DocumentMut, Item, Table, Value};
+
+/// What a key is set to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Setting {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+impl Setting {
+    fn value(&self) -> Value {
+        match self {
+            Setting::Bool(on) => Value::from(*on),
+            Setting::Int(number) => Value::from(*number),
+            Setting::Float(number) => Value::from(*number),
+            Setting::Text(text) => Value::from(text.as_str()),
+        }
+    }
+}
+
+/// One change to the file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    /// `[table]` `key = value`; the table is empty for a key at the top.
+    Set { table: &'static str, key: &'static str, value: Setting },
+    /// Adds a program to `agent_programs`, unless it is there.
+    AddProgram(String),
+    /// Takes it out of `agent_programs` again.
+    RemoveProgram(String),
+}
+
+/// What the settings window changes, one thing at a time, and what that is in
+/// the file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pick {
+    Theme(config::ThemeChoice),
+    /// The size of the text a window opens with.
+    FontSize(f32),
+    CopyOnSelect(bool),
+    OptionAsMeta(bool),
+    VisualBell(bool),
+    Notifications(bool),
+    RailShow(config::RailShow),
+    RailSide(config::RailSide),
+    /// Seconds an answer picked on the card waits, to be taken back.
+    RailUndo(f32),
+    /// A program to follow as an agent.
+    Track(String),
+    Forget(String),
+}
+
+/// A number as it is written in the file: what was clicked to, and not the
+/// last digits of its float.
+fn tidy(number: f32) -> f64 {
+    (f64::from(number) * 100.0).round() / 100.0
+}
+
+impl Pick {
+    pub fn changes(&self) -> Vec<Change> {
+        let one = |table, key, value| vec![Change::Set { table, key, value }];
+        match self {
+            Pick::Theme(choice) => one(
+                "",
+                "theme",
+                Setting::Text(
+                    match choice {
+                        config::ThemeChoice::Auto => "auto",
+                        config::ThemeChoice::Light => "light",
+                        config::ThemeChoice::Dark => "dark",
+                    }
+                    .to_string(),
+                ),
+            ),
+            // A whole number is written as one, as a person would.
+            Pick::FontSize(size) if size.fract() == 0.0 => one("font", "size", Setting::Int(*size as i64)),
+            Pick::FontSize(size) => one("font", "size", Setting::Float(tidy(*size))),
+            Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
+            Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
+            Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
+            Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
+            Pick::RailShow(show) => one(
+                "rail",
+                "show",
+                Setting::Text(
+                    match show {
+                        config::RailShow::Auto => "auto",
+                        config::RailShow::Always => "always",
+                        config::RailShow::Never => "never",
+                    }
+                    .to_string(),
+                ),
+            ),
+            Pick::RailSide(side) => one(
+                "rail",
+                "side",
+                Setting::Text(
+                    match side {
+                        config::RailSide::Left => "left",
+                        config::RailSide::Right => "right",
+                    }
+                    .to_string(),
+                ),
+            ),
+            Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
+            Pick::Track(program) => vec![Change::AddProgram(program.clone())],
+            Pick::Forget(program) => vec![Change::RemoveProgram(program.clone())],
+        }
+    }
+}
+
+/// A key and what it is set to, to be put in a table.
+fn set(doc: &mut DocumentMut, table: &str, key: &str, value: Value) -> Result<(), String> {
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    let target: &mut dyn toml_edit::TableLike = if table.is_empty() {
+        root
+    } else {
+        let item = root.entry(table).or_insert_with(|| {
+            let mut fresh = Table::new();
+            // A new table stands apart from what is before it.
+            fresh.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+            Item::Table(fresh)
+        });
+        item.as_table_like_mut().ok_or_else(|| format!("`{table}` is not a table, so `{key}` cannot be set in it"))?
+    };
+    match target.get_mut(key) {
+        // What is said after the old value on its line (a comment) stays.
+        Some(old) => {
+            let mut value = value;
+            if let Some(before) = old.as_value() {
+                *value.decor_mut() = before.decor().clone();
+            }
+            *old = Item::Value(value);
+        }
+        None => {
+            let mut value = value;
+            value.decor_mut().set_prefix(" ");
+            target.insert(key, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
+fn programs(doc: &mut DocumentMut, create: bool) -> Result<Option<&mut Array>, String> {
+    if doc.as_table().get("agent_programs").is_none() {
+        if !create {
+            return Ok(None);
+        }
+        doc.as_table_mut().insert("agent_programs", Item::Value(Value::Array(Array::new())));
+    }
+    match doc.as_table_mut().get_mut("agent_programs").and_then(Item::as_array_mut) {
+        Some(array) => Ok(Some(array)),
+        None => Err("`agent_programs` is not a list, so a program cannot be added to it".to_string()),
+    }
+}
+
+/// What is said of a file that is not TOML: where, and what, in a line.
+fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
+    let at = error.span().map_or(0, |span| span.start).min(text.len());
+    let before = &text.as_bytes()[..at];
+    let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+    let column = at - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+    format!(
+        "has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is",
+        error.message()
+    )
+}
+
+/// What the text of a config file comes to with the changes made, or why it
+/// cannot be. A file that is only comments (which is what the template is)
+/// keeps them where they are, and has what is set after them.
+pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| mistake(text, &error))?;
+    let comments_only = doc.iter().next().is_none();
+    // Said before anything is set, so that it can be put first.
+    let mut notes = if comments_only { doc.trailing().as_str().unwrap_or_default().to_string() } else { String::new() };
+    if notes.trim().is_empty() {
+        notes.clear();
+    }
+    if comments_only {
+        doc.set_trailing("");
+    }
+    for change in changes {
+        match change {
+            Change::Set { table, key, value } => set(&mut doc, table, key, value.value())?,
+            Change::AddProgram(program) => {
+                if let Some(list) = programs(&mut doc, true)?
+                    && !list.iter().any(|one| one.as_str() == Some(program.as_str()))
+                {
+                    list.push(program.as_str());
+                }
+            }
+            Change::RemoveProgram(program) => {
+                let emptied = match programs(&mut doc, false)? {
+                    Some(list) => {
+                        let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
+                        list.retain(|one| one.as_str() != Some(program.as_str()));
+                        // What followed the first is first now: on a line of
+                        // its own list, it does not start with a space.
+                        if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()
+                            && let Some(now) = list.iter_mut().next()
+                            && !now.decor().prefix().and_then(|prefix| prefix.as_str()).is_some_and(|prefix| prefix.contains('\n'))
+                        {
+                            now.decor_mut().set_prefix("");
+                        }
+                        list.is_empty()
+                    }
+                    None => false,
+                };
+                // None left: as if none had ever been.
+                if emptied {
+                    doc.as_table_mut().remove("agent_programs");
+                }
+            }
+        }
+    }
+    let mut after = doc.to_string();
+    if comments_only {
+        let mut first = notes;
+        if !first.is_empty() && !first.ends_with('\n') {
+            first.push('\n');
+        }
+        if !first.is_empty() && !after.is_empty() && !first.ends_with("\n\n") {
+            first.push('\n');
+        }
+        after = first + after.trim_start_matches('\n');
+    }
+    if !after.is_empty() && !after.ends_with('\n') {
+        after.push('\n');
+    }
+    // What is written must be a config that is read: a change that leaves
+    // none is not made.
+    Config::parse(&after).map_err(|error| format!("would not be a config that Cursio can read after the change ({error})"))?;
+    Ok(after)
+}
+
+/// Changes the file at `path` (made, from the template, if there is none). The
+/// file as it was is kept beside it the first time; where a link points is
+/// written, rather than the link.
+pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
+    // A device or a folder is not a config: it is not written over.
+    if let Ok(metadata) = std::fs::metadata(path)
+        && !metadata.is_file()
+    {
+        return Err(format!("{} is not a file, so nothing is written to it", path.display()));
+    }
+    install::rewrite_keeping_first(path, |before| {
+        let text = before.unwrap_or(config::TEMPLATE);
+        let after = apply(text, changes)?;
+        Ok((after != text).then_some(after))
+    })
+}
+
+/// The same, to the config file Cursio reads.
+pub fn save(changes: &[Change]) -> Result<Wrote, String> {
+    save_in(&config::config_path(), changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set_bool(table: &'static str, key: &'static str, on: bool) -> Change {
+        Change::Set { table, key, value: Setting::Bool(on) }
+    }
+
+    fn lines(text: &str) -> Vec<&str> {
+        text.lines().collect()
+    }
+
+    const SAMPLE: &str = "# my own settings\ntheme = \"dark\"  # I like it so\n\n# the font\n[font]\nsize = 14 # points\nfamily = \"Menlo\"\n\n[terminal]\n# history\nscrollback = 5000\n";
+
+    #[test]
+    fn a_key_that_is_there_is_changed_and_its_comment_stays() {
+        let after = apply(SAMPLE, &[Change::Set { table: "font", key: "size", value: Setting::Int(16) }]).unwrap();
+        assert_eq!(
+            after,
+            SAMPLE.replace("size = 14 # points", "size = 16 # points"),
+            "only the number changed"
+        );
+        let after = apply(SAMPLE, &[Change::Set { table: "", key: "theme", value: Setting::Text("light".into()) }]).unwrap();
+        assert!(after.contains("theme = \"light\"  # I like it so"), "{after}");
+        assert_eq!(Config::parse(&after).unwrap().font.size, 14.0);
+    }
+
+    #[test]
+    fn a_key_that_is_not_there_is_added_to_its_table() {
+        let after = apply(SAMPLE, &[set_bool("terminal", "copy_on_select", false)]).unwrap();
+        assert!(after.contains("[terminal]\n# history\nscrollback = 5000\ncopy_on_select = false"), "{after}");
+        assert!(!Config::parse(&after).unwrap().terminal.copy_on_select);
+        // Everything that was there still is, in its place.
+        for line in lines(SAMPLE) {
+            assert!(after.lines().any(|kept| kept == line), "{line:?} went");
+        }
+    }
+
+    #[test]
+    fn a_table_that_is_not_there_is_made_at_the_end_and_apart() {
+        let after = apply(SAMPLE, &[Change::Set { table: "rail", key: "undo", value: Setting::Float(3.0) }]).unwrap();
+        assert!(after.ends_with("scrollback = 5000\n\n[rail]\nundo = 3.0\n"), "{after}");
+        assert_eq!(Config::parse(&after).unwrap().rail.undo, 3.0);
+        // A table that is written inline is set in, not replaced.
+        let inline = apply("rail = { show = \"never\" }\n", &[Change::Set { table: "rail", key: "undo", value: Setting::Float(1.0) }]).unwrap();
+        let config = Config::parse(&inline).unwrap();
+        assert_eq!((config.rail.undo, config.rail.show), (1.0, config::RailShow::Never), "{inline}");
+    }
+
+    #[test]
+    fn a_key_at_the_top_is_before_the_tables() {
+        let after = apply("[font]\nsize = 14\n", &[Change::Set { table: "", key: "theme", value: Setting::Text("dark".into()) }]).unwrap();
+        let theme = after.find("theme").unwrap();
+        let font = after.find("[font]").unwrap();
+        assert!(theme < font, "{after}");
+        assert_eq!(Config::parse(&after).unwrap().theme, config::ThemeChoice::Dark);
+    }
+
+    #[test]
+    fn the_template_keeps_its_words_and_what_is_set_comes_after_them() {
+        let after = apply(
+            config::TEMPLATE,
+            &[
+                Change::Set { table: "", key: "theme", value: Setting::Text("dark".into()) },
+                set_bool("terminal", "copy_on_select", false),
+                Change::Set { table: "rail", key: "show", value: Setting::Text("always".into()) },
+            ],
+        )
+        .unwrap();
+        // Every line of the template is there, in the same order, before what was set.
+        let template: Vec<&str> = lines(config::TEMPLATE);
+        let kept: Vec<&str> = lines(&after).into_iter().take(template.len()).collect();
+        assert_eq!(kept, template);
+        let tail = &after[config::TEMPLATE.len()..];
+        assert!(tail.contains("theme = \"dark\""), "{tail}");
+        assert!(tail.find("theme").unwrap() < tail.find("[terminal]").unwrap(), "{tail}");
+        let config = Config::parse(&after).unwrap();
+        assert!(!config.terminal.copy_on_select);
+        assert_eq!(config.rail.show, config::RailShow::Always);
+        assert_eq!(config.theme, config::ThemeChoice::Dark);
+    }
+
+    #[test]
+    fn programs_are_added_once_and_taken_out_again() {
+        let after = apply(SAMPLE, &[Change::AddProgram("my-agent".into())]).unwrap();
+        assert!(after.starts_with("# my own settings\ntheme = \"dark\"  # I like it so\nagent_programs = [\"my-agent\"]\n"), "{after}");
+        let again = apply(&after, &[Change::AddProgram("my-agent".into()), Change::AddProgram("other".into())]).unwrap();
+        assert!(again.contains("agent_programs = [\"my-agent\", \"other\"]"), "{again}");
+        assert_eq!(Config::parse(&again).unwrap().agent_programs, vec!["my-agent", "other"]);
+        let less = apply(&again, &[Change::RemoveProgram("my-agent".into())]).unwrap();
+        assert_eq!(Config::parse(&less).unwrap().agent_programs, vec!["other"]);
+        // The last one takes the list with it.
+        let none = apply(&less, &[Change::RemoveProgram("other".into()), Change::RemoveProgram("never-there".into())]).unwrap();
+        assert!(!none.contains("agent_programs"), "{none}");
+        assert_eq!(none, SAMPLE);
+    }
+
+    #[test]
+    fn a_file_that_is_not_toml_or_not_what_it_should_be_is_left_alone() {
+        let broken = "theme = \"dark\nfont = [\n";
+        let error = apply(broken, &[set_bool("terminal", "copy_on_select", false)]).unwrap_err();
+        assert!(error.contains("put right first"), "{error}");
+        assert!(error.contains("line 1"), "{error}");
+        assert!(!error.contains('\n'), "one line: {error}");
+        // Where it is, on a later line.
+        let error = apply("theme = \"dark\"\n\n[terminal\ncopy_on_select = true\n", &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
+        assert!(error.contains("line 3, column 10") || error.contains("line 3, column 11"), "{error}");
+        // A table that is something else.
+        let error = apply("rail = 3\n", &[Change::Set { table: "rail", key: "undo", value: Setting::Float(1.0) }]).unwrap_err();
+        assert!(error.contains("not a table"), "{error}");
+        let error = apply("agent_programs = 3\n", &[Change::AddProgram("x".into())]).unwrap_err();
+        assert!(error.contains("not a list"), "{error}");
+        // A change that makes a config that cannot be read is not made.
+        let error = apply("", &[Change::Set { table: "rail", key: "show", value: Setting::Text("sometimes".into()) }]).unwrap_err();
+        assert!(error.contains("can read"), "{error}");
+    }
+
+    #[test]
+    fn the_first_program_can_go_without_leaving_a_space_in_front() {
+        let text = "agent_programs = [\"a\", \"b\", \"c\"]\n";
+        let after = apply(text, &[Change::RemoveProgram("a".into())]).unwrap();
+        assert_eq!(after, "agent_programs = [\"b\", \"c\"]\n");
+        let after = apply(text, &[Change::RemoveProgram("b".into())]).unwrap();
+        assert_eq!(after, "agent_programs = [\"a\", \"c\"]\n");
+        // A list that is written over lines stays as it is written.
+        let long = "agent_programs = [\n  \"a\",\n  \"b\",\n]\n";
+        let after = apply(long, &[Change::RemoveProgram("a".into())]).unwrap();
+        assert_eq!(after, "agent_programs = [\n  \"b\",\n]\n");
+    }
+
+    #[test]
+    fn a_file_with_nothing_in_it_is_not_left_with_blank_lines_in_front() {
+        for empty in ["", "\n", "\n\n  \n"] {
+            let after = apply(empty, &[Change::AddProgram("my-agent".into())]).unwrap();
+            assert_eq!(after, "agent_programs = [\"my-agent\"]\n");
+        }
+    }
+
+    #[test]
+    fn nothing_changes_when_nothing_is_to_change() {
+        assert_eq!(apply(SAMPLE, &[]).unwrap(), SAMPLE);
+        let same = apply(SAMPLE, &[Change::Set { table: "font", key: "family", value: Setting::Text("Menlo".into()) }]).unwrap();
+        assert_eq!(same, SAMPLE);
+    }
+
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_file_is_written_whole_and_the_first_one_is_kept() {
+        let dir = folder("edit-save");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, SAMPLE).unwrap();
+        save_in(&path, &[set_bool("terminal", "copy_on_select", false)]).unwrap();
+        let first = std::fs::read_to_string(&path).unwrap();
+        assert!(first.contains("copy_on_select = false"));
+        let backup = install::backup_path(&path);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), SAMPLE);
+        // A second change does not replace the copy of the file as it was.
+        save_in(&path, &[Change::Set { table: "rail", key: "undo", value: Setting::Float(4.0) }]).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("undo = 4.0"));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), SAMPLE);
+        // No change, no write.
+        let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert_eq!(save_in(&path, &[]).unwrap(), Wrote::Nothing);
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn where_there_is_no_file_the_template_is_made_with_the_change_in_it() {
+        let dir = folder("edit-new");
+        let path = dir.join("cursio").join("config.toml");
+        save_in(&path, &[set_bool("terminal", "copy_on_select", false)]).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# Cursio settings."), "{text}");
+        assert!(!Config::parse(&text).unwrap().terminal.copy_on_select);
+        assert!(!install::backup_path(&path).exists(), "there was nothing to keep");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_pick_of_the_settings_is_read_back_as_what_was_picked() {
+        use config::{RailShow, RailSide, ThemeChoice};
+        let picks = [
+            Pick::Theme(ThemeChoice::Dark),
+            Pick::FontSize(15.0),
+            Pick::CopyOnSelect(false),
+            Pick::OptionAsMeta(false),
+            Pick::VisualBell(false),
+            Pick::Notifications(false),
+            Pick::RailShow(RailShow::Always),
+            Pick::RailSide(RailSide::Left),
+            Pick::RailUndo(3.5),
+            Pick::Track("my-agent".to_string()),
+        ];
+        // One after the other, as a window does it, on the template and on a file.
+        for start in [config::TEMPLATE, SAMPLE] {
+            let mut text = start.to_string();
+            for pick in &picks {
+                text = apply(&text, &pick.changes()).unwrap();
+            }
+            let config = Config::parse(&text).unwrap();
+            assert_eq!(config.theme, ThemeChoice::Dark);
+            assert_eq!(config.font.size, 15.0);
+            assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
+            assert!(!config.notifications.enabled);
+            assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
+            assert_eq!(config.agent_programs, vec!["my-agent"]);
+            // And taken back, to what they were, and what is set stays one key.
+            for pick in [Pick::Theme(ThemeChoice::Auto), Pick::RailUndo(0.0), Pick::Forget("my-agent".to_string())] {
+                text = apply(&text, &pick.changes()).unwrap();
+            }
+            let config = Config::parse(&text).unwrap();
+            assert_eq!((config.theme, config.rail.undo, config.agent_programs.len()), (ThemeChoice::Auto, 0.0, 0));
+            // The key is set once; in the template, its comment is the other mention.
+            assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_number_is_written_as_it_was_picked() {
+        let text = apply("", &Pick::RailUndo(0.3).changes()).unwrap();
+        assert!(text.contains("undo = 0.3\n"), "{text}");
+        let text = apply("", &Pick::FontSize(13.0).changes()).unwrap();
+        assert!(text.contains("size = 13\n"), "{text}");
+        let text = apply("", &Pick::FontSize(13.5).changes()).unwrap();
+        assert!(text.contains("size = 13.5\n"), "{text}");
+    }
+
+    #[test]
+    fn a_device_or_a_folder_is_not_written_over() {
+        for path in ["/dev/null", "/tmp"] {
+            let error = save_in(Path::new(path), &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
+            assert!(error.contains("is not a file"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_link_is_followed_and_a_broken_file_is_not_touched() {
+        let dir = folder("edit-link");
+        let real = dir.join("dotfiles").join("cursio.toml");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, SAMPLE).unwrap();
+        let link = dir.join("config.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        save_in(&link, &[set_bool("terminal", "copy_on_select", false)]).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
+        assert!(std::fs::read_to_string(&real).unwrap().contains("copy_on_select = false"));
+
+        let broken = dir.join("broken.toml");
+        std::fs::write(&broken, "theme = \"dark\nfont = [\n").unwrap();
+        let error = save_in(&broken, &[set_bool("terminal", "copy_on_select", false)]).unwrap_err();
+        assert!(error.contains("broken.toml") && error.contains("put right first"), "{error}");
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(), "theme = \"dark\nfont = [\n");
+        assert!(!install::backup_path(&broken).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

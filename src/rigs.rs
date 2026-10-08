@@ -623,6 +623,7 @@ mod tests {
                 task: None,
                 activity: None,
                 agent: None,
+                subagents: Vec::new(),
             }),
             name: Some("review/builder".into()),
         };

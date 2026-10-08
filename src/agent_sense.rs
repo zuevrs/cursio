@@ -1,0 +1,400 @@
+//! Telling that a program Cursio does not know by name is a coding agent.
+//!
+//! Cursio knows dozens of agents by their command. Others (a new one, one the
+//! user wrote, one under another name) are found from what is on their
+//! screen while they work: the line that says how to interrupt them, how much
+//! of the context is used, the words they ask for a permission with. One such
+//! sign is not enough, since a build can say "to interrupt" too; a few
+//! together, seen again and again, are.
+//!
+//! The answer is only ever a suggestion. A pane that seems to run an agent
+//! says so and offers to follow it; nothing is added to the config unless the
+//! user says yes.
+
+/// Programs that are never taken for an agent, whatever their screen says:
+/// they carry another program (and show its screen), or are an editor, a
+/// pager, a monitor, a shell of another kind, or a tool of the build.
+const NEVER: &[&str] = &[
+    // They carry other programs, whose screens they show.
+    "ssh", "mosh", "mosh-client", "tmux", "screen", "zellij", "docker", "podman", "kubectl", "sudo",
+    "su", "doas", "script", "nix", "nix-shell", "devbox", "watch", "env", "nohup", "time", "exec",
+    "login", "telnet", "nc", "socat", "reptyr", "cursio",
+    // Editors, pagers and monitors.
+    "vim", "nvim", "vi", "view", "nano", "emacs", "micro", "hx", "helix", "kak", "less", "more", "man",
+    "most", "bat", "htop", "btop", "top", "glances", "nvtop", "ncdu", "mc", "ranger", "yazi", "lf",
+    "nnn", "fzf", "lazygit", "lazydocker", "tig", "k9s", "gitui", "zed",
+    // Interpreters and prompts of databases.
+    "python", "python3", "node", "ruby", "irb", "lua", "perl", "php", "psql", "mysql", "sqlite3",
+    "redis-cli", "mongosh", "ghci", "julia", "bun", "deno", "java", "swift", "erl", "iex", "ipython",
+    // Builds and the tools around them.
+    "cargo", "rustc", "rustup", "npm", "pnpm", "yarn", "npx", "make", "just", "go", "gradle", "mvn",
+    "cmake", "ninja", "brew", "pip", "pip3", "uv", "git", "gh", "curl", "wget", "ping", "tail", "cat",
+    "ls", "xcodebuild", "swiftc", "clang", "gcc", "tsc", "vite", "webpack", "pytest", "jest",
+];
+
+/// Whether a program is one that is never taken for an agent.
+pub fn never(program: &str) -> bool {
+    let name = program.trim_start_matches('-').to_ascii_lowercase();
+    // `python3.12`, `node18`: the same program with a version.
+    let bare = name.trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '.');
+    NEVER.contains(&name.as_str()) || NEVER.contains(&bare)
+}
+
+/// Whether a program has a name that can be put in the config and found
+/// again: the name of a file, as it is typed.
+pub fn teachable(program: &str) -> bool {
+    !program.is_empty()
+        && program.len() <= 64
+        && !program.starts_with('-')
+        && program
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '+'))
+}
+
+/// What an agent says while it works, to be interrupted.
+const INTERRUPT: &[&str] = &[
+    "to interrupt",
+    "esc interrupt",
+    "esc to cancel,",
+    "esc to stop",
+    "ctrl+c to stop",
+    "ctrl-c to stop",
+    "to stop generating",
+    "to cancel request",
+];
+
+/// The words an agent asks for a permission with.
+const ASK: &[&str] = &[
+    "allow once",
+    "allow always",
+    "always allow",
+    "allow this",
+    "allow all edits",
+    "don't ask again",
+    "do you want to proceed",
+    "do you want to make this edit",
+    "do you want to create",
+    "approve this",
+    "yes, allow",
+];
+
+/// What is in the lines of keys and commands that agents show.
+const CONTROLS: &[&str] = &[
+    "? for shortcuts",
+    "shift+tab",
+    "accept edits",
+    "bypass permissions",
+    "auto-accept",
+    "plan mode",
+    "yolo",
+    "/help",
+    "/model",
+    "/compact",
+    "/clear",
+    "/init",
+    "/resume",
+    "/status",
+    "/mcp",
+    "/permissions",
+    "/login",
+    "ctrl+t",
+    "ctrl+p commands",
+    "@file",
+    "@path",
+    "type your message",
+    "ask anything",
+];
+
+/// Whether the screen counts tokens or the context that is left.
+fn shows_usage(text: &str) -> bool {
+    if text.contains("context left") || text.contains("% context") || text.contains("context used") {
+        return true;
+    }
+    for (at, _) in text.match_indices("token") {
+        // "12.3k tokens", "↑ 800 tokens": a number just before it.
+        let before = text[..at].trim_end();
+        let ends_like_a_number = before.chars().next_back().is_some_and(|ch| ch.is_ascii_digit() || matches!(ch, 'k' | 'm'));
+        if ends_like_a_number && before.chars().rev().take(8).any(|ch| ch.is_ascii_digit()) {
+            return true;
+        }
+        // "tokens: 3.2k": a number just after it.
+        let after = text[at..].trim_start_matches(|ch: char| ch.is_ascii_alphabetic());
+        if let Some(rest) = after.strip_prefix(':')
+            && rest.trim_start().chars().next().is_some_and(|ch| ch.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// How much of an agent a screen shows: whether it is one is a matter of a
+/// few signs together, since any of them alone is said by other programs.
+pub fn looks_like_agent(screen: &str) -> bool {
+    let text = screen.to_lowercase();
+    let mut points = 0;
+    // What it says while it works, to stop it, is the surest sign.
+    if INTERRUPT.iter().any(|phrase| text.contains(phrase)) {
+        points += 2;
+    }
+    // A permission is asked for in more than one phrase: the more of them,
+    // the surer.
+    points += ASK.iter().filter(|phrase| text.contains(**phrase)).count().min(3);
+    if shows_usage(&text) {
+        points += 1;
+    }
+    if CONTROLS.iter().filter(|phrase| text.contains(**phrase)).count() >= 2 {
+        points += 1;
+    }
+    points >= 3
+}
+
+/// How many times in a row a program has to look like an agent for Cursio to
+/// say so, and the most it keeps: a program that stops looking like one is
+/// forgotten after a few looks.
+const NEEDED: u8 = 2;
+const MOST: u8 = 4;
+
+/// What one pane has looked like, look after look.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Sense {
+    program: Option<String>,
+    votes: u8,
+}
+
+impl Sense {
+    /// Looks at the pane once more: the program that is in front, when it is
+    /// one that could be an agent (else `None`), and a way to get its screen,
+    /// asked for only when it is needed. Whether what is said of the pane
+    /// changed is the answer.
+    pub fn look(&mut self, program: Option<&str>, screen: impl FnOnce() -> String) -> bool {
+        let before = self.seems().map(str::to_string);
+        match program {
+            None => *self = Sense::default(),
+            Some(program) => {
+                if self.program.as_deref() != Some(program) {
+                    *self = Sense { program: Some(program.to_string()), votes: 0 };
+                }
+                if looks_like_agent(&screen()) {
+                    self.votes = (self.votes + 1).min(MOST);
+                } else {
+                    self.votes = self.votes.saturating_sub(1);
+                }
+            }
+        }
+        before.as_deref() != self.seems()
+    }
+
+    /// The program, when it has looked like an agent for a while.
+    pub fn seems(&self) -> Option<&str> {
+        self.program.as_deref().filter(|_| self.votes >= NEEDED)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What Claude Code shows while it works.
+    const CLAUDE_WORKING: &str = "\
+● I'll look at the tests first.
+
+✻ Pondering… (12s · ↑ 1.2k tokens · esc to interrupt)
+
+────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────
+  ⏵⏵ accept edits on (shift+tab to cycle)
+";
+
+    /// Codex at work.
+    const CODEX_WORKING: &str = "\
+• Working (3s • esc to interrupt)
+
+› Find and fix a bug in @filename
+
+  ⏎ send   ⌃J newline   ⌃T transcript   ⌃C quit                100% context left
+";
+
+    /// Gemini CLI at work.
+    const GEMINI_WORKING: &str = "\
+⠏ Thinking… (esc to cancel, 7s)
+
+ > Type your message or @path/to/file
+ ~/code/app      no sandbox (see /docs)      gemini-2.5-pro (98% context left)
+";
+
+    /// OpenCode at work.
+    const OPENCODE_WORKING: &str = "\
+  ┃  Fix the failing test
+  ┃
+     ▣  Build · big-model
+
+  ┃  Ask anything...
+  ┃  tab agents  ctrl+p commands                                 esc interrupt
+  Context
+  12,345 tokens
+  6% used
+";
+
+    /// A permission, asked as agents do.
+    const ASKING: &str = "\
+ Bash command
+
+   rm -rf build
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for rm commands in /code
+   3. No, and tell Claude what to do differently (esc)
+";
+
+    #[test]
+    fn what_agents_show_while_they_work_is_taken_for_one() {
+        assert!(looks_like_agent(CLAUDE_WORKING));
+        assert!(looks_like_agent(CODEX_WORKING));
+        assert!(looks_like_agent(GEMINI_WORKING));
+        assert!(looks_like_agent(OPENCODE_WORKING));
+    }
+
+    #[test]
+    fn a_permission_with_its_choices_is_taken_for_one_with_one_more_sign() {
+        // By itself it is two phrases, and not enough.
+        assert!(!looks_like_agent(ASKING));
+        // With the line that says what it costs, it is.
+        assert!(looks_like_agent(&format!("{ASKING}\n 3.4k tokens · 41% context left\n")));
+        // And with more of the words of a permission, it is.
+        assert!(looks_like_agent(&format!("{ASKING}\n Allow once   Allow always   Reject\n")));
+    }
+
+    #[test]
+    fn what_other_programs_show_is_not() {
+        let build = "\
+   Compiling serde v1.0.219
+   Compiling tokio v1.45.0
+    Building [=======================>   ] 312/340: tokio
+";
+        let log = "\
+commit 6ef3130 (HEAD -> main)
+Author: Someone <someone@example.com>
+
+    Add the thing that interrupts the other thing
+
+    It says how many tokens there are: 12 tokens.
+";
+        let pager = "\
+SSH(1)                  General Commands Manual                 SSH(1)
+
+NAME
+     ssh – OpenSSH remote login client
+(press h for help or q to quit)
+";
+        let compose = "\
+[+] Running 2/2
+ ✔ Container db   Started
+ ✔ Container web  Started
+Attaching to db, web
+Gracefully stopping... (press Ctrl+C again to force)
+";
+        let repl = "\
+Python 3.12.4 (main, Jun  6 2024, 18:26:44)
+>>> help
+Type help() for interactive help, or help(object) for help about object.
+>>> 
+";
+        for screen in [build, log, pager, compose, repl, "", "$ ls\nREADME.md  src\n$ "] {
+            assert!(!looks_like_agent(screen), "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_is_one_of_the_signs_is_not_one_by_itself() {
+        // "to interrupt" and "tokens" are said by many; neither is enough.
+        assert!(!looks_like_agent("press ctrl+c to interrupt the build"));
+        assert!(!looks_like_agent("this file has 120 tokens"));
+        assert!(!looks_like_agent("/help /clear /model"));
+        // Two of them are.
+        assert!(looks_like_agent("(esc to interrupt)  ·  1.2k tokens"));
+        assert!(looks_like_agent("esc to interrupt\n? for shortcuts   shift+tab to cycle"));
+    }
+
+    #[test]
+    fn tokens_are_counted_before_and_after_the_word() {
+        assert!(shows_usage("12.3k tokens"));
+        assert!(shows_usage("↑ 800 tokens"));
+        assert!(shows_usage("tokens: 3.2k sent"));
+        assert!(shows_usage("98% context left"));
+        assert!(!shows_usage("no tokens here"));
+        assert!(!shows_usage("number of tokens (see below)"));
+        assert!(!shows_usage("tokens"));
+    }
+
+    #[test]
+    fn programs_that_carry_or_edit_or_build_are_never_agents() {
+        for program in ["ssh", "tmux", "vim", "nvim", "less", "htop", "cargo", "npm", "python3", "python3.12", "node", "docker", "Python"] {
+            assert!(never(program), "{program}");
+        }
+        assert!(never("SSH"));
+        assert!(never("python3.12"));
+        assert!(never("node18"));
+        for program in ["my-agent", "claude", "crush", "zed-agent", "agent"] {
+            assert!(!never(program), "{program}");
+        }
+    }
+
+    #[test]
+    fn only_a_name_that_can_be_typed_is_taught() {
+        for program in ["my-agent", "agent_2", "tool.v2", "c++"] {
+            assert!(teachable(program), "{program}");
+        }
+        for program in ["", "-x", "has space", "a/b", "quote\"d", &"x".repeat(65)] {
+            assert!(!teachable(program), "{program:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_has_to_look_like_an_agent_twice_in_a_row() {
+        let mut sense = Sense::default();
+        assert!(!sense.look(Some("zed-agent"), || CLAUDE_WORKING.to_string()));
+        assert_eq!(sense.seems(), None);
+        // The second look says it.
+        assert!(sense.look(Some("zed-agent"), || CLAUDE_WORKING.to_string()));
+        assert_eq!(sense.seems(), Some("zed-agent"));
+        // Looking again changes nothing.
+        assert!(!sense.look(Some("zed-agent"), || CODEX_WORKING.to_string()));
+        assert_eq!(sense.seems(), Some("zed-agent"));
+    }
+
+    #[test]
+    fn a_program_that_stops_looking_like_one_is_forgotten() {
+        let mut sense = Sense::default();
+        for _ in 0..6 {
+            sense.look(Some("zed-agent"), || CLAUDE_WORKING.to_string());
+        }
+        assert_eq!(sense.seems(), Some("zed-agent"));
+        // The votes are kept to a few, so that it does not take long.
+        let mut told = false;
+        for _ in 0..MOST {
+            told |= sense.look(Some("zed-agent"), || "$ ".to_string());
+        }
+        assert!(told);
+        assert_eq!(sense.seems(), None);
+    }
+
+    #[test]
+    fn another_program_starts_afresh_and_none_forgets_it_all() {
+        let mut sense = Sense::default();
+        sense.look(Some("one"), || CLAUDE_WORKING.to_string());
+        sense.look(Some("one"), || CLAUDE_WORKING.to_string());
+        assert_eq!(sense.seems(), Some("one"));
+        // Another program in the same pane is not what was seen.
+        assert!(sense.look(Some("two"), || CLAUDE_WORKING.to_string()));
+        assert_eq!(sense.seems(), None);
+        sense.look(Some("two"), || CLAUDE_WORKING.to_string());
+        assert_eq!(sense.seems(), Some("two"));
+        // The shell is back: nothing is said, and the screen is not looked at.
+        assert!(sense.look(None, || unreachable!("no one asked for the screen")));
+        assert_eq!(sense, Sense::default());
+        assert!(!sense.look(None, || unreachable!("no one asked for the screen")));
+    }
+}

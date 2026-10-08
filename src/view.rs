@@ -38,6 +38,8 @@ pub enum TerminalViewEvent {
     FindClosed(String),
     /// The user typed into the pane: an answer to whatever it was asking.
     Typed,
+    /// What was selected went to the clipboard: how many characters.
+    Copied(usize),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -49,6 +51,8 @@ pub struct TerminalView {
     pub font_size: Pixels,
     pub font_family: SharedString,
     pub option_as_meta: bool,
+    /// Whether a selection is copied the moment the mouse lets go of it.
+    pub copy_on_select: bool,
     pub geometry: Geometry,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
@@ -96,6 +100,7 @@ impl TerminalView {
                 std::env::var("CURSIO_FONT").unwrap_or_else(|_| "Menlo".to_string()),
             ),
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
+            copy_on_select: true,
             geometry: Geometry::default(),
             marked_text: None,
             find: None,
@@ -391,6 +396,11 @@ impl TerminalView {
     pub fn mouse_released(&mut self, event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.selecting && event.button == MouseButton::Left {
             self.selecting = false;
+            // A click that selected nothing copies nothing: the clipboard
+            // keeps what it had.
+            if self.copy_on_select {
+                self.copy_selection(cx);
+            }
             cx.notify();
         }
         if let Some(button) = self.reported_button.take() {
@@ -462,9 +472,19 @@ impl TerminalView {
     }
 
     fn copy(&mut self, _: &CopySelection, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self.terminal.read(cx).selection_text() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
+        self.copy_selection(cx);
+    }
+
+    /// Puts what is selected on the clipboard, and says so to whoever holds
+    /// the view. Nothing selected, nothing copied.
+    pub fn copy_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.terminal.read(cx).selection_text() else {
+            return false;
+        };
+        let chars = text.chars().count();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(TerminalViewEvent::Copied(chars));
+        true
     }
 
     fn paste(&mut self, _: &PasteClipboard, _window: &mut Window, cx: &mut Context<Self>) {

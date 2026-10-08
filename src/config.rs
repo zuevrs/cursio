@@ -113,6 +113,9 @@ pub struct TerminalConfig {
     pub option_as_meta: bool,
     /// Whether the pane flashes when a program rings the bell.
     pub visual_bell: bool,
+    /// Whether what the mouse selects is copied as soon as it is let go,
+    /// without a ⌘C.
+    pub copy_on_select: bool,
 }
 
 impl Default for TerminalConfig {
@@ -121,6 +124,7 @@ impl Default for TerminalConfig {
             scrollback: 10_000,
             option_as_meta: true,
             visual_bell: true,
+            copy_on_select: true,
         }
     }
 }
@@ -309,11 +313,24 @@ impl RailSide {
 }
 
 /// The rail: agents at the edge of the screen, and a card to answer them.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct RailConfig {
     pub show: RailShow,
     pub side: RailSide,
+    /// How many seconds an answer picked on the card waits before it is
+    /// sent, in which Esc takes it back. 0 sends it at once.
+    pub undo: f32,
+    /// A key that brings the card of the agent that wants the user most,
+    /// from anywhere, ready to be answered with the number keys. Empty for
+    /// none.
+    pub key: String,
+}
+
+impl Default for RailConfig {
+    fn default() -> Self {
+        RailConfig { show: RailShow::default(), side: RailSide::default(), undo: 2.0, key: "ctrl-alt-i".to_string() }
+    }
 }
 
 /// Another computer whose shells Cursio shows, over ssh.
@@ -406,6 +423,11 @@ pub struct Config {
     pub agents: Vec<AgentConfig>,
     /// Hide the built-in list and show only `agents`.
     pub builtin_agents: Option<bool>,
+    /// Programs that are agents though Cursio does not know them by name: the
+    /// rail follows them, as the ones it knows. The window adds one when it is
+    /// asked to (Track as an Agent, in the palette, or the chip in a pane's
+    /// header), or in the settings.
+    pub agent_programs: Vec<String>,
     /// Other computers, one `[[machine]]` each.
     #[serde(rename = "machine")]
     pub machines: Vec<MachineConfig>,
@@ -458,6 +480,7 @@ impl Config {
         let mut config: Config = toml::from_str(text)?;
         config.font.size = config.font.size.clamp(6.0, 72.0);
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
+        config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
         config.window.width = config.window.width.max(560.0);
         config.window.height = config.window.height.max(360.0);
         config.hotkey.height = if config.hotkey.height.is_finite() {
@@ -465,6 +488,14 @@ impl Config {
         } else {
             HotkeyConfig::default().height
         };
+        // A program is a name, as `ps` shows it.
+        let mut programs = std::collections::HashSet::new();
+        config.agent_programs.retain_mut(|program| {
+            *program = program.trim().to_string();
+            !program.is_empty()
+                && !program.contains(|c: char| c.is_whitespace() || c == '/' || c.is_control())
+                && programs.insert(program.clone())
+        });
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -491,8 +522,10 @@ impl Config {
 
 /// What a new config file says: every setting, at its default, commented
 /// out, so that the file is documentation until something is changed.
-const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is left out has the value
-# shown here. Changes apply the next time Cursio is opened. `cursio doctor` (Check
+pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is left out has the value
+# shown here. What is changed in the Settings window (⌘,) is written here and
+# is in effect at once, with these words left as they are; what is changed
+# here by hand applies the next time Cursio is opened. `cursio doctor` (Check
 # Setup, in the palette) says what is set up for Cursio, and what is not.
 
 # "auto" follows the system; "light" and "dark" fix it.
@@ -517,6 +550,10 @@ const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is le
 # Whether a pane flashes when a program rings the bell. (A bell in a pane
 # you are not looking at puts a dot on its tab either way.)
 # visual_bell = true
+# Whether what you select with the mouse is copied the moment you let go, as in
+# herdr and most terminals on Linux (a word with a double click, a line with
+# a triple one). Command-C copies a selection either way.
+# copy_on_select = true
 
 # [window]
 # width = 1180
@@ -589,9 +626,24 @@ const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is le
 # rail is there while agents run and Cursio's window is not in front),
 # "always" or "never". The side is "right" or "left"; the pill has a button
 # to move it, and one to send it away until another agent needs you.
+# On the card, the number keys pick the choices an agent offers (1, 2, 3; y and
+# n for a yes or no), the arrows up and down (or j and k) go to the next agent,
+# e marks one done as seen, and Esc closes it. An answer picked is sent after
+# `undo` seconds, in which Esc takes it back (0 sends it at once). `key` is a
+# shortcut that brings the card of the agent that wants you most from
+# anywhere, ready for the number keys (empty for none).
 # [rail]
 # show = "auto"
 # side = "right"
+# undo = 2
+# key = "ctrl-alt-i"
+
+# Programs that are agents though Cursio does not know them by name: the rail
+# follows them, and tells when they want you, as it does the ones it knows.
+# (Cursio notices a program that looks like an agent, and offers to add it
+# here: the chip in the pane's header, Track as an Agent in the palette, or
+# the settings.)
+# agent_programs = ["my-agent"]
 
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
@@ -1158,5 +1210,26 @@ mod tests {
         assert!(Config::parse("").unwrap().terminal.visual_bell);
         let quiet = Config::parse("[terminal]\nvisual_bell = false").unwrap();
         assert!(!quiet.terminal.visual_bell);
+    }
+
+    #[test]
+    fn an_answer_can_be_taken_back_for_two_seconds_and_the_inbox_has_a_key() {
+        let config = Config::parse("").unwrap();
+        assert_eq!((config.rail.undo, config.rail.key.as_str()), (2.0, "ctrl-alt-i"));
+        let config = Config::parse("[rail]\nundo = 99\nkey = \"\"").unwrap();
+        assert_eq!((config.rail.undo, config.rail.key.as_str()), (10.0, ""));
+        assert_eq!(Config::parse("[rail]\nundo = -3").unwrap().rail.undo, 0.0);
+        assert_eq!(Config::parse("[rail]\nundo = 0").unwrap().rail.undo, 0.0);
+        assert_eq!(Config::parse("[rail]\nundo = nan").unwrap().rail.undo, 2.0);
+        assert_eq!(Config::parse("[rail]\nundo = 1.5").unwrap().rail.undo, 1.5);
+    }
+
+    #[test]
+    fn what_is_selected_is_copied_unless_told_not_to() {
+        assert!(Config::parse("").unwrap().terminal.copy_on_select);
+        let keeps = Config::parse("[terminal]\ncopy_on_select = false").unwrap();
+        assert!(!keeps.terminal.copy_on_select);
+        // The other settings of the table are not lost for it.
+        assert_eq!(keeps.terminal.scrollback, 10_000);
     }
 }

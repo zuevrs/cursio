@@ -277,6 +277,24 @@ pub fn rewrite(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Wrote, String> {
+    rewrite_with(path, edit, false)
+}
+
+/// The same, but a copy that is already beside the file stays: it is the file
+/// as it was before Cursio first changed it, and a window that changes a
+/// setting at every click would otherwise keep nothing but the last one.
+pub fn rewrite_keeping_first(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+) -> Result<Wrote, String> {
+    rewrite_with(path, edit, true)
+}
+
+fn rewrite_with(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    keep_first: bool,
+) -> Result<Wrote, String> {
     let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let before = match std::fs::read_to_string(&target) {
         Ok(text) => Some(text),
@@ -293,7 +311,9 @@ pub fn rewrite(
     let backup = match &before {
         Some(_) => {
             let backup = backup_path(&target);
-            std::fs::copy(&target, &backup).map_err(io)?;
+            if !(keep_first && backup.exists()) {
+                std::fs::copy(&target, &backup).map_err(io)?;
+            }
             Some(backup)
         }
         None => None,

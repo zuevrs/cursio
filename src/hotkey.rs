@@ -219,6 +219,8 @@ pub enum Slot {
     Window = 1,
     /// Dictate.
     Voice = 2,
+    /// The card of the agent that wants the user most.
+    Rail = 3,
 }
 
 /// The system's own way to listen for a key everywhere. It needs no
@@ -284,14 +286,14 @@ mod carbon {
     const PARAM_DIRECT: u32 = 0x2D2D_2D2D;
     /// 'hkid'
     const TYPE_HOT_KEY_ID: u32 = 0x686B_6964;
-    /// 'Cursio'
-    const SIGNATURE: u32 = 0x5769_6E67;
+    /// 'Crsi'
+    const SIGNATURE: u32 = 0x4372_7369;
 
     static INSTALLED: Once = Once::new();
     type Callback = fn(bool);
     /// What to call for each slot: with `true` when its key goes down, and
     /// with `false` when it comes up.
-    static CALLBACKS: Mutex<[Option<Callback>; 3]> = Mutex::new([None; 3]);
+    static CALLBACKS: Mutex<[Option<Callback>; 4]> = Mutex::new([None; 4]);
 
     extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _user: *mut c_void) -> i32 {
         let mut id = EventHotKeyId { signature: 0, id: 0 };

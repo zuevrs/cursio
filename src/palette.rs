@@ -32,6 +32,8 @@ pub enum Command {
     NextPane,
     PreviousPane,
     NextAttention,
+    /// The card of the agent that wants the user most, from the rail.
+    AnswerAgents,
     EqualizePanes,
     ToggleAppearance,
     Bigger,
@@ -59,6 +61,7 @@ impl Command {
         Command::NextPane,
         Command::PreviousPane,
         Command::NextAttention,
+        Command::AnswerAgents,
         Command::EqualizePanes,
         Command::Find,
         Command::FindNext,
@@ -86,6 +89,7 @@ impl Command {
             Command::NextPane => "Next Pane",
             Command::PreviousPane => "Previous Pane",
             Command::NextAttention => "Next Pane That Needs You",
+            Command::AnswerAgents => "Answer Agents",
             Command::EqualizePanes => "Equalize Panes",
             Command::ToggleAppearance => "Switch Light or Dark",
             Command::Bigger => "Bigger Text",
@@ -122,7 +126,7 @@ impl Command {
             Command::Find => "⌘F",
             Command::FindNext => "⌘G",
             Command::FindPrevious => "⇧⌘G",
-            Command::RenameTab | Command::OpenSettings => return None,
+            Command::RenameTab | Command::OpenSettings | Command::AnswerAgents => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
         })
@@ -142,6 +146,7 @@ impl Command {
             Command::NextPane => "focus switch forward",
             Command::PreviousPane => "focus switch back",
             Command::NextAttention => "jump agent waiting asking done failed attention inbox needs",
+            Command::AnswerAgents => "inbox rail card agents permission question reply waiting needs answer keys",
             Command::EqualizePanes => "balance resize same size layout",
             Command::ToggleAppearance => "theme dark mode light mode appearance",
             Command::Bigger => "zoom in font larger increase",
@@ -219,6 +224,8 @@ pub enum Choice {
     /// Start the agents of a rig (or, with `down`, end them).
     Rig { name: String, down: bool },
     Setup(Setup),
+    /// The program in this pane is an agent, though Cursio does not know it.
+    Teach(String),
 }
 
 #[derive(Clone, Debug)]
@@ -257,6 +264,16 @@ impl Entry {
             title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
+        }
+    }
+
+    /// Tells that what runs in the pane is an agent.
+    pub fn teach(program: &str) -> Entry {
+        Entry {
+            choice: Choice::Teach(program.to_string()),
+            title: format!("Track {program} as an Agent"),
+            detail: Some("show it in the rail, and tell you when it waits for you".to_string()),
+            keywords: "agent track follow teach add rail unknown program treat".to_string(),
         }
     }
 
@@ -645,7 +662,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) => assets::PROMPT,
         Choice::Machine(_) => assets::SERVER,
-        Choice::Rig { .. } => assets::BOT,
+        Choice::Rig { .. } | Choice::Teach(_) => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
     }

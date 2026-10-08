@@ -393,15 +393,18 @@ impl Field {
 }
 
 impl Render for Field {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // A field the keyboard is not in has no caret: the keys are for
+        // something else (the rail's card, which answers with them).
+        let focused = self.focus.is_focused(window);
         let size = px(self.font_size);
         let caret = div()
             .w(px(1.5))
             .h(px(self.font_size * 1.25))
             .flex_none()
             .rounded_full()
-            .bg(theme.accent);
+            .bg(if focused { theme.accent } else { gpui_kit::transparent_black() });
         let mut row = div()
             .relative()
             .flex()

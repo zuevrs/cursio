@@ -10,7 +10,7 @@
 
 use crate::menu::Menu;
 use crate::summon::Frame;
-use crate::wire::AgentState;
+use crate::wire::{AgentState, Subagent};
 
 /// How an agent is, as the rail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,9 +83,17 @@ pub struct Agent {
     /// The look was made out from the screen going quiet; the agent did not
     /// say it.
     pub guessed: bool,
+    /// The helpers it started (subagents), those at work and those that are
+    /// done with this turn.
+    pub subagents: Vec<Subagent>,
 }
 
 impl Agent {
+    /// How many helpers it has at work.
+    pub fn helpers_at_work(&self) -> usize {
+        self.subagents.iter().filter(|sub| !sub.done).count()
+    }
+
     pub fn machine(&self) -> Option<&str> {
         self.key.0.as_deref()
     }
@@ -231,6 +239,68 @@ pub struct Card {
     pub menu: Option<Menu>,
     /// The last lines of its screen.
     pub tail: Vec<String>,
+    /// An answer that was picked a moment ago and has not gone yet: it can
+    /// still be taken back.
+    pub pending: Option<Pending>,
+}
+
+/// An answer picked on the card, held back for a moment so that the user
+/// can take it back, as in One: a key that was meant for another choice, or
+/// for another agent, costs nothing for as long as it is held.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    /// Who it goes to, and what that one is called.
+    pub key: Key,
+    pub title: String,
+    /// Which choice of the menu (counting from 0), and what it says.
+    pub option: usize,
+    pub label: String,
+    /// How many seconds it is held for.
+    pub hold: f32,
+    /// Which answer it is: what moves while it is held starts again with a
+    /// new one.
+    pub serial: u64,
+}
+
+/// The agent a step of `by` from `from` comes to, in the order the rail shows
+/// them. It stops at the ends: the list is not a ring. With no agent to step
+/// from, the first one (or the last, when stepping back) is the one.
+pub fn step(agents: &[Agent], from: Option<&Key>, by: i32) -> Option<Key> {
+    if agents.is_empty() {
+        return None;
+    }
+    let last = agents.len() as i64 - 1;
+    let at = from.and_then(|key| agents.iter().position(|agent| &agent.key == key));
+    let to = match at {
+        Some(at) => (at as i64 + i64::from(by)).clamp(0, last),
+        None if by < 0 => last,
+        None => 0,
+    };
+    Some(agents[to as usize].key.clone())
+}
+
+/// The agent that wants the user next, other than `not`: what asks comes
+/// before what failed, as in the rail.
+pub fn next_urgent(agents: &[Agent], not: &Key) -> Option<Key> {
+    agents
+        .iter()
+        .find(|agent| &agent.key != not && matches!(agent.look, Look::Waiting | Look::Error))
+        .map(|agent| agent.key.clone())
+}
+
+/// The choice of a menu that a key picks: the number keys pick by place, `y`
+/// and `n` answer a yes or no. Nothing for a key that is no choice of this
+/// menu.
+pub fn choice_of(menu: &Menu, key: &str) -> Option<usize> {
+    let at = match key {
+        "y" if menu.kind == crate::menu::Kind::YesNo => 0,
+        "n" if menu.kind == crate::menu::Kind::YesNo => 1,
+        digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+            usize::from(digit.as_bytes()[0] - b'0').checked_sub(1)?
+        }
+        _ => return None,
+    };
+    (at < menu.options.len()).then_some(at)
 }
 
 /// How many lines of the screen the card shows.
@@ -340,6 +410,9 @@ pub const ACTIVITY: f64 = 18.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
 pub const TAIL_LINE: f64 = 14.0;
+/// A line of the helpers an agent has, and how many of them the card lists.
+pub const HELPER: f64 = 20.0;
+pub const HELPERS_SHOWN: usize = 4;
 /// The padding of the box that shows the screen.
 pub const TAIL_PAD: f64 = 16.0;
 
@@ -359,6 +432,29 @@ pub fn bubble_height(text: &str, most: usize) -> f64 {
     BUBBLE + LINE * lines_of(text, most) as f64
 }
 
+/// The helpers of an agent that the card lists: those at work first, and in
+/// the order they began, so that a line does not move when another ends; and
+/// how many there are that it does not list.
+pub fn helpers_listed(agent: &Agent) -> (Vec<&Subagent>, usize) {
+    let mut order: Vec<usize> = (0..agent.subagents.len()).collect();
+    order.sort_by_key(|&ix| (agent.subagents[ix].done, ix));
+    order.truncate(HELPERS_SHOWN);
+    order.sort_unstable();
+    let shown: Vec<&Subagent> = order.into_iter().map(|ix| &agent.subagents[ix]).collect();
+    let left = agent.subagents.len() - shown.len();
+    (shown, left)
+}
+
+/// How tall what the card says of the helpers is: a title, and a line for
+/// each helper it lists and for the ones it does not.
+pub fn helpers_height(agent: &Agent) -> f64 {
+    if agent.subagents.is_empty() {
+        return 0.0;
+    }
+    let (shown, left) = helpers_listed(agent);
+    LABEL + 4.0 + HELPER * (shown.len() + usize::from(left > 0)) as f64
+}
+
 /// How tall the card is, from what it has to say.
 pub fn card_height(card: &Card) -> f64 {
     let agent = &card.agent;
@@ -372,6 +468,9 @@ pub fn card_height(card: &Card) -> f64 {
         }
     if agent.activity.is_some() {
         blocks.push(ACTIVITY);
+    }
+    if !agent.subagents.is_empty() {
+        blocks.push(helpers_height(agent));
     }
     match &card.menu {
         Some(menu) => {
@@ -452,7 +551,48 @@ mod tests {
             activity: None,
             for_secs: 0,
             guessed: false,
+            subagents: Vec::new(),
         }
+    }
+
+    fn helper(name: &str, done: bool) -> Subagent {
+        Subagent { id: name.to_string(), name: name.to_string(), task: None, activity: None, done }
+    }
+
+    #[test]
+    fn the_card_lists_the_helpers_at_work_first_and_says_how_many_it_leaves_out() {
+        let mut busy = agent(1, Look::Working);
+        assert_eq!(helpers_listed(&busy), (vec![], 0));
+        assert_eq!(busy.helpers_at_work(), 0);
+        assert_eq!(helpers_height(&busy), 0.0);
+
+        // Few of them: all, as they began.
+        busy.subagents = vec![helper("a", true), helper("b", false), helper("c", false)];
+        let (shown, left) = helpers_listed(&busy);
+        assert_eq!((shown.iter().map(|sub| sub.name.as_str()).collect::<Vec<_>>(), left), (vec!["a", "b", "c"], 0));
+        assert_eq!(busy.helpers_at_work(), 2);
+
+        // Many: those at work come first, and the order is the same.
+        busy.subagents = (0..7).map(|n| helper(&n.to_string(), n < 3)).collect();
+        let (shown, left) = helpers_listed(&busy);
+        assert_eq!(shown.iter().map(|sub| sub.name.as_str()).collect::<Vec<_>>(), vec!["3", "4", "5", "6"]);
+        assert_eq!(left, 3);
+        assert_eq!(busy.helpers_at_work(), 4);
+        // The line that says how many are left out is a line.
+        assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 5.0);
+        busy.subagents.truncate(2);
+        assert_eq!(helpers_height(&busy), LABEL + 4.0 + HELPER * 2.0);
+    }
+
+    #[test]
+    fn a_card_with_helpers_is_taller_by_what_it_says_of_them() {
+        let mut asked = agent(1, Look::Working);
+        asked.task = Some("fix the build".to_string());
+        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None };
+        let mut with = bare.clone();
+        with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
+        let more = card_height(&with) - card_height(&bare);
+        assert!((more - (helpers_height(&with.agent) + BLOCK)).abs() < 0.01, "{more}");
     }
 
     #[test]
@@ -678,7 +818,7 @@ mod tests {
 
     #[test]
     fn what_the_card_has_to_say_makes_it_taller() {
-        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new() };
+        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None };
         let mut busy = plain.clone();
         busy.agent.task = Some("fix the build".into());
         busy.agent.activity = Some("Ran cargo test".into());
@@ -704,6 +844,67 @@ mod tests {
     }
 
     #[test]
+    fn a_step_goes_to_the_next_agent_and_stops_at_the_ends() {
+        let agents = vec![agent(1, Look::Waiting), agent(2, Look::Done), agent(3, Look::Working)];
+        let key = |pane: u32| (None, pane);
+        assert_eq!(step(&agents, Some(&key(1)), 1), Some(key(2)));
+        assert_eq!(step(&agents, Some(&key(2)), 1), Some(key(3)));
+        // The list is not a ring.
+        assert_eq!(step(&agents, Some(&key(3)), 1), Some(key(3)));
+        assert_eq!(step(&agents, Some(&key(1)), -1), Some(key(1)));
+        assert_eq!(step(&agents, Some(&key(3)), -2), Some(key(1)));
+        // From nowhere: the top, or the bottom when going up.
+        assert_eq!(step(&agents, None, 1), Some(key(1)));
+        assert_eq!(step(&agents, None, -1), Some(key(3)));
+        assert_eq!(step(&agents, Some(&key(9)), 1), Some(key(1)));
+        assert_eq!(step(&[], Some(&key(1)), 1), None);
+    }
+
+    #[test]
+    fn the_next_agent_to_answer_is_one_that_wants_the_user_and_not_the_one_just_answered() {
+        let agents = vec![
+            agent(1, Look::Waiting),
+            agent(2, Look::Waiting),
+            agent(3, Look::Error),
+            agent(4, Look::Done),
+        ];
+        assert_eq!(next_urgent(&agents, &(None, 1)), Some((None, 2)));
+        assert_eq!(next_urgent(&agents, &(None, 2)), Some((None, 1)));
+        let quiet = vec![agent(1, Look::Waiting), agent(2, Look::Done), agent(3, Look::Working)];
+        assert_eq!(next_urgent(&quiet, &(None, 1)), None);
+        assert_eq!(next_urgent(&[], &(None, 1)), None);
+    }
+
+    #[test]
+    fn the_number_keys_pick_the_choices_and_y_and_n_answer_a_yes_or_no() {
+        let list = Menu {
+            kind: crate::menu::Kind::List,
+            question: None,
+            options: vec!["Yes".into(), "Yes, always".into(), "No".into()],
+            cursor: Some(0),
+        };
+        assert_eq!(choice_of(&list, "1"), Some(0));
+        assert_eq!(choice_of(&list, "3"), Some(2));
+        // There is no fourth, and no zeroth.
+        assert_eq!(choice_of(&list, "4"), None);
+        assert_eq!(choice_of(&list, "0"), None);
+        // `y` and `n` are for a question that wants them.
+        assert_eq!(choice_of(&list, "y"), None);
+        assert_eq!(choice_of(&list, "enter"), None);
+        let yes_no = Menu {
+            kind: crate::menu::Kind::YesNo,
+            question: Some("Continue? [y/N]".into()),
+            options: vec!["Yes".into(), "No".into()],
+            cursor: None,
+        };
+        assert_eq!(choice_of(&yes_no, "y"), Some(0));
+        assert_eq!(choice_of(&yes_no, "n"), Some(1));
+        assert_eq!(choice_of(&yes_no, "2"), Some(1));
+        assert_eq!(choice_of(&yes_no, "3"), None);
+        assert_eq!(choice_of(&yes_no, "x"), None);
+    }
+
+    #[test]
     fn a_text_takes_as_many_lines_as_it_runs_to() {
         assert_eq!(lines_of("", 3), 1);
         assert_eq!(lines_of("fix the build", 3), 1);
@@ -717,7 +918,7 @@ mod tests {
 
     #[test]
     fn a_longer_message_makes_the_card_taller() {
-        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new() };
+        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new(), pending: None };
         short.agent.message = Some("All green.".into());
         let mut long = short.clone();
         long.agent.message = Some("x".repeat(120));

@@ -203,10 +203,12 @@ pub struct StatusItem {
 impl StatusItem {
     /// `problems` are things to tell at the top of the menu: the shortcuts
     /// that could not be had. `dictation` is whether to offer dictation, with
-    /// its shortcut when it has one.
+    /// its shortcut when it has one; `inbox` is the shortcut that brings the
+    /// card of the agent that wants the user most.
     pub fn new(
         hotkey: Option<Hotkey>,
         dictation: Option<Option<Hotkey>>,
+        inbox: Option<Hotkey>,
         problems: &[String],
         mtm: MainThreadMarker,
     ) -> StatusItem {
@@ -258,6 +260,8 @@ impl StatusItem {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let dropdown = add("Drop Down From the Top", Command::ToggleDropdown, "", none);
         let fullscreen = add("Over Full-Screen Apps", Command::ToggleFullscreen, "", none);
+        let (title, key, mask) = with_shortcut("Answer Agents", inbox);
+        add(&title, Command::Inbox, &key, mask);
         let rail = add("Agent Rail", Command::ToggleRail, "", none);
         add("Settings…", Command::Settings, "", none);
         menu.addItem(&NSMenuItem::separatorItem(mtm));

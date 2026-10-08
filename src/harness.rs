@@ -14,6 +14,9 @@
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! dump /tmp/s.txt     the visible screen as text
 //! selection /tmp/s.txt   the selected text
+//! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
+//!                     some there (an offscreen build only: the real clipboard
+//!                     is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
 //! window /tmp/w.txt      where the window is: x y width height
 //! resize 900 600      resize the window (points)
@@ -440,6 +443,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: no card to type in");
                     }
                 }
+                "settingstype" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
                 "railshot" => {
                     let mut parts = rest.split_whitespace();
                     let which = parts.next().unwrap_or("pill").to_string();
@@ -544,6 +555,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             );
                         });
                     }
+                }
+                "clipboard" => {
+                    let rest = rest.trim();
+                    #[cfg(feature = "offscreen")]
+                    if let Some(text) = rest.strip_prefix("set ") {
+                        let text = unescape(text);
+                        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)));
+                        continue;
+                    }
+                    let text = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+                    let _ = std::fs::write(rest, text.unwrap_or_else(|| "<none>".to_string()));
                 }
                 "selection" => {
                     let text = shell

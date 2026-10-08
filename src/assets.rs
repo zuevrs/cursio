@@ -41,6 +41,7 @@ pub const CHECK: &str = "cursio/check.svg";
 pub const SEND: &str = "cursio/send.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
+pub const UNDO: &str = "cursio/undo.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
@@ -94,6 +95,10 @@ const ICONS: &[(&str, &str)] = &[
     icon!("send", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#),
     icon!("open", r#"<path d="M7 7h10v10"/><path d="M7 17 17 7"/>"#),
     icon!("stop", r#"<rect width="12" height="12" x="6" y="6" rx="2.5"/>"#),
+    icon!(
+        "undo",
+        r#"<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>"#
+    ),
     // The mark of the app, as the menu bar draws it: a C, and the cursor of a
     // prompt where it opens, on a canvas of 18 points.
     (
