@@ -5,6 +5,7 @@
 
 use crate::actions::*;
 use crate::config::{Config, MachineConfig, State, SummonStyle, WindowState};
+use crate::config_edit::{self, Pick};
 use crate::hotkey::{self, Hotkey};
 use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
 use crate::menu::{self, Press};
@@ -12,6 +13,7 @@ use crate::rail::{self, Look, Show};
 use crate::rail_ui::{Host, RailEvent};
 use crate::notify::{self, Notifier};
 use crate::session::Session;
+use crate::settings_ui::{SettingsEvent, SettingsView};
 use crate::summon::{self, Command, Frame};
 use crate::voice::{Senses, Voice};
 use crate::theme::Theme;
@@ -83,6 +85,9 @@ pub struct Shell {
     voice: Voice,
     voice_hotkey: Option<Hotkey>,
     voice_problem: Option<String>,
+    /// The key that brings the card of the agent that wants the user most.
+    inbox_hotkey: Option<Hotkey>,
+    inbox_problem: Option<String>,
     /// Time is being told to the dictation.
     voice_ticking: bool,
     voice_tasks: Vec<Task<()>>,
@@ -90,6 +95,8 @@ pub struct Shell {
     _registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     _voice_registration: Option<hotkey::Registration>,
+    #[cfg(target_os = "macos")]
+    _inbox_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     status: Option<crate::statusbar::StatusItem>,
     /// The rail at the edge of the screen: the agents, and the card of one.
@@ -100,6 +107,18 @@ pub struct Shell {
     rail_task: Option<Task<()>>,
     /// Whether a card was open when the rail was last put in order.
     rail_card_open: bool,
+    /// An answer picked on the card, held back for a moment for the user to
+    /// take it back; at most one is held at a time.
+    rail_pending: Option<rail::Pending>,
+    rail_pending_task: Option<Task<()>>,
+    /// How many answers were picked, to tell them apart.
+    rail_answers: u64,
+    /// The card was brought with the inbox key: when it is answered, the next
+    /// agent that wants the user is shown, until there is none.
+    rail_inbox: bool,
+    /// The settings, while they are open over the window.
+    settings: Option<Entity<SettingsView>>,
+    _settings_events: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -194,6 +213,8 @@ impl Shell {
             voice,
             voice_hotkey: None,
             voice_problem: None,
+            inbox_hotkey: None,
+            inbox_problem: None,
             voice_ticking: false,
             voice_tasks: Vec::new(),
             #[cfg(target_os = "macos")]
@@ -201,11 +222,19 @@ impl Shell {
             #[cfg(target_os = "macos")]
             _voice_registration: None,
             #[cfg(target_os = "macos")]
+            _inbox_registration: None,
+            #[cfg(target_os = "macos")]
             status: None,
             rail,
             rail_card: None,
             rail_task: None,
             rail_card_open: false,
+            rail_pending: None,
+            rail_pending_task: None,
+            rail_answers: 0,
+            rail_inbox: false,
+            settings: None,
+            _settings_events: None,
             _subscriptions: subscriptions,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
@@ -518,6 +547,14 @@ impl Shell {
             WorkspaceEvent::Tell(text) => {
                 self.notifier.announce("Cursio", text, cx);
             }
+            WorkspaceEvent::Inbox => self.open_inbox(window, cx),
+            WorkspaceEvent::Settings => self.open_settings(window, cx),
+            // A machine changed the file (it was told to follow a program):
+            // they all read it again.
+            WorkspaceEvent::ConfigChanged => {
+                let config = crate::app::reloaded_config();
+                self.apply_config(config, window, cx);
+            }
             WorkspaceEvent::Quit => self.quit(window, cx),
             WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx),
             WorkspaceEvent::Notify(note) => {
@@ -547,6 +584,118 @@ impl Shell {
         } else {
             cx.quit();
         }
+    }
+
+    // ---- the settings --------------------------------------------------------
+
+    /// The settings, while they are open, for tests.
+    pub fn settings_view(&self) -> Option<Entity<SettingsView>> {
+        self.settings.clone()
+    }
+
+    /// Opens the settings over the window, or brings them back to the keyboard.
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+            return;
+        }
+        let local = self.local();
+        let (theme, choice) = {
+            let workspace = local.read(cx);
+            (workspace.theme, workspace.theme_choice())
+        };
+        let config = self.config.clone();
+        let settings = cx.new(|cx| SettingsView::new(&config, theme, choice, window, cx));
+        self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
+        self.settings = Some(settings);
+        cx.notify();
+    }
+
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.take().is_none() {
+            return;
+        }
+        self._settings_events = None;
+        // The keyboard goes back to the pane that had it.
+        if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn on_settings(
+        &mut self,
+        _: &Entity<SettingsView>,
+        event: &SettingsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            SettingsEvent::Close => self.close_settings(window, cx),
+            SettingsEvent::OpenFile => {
+                if let Err(error) = crate::config::open_settings() {
+                    eprintln!("cursio: cannot open the settings: {error}");
+                }
+            }
+            SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
+        }
+    }
+
+    /// A setting was picked: it is written in the file, and takes effect.
+    fn pick(&mut self, pick: &Pick, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(problem) = config_edit::save(&pick.changes()) {
+            eprintln!("cursio: {problem}");
+            if let Some(settings) = &self.settings {
+                settings.update(cx, |settings, cx| settings.fail(problem, cx));
+            }
+            return;
+        }
+        let config = crate::app::reloaded_config();
+        // What was picked is what is: whatever the keyboard, or a click on the
+        // rail, had made of it before.
+        match pick {
+            Pick::Theme(choice) => {
+                for machine in &self.list {
+                    if let Slot::Ready { workspace, .. } = &machine.slot {
+                        workspace.update(cx, |workspace, cx| workspace.choose_theme(*choice, window, cx));
+                    }
+                }
+            }
+            Pick::RailShow(show) => {
+                self.rail.undismiss();
+                self.rail.show = *show;
+            }
+            Pick::RailSide(side) => {
+                self.rail.side = *side;
+                self.rail_card = None;
+            }
+            _ => {}
+        }
+        self.apply_config(config, window, cx);
+    }
+
+    /// The file was changed: what can be taken up while the window is open
+    /// is, on every machine, in the rail and in the settings.
+    fn apply_config(&mut self, new: Config, window: &mut Window, cx: &mut Context<Self>) {
+        self.config = new.clone();
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));
+            }
+        }
+        self.publish_extras(cx);
+        if let Some(settings) = &self.settings {
+            let (theme, choice) = {
+                let workspace = self.local().read(cx);
+                (workspace.theme, workspace.theme_choice())
+            };
+            settings.update(cx, |settings, cx| {
+                settings.set_theme(theme, cx);
+                settings.show(&new, choice, cx);
+            });
+        }
+        self.refresh_rail(window, cx);
+        cx.notify();
     }
 
     // ---- the window ----------------------------------------------------------
@@ -646,6 +795,26 @@ impl Shell {
                     }
                 }
             }
+            if self.config.rail.show != Show::Never && !self.config.rail.key.trim().is_empty() {
+                match hotkey::parse(&self.config.rail.key) {
+                    Ok(key) => match hotkey::register(hotkey::Slot::Rail, key, summon::inbox_key) {
+                        Ok(registration) => {
+                            self._inbox_registration = Some(registration);
+                            self.inbox_hotkey = Some(key);
+                        }
+                        Err(error) => {
+                            eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                            self.inbox_problem =
+                                Some(format!("Answering agents: {} is not available: {error}", key.describe()));
+                        }
+                    },
+                    Err(error) => {
+                        eprintln!("cursio: [rail] key: {error}");
+                        self.inbox_problem =
+                            Some(format!("Answering agents: the shortcut in the settings is not valid: {error}"));
+                    }
+                }
+            }
             // Without a Dock icon the menu bar is the only place to find Cursio.
             if self.config.menubar.icon || self.over_fullscreen {
                 self.make_status_item();
@@ -675,7 +844,7 @@ impl Shell {
 
     /// What is wrong with the shortcuts, for the menu to say.
     fn problems(&self) -> Vec<String> {
-        [&self.hotkey_problem, &self.voice_problem]
+        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem]
             .into_iter()
             .flatten()
             .cloned()
@@ -688,6 +857,7 @@ impl Shell {
             self.status = Some(crate::statusbar::StatusItem::new(
                 self.hotkey,
                 self.config.voice.enabled.then_some(self.voice_hotkey),
+                self.inbox_hotkey,
                 &self.problems(),
                 mtm,
             ));
@@ -764,10 +934,10 @@ impl Shell {
                 }
                 self.refresh_rail(window, cx);
             }
+            Command::Inbox => self.open_inbox(window, cx),
             Command::Settings => {
-                if let Err(error) = crate::config::open_settings() {
-                    eprintln!("cursio: cannot open the settings: {error}");
-                }
+                self.show(window, cx);
+                self.open_settings(window, cx);
             }
             Command::Quit => self.quit(window, cx),
         }
@@ -1046,7 +1216,7 @@ impl Shell {
             .unwrap_or_default();
         let menu = (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten();
         let tail = rail::tail_of(&screen, rail::TAIL);
-        Some(rail::Card { agent, menu, tail })
+        Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone() })
     }
 
     /// Puts the rail in order with how things are: who is there, what the
@@ -1058,6 +1228,11 @@ impl Shell {
         if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
             // The agent is gone, and so is its card.
             self.rail_card = None;
+        }
+        if self.rail_card.is_none() && (self.rail_inbox || self.rail.forced()) {
+            // What the inbox key brought is over with its card.
+            self.rail_inbox = false;
+            self.rail.force(false);
         }
         let in_front = self.visible && notify::window_active(window);
         let wanted = self.rail.wanted(&agents, in_front);
@@ -1099,13 +1274,154 @@ impl Shell {
         }));
     }
 
+    /// The inbox goes on to the next agent that wants the user, once one is
+    /// done with, and ends when there is none. Out of the inbox, nothing
+    /// follows.
+    fn move_on(&mut self, from: &rail::Key, cx: &App) {
+        if !self.rail_inbox {
+            return;
+        }
+        let agents = self.rail_agents(cx);
+        self.rail_card = rail::next_urgent(&agents, from);
+    }
+
+    /// Answers the question an agent shows with one of its choices, now.
+    /// What is asked is read again first: it may have moved on since the card
+    /// was drawn, or been answered in the pane, and keys for a question that
+    /// is not there would be typed into whatever the agent shows instead. So
+    /// when the choice is not the one that was picked (`label` says what it
+    /// was), nothing is sent.
+    fn send_answer(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) {
+        let Some(workspace) = self.workspace_of(&key.0) else {
+            return;
+        };
+        let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
+        let Some(menu) = menu::find(&screen) else {
+            return;
+        };
+        if label.is_some_and(|label| menu.options.get(option).map(String::as_str) != Some(label)) {
+            return;
+        }
+        let keys = menu::answer(&menu, option);
+        if !keys.is_empty() {
+            workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
+        }
+    }
+
+    /// A choice was picked on the card: it is held for `[rail] undo` seconds,
+    /// in which the user can take it back, and then it is sent. An answer
+    /// that was held before goes now: one at a time is held.
+    fn answer_later(&mut self, key: &rail::Key, option: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = self
+            .rail
+            .state
+            .read(cx)
+            .card
+            .as_ref()
+            .filter(|card| &card.agent.key == key)
+            .and_then(|card| {
+                let menu = card.menu.as_ref()?;
+                // A choice that has no keys (where the cursor is is not known)
+                // cannot be made, and is not held out as if it could.
+                if menu::answer(menu, option).is_empty() {
+                    return None;
+                }
+                Some((menu.options.get(option)?.clone(), card.agent.title().to_string()))
+            });
+        let Some((label, title)) = picked else {
+            return;
+        };
+        self.send_held(cx);
+        let hold = self.config.rail.undo;
+        if hold <= 0.0 {
+            self.send_answer(key, option, Some(&label), cx);
+            self.rail_card = None;
+            self.move_on(key, cx);
+            return;
+        }
+        self.rail_answers += 1;
+        let serial = self.rail_answers;
+        self.rail_pending = Some(rail::Pending { key: key.clone(), title, option, label, hold, serial });
+        self.rail_pending_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs_f32(hold)).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Not taken back, and not replaced by another.
+                if this.rail_pending.as_ref().is_some_and(|held| held.serial == serial) {
+                    this.send_held(cx);
+                    this.refresh_rail(window, cx);
+                }
+            });
+        }));
+    }
+
+    /// Sends the answer that is held, if there is one, without waiting for
+    /// the rest of its time.
+    fn send_held(&mut self, cx: &mut Context<Self>) {
+        self.rail_pending_task = None;
+        let Some(held) = self.rail_pending.take() else {
+            return;
+        };
+        self.send_answer(&held.key, held.option, Some(&held.label), cx);
+        // Answered: the card of the one that asked has said what it had to.
+        if self.rail_card.as_ref() == Some(&held.key) {
+            self.rail_card = None;
+        }
+        self.move_on(&held.key, cx);
+    }
+
+    /// Takes back the answer that was held: nothing is sent.
+    fn take_back(&mut self) {
+        self.rail_pending = None;
+        self.rail_pending_task = None;
+    }
+
+    /// The inbox key: the card of the agent that wants the user most, with
+    /// the keyboard, ready for the number keys. The same key again puts it
+    /// away. Asked for, it brings the rail back if it had been sent away or
+    /// turned off, and it is there whether or not Cursio's window is in front.
+    fn open_inbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rail_inbox && self.rail_card.is_some() {
+            self.rail_card = None;
+            self.refresh_rail(window, cx);
+            return;
+        }
+        let agents = self.rail_agents(cx);
+        let Some(first) = agents.first() else {
+            return;
+        };
+        self.rail.undismiss();
+        if self.rail.show == Show::Never {
+            self.rail.show = match self.config.rail.show {
+                Show::Never => Show::Auto,
+                configured => configured,
+            };
+        }
+        self.rail_card = Some(first.key.clone());
+        self.rail_inbox = true;
+        self.rail.force(true);
+        self.refresh_rail(window, cx);
+        // The card's window is there once the rail has been put in order.
+        cx.defer_in(window, |this, _, cx| this.give_the_card_the_keyboard(cx));
+    }
+
+    /// The keyboard goes to the card, which the keys that answer are for.
+    fn give_the_card_the_keyboard(&mut self, cx: &mut Context<Self>) {
+        let (Some(handle), Some(view)) = (self.rail.card_handle(), self.rail.card_view()) else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |card, cx| card.take_keyboard(false, window, cx));
+        });
+    }
+
     /// What the rail shows, for tests.
     pub fn rail_report(&self, cx: &App) -> String {
         let state = self.rail.state.read(cx);
         let mut out = format!(
-            "rail: {}\nenabled: {}\nside: {:?}\ntheme: {}\nagents: {}\n",
+            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\ntheme: {}\nagents: {}\n",
             if self.rail.visible() { "shown" } else { "away" },
             self.rail.enabled(),
+            if self.rail_inbox { "yes" } else { "no" },
             self.rail.side,
             if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
             state.agents.len()
@@ -1125,6 +1441,14 @@ impl Shell {
                 if agent.guessed { " | guessed" } else { "" },
                 if agent.seat.is_some() { format!(" | is {}", agent.name) } else { String::new() },
             ));
+            for sub in &agent.subagents {
+                out.push_str(&format!(
+                    "   subagent: {} | {} | {}\n",
+                    sub.name,
+                    if sub.done { "done" } else { "at work" },
+                    sub.activity.as_deref().or(sub.task.as_deref()).unwrap_or("-"),
+                ));
+            }
         }
         if let Some(card) = &state.card {
             out.push_str(&format!("card: {} (pane {})\n", card.agent.title(), card.agent.key.1));
@@ -1145,6 +1469,15 @@ impl Shell {
             out.push_str(&format!("tail: {} lines\n", card.tail.len()));
             for line in &card.tail {
                 out.push_str(&format!("  | {line}\n"));
+            }
+            if let Some(held) = &card.pending {
+                out.push_str(&format!(
+                    "held: {} to {} (choice {}) for {}s\n",
+                    held.label,
+                    held.title,
+                    held.option + 1,
+                    held.hold
+                ));
             }
         } else {
             out.push_str("card: none\n");
@@ -1192,6 +1525,15 @@ impl Shell {
             "choose" => card
                 .zip(text.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1)))
                 .map(|(key, option)| RailEvent::Choose(key, option)),
+            "answer" => card
+                .zip(text.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1)))
+                .map(|(key, option)| RailEvent::Answer(key, option)),
+            "undo" => Some(RailEvent::Undo),
+            "step" => text.trim().parse::<i32>().ok().map(RailEvent::Step),
+            "inbox" => {
+                self.open_inbox(window, cx);
+                return;
+            }
             "stop" => card.map(RailEvent::Interrupt),
             "seen" => card.map(RailEvent::Clear),
             "flip" => Some(RailEvent::Flip),
@@ -1230,20 +1572,18 @@ impl Shell {
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
                 }
-                // Said and done with: the user goes back to what they were doing.
+                // Said and done with: the user goes back to what they were doing,
+                // or on to the next that asks, from the inbox.
                 self.rail_card = None;
+                self.move_on(key, cx);
             }
-            RailEvent::Choose(key, option) => {
-                if let Some(workspace) = self.workspace_of(&key.0) {
-                    // What is asked is read again: the question may have moved
-                    // on since the card was drawn.
-                    let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
-                    if let Some(menu) = menu::find(&screen) {
-                        let keys = menu::answer(&menu, *option);
-                        if !keys.is_empty() {
-                            workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
-                        }
-                    }
+            RailEvent::Choose(key, option) => self.send_answer(key, *option, None, cx),
+            RailEvent::Answer(key, option) => self.answer_later(key, *option, window, cx),
+            RailEvent::Undo => self.take_back(),
+            RailEvent::Step(by) => {
+                let agents = self.rail_agents(cx);
+                if let Some(to) = rail::step(&agents, self.rail_card.as_ref(), *by) {
+                    self.rail_card = Some(to);
                 }
             }
             RailEvent::Interrupt(key) => {
@@ -1257,6 +1597,8 @@ impl Shell {
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| workspace.clear_status(key.1, cx));
                 }
+                self.rail_card = None;
+                self.move_on(key, cx);
             }
             RailEvent::Flip => {
                 self.rail.side = self.rail.side.flipped();
@@ -1492,6 +1834,12 @@ impl Shell {
         if let Some(says) = self.voice.describe() {
             out.push_str(&format!("voice: {says}\n"));
         }
+        if let Some(settings) = &self.settings {
+            out.push_str(&settings.read(cx).describe());
+            let local = self.local();
+            let local = local.read(cx);
+            out.push_str(&format!("  in use: text {}, {:?}\n", local.font_size(), local.theme.appearance));
+        }
         out
     }
 
@@ -1670,11 +2018,7 @@ impl Shell {
             .key_context("Shell")
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
-            .on_action(|_: &OpenSettings, _, _| {
-                if let Err(error) = crate::config::open_settings() {
-                    eprintln!("cursio: cannot open the settings: {error}");
-                }
-            })
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .child(bar)
             .child(
                 div()
@@ -1715,5 +2059,7 @@ impl Render for Shell {
                 this.step_machine(-1, window, cx)
             }))
             .child(body)
+            // Over everything else, with the keyboard.
+            .children(self.settings.clone())
     }
 }

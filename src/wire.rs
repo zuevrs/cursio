@@ -80,6 +80,85 @@ pub struct PaneStatus {
     /// the one that talks to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// The helpers it started for this turn, running or lately done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<Subagent>,
+}
+
+/// A helper that an agent started to do a part of its work: the agent hands
+/// it a task and goes on, or waits for it. Said by the agent (a hook, or
+/// what it prints), and kept for the pane for the turn it is in.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Subagent {
+    /// What the agent knows it by, which tells it from the others.
+    pub id: String,
+    /// What it is: `Explore`, `general-purpose`, a name that was given.
+    pub name: String,
+    /// What it was asked, when that is said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// What it did last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    /// It has finished. It stays in sight until the next turn, for the user
+    /// to see that it ran.
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// What an agent says of one of its helpers.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SubagentNote {
+    pub id: String,
+    pub name: Option<String>,
+    pub task: Option<String>,
+    pub activity: Option<String>,
+    /// It has finished, or failed.
+    pub done: bool,
+}
+
+/// How many helpers are kept for a pane: the agents that start a dozen in a
+/// turn are not shown a dozen rows.
+pub const MAX_SUBAGENTS: usize = 12;
+
+/// The longest name, task and step of a helper that are kept.
+const MAX_SUB_NAME: usize = 32;
+const MAX_SUB_TASK: usize = 80;
+const MAX_SUB_STEP: usize = 60;
+
+/// What a helper's note changes in the list kept for the pane. A helper that
+/// is not in it is added when the note is not its end: what ended is not
+/// news, and one that ended after the turn it belonged to would come back to
+/// life in the next.
+pub fn note_subagent(list: &mut Vec<Subagent>, note: &SubagentNote) {
+    let Some(id) = tidy(&note.id, 80) else {
+        return;
+    };
+    let name = note.name.as_deref().and_then(|name| tidy(name, MAX_SUB_NAME));
+    let task = note.task.as_deref().and_then(|task| tidy(task, MAX_SUB_TASK));
+    let activity = note.activity.as_deref().and_then(|step| tidy(step, MAX_SUB_STEP));
+    if let Some(sub) = list.iter_mut().find(|sub| sub.id == id) {
+        if let Some(name) = name {
+            sub.name = name;
+        }
+        if task.is_some() {
+            sub.task = task;
+        }
+        if activity.is_some() {
+            sub.activity = activity;
+        }
+        sub.done = note.done;
+        return;
+    }
+    if note.done {
+        return;
+    }
+    list.push(Subagent { id, name: name.unwrap_or_else(|| "subagent".to_string()), task, activity, done: false });
+    while list.len() > MAX_SUBAGENTS {
+        // What has finished goes first, and then what has run longest.
+        let at = list.iter().position(|sub| sub.done).unwrap_or(0);
+        list.remove(at);
+    }
 }
 
 /// The longest message kept: it is shown in a banner and a header.
@@ -232,6 +311,9 @@ pub enum Request {
         /// What it is called, kept for as long as it says something.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<String>,
+        /// What it says of one of its helpers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<SubagentNote>,
     },
     /// End the server and everything it runs.
     Shutdown,
@@ -479,6 +561,81 @@ mod tests {
         assert!(read_raw(&mut reader).is_err());
     }
 
+    fn note(id: &str, name: Option<&str>, task: Option<&str>, activity: Option<&str>, done: bool) -> SubagentNote {
+        SubagentNote {
+            id: id.into(),
+            name: name.map(str::to_string),
+            task: task.map(str::to_string),
+            activity: activity.map(str::to_string),
+            done,
+        }
+    }
+
+    #[test]
+    fn a_helper_is_added_followed_and_ended() {
+        let mut list = Vec::new();
+        note_subagent(&mut list, &note("a1", Some("Explore"), Some("find the parser"), None, false));
+        note_subagent(&mut list, &note("a2", Some("general-purpose"), None, None, false));
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].name.as_str(), list[0].task.as_deref()), ("Explore", Some("find the parser")));
+        // A step adds to what is known of it, and keeps the rest.
+        note_subagent(&mut list, &note("a1", None, None, Some("Read main.rs"), false));
+        assert_eq!(list[0].name, "Explore");
+        assert_eq!(list[0].task.as_deref(), Some("find the parser"));
+        assert_eq!(list[0].activity.as_deref(), Some("Read main.rs"));
+        assert!(!list[0].done);
+        // Its end.
+        note_subagent(&mut list, &note("a1", None, None, Some("Found it in parser.rs"), true));
+        assert!(list[0].done && !list[1].done);
+        assert_eq!(list[0].activity.as_deref(), Some("Found it in parser.rs"));
+        // One that works again is not done.
+        note_subagent(&mut list, &note("a1", None, None, Some("Read lib.rs"), false));
+        assert!(!list[0].done);
+    }
+
+    #[test]
+    fn the_end_of_a_helper_nobody_knows_is_not_news_and_a_note_without_an_id_is_nothing() {
+        let mut list = Vec::new();
+        note_subagent(&mut list, &note("ghost", Some("Explore"), None, None, true));
+        assert!(list.is_empty());
+        note_subagent(&mut list, &note("", Some("Explore"), None, None, false));
+        note_subagent(&mut list, &note("  ", Some("Explore"), None, None, false));
+        assert!(list.is_empty());
+        // With no name said, it is a subagent.
+        note_subagent(&mut list, &note("a1", None, None, Some("Ran ls"), false));
+        assert_eq!(list[0].name, "subagent");
+    }
+
+    #[test]
+    fn what_a_helper_says_is_kept_short_and_in_one_line() {
+        let mut list = Vec::new();
+        let long = "x".repeat(300);
+        note_subagent(&mut list, &note("a1", Some(&long), Some(&format!("{long}\nline two")), Some(&long), false));
+        assert_eq!(list[0].name.chars().count(), 32);
+        assert_eq!(list[0].task.as_deref().unwrap().chars().count(), 80);
+        assert_eq!(list[0].activity.as_deref().unwrap().chars().count(), 60);
+        assert!(!list[0].task.as_deref().unwrap().contains('\n'));
+    }
+
+    #[test]
+    fn only_so_many_helpers_are_kept_and_what_is_done_goes_first() {
+        let mut list = Vec::new();
+        for n in 0..MAX_SUBAGENTS {
+            note_subagent(&mut list, &note(&format!("a{n}"), Some("Explore"), None, None, false));
+        }
+        note_subagent(&mut list, &note("a3", None, None, None, true));
+        note_subagent(&mut list, &note("new", Some("Plan"), None, None, false));
+        assert_eq!(list.len(), MAX_SUBAGENTS);
+        // The one that was done made room, not the oldest.
+        assert!(list.iter().all(|sub| sub.id != "a3"));
+        assert_eq!(list[0].id, "a0");
+        assert_eq!(list.last().unwrap().id, "new");
+        // None done: the oldest goes.
+        note_subagent(&mut list, &note("newer", Some("Plan"), None, None, false));
+        assert_eq!(list.len(), MAX_SUBAGENTS);
+        assert!(list.iter().all(|sub| sub.id != "a0"));
+    }
+
     #[test]
     fn a_status_travels_and_old_messages_without_one_still_read() {
         let status = PaneStatus {
@@ -488,6 +645,13 @@ mod tests {
             task: Some("fix the build".into()),
             activity: Some("Ran cargo test".into()),
             agent: Some("Gemini".into()),
+            subagents: vec![Subagent {
+                id: "a1".into(),
+                name: "Explore".into(),
+                task: None,
+                activity: Some("Read main.rs".into()),
+                done: false,
+            }],
         };
         let reply = Reply::Info {
             pane: 3,
@@ -516,6 +680,7 @@ mod tests {
         let old = br#"{"state":"working","serial":3}"#;
         let read: PaneStatus = serde_json::from_slice(old).unwrap();
         assert_eq!((read.task, read.activity, read.agent), (None, None, None));
+        assert!(read.subagents.is_empty());
         // And one that has no such thing is not sent with them.
         let bytes = control(&Request::Status {
             pane: 1,
@@ -524,9 +689,11 @@ mod tests {
             task: None,
             activity: None,
             agent: None,
+            subagent: None,
         });
         assert!(!String::from_utf8_lossy(&bytes).contains("task"));
         assert!(!String::from_utf8_lossy(&bytes).contains("agent"));
+        assert!(!String::from_utf8_lossy(&bytes).contains("subagent"));
 
         let request = Request::Status {
             pane: 3,
@@ -535,6 +702,7 @@ mod tests {
             task: None,
             activity: None,
             agent: Some("Claude".into()),
+            subagent: Some(SubagentNote { id: "a1".into(), done: true, ..SubagentNote::default() }),
         };
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else {

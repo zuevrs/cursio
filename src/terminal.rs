@@ -38,6 +38,9 @@ pub enum TerminalEvent {
     /// An agent in the pane said how it is (or has stopped saying): what it
     /// said before is `was`; the new word is in `Terminal::status`.
     Status { was: Option<AgentState> },
+    /// What the agent said is as it was, but for the helpers it has at work
+    /// (its subagents): that is something to show, and not news to tell.
+    Subagents,
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}
@@ -337,6 +340,17 @@ impl Terminal {
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
         if self.status != status {
+            // Only its helpers are different: the same agent in the same
+            // state, which is not to be told of again.
+            let bare = |status: &Option<PaneStatus>| {
+                status.clone().map(|status| PaneStatus { subagents: Vec::new(), ..status })
+            };
+            if self.status.is_some() && bare(&self.status) == bare(&status) {
+                self.status = status;
+                cx.emit(TerminalEvent::Subagents);
+                cx.notify();
+                return;
+            }
             let was = self.status.as_ref().map(|status| status.state);
             // A word that only adds a step to the same state does not start
             // the clock again.

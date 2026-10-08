@@ -15,10 +15,12 @@ extern crate gpui_kit as gpui;
 
 // The session server, and the protocol it is spoken to in.
 mod acp;
+mod agent_sense;
 mod agents;
 mod browser;
 mod codex_hooks;
 mod config;
+mod config_edit;
 mod control;
 mod doctor;
 mod hooks;
@@ -92,6 +94,8 @@ mod search;
 #[cfg(feature = "gui")]
 mod session;
 #[cfg(feature = "gui")]
+mod settings_ui;
+#[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
 mod speech;
@@ -159,7 +163,8 @@ usage: cursio                 open the window
 
 const HELP_TAIL: &str = "\
 Programs started in Cursio keep running when the window is closed; opening it
-again brings them back. Settings: ~/.config/cursio/config.toml
+again brings them back. Settings: \u{2318}, in the window, or
+~/.config/cursio/config.toml
 ";
 
 fn help() -> String {

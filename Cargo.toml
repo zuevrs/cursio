@@ -13,6 +13,8 @@ serde = { version = "1", features = ["derive"] }
 # rewritten by `cursio hooks install` with everything else left where it was.
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
+# Changes to the config file made from the window leave what the user wrote as it was: comments and all.
+toml_edit = "0.22"
 unicode-width = "0.2"
 # The window.
 gpui-kit = { version = "0.7", optional = true }

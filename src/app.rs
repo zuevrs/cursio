@@ -35,13 +35,19 @@ fn apply_environment(config: &mut Config) {
     }
 }
 
-pub fn run() {
-    crate::logging::init();
+/// The config as the file says it now, with what the environment says over it.
+pub(crate) fn reloaded_config() -> Config {
     let (mut config, problem) = Config::load();
     if let Some(problem) = problem {
         eprintln!("cursio: {problem}");
     }
     apply_environment(&mut config);
+    config
+}
+
+pub fn run() {
+    crate::logging::init();
+    let config = reloaded_config();
 
     // A scripted run is a test: it must not touch the user's sessions, take
     // the keyboard, or leave anything behind.

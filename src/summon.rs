@@ -27,6 +27,9 @@ pub enum Command {
     Dictate,
     /// The rail of agents at the edge of the screen: on, or off.
     ToggleRail,
+    /// The card of the agent that wants the user most, with the keyboard: the
+    /// number keys answer it. Again, it goes.
+    Inbox,
 }
 
 impl Command {
@@ -44,6 +47,7 @@ impl Command {
             Command::VoiceUp => 9,
             Command::Dictate => 10,
             Command::ToggleRail => 11,
+            Command::Inbox => 12,
         }
     }
 
@@ -60,6 +64,7 @@ impl Command {
             9 => Command::VoiceUp,
             10 => Command::Dictate,
             11 => Command::ToggleRail,
+            12 => Command::Inbox,
             _ => return None,
         })
     }
@@ -89,6 +94,13 @@ pub fn shortcut(down: bool) {
 /// The shortcut for dictation went down, or came up.
 pub fn dictation_key(down: bool) {
     send(if down { Command::VoiceDown } else { Command::VoiceUp });
+}
+
+/// The shortcut for the inbox went down, or came up.
+pub fn inbox_key(down: bool) {
+    if down {
+        send(Command::Inbox);
+    }
 }
 
 /// A rectangle on a screen, in the system's own coordinates for windows: the
@@ -295,6 +307,7 @@ mod tests {
             Command::VoiceUp,
             Command::Dictate,
             Command::ToggleRail,
+            Command::Inbox,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }

@@ -12,8 +12,8 @@ use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
     self, ACTIVITY, Agent, BUTTON, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, GAP, HEADER,
-    INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION,
-    Show, Side, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
+    HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
+    SECTION, Show, Side, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -22,11 +22,11 @@ use crate::workspace::{glyph, round_button};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::{
-    AnyWindowHandle, App, ClickEvent, Context, Entity,
-    EventEmitter, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement,
-    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
-    Transformation, Window, WindowId, div, hsla, percentage, px, transparent_black, white,
+    Animation, AnimationExt as _, AnyWindowHandle, App, ClickEvent, Context, Entity, EventEmitter,
+    FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
+    Task, Transformation, Window, WindowId, div, hsla, percentage, px, relative, transparent_black,
+    white,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -46,8 +46,15 @@ pub enum RailEvent {
     /// Show the pane in Cursio's window.
     Reveal(Key),
     Reply(Key, String),
-    /// An option of the menu the agent shows was picked.
+    /// An option of the menu the agent shows was picked, and is sent at once.
     Choose(Key, usize),
+    /// The same, from a click or a key: the answer is held for a moment, in
+    /// which it can be taken back.
+    Answer(Key, usize),
+    /// Take back the answer that has not gone yet.
+    Undo,
+    /// Go to the agent after the one shown (`1`), or before it (`-1`).
+    Step(i32),
     /// Esc, sent to the agent: stop what you are doing.
     Interrupt(Key),
     /// The user has seen what the agent said.
@@ -238,6 +245,32 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
         }
         Look::Idle => {}
     }
+    // The helpers it has at work (its subagents): how many, as a number on
+    // the corner of its circle.
+    let helpers = agent.helpers_at_work();
+    if helpers > 0 {
+        circle = circle.child(
+            div()
+                .absolute()
+                .right(px(-3.0))
+                .bottom(px(-3.0))
+                .h(px(15.0))
+                .min_w(px(15.0))
+                .px(px(3.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(white().opacity(0.9))
+                .bg(theme.accent)
+                .text_size(px(9.5))
+                .line_height(px(12.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(white())
+                .child(SharedString::from(helpers.min(99).to_string())),
+        );
+    }
     circle
 }
 
@@ -388,6 +421,9 @@ impl Render for Pill {
 pub struct CardView {
     state: Entity<RailState>,
     field: Entity<Field>,
+    /// Where the keyboard is while the reply is not being typed: the keys
+    /// that answer, and go from one agent to the next, are heard here.
+    focus: FocusHandle,
     /// The agent the field was made ready for.
     prepared: Option<Key>,
     _subscriptions: Vec<Subscription>,
@@ -401,10 +437,11 @@ impl CardView {
             cx.observe(&state, |this, _, cx| this.prepare(cx)),
             cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
         ];
-        let mut this = CardView { state, field, prepared: None, _subscriptions: subscriptions };
+        let focus = cx.focus_handle();
+        let mut this = CardView { state, field, focus, prepared: None, _subscriptions: subscriptions };
         this.prepare(cx);
         cx.defer_in(window, |this, window, cx| {
-            let focus = this.field.read(cx).focus.clone();
+            let focus = this.focus.clone();
             window.focus(&focus, cx);
         });
         this
@@ -438,23 +475,77 @@ impl CardView {
         self.field.update(cx, |field, cx| field.type_text(text, cx));
     }
 
-    /// Typing needs the keyboard, and a panel that does not bring the app
-    /// does not get it by itself: the click in the reply brings the app, and
-    /// notes who had the keyboard, for it to be given back when the card goes.
-    fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether the reply is what the keyboard is in.
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.field.read(cx).focus.is_focused(window)
+    }
+
+    /// The keyboard goes to the card: to the reply when `typing`, else to the
+    /// keys that answer. A panel that does not bring the app does not get it
+    /// by itself, so the app is brought, and who had the keyboard is noted,
+    /// for it to be given back when the card goes.
+    pub fn take_keyboard(&mut self, typing: bool, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         {
             // A test has no system window, and nothing to bring.
-            if crate::macos::native(window).is_none() {
-                return;
+            if crate::macos::native(window).is_some() {
+                crate::macos::remember_front();
+                cx.activate(true);
+                window.activate_window();
             }
-            crate::macos::remember_front();
         }
-        cx.activate(true);
-        window.activate_window();
-        let focus = self.field.read(cx).focus.clone();
+        let focus = if typing { self.field.read(cx).focus.clone() } else { self.focus.clone() };
         window.focus(&focus, cx);
+        cx.notify();
+    }
 
+    /// What a key does on the card while the reply is not being typed: the
+    /// number keys answer, `j` and `k` (or the arrows) go to the next agent
+    /// and the one before, `e` marks what is over as seen, `r` is for typing a
+    /// reply. Esc takes an answer back, and else puts the card away,
+    /// wherever the keyboard is. This is heard before the reply is, or its
+    /// field would take the keys for text.
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = &keystroke.modifiers;
+        let Some(card) = self.state.read(cx).card.clone() else {
+            return;
+        };
+        let key = card.agent.key.clone();
+        let said = keystroke.key.as_str();
+        if said == "escape" {
+            cx.stop_propagation();
+            let event = if card.pending.is_some() { RailEvent::Undo } else { RailEvent::Close };
+            emit(&self.state, event, cx);
+            return;
+        }
+        let plain = !modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.function;
+        if !plain || self.typing(window, cx) {
+            return;
+        }
+        let over = matches!(card.agent.look, Look::Done | Look::Error);
+        let has_text = !self.field.read(cx).text().trim().is_empty();
+        let event = if let Some(choice) = card.menu.as_ref().and_then(|menu| rail::choice_of(menu, said)) {
+            Some(RailEvent::Answer(key, choice))
+        } else {
+            match said {
+                "j" | "down" => Some(RailEvent::Step(1)),
+                "k" | "up" => Some(RailEvent::Step(-1)),
+                "e" if over => Some(RailEvent::Clear(key)),
+                // A reply that was written is sent by the key that sends it.
+                "enter" if !has_text => Some(RailEvent::Reveal(key)),
+                "r" => {
+                    cx.stop_propagation();
+                    self.take_keyboard(true, window, cx);
+                    return;
+                }
+                _ => None,
+            }
+        };
+        if let Some(event) = event {
+            cx.stop_propagation();
+            emit(&self.state, event, cx);
+        }
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
@@ -468,6 +559,25 @@ impl CardView {
         self.field.update(cx, |field, cx| field.clear(cx));
         emit(&self.state, RailEvent::Reply(key, text), cx);
     }
+}
+
+/// The keys the card answers to, in a few words for its corner.
+fn hint_of(card: &Card) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    match &card.menu {
+        Some(menu) => parts.push(match (menu.kind, menu.options.len()) {
+            (MenuKind::YesNo, _) => "y/n answer".to_string(),
+            (_, 1) => "1 answer".to_string(),
+            (_, many) => format!("1\u{2013}{} answer", many.min(9)),
+        }),
+        None => parts.push("r reply".to_string()),
+    }
+    if matches!(card.agent.look, Look::Done | Look::Error) {
+        parts.push("e seen".to_string());
+    }
+    parts.push("j/k".to_string());
+    parts.push("esc".to_string());
+    parts.join(" \u{b7} ")
 }
 
 fn bubble(text: String, theme: Theme, tint: Option<Hsla>, lines: usize) -> gpui_kit::Div {
@@ -488,14 +598,88 @@ fn bubble(text: String, theme: Theme, tint: Option<Hsla>, lines: usize) -> gpui_
         .child(SharedString::from(text))
 }
 
-fn label(text: &'static str, theme: Theme) -> gpui_kit::Div {
+fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .h(px(LABEL as f32))
         .text_size(px(10.5))
         .line_height(px(LABEL as f32))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text_faint)
-        .child(text)
+        .child(text.into())
+}
+
+/// What an agent's helpers (its subagents) are doing: a line for each, the
+/// ones at work first.
+fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
+    let at_work = agent.helpers_at_work();
+    let title = match at_work {
+        0 => format!("SUBAGENTS \u{b7} {} done", agent.subagents.len()),
+        n => format!("SUBAGENTS \u{b7} {n} at work"),
+    };
+    let (shown, left) = rail::helpers_listed(agent);
+    let mut block = div().flex_none().flex().flex_col().gap(px(4.0)).child(label(title, theme));
+    let line = || {
+        div()
+            .h(px(HELPER as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .text_size(px(11.5))
+            .line_height(px(16.0))
+    };
+    for (ix, sub) in shown.into_iter().enumerate() {
+        let said = match (sub.done, &sub.activity, &sub.task) {
+            (true, Some(last), _) => last.clone(),
+            (true, None, _) => "done".to_string(),
+            (false, Some(step), _) => step.clone(),
+            (false, None, Some(task)) => task.clone(),
+            (false, None, None) => "starting".to_string(),
+        };
+        let mark = if sub.done {
+            glyph(assets::CHECK, 12.0, theme.text_faint).into_any_element()
+        } else {
+            div()
+                .size(px(12.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(7.0)).rounded_full().bg(tone))
+                .into_any_element()
+        };
+        block = block.child(
+            line()
+                .id(("helper", ix))
+                .child(mark)
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(px(118.0))
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if sub.done { theme.text_dim } else { theme.text })
+                        .child(SharedString::from(sub.name.clone())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(if sub.done { theme.text_faint } else { theme.text_dim })
+                        .child(SharedString::from(said)),
+                ),
+        );
+    }
+    if left > 0 {
+        block = block.child(
+            line()
+                .pl(px(19.0))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(format!("+{left} more"))),
+        );
+    }
+    block
 }
 
 fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -665,6 +849,9 @@ impl Render for CardView {
                     ),
             );
         }
+        if !agent.subagents.is_empty() {
+            body = body.child(helpers_of(&agent, tone, theme));
+        }
         match &card.menu {
             Some(menu) => {
                 if let Some(question) = &menu.question {
@@ -679,8 +866,13 @@ impl Render for CardView {
                             .child(SharedString::from(question.clone())),
                     );
                 }
+                // What is being held for this agent: the choice that was made is
+                // shown made, and the others step back.
+                let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
                 let options = menu.options.iter().enumerate().map(|(ix, option)| {
                     let cursor = menu.cursor == Some(ix);
+                    let chosen = held_here == Some(ix);
+                    let stepped_back = held_here.is_some() && !chosen;
                     let pill = pill.clone();
                     let key = key.clone();
                     div()
@@ -693,12 +885,19 @@ impl Render for CardView {
                         .gap(px(10.0))
                         .rounded(px(12.0))
                         .border_1()
-                        .border_color(if cursor { tone.opacity(0.8) } else { theme.card_border })
-                        .bg(theme.chip)
+                        .border_color(if chosen {
+                            tone
+                        } else if cursor {
+                            tone.opacity(0.8)
+                        } else {
+                            theme.card_border
+                        })
+                        .bg(if chosen { tone.opacity(0.18) } else { theme.chip })
+                        .when(stepped_back, |this| this.opacity(0.45))
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.pill_hover))
                         .on_click(move |_: &ClickEvent, _, cx| {
-                            emit(&pill, RailEvent::Choose(key.clone(), ix), cx)
+                            emit(&pill, RailEvent::Answer(key.clone(), ix), cx)
                         })
                         .child(
                             div()
@@ -708,10 +907,10 @@ impl Render for CardView {
                                 .items_center()
                                 .justify_center()
                                 .rounded_full()
-                                .bg(tone.opacity(0.2))
+                                .bg(if chosen { tone } else { tone.opacity(0.2) })
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tone)
+                                .text_color(if chosen { white() } else { tone })
                                 .child(SharedString::from(match menu.kind {
                                     MenuKind::List | MenuKind::Row => (ix + 1).to_string(),
                                     MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
@@ -778,7 +977,7 @@ impl Render for CardView {
             .border_1()
             .border_color(theme.card_border)
             .bg(theme.chip)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(window, cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.take_keyboard(true, window, cx)))
             .child(div().flex_1().min_w_0().child(self.field.clone()))
             .child(
                 div()
@@ -797,50 +996,90 @@ impl Render for CardView {
 
         let working = agent.look == Look::Working;
         let over = matches!(agent.look, Look::Done | Look::Error);
-        let footer = div()
-            .h(px(FOOTER as f32))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(action("rail-open", assets::OPEN, "Open in Cursio", theme).on_click({
-                let (pill, key) = (pill.clone(), key.clone());
-                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
-            }))
-            .when(working || agent.look == Look::Waiting, |this| {
-                this.child(action("rail-stop", assets::STOP, "Stop", theme).on_click({
-                    let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
+        let footer = match &card.pending {
+            // An answer is on its way, and can be taken back until it goes.
+            Some(held) => div()
+                .h(px(FOOTER as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(action("rail-undo", assets::UNDO, "Take it back", theme).on_click({
+                    let pill = pill.clone();
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
                 }))
-            })
-            .when(over, |this| {
-                this.child(action("rail-seen", assets::CHECK, "Seen", theme).on_click({
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.0))
+                                .line_height(px(14.0))
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(if held.key == key {
+                                    format!("Sending \u{201c}{}\u{201d}", held.label)
+                                } else {
+                                    format!("Sending \u{201c}{}\u{201d} to {}", held.label, held.title)
+                                })),
+                        )
+                        .child(
+                            div().w_full().h(px(3.0)).rounded_full().bg(theme.pill_hover).child(
+                                div().h_full().rounded_full().bg(tone).with_animation(
+                                    ("hold", held.serial),
+                                    Animation::new(Duration::from_secs_f32(held.hold.max(0.1))),
+                                    |bar, delta| bar.w(relative(1.0 - delta)),
+                                ),
+                            ),
+                        ),
+                )
+                .child(div().text_size(px(10.5)).text_color(theme.text_faint).child("esc")),
+            None => div()
+                .h(px(FOOTER as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(action("rail-open", assets::OPEN, "Open in Cursio", theme).on_click({
                     let (pill, key) = (pill.clone(), key.clone());
-                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
                 }))
-            })
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(theme.text_faint)
-                    .child("esc closes"),
-            );
+                .when(working || agent.look == Look::Waiting, |this| {
+                    this.child(action("rail-stop", assets::STOP, "Stop", theme).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Interrupt(key.clone()), cx)
+                    }))
+                })
+                .when(over, |this| {
+                    this.child(action("rail-seen", assets::CHECK, "Seen", theme).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Clear(key.clone()), cx)
+                    }))
+                })
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(hint_of(&card))),
+                ),
+        };
 
         div()
             .size_full()
             .p(px(PAD as f32))
             .key_context("RailCard")
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
-                "enter" => {
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::on_key))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "enter" {
                     cx.stop_propagation();
                     this.send(cx);
                 }
-                "escape" => {
-                    cx.stop_propagation();
-                    emit(&this.state, RailEvent::Close, cx);
-                }
-                _ => {}
             }))
             .child(
                 div()
@@ -907,6 +1146,9 @@ pub struct Host {
     pub show: Show,
     pub side: Side,
     dismissed: Dismissal,
+    /// The card was asked for with the inbox key: the rail is there for it
+    /// whether or not Cursio's window is in front.
+    forced: bool,
     /// A test: windows open only where there is no real screen to put them on.
     panels_allowed: bool,
     scripted: bool,
@@ -978,6 +1220,7 @@ impl Host {
             show,
             side,
             dismissed: Dismissal::none(),
+            forced: false,
             // A scripted run on a real screen must not put windows on it; one
             // that has no screen (the offscreen build) may.
             panels_allowed: !scripted || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_RAIL_PANELS").is_some(),
@@ -993,6 +1236,15 @@ impl Host {
     /// The user asked for the rail: it stays until they send it away again.
     pub fn undismiss(&mut self) {
         self.dismissed = Dismissal::none();
+    }
+
+    /// Whether the rail is held on the screen for a card that was asked for.
+    pub fn forced(&self) -> bool {
+        self.forced
+    }
+
+    pub fn force(&mut self, on: bool) {
+        self.forced = on;
     }
 
     pub fn visible(&self) -> bool {
@@ -1027,6 +1279,10 @@ impl Host {
     pub fn wanted(&mut self, agents: &[Agent], window_in_front: bool) -> bool {
         let urgent = Tally::of(agents).urgent();
         let dismissed = self.dismissed.holds(urgent);
+        // Asked for with the key: it is there, in front or not, unless it is turned off.
+        if self.forced && self.show != Show::Never && !agents.is_empty() {
+            return true;
+        }
         rail::wanted(self.show, agents.len(), window_in_front, dismissed)
     }
 

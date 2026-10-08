@@ -62,6 +62,29 @@ const KNOWN: &[(&str, &str)] = &[
     ("Droid", "droid"),
     ("Crush", "crush"),
     ("Goose", "goose"),
+    ("Qodo Command", "qodo"),
+    ("Trae Agent", "trae-cli"),
+    ("Letta Code", "letta"),
+    ("Continue", "cn"),
+    ("Plandex", "plandex"),
+    ("gptme", "gptme"),
+    ("Open Interpreter", "interpreter"),
+    ("Tabnine", "tabnine"),
+    ("Blackbox", "blackbox"),
+    ("Kode", "kode"),
+    ("Antigravity", "agy"),
+    ("Autohand Code", "autohand"),
+    ("Cortex Code", "cortex"),
+    ("DimCode", "dimcode"),
+    ("Dirac", "dirac"),
+    ("fast-agent", "fast-agent"),
+    ("Kimchi", "kimchi"),
+    ("Minion Code", "minion-code"),
+    ("Stakpak", "stakpak"),
+    ("VT Code", "vtcode"),
+    ("siGit Code", "sigit"),
+    ("Harn", "harn"),
+    ("DeepAgents", "deepagents"),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
     ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),
@@ -169,6 +192,14 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
             });
         }
     }
+    // What the user said is an agent, though Cursio does not know its name:
+    // it is followed, and it is offered if it is installed.
+    for program in &config.agent_programs {
+        if agents.iter().any(|known| known.binary() == Some(program.as_str())) {
+            continue;
+        }
+        agents.push(Agent { name: title_of(program), command: program.clone(), listed: false });
+    }
     for own in &config.agents {
         let name = own.name.trim();
         let command = own.command.trim();
@@ -185,6 +216,23 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
         });
     }
     agents
+}
+
+/// What a program that Cursio does not know is called: `my-agent` is My Agent.
+pub fn title_of(program: &str) -> String {
+    program
+        .trim_start_matches('-')
+        .split(['-', '_', '.'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut letters = word.chars();
+            match letters.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The agents to show, given the programs found so far.
@@ -554,6 +602,38 @@ mod tests {
         ] {
             assert!(names.contains(&wanted.to_lowercase()), "{wanted} is not known");
         }
+    }
+
+    #[test]
+    fn a_program_that_was_called_an_agent_is_one_whether_or_not_cursio_knows_it() {
+        let config = Config::parse(
+            "agent_programs = [\"my-agent\", \"claude\", \"  \", \"a b\", \"x/y\", \" my-agent \", \"zed\"]",
+        )
+        .unwrap();
+        assert_eq!(config.agent_programs, vec!["my-agent", "claude", "zed"]);
+        let agents = candidates(&config);
+        let mine = agents.iter().find(|agent| agent.binary() == Some("my-agent")).unwrap();
+        assert_eq!((mine.name.as_str(), mine.listed), ("My Agent", false));
+        // What is known by name is there once, and by that name.
+        assert_eq!(agents.iter().filter(|agent| agent.binary() == Some("claude")).count(), 1);
+        assert!(agents.iter().any(|agent| agent.name == "Claude Code"));
+        // It is offered where it is installed, and is followed wherever it runs.
+        let with: HashSet<String> = ["my-agent".to_string()].into();
+        assert!(available(&agents, &with).iter().any(|agent| agent.binary() == Some("my-agent")));
+        assert!(!available(&agents, &HashSet::new()).iter().any(|agent| agent.binary() == Some("my-agent")));
+        // With the built-in list hidden, only what the user said is left.
+        let own = Config::parse("builtin_agents = false\nagent_programs = [\"my-agent\"]").unwrap();
+        assert_eq!(candidates(&own).iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), vec!["My Agent"]);
+    }
+
+    #[test]
+    fn a_program_is_called_by_its_words() {
+        assert_eq!(title_of("my-agent"), "My Agent");
+        assert_eq!(title_of("crow_cli"), "Crow Cli");
+        assert_eq!(title_of("agent.py"), "Agent Py");
+        assert_eq!(title_of("aider"), "Aider");
+        assert_eq!(title_of("-x"), "X");
+        assert_eq!(title_of("--"), "");
     }
 
     #[test]

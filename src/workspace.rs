@@ -2,9 +2,11 @@
 //! panes of the current tab as cards on the glass.
 
 use crate::actions::*;
+use crate::agent_sense::{self, Sense};
 use crate::agents::{self, Agent};
 use crate::assets;
-use crate::config::{Config, State, SummonStyle, TabState, WindowState};
+use crate::config::{Config, State, SummonStyle, TabState, ThemeChoice, WindowState};
+use crate::config_edit::{self, Change};
 use crate::field::Field;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
@@ -46,6 +48,53 @@ const FONT_STEP: f32 = 1.0;
 const FONT_MIN: f32 = 9.0;
 const FONT_MAX: f32 = 32.0;
 
+/// A few words in the corner of a pane, for a moment: that something was
+/// copied, that an agent is followed, that something could not be done.
+struct PaneNote {
+    /// Which note it is (each is its own animation).
+    id: u64,
+    text: String,
+    /// It says that something went wrong.
+    bad: bool,
+}
+
+/// The small note in the corner of a pane. It stays for a moment and fades;
+/// for someone who asked for less motion it stays, and goes.
+fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
+    let (copy, said, bad) = (note.id, note.text.clone(), note.bad);
+    let note = div()
+        .absolute()
+        .right(px(18.0))
+        .bottom(px(12.0))
+        .h(px(24.0))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .rounded_full()
+        .bg(theme.overlay)
+        .border_1()
+        .border_color(theme.overlay_border)
+        .text_size(px(11.5))
+        .text_color(theme.text_dim)
+        .child(if bad {
+            glyph(assets::ALERT, 12.0, theme.danger)
+        } else {
+            glyph(assets::CHECK, 12.0, theme.accent)
+        })
+        .child(SharedString::from(said));
+    if still {
+        note.into_any_element()
+    } else {
+        note.with_animation(
+            ("note", copy),
+            Animation::new(NOTED).with_easing(|delta| if delta < 0.7 { 1.0 } else { 1.0 - (delta - 0.7) / 0.3 }),
+            |note, delta| note.opacity(delta.clamp(0.0, 1.0)),
+        )
+        .into_any_element()
+    }
+}
+
 struct Pane {
     view: Entity<TerminalView>,
     terminal: Entity<Terminal>,
@@ -55,6 +104,12 @@ struct Pane {
     /// The bell rang while it was in view: which flash it is showing, and
     /// until the time it fades.
     flash: Option<u64>,
+    /// What the pane says for a moment: what the mouse or ⌘C just copied,
+    /// that an agent is followed.
+    note: Option<PaneNote>,
+    /// What the pane has looked like, to tell an agent that is not known by
+    /// name.
+    sense: Sense,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -78,6 +133,13 @@ const STALE_WORK: Duration = Duration::from_secs(30);
 
 /// How long the pane flashes when the bell rings.
 const FLASH: Duration = Duration::from_millis(320);
+
+/// How long a pane says that something was copied, or done.
+const NOTED: Duration = Duration::from_millis(1100);
+
+/// How long a program has to have run before it is looked at for being an
+/// agent: a command that is over in a moment is not one.
+const SENSE_AFTER: Duration = Duration::from_secs(5);
 
 /// How long after words are typed into an agent that Return follows.
 const REPLY_DELAY: Duration = Duration::from_millis(160);
@@ -111,6 +173,12 @@ pub enum WorkspaceEvent {
     Notify(Note),
     /// Something to say that is about no pane: a rig that would not start.
     Tell(String),
+    /// The rail's card is asked for, as the inbox key asks for it.
+    Inbox,
+    /// The config file was changed from here: every machine takes it up.
+    ConfigChanged,
+    /// The settings are asked for, from the palette or the menu.
+    Settings,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -165,6 +233,10 @@ pub struct Workspace {
     renaming: Option<Renaming>,
     /// How many times a pane has flashed; each flash is its own animation.
     flashes: u64,
+    /// The same for the notes of the panes.
+    notes: u64,
+    /// Programs the user said are no agents (until Cursio is opened again).
+    not_agents: HashSet<String>,
 
     /// What the find bar looked for last, offered again when it is reopened.
     last_find: String,
@@ -256,6 +328,8 @@ impl Workspace {
             window_state: state.window,
             renaming: None,
             flashes: 0,
+            notes: 0,
+            not_agents: HashSet::new(),
             last_find: String::new(),
             palette: None,
             palette_events: None,
@@ -398,10 +472,12 @@ impl Workspace {
         let font_size = px(self.font_size);
         let family = SharedString::from(self.config.font.family.clone());
         let option_as_meta = self.config.terminal.option_as_meta;
+        let copy_on_select = self.config.terminal.copy_on_select;
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         view.update(cx, |view, _| {
             view.font_family = family;
             view.option_as_meta = option_as_meta;
+            view.copy_on_select = copy_on_select;
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
@@ -425,6 +501,9 @@ impl Workspace {
                     }
                     TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
                     TerminalEvent::Status { was } => this.status_changed(id, *was, window, cx),
+                    // Something to show, and the rail and the header are
+                    // told that it changed.
+                    TerminalEvent::Subagents => cx.notify(),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, _, cx| {
@@ -440,6 +519,7 @@ impl Workspace {
                             this.last_find = query.clone();
                         }
                     }
+                    TerminalViewEvent::Copied(chars) => this.note_copy(id, *chars, cx),
                 }
             }),
         ];
@@ -451,6 +531,8 @@ impl Workspace {
                 started: Instant::now(),
                 attention: false,
                 flash: None,
+                note: None,
+                sense: Sense::default(),
                 _subscriptions: subscriptions,
             },
         );
@@ -582,6 +664,7 @@ impl Workspace {
                         .or_else(|| terminal.running_for())
                         .map_or(0, |age| age.as_secs()),
                     guessed,
+                    subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),
                 });
             }
         }
@@ -746,6 +829,76 @@ impl Workspace {
             .iter()
             .find(|agent| agent.binary() == Some(program))
             .map_or_else(|| program.to_string(), |agent| agent.name.clone())
+    }
+
+    // ---- agents that are not known by name -----------------------------------
+
+    /// The program in front of a pane, when it could be an agent that Cursio
+    /// does not know by name: not a shell, not an agent that is followed
+    /// already, and a name that can be written in the config.
+    fn unknown_program(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost {
+            return None;
+        }
+        let program = terminal.process.as_deref()?;
+        (!is_shell(program) && !self.is_agent(program) && agent_sense::teachable(program))
+            .then(|| program.to_string())
+    }
+
+    /// Looks at what the programs in the panes show, to tell an agent that is
+    /// not known by name. It only ever suggests.
+    fn look_for_unknown_agents(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            let program = self.unknown_program(id, cx).filter(|program| {
+                !agent_sense::never(program) && !self.not_agents.contains(program)
+            });
+            let Some(pane) = self.panes.get_mut(&id) else {
+                continue;
+            };
+            let terminal = pane.terminal.clone();
+            // An agent that says what it is needs no guessing at, and a
+            // command that is over in a moment is not one.
+            let program = program.filter(|_| {
+                let terminal = terminal.read(cx);
+                terminal.status.is_none() && terminal.running_for().is_some_and(|ran| ran >= SENSE_AFTER)
+            });
+            changed |= pane.sense.look(program.as_deref(), || terminal.read(cx).screen_text());
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// The program of a pane that looks like an agent Cursio could follow,
+    /// when the user has not said no.
+    fn suggestion(&self, id: PaneId) -> Option<String> {
+        let program = self.panes.get(&id)?.sense.seems()?;
+        (!self.not_agents.contains(program) && !self.is_agent(program)).then(|| program.to_string())
+    }
+
+    /// The user said that a program is an agent: it is written in the config,
+    /// where the agents to follow are, and followed from then on.
+    fn teach(&mut self, program: &str, id: PaneId, cx: &mut Context<Self>) {
+        let name = agents::title_of(program);
+        match config_edit::save(&[Change::AddProgram(program.to_string())]) {
+            Ok(_) => {
+                cx.emit(WorkspaceEvent::ConfigChanged);
+                self.say(id, format!("Tracking {name}"), false, cx);
+            }
+            Err(error) => {
+                eprintln!("cursio: {error}");
+                self.say(id, "Could not save to the config".to_string(), true, cx);
+            }
+        }
+    }
+
+    /// The user said that a program is no agent, whatever it looks like.
+    fn not_an_agent(&mut self, program: &str, cx: &mut Context<Self>) {
+        self.not_agents.insert(program.to_string());
+        cx.notify();
     }
 
     /// What a pane is called when something is said about it: the name of
@@ -974,6 +1127,7 @@ impl Workspace {
     /// An agent that worked for a while and has stopped printing is done, or
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.look_for_unknown_agents(cx);
         // An agent that said it was at work, and went silent, was stopped.
         let at_work: Vec<Entity<Terminal>> = self
             .panes
@@ -1093,6 +1247,36 @@ impl Workspace {
                         pane.flash = None;
                         cx.notify();
                     }
+            });
+        })
+        .detach();
+    }
+
+    /// Says, for a moment, that something was copied: with a copy that
+    /// happens on its own, a person would not know otherwise.
+    fn note_copy(&mut self, id: PaneId, chars: usize, cx: &mut Context<Self>) {
+        let said = if chars > 1 { format!("Copied {chars} characters") } else { "Copied".to_string() };
+        self.say(id, said, false, cx);
+    }
+
+    /// Says something in the corner of a pane, for a moment.
+    fn say(&mut self, id: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        self.notes += 1;
+        let which = self.notes;
+        pane.note = Some(PaneNote { id: which, text, bad });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTED).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(pane) = this.panes.get_mut(&id)
+                    && pane.note.as_ref().is_some_and(|now| now.id == which)
+                {
+                    pane.note = None;
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -1432,6 +1616,63 @@ impl Workspace {
         self.set_font_size(size, cx);
     }
 
+    /// Light or dark, or what the system says, as it is chosen in the settings.
+    pub fn choose_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let appearance = match choice {
+            ThemeChoice::Light => Appearance::Light,
+            ThemeChoice::Dark => Appearance::Dark,
+            ThemeChoice::Auto => match cx.window_appearance() {
+                gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+                _ => Appearance::Light,
+            },
+        };
+        self.appearance_chosen = choice != ThemeChoice::Auto;
+        if self.theme.appearance == appearance {
+            self.touch(cx);
+        } else {
+            self.set_theme(appearance, window, cx);
+        }
+    }
+
+    /// What the theme is: light or dark when it was chosen (with the
+    /// keyboard, or in the settings), and what the config says otherwise.
+    pub fn theme_choice(&self) -> ThemeChoice {
+        match (self.appearance_chosen, self.theme.appearance) {
+            (false, _) => self.config.theme,
+            (true, Appearance::Light) => ThemeChoice::Light,
+            (true, Appearance::Dark) => ThemeChoice::Dark,
+        }
+    }
+
+    /// The config was changed: what can be taken up while the window is open
+    /// is. (The keys that are registered with the system, and what is read
+    /// once when Cursio opens, are for the next time.)
+    pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.config, new.clone());
+        if (new.font.size - old.font.size).abs() > f32::EPSILON {
+            self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
+            self.set_font_size(self.default_font_size, cx);
+        }
+        if new.terminal.option_as_meta != old.terminal.option_as_meta
+            || new.terminal.copy_on_select != old.terminal.copy_on_select
+        {
+            let (option_as_meta, copy_on_select) = (new.terminal.option_as_meta, new.terminal.copy_on_select);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, _| {
+                    view.option_as_meta = option_as_meta;
+                    view.copy_on_select = copy_on_select;
+                });
+            }
+        }
+        if new.agents != old.agents
+            || new.agent_programs != old.agent_programs
+            || new.builtin_agents != old.builtin_agents
+        {
+            self.candidates = agents::candidates(new);
+        }
+        cx.notify();
+    }
+
     /// The user picked light or dark: the other machines follow.
     fn apply_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         self.appearance_chosen = true;
@@ -1604,7 +1845,14 @@ impl Workspace {
                             if let Some(message) = &status.message {
                                 link.push_str(&format!(": {message}"));
                             }
+                            let helpers = status.subagents.iter().filter(|sub| !sub.done).count();
+                            if helpers > 0 {
+                                link.push_str(&format!(" | {helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
+                            }
                             link.push(']');
+                        }
+                        if self.suggestion(id).is_some() {
+                            link.push_str(" [looks like an agent]");
                         }
                         (terminal.heading(), link)
                     })
@@ -1638,6 +1886,7 @@ impl Workspace {
             Command::CloseTab => self.close_tab_at(self.active, window, cx),
             Command::RenameTab => self.start_rename(self.active, window, cx),
             Command::NextAttention => self.next_attention(window, cx),
+            Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
             Command::NextTab => self.step_tab(1, window, cx),
             Command::PreviousTab => self.step_tab(-1, window, cx),
             Command::NextPane => self.step_pane(1, window, cx),
@@ -1664,11 +1913,7 @@ impl Workspace {
             Command::Find => self.open_find(window, cx),
             Command::FindNext => self.find_step(true, window, cx),
             Command::FindPrevious => self.find_step(false, window, cx),
-            Command::OpenSettings => {
-                if let Err(error) = crate::config::open_settings() {
-                    eprintln!("cursio: cannot open the settings: {error}");
-                }
-            }
+            Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
         }
@@ -1862,6 +2107,15 @@ impl Workspace {
             .map(Entry::agent)
             .collect();
         entries.extend(Command::ALL.iter().map(|command| Entry::command(*command)));
+        // What runs in this pane, when it is not known to be an agent: it may
+        // be told to be one.
+        if let Some(program) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| self.unknown_program(tab.focused, cx))
+        {
+            entries.push(Entry::teach(&program));
+        }
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
@@ -1939,6 +2193,11 @@ impl Workspace {
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             Choice::Rig { name, down } => self.run_rig(name, down, cx),
+            Choice::Teach(program) => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.teach(&program, id, cx);
+                }
+            }
             Choice::Setup(setup) => {
                 // Cursio's own command, in a tab of its own: what it says, and
                 // what it changed in the settings of the agents, is there to
@@ -2361,6 +2620,10 @@ impl Workspace {
             AgentState::Error => ("failed", theme.danger),
         });
         let said_message = status.as_ref().and_then(|status| status.message.clone());
+        // The helpers it has at work (its subagents).
+        let helpers = status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count());
+        // A program that looks like an agent, and is not known to be one.
+        let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
         let group = SharedString::from(format!("pane-{id}"));
         let multiple = self.layout.panes.len() > 1;
 
@@ -2452,6 +2715,69 @@ impl Workspace {
                         .child(word),
                 )
             })
+            .when(helpers > 0 && exited.is_none() && !lost, |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .px(px(7.0))
+                        .py(px(1.0))
+                        .rounded_full()
+                        .bg(theme.accent.opacity(0.14))
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.accent)
+                        .child(SharedString::from(format!(
+                            "{helpers} subagent{}",
+                            if helpers == 1 { "" } else { "s" }
+                        ))),
+                )
+            })
+            .when_some(suggestion, |this, program| {
+                let track = program.clone();
+                this.child(
+                    div()
+                        .id(("pane-looks", id))
+                        .flex_none()
+                        .h(px(20.0))
+                        .pl(px(8.0))
+                        .pr(px(3.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .rounded_full()
+                        .bg(theme.accent.opacity(0.12))
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.accent)
+                        .child("Looks like an agent")
+                        .child(
+                            div()
+                                .id(("pane-track", id))
+                                .h(px(15.0))
+                                .px(px(7.0))
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(theme.accent)
+                                .text_color(gpui_kit::white())
+                                .hover(|style| style.opacity(0.85))
+                                .child("Track")
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.teach(&track, id, cx);
+                                })),
+                        )
+                        .child(
+                            round_button(("pane-not-agent", id), assets::CLOSE, theme, 17.0).on_click(
+                                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.not_an_agent(&program, cx);
+                                }),
+                            ),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -2529,7 +2855,10 @@ impl Workspace {
                     .child(pane.view.clone())
                     // Outside the terminal's own view, so that its keys (paste,
                     // select all) are not the find field's.
-                    .children(pane.view.read(cx).find.clone()),
+                    .children(pane.view.read(cx).find.clone())
+                    .when_some(pane.note.as_ref(), |this, note| {
+                        this.child(pane_note(note, theme, cx.reduce_motion()))
+                    }),
             )
     }
 

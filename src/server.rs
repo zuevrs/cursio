@@ -14,7 +14,7 @@ use crate::osc::{self, Heard};
 use crate::procinfo;
 use crate::pty::{self, Size};
 use crate::snapshot;
-use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn};
+use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Config, Osc52, Term};
@@ -229,6 +229,19 @@ struct Said {
     task: Option<String>,
     activity: Option<String>,
     agent: Option<String>,
+    /// A word about one of the agent's helpers.
+    subagent: Option<SubagentNote>,
+}
+
+impl Said {
+    /// Nothing said: the agent has nothing to tell, and what was is gone.
+    fn nothing() -> Self {
+        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None }
+    }
+
+    fn of(state: AgentState, message: Option<&str>) -> Self {
+        Said { state: Some(state), message: message.map(str::to_string), ..Said::nothing() }
+    }
 }
 
 pub struct Server {
@@ -454,14 +467,22 @@ impl Server {
                 task: told.task,
                 activity: told.activity,
                 agent: told.agent,
+                subagent: told.subagent,
             },
-            Verdict::Clear => Said { state: None, message: None, task: None, activity: None, agent: None },
+            Verdict::Clear => Said::nothing(),
             Verdict::Nothing => return,
         };
         self.apply_said(pane, inner, said);
     }
 
     fn apply_said(&self, pane: &Pane, inner: &mut PaneInner, said: Said) {
+        // A word of a helper alone leaves the agent as it was.
+        if said.state.is_none()
+            && let Some(note) = &said.subagent
+        {
+            self.apply_helper(pane, inner, note);
+            return;
+        }
         let message = said.message.as_deref().and_then(wire::tidy_message);
         let task = said.task.as_deref().and_then(wire::tidy_task);
         let step = said.activity.as_deref().and_then(wire::tidy_message);
@@ -478,6 +499,20 @@ impl Server {
                     inner.trail.remove(0);
                 }
             }
+        // The helpers it has: those of this turn, and no longer at work when
+        // the turn is over.
+        let mut helpers = match (&inner.status, task.is_some()) {
+            (Some(before), false) => before.subagents.clone(),
+            _ => Vec::new(),
+        };
+        if let Some(note) = &said.subagent {
+            wire::note_subagent(&mut helpers, note);
+        }
+        if matches!(said.state, Some(AgentState::Done | AgentState::Error)) {
+            for helper in &mut helpers {
+                helper.done = true;
+            }
+        }
         let status = said.state.map(|state| PaneStatus {
             state,
             message,
@@ -485,6 +520,7 @@ impl Server {
             task: task.or_else(|| inner.status.as_ref().and_then(|before| before.task.clone())),
             activity: (!inner.trail.is_empty()).then(|| inner.trail.join(" \u{b7} ")),
             agent: agent.or_else(|| inner.status.as_ref().and_then(|before| before.agent.clone())),
+            subagents: helpers,
         });
         if status.is_none() {
             inner.trail.clear();
@@ -503,11 +539,53 @@ impl Server {
             }
             _ => false,
         };
-        if !repeat && inner.exited.is_none() {
-            inner.status = status;
-            let reply = pane.info_reply(inner);
-            inner.broadcast_reply(&reply);
+        if inner.exited.is_some() {
+            return;
         }
+        if !repeat {
+            inner.status = status;
+        } else if let (Some(before), Some(now)) = (&mut inner.status, status) {
+            // Not news of the agent, and maybe of its helpers: a step that a
+            // helper took says the agent is at work, and who else is.
+            if before.subagents == now.subagents {
+                return;
+            }
+            before.subagents = now.subagents;
+        } else {
+            return;
+        }
+        let reply = pane.info_reply(inner);
+        inner.broadcast_reply(&reply);
+    }
+
+    /// A helper of the agent began, took a step, or is done. The agent is
+    /// as it was: this is not what the user is to be told of again, so the
+    /// number of what it said stays, but for an agent that did not say it
+    /// was at work, which a helper at work shows.
+    fn apply_helper(&self, pane: &Pane, inner: &mut PaneInner, note: &SubagentNote) {
+        if inner.exited.is_some() {
+            return;
+        }
+        let mut helpers = inner.status.as_ref().map(|status| status.subagents.clone()).unwrap_or_default();
+        wire::note_subagent(&mut helpers, note);
+        match &mut inner.status {
+            Some(status) if status.subagents == helpers => return,
+            Some(status) => status.subagents = helpers,
+            None if helpers.is_empty() => return,
+            None => {
+                inner.status = Some(PaneStatus {
+                    state: AgentState::Working,
+                    message: None,
+                    serial: self.statuses.fetch_add(1, Ordering::Relaxed) + 1,
+                    task: None,
+                    activity: None,
+                    agent: None,
+                    subagents: helpers,
+                });
+            }
+        }
+        let reply = pane.info_reply(inner);
+        inner.broadcast_reply(&reply);
     }
 
     /// Something was typed into a pane whose agent says it is working or
@@ -549,18 +627,12 @@ impl Server {
                     }
                     let screen = snapshot::text(&inner.term, 0);
                     if stops_on(&screen) > before {
-                        let said = Said {
-                            state: Some(AgentState::Done),
-                            message: Some("Interrupted".to_string()),
-                            task: None,
-                            activity: None,
-                            agent: None,
-                        };
+                        let said = Said::of(AgentState::Done, Some("Interrupted"));
                         server.apply_said(&pane, &mut inner, said);
                         break;
                     }
                     if asked && menu::find(&snapshot::text_marked(&inner.term, 0)).is_none() {
-                        let said = Said { state: Some(AgentState::Working), message: None, task: None, activity: None, agent: None };
+                        let said = Said::of(AgentState::Working, None);
                         server.apply_said(&pane, &mut inner, said);
                         break;
                     }
@@ -880,8 +952,8 @@ impl Server {
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
             }
-            Request::Status { pane, state, message, task, activity, agent } => {
-                self.set_status(client, pane, Said { state, message, task, activity, agent });
+            Request::Status { pane, state, message, task, activity, agent, subagent } => {
+                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent });
             }
             Request::Shutdown => {
                 self.shutdown();
@@ -1677,7 +1749,7 @@ mod tests {
     }
 
     fn says(pane: u32, state: Option<AgentState>, message: Option<String>) -> Request {
-        Request::Status { pane, state, message, task: None, activity: None, agent: None }
+        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None }
     }
 
     fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
@@ -1688,6 +1760,27 @@ mod tests {
             task: task.map(str::to_string),
             activity: activity.map(str::to_string),
             agent: None,
+            subagent: None,
+        }
+    }
+
+    /// A word about a helper of the agent in a pane; with a state, as the
+    /// word of a step that the helper took is.
+    fn helper(pane: u32, state: Option<AgentState>, id: &str, activity: Option<&str>, done: bool) -> Request {
+        Request::Status {
+            pane,
+            state,
+            message: None,
+            task: None,
+            activity: None,
+            agent: None,
+            subagent: Some(SubagentNote {
+                id: id.into(),
+                name: Some("Explore".into()),
+                task: None,
+                activity: activity.map(str::to_string),
+                done,
+            }),
         }
     }
 
@@ -1716,6 +1809,7 @@ mod tests {
                 task: None,
                 activity: None,
                 agent: None,
+                subagent: None,
             },
         )
         .unwrap();
@@ -2087,6 +2181,110 @@ sleep 6
         assert_eq!(gone, None);
 
         window.send(&Request::Close { pane: 5 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_helpers_of_an_agent_are_told_with_its_status_and_end_with_its_turn() {
+        let dir = folder("status-helpers");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(6, Some("sleep 14\r")));
+        window
+            .hear(Duration::from_secs(10), |process, _| process == "sleep")
+            .expect("the program is in front");
+        let heard = |window: &Window, wanted: fn(&wire::PaneStatus) -> bool| -> wire::PaneStatus {
+            window
+                .hear(Duration::from_secs(3), |_, status| status.as_ref().is_some_and(wanted))
+                .expect("told")
+                .1
+                .unwrap()
+        };
+
+        tell(&path, step(6, Some("review it"), None)).unwrap();
+        let started = heard(&window, |status| status.task.is_some());
+        assert!(started.subagents.is_empty());
+
+        // Two helpers begin. The agent said nothing: its number is the same.
+        tell(&path, helper(6, None, "a1", None, false)).unwrap();
+        tell(&path, helper(6, None, "a2", None, false)).unwrap();
+        let two = heard(&window, |status| status.subagents.len() == 2);
+        assert_eq!(two.serial, started.serial);
+        assert_eq!(two.state, AgentState::Working);
+        assert_eq!(two.task.as_deref(), Some("review it"));
+        assert!(two.subagents.iter().all(|sub| sub.name == "Explore" && !sub.done));
+
+        // A step of one, which is the agent at work as well: that is no news
+        // of the agent, and so no new number.
+        tell(&path, helper(6, Some(AgentState::Working), "a1", Some("Read main.rs"), false)).unwrap();
+        let stepped = heard(&window, |status| status.subagents.iter().any(|sub| sub.activity.is_some()));
+        assert_eq!(stepped.serial, started.serial);
+        assert_eq!(stepped.activity, None, "a step of a helper is not a step of the agent");
+        assert_eq!(stepped.subagents[0].activity.as_deref(), Some("Read main.rs"));
+        assert_eq!(stepped.subagents[1].activity, None);
+
+        // One ends, and one that nobody knows of is nothing.
+        tell(&path, helper(6, None, "a1", Some("Found it"), true)).unwrap();
+        let one_done = heard(&window, |status| status.subagents.iter().any(|sub| sub.done));
+        assert!(one_done.subagents[0].done && !one_done.subagents[1].done);
+        assert_eq!(one_done.subagents[0].activity.as_deref(), Some("Found it"));
+        tell(&path, helper(6, None, "ghost", None, true)).unwrap();
+        assert!(
+            window.hear(Duration::from_millis(700), |_, status| status.is_some()).is_none(),
+            "nothing came of a helper that was never known"
+        );
+
+        // The agent is done: so are its helpers, and that is news.
+        tell(&path, says(6, Some(AgentState::Done), Some("All reviewed".into()))).unwrap();
+        let done = heard(&window, |status| status.state == AgentState::Done);
+        assert!(done.serial > started.serial);
+        assert!(done.subagents.len() == 2 && done.subagents.iter().all(|sub| sub.done));
+
+        // A helper that is seen to work again after that is at work, and is
+        // not told as the agent being so.
+        tell(&path, helper(6, None, "a2", Some("Read lib.rs"), false)).unwrap();
+        let late = heard(&window, |status| status.subagents.iter().any(|sub| !sub.done));
+        assert_eq!((late.state, late.serial), (AgentState::Done, done.serial));
+
+        // A new task is a new turn: its helpers are its own.
+        tell(&path, step(6, Some("now the docs"), None)).unwrap();
+        let next = heard(&window, |status| status.task.as_deref() == Some("now the docs"));
+        assert!(next.subagents.is_empty());
+
+        // And what the agent says to be nothing takes them along.
+        tell(&path, helper(6, None, "a9", None, false)).unwrap();
+        heard(&window, |status| status.subagents.len() == 1);
+        tell(&path, says(6, None, None)).unwrap();
+        let (_, gone) = window.hear(Duration::from_secs(3), |_, status| status.is_none()).expect("told");
+        assert_eq!(gone, None);
+
+        window.send(&Request::Close { pane: 6 });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_helper_at_work_in_an_agent_that_said_nothing_is_the_agent_at_work() {
+        let dir = folder("status-helper-alone");
+        let path = serve_in(&dir);
+        let mut window = Window::open(&path);
+        window.send(&spawn(7, Some("sleep 10\r")));
+        window
+            .hear(Duration::from_secs(10), |process, _| process == "sleep")
+            .expect("the program is in front");
+
+        // Where it is over, there is nothing to show.
+        tell(&path, helper(7, None, "a0", None, true)).unwrap();
+        assert!(window.hear(Duration::from_millis(700), |_, status| status.is_some()).is_none());
+
+        tell(&path, helper(7, None, "a1", None, false)).unwrap();
+        let (_, status) = window
+            .hear(Duration::from_secs(3), |_, status| status.is_some())
+            .expect("told");
+        let status = status.unwrap();
+        assert_eq!(status.state, AgentState::Working);
+        assert_eq!(status.subagents.len(), 1);
+
+        window.send(&Request::Close { pane: 7 });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

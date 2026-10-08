@@ -12,7 +12,7 @@
 use crate::config;
 use crate::plugins;
 use crate::server;
-use crate::wire::{AgentState, Request, tidy_message};
+use crate::wire::{AgentState, Request, SubagentNote, tidy_message};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -29,10 +29,13 @@ pub struct Told {
     /// What it is called, when the program in the pane is not it but what
     /// talks to it.
     pub agent: Option<String>,
+    /// What it says of a helper it started: begun, at a step, or done.
+    pub subagent: Option<SubagentNote>,
 }
 
-/// What an agent's report comes to.
+/// What an agent's report comes to. A short-lived value, passed on at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Verdict {
     Say(Told),
     /// It is no longer anything in particular: a session began or ended.
@@ -100,7 +103,11 @@ fn step(tool: &str, input: &Value) -> Option<String> {
             None => "Fetched a page".to_string(),
         },
         "WebSearch" => "Searched the web".to_string(),
-        "Task" | "Agent" => "Started a subagent".to_string(),
+        // Said when the helper is done: it ran, as a subagent.
+        "Task" | "Agent" => match field("subagent_type") {
+            Some(kind) => format!("Ran the {kind} subagent"),
+            None => "Ran a subagent".to_string(),
+        },
         "TodoWrite" => "Updated the plan".to_string(),
         other => format!("Used {}", other.trim_start_matches("mcp__").replace("__", " ")),
     };
@@ -119,6 +126,45 @@ fn text<'a>(report: &'a Value, key: &str) -> Option<&'a str> {
     report.get(key)?.as_str().filter(|text| !text.trim().is_empty())
 }
 
+/// Which helper a report of Claude Code's is about: the hooks that run inside
+/// a helper carry its `agent_id`, and the ones of the agent itself do not.
+fn subagent_id(report: &Value) -> Option<String> {
+    text(report, "agent_id").map(str::to_string)
+}
+
+/// What Claude Code puts to an agent when a helper of it is done: a prompt
+/// of its own kind, that begins with `<agent-message from="ID">`, and has
+/// the report of the helper, indented, after a line that says what it is:
+///
+/// ```text
+/// <agent-message from="a5bd">
+/// [Subagent hand-back] ... The report follows:
+///   What the helper found.
+/// </agent-message>
+/// ```
+///
+/// Says which helper it is the end of, and the first line of what it found.
+/// `None` for any prompt that is a prompt.
+fn hand_back(prompt: &str) -> Option<SubagentNote> {
+    let rest = prompt.trim_start().strip_prefix("<agent-message")?;
+    let from = rest
+        .split('>')
+        .next()
+        .and_then(|tag| tag.split("from=\"").nth(1))
+        .and_then(|from| from.split('"').next())
+        .unwrap_or("");
+    let found = prompt
+        .split_once("The report follows:")
+        .and_then(|(_, report)| {
+            report
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with("</agent-message"))
+        })
+        .map(str::to_string);
+    Some(SubagentNote { id: from.to_string(), activity: found, done: true, ..SubagentNote::default() })
+}
+
 /// What Claude Code's hooks are told, on standard input, when something
 /// happens: which event, and its particulars.
 pub fn claude(report: &Value) -> Verdict {
@@ -126,20 +172,66 @@ pub fn claude(report: &Value) -> Verdict {
         return Verdict::Nothing;
     };
     match event {
-        // Work begins, with what it was asked...
-        "UserPromptSubmit" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            task: text(report, "prompt").map(str::to_string),
-            ..Told::default()
-        }),
-        // ...or goes on after the user said yes to a tool.
-        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => Verdict::Say(Told {
-            state: Some(AgentState::Working),
-            activity: text(report, "tool_name")
+        // Work begins, with what it was asked... (When a helper is done, what it
+        // found is put to the agent as if it were a prompt, and that is no
+        // new thing that the user asked: the agent goes on with its work.)
+        "UserPromptSubmit" => match text(report, "prompt").and_then(hand_back) {
+            Some(note) => Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(note),
+                ..Told::default()
+            }),
+            None => Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                task: text(report, "prompt").map(str::to_string),
+                ..Told::default()
+            }),
+        },
+        // ...or goes on after the user said yes to a tool. A tool that a
+        // helper used is a step of the helper's, and not of the agent's.
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
+            let step = text(report, "tool_name")
                 .filter(|_| event != "PreToolUse")
-                .and_then(|tool| step(tool, report.get("tool_input").unwrap_or(&Value::Null))),
-            ..Told::default()
-        }),
+                .and_then(|tool| step(tool, report.get("tool_input").unwrap_or(&Value::Null)));
+            match subagent_id(report) {
+                Some(id) => Verdict::Say(Told {
+                    state: Some(AgentState::Working),
+                    subagent: Some(SubagentNote {
+                        id,
+                        name: text(report, "agent_type").map(str::to_string),
+                        activity: step,
+                        ..SubagentNote::default()
+                    }),
+                    ..Told::default()
+                }),
+                None => Verdict::Say(Told { state: Some(AgentState::Working), activity: step, ..Told::default() }),
+            }
+        }
+        // A helper was started, and has ended: the agent is as it was.
+        "SubagentStart" => match subagent_id(report) {
+            Some(id) => Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id,
+                    name: text(report, "agent_type").map(str::to_string),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            }),
+            None => Verdict::Nothing,
+        },
+        "SubagentStop" => match subagent_id(report) {
+            Some(id) => Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id,
+                    name: text(report, "agent_type").map(str::to_string),
+                    activity: text(report, "last_assistant_message").map(str::to_string),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            }),
+            None => Verdict::Nothing,
+        },
         "Notification" => match text(report, "notification_type") {
             Some("permission_prompt" | "elicitation_dialog" | "agent_needs_input") | None => {
                 Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
@@ -209,6 +301,7 @@ pub fn codex(report: &Value) -> Verdict {
                 .map(str::to_string),
             activity: None,
             agent: None,
+            subagent: None,
         }),
         Some(other) if other.contains("approval") || other.contains("input") => {
             Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
@@ -250,6 +343,7 @@ pub fn warp(report: &Value) -> Verdict {
             task: task.map(str::to_string),
             activity,
             agent: agent.clone(),
+            subagent: None,
         })
     };
     match event {
@@ -274,6 +368,30 @@ pub fn warp(report: &Value) -> Verdict {
             )
         }
         "question_asked" => say(AgentState::Waiting, Some(text(report, "summary").unwrap_or("Has a question")), None, None),
+        // A helper of the agent's, which is a session of its own: told by
+        // that session's number, as it begins, as it takes a step, and as it
+        // ends. The agent is as it was.
+        "subagent_start" | "subagent_step" | "subagent_stop" => {
+            let Some(id) = text(report, "session_id").or_else(|| text(report, "id")) else {
+                return Verdict::Nothing;
+            };
+            let ended = event == "subagent_stop";
+            Verdict::Say(Told {
+                agent: agent.clone(),
+                subagent: Some(SubagentNote {
+                    id: id.to_string(),
+                    name: text(report, "name").map(str::to_string),
+                    task: text(report, "query").map(str::to_string),
+                    activity: if ended {
+                        text(report, "response").map(str::to_string)
+                    } else {
+                        text(report, "tool_name").and_then(|tool| step(tool, &Value::Null))
+                    },
+                    done: ended,
+                }),
+                ..Told::default()
+            })
+        }
         // The turn is over: what it was asked was said when it began.
         "stop" => say(AgentState::Done, text(report, "response"), None, None),
         "stop_failure" => say(
@@ -316,6 +434,7 @@ fn tell(target: &Target, told: Told) -> std::io::Result<()> {
             task: told.task,
             activity: told.activity,
             agent: told.agent,
+            subagent: told.subagent,
         },
     )
 }
@@ -434,8 +553,18 @@ const RUN: &str = r#"[ -z \"$CURSIO_BIN\" ] || \"$CURSIO_BIN\" hook claude"#;
 /// The same, as the command itself, rather than as it is written in JSON.
 pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
 
-/// The events of Claude Code that Cursio is told of.
-pub const CLAUDE_EVENTS: [&str; 5] = ["UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"];
+/// The events of Claude Code that Cursio is told of: a turn begins and ends, a
+/// tool is done, it needs the user, the session ends, and a helper (a
+/// subagent) starts and stops.
+pub const CLAUDE_EVENTS: [&str; 7] = [
+    "UserPromptSubmit",
+    "PostToolUse",
+    "Notification",
+    "Stop",
+    "SessionEnd",
+    "SubagentStart",
+    "SubagentStop",
+];
 
 /// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
 pub fn claude_settings() -> String {
@@ -615,11 +744,164 @@ mod tests {
         let long = did("Bash", json!({"command": "x".repeat(200)})).unwrap();
         assert_eq!(long.chars().count(), 48);
         assert_eq!(did("Bash", json!({})).as_deref(), Some("Ran a command"));
+        assert_eq!(did("Task", json!({"subagent_type": "Explore", "prompt": "find it"})).as_deref(), Some("Ran the Explore subagent"));
+        assert_eq!(did("Agent", json!({})).as_deref(), Some("Ran a subagent"));
         // The step is told after it was taken, not before.
         assert_eq!(
             said(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}})),
             state(AgentState::Working, None)
         );
+    }
+
+    #[test]
+    fn claude_starting_and_stopping_a_helper_is_told_of_it_and_the_agent_is_as_it_was() {
+        assert_eq!(
+            said(json!({"hook_event_name": "SubagentStart", "agent_id": "agent-abc", "agent_type": "Explore"})),
+            Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        assert_eq!(
+            said(json!({
+                "hook_event_name": "SubagentStop",
+                "agent_id": "agent-abc",
+                "agent_type": "Explore",
+                "last_assistant_message": "Found it in parser.rs",
+            })),
+            Verdict::Say(Told {
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    activity: Some("Found it in parser.rs".into()),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // Without an id of a helper there is nobody to tell of. (Claude Code
+        // stops some agents of its own, which no one asked for, so as well.)
+        assert_eq!(said(json!({"hook_event_name": "SubagentStart", "agent_type": "Explore"})), Verdict::Nothing);
+        assert_eq!(said(json!({"hook_event_name": "SubagentStop", "agent_id": "  "})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn what_a_helper_found_is_put_to_the_agent_as_a_prompt_and_is_no_task() {
+        // As Claude Code 2.1 does it.
+        let prompt = "<agent-message from=\"a5bdb53e157806d94\">\n[Subagent hand-back] The text below is the final \
+            report of a subagent this session delegated to. The report follows:\n  Contents of /tmp/work: three \
+            files.\n  \n  1. a.txt\n</agent-message>\n";
+        assert_eq!(
+            said(json!({"hook_event_name": "UserPromptSubmit", "prompt": prompt})),
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(SubagentNote {
+                    id: "a5bdb53e157806d94".into(),
+                    activity: Some("Contents of /tmp/work: three files.".into()),
+                    done: true,
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // One without a report, or without who it is from, is no task either.
+        let Verdict::Say(bare) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "<agent-message>\nhi"})) else {
+            panic!("it says");
+        };
+        assert_eq!((bare.task, bare.state), (None, Some(AgentState::Working)));
+        assert_eq!(bare.subagent.map(|note| (note.id, note.activity)), Some((String::new(), None)));
+        // What the user types is a task, whatever it looks like.
+        let Verdict::Say(typed) = said(json!({"hook_event_name": "UserPromptSubmit", "prompt": "what is <agent-message> in html"}))
+        else {
+            panic!("it says");
+        };
+        assert_eq!(typed.task.as_deref(), Some("what is <agent-message> in html"));
+        assert_eq!(typed.subagent, None);
+    }
+
+    #[test]
+    fn a_tool_that_a_helper_used_is_a_step_of_the_helper_and_not_of_the_agent() {
+        let told = said(json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": "/src/main.rs"},
+            "agent_id": "agent-abc",
+            "agent_type": "Explore",
+        }));
+        assert_eq!(
+            told,
+            Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                subagent: Some(SubagentNote {
+                    id: "agent-abc".into(),
+                    name: Some("Explore".into()),
+                    activity: Some("Read main.rs".into()),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        // Before the tool is done, nothing is said of what it was.
+        let Verdict::Say(before) = said(json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "agent_id": "agent-abc",
+        })) else {
+            panic!("it says");
+        };
+        assert_eq!(before.activity, None);
+        assert_eq!(before.subagent.unwrap().activity, None);
+        // The agent's own are the agent's, as ever.
+        let Verdict::Say(own) = said(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}}))
+        else {
+            panic!("it says");
+        };
+        assert_eq!((own.activity.as_deref(), own.subagent), (Some("Read x.rs"), None));
+    }
+
+    #[test]
+    fn what_the_extensions_say_of_a_helper_is_told_by_its_session() {
+        let said = |report: Value| warp(&report);
+        assert_eq!(
+            said(json!({
+                "event": "subagent_start",
+                "agent": "opencode",
+                "session_id": "ses_child",
+                "name": "explore",
+                "query": "find the parser",
+            })),
+            Verdict::Say(Told {
+                agent: Some("OpenCode".into()),
+                subagent: Some(SubagentNote {
+                    id: "ses_child".into(),
+                    name: Some("explore".into()),
+                    task: Some("find the parser".into()),
+                    ..SubagentNote::default()
+                }),
+                ..Told::default()
+            })
+        );
+        let Verdict::Say(step) = said(json!({"event": "subagent_step", "session_id": "ses_child", "tool_name": "read"})) else {
+            panic!("it says");
+        };
+        let note = step.subagent.unwrap();
+        assert!(!note.done && note.activity.is_some());
+        let Verdict::Say(stop) =
+            said(json!({"event": "subagent_stop", "session_id": "ses_child", "response": "It is in parser.rs"}))
+        else {
+            panic!("it says");
+        };
+        let note = stop.subagent.unwrap();
+        assert!(note.done);
+        assert_eq!(note.activity.as_deref(), Some("It is in parser.rs"));
+        // What the agent says of itself is not changed by any of it.
+        assert_eq!(stop.state, None);
+        assert_eq!(said(json!({"event": "subagent_start"})), Verdict::Nothing);
     }
 
     #[test]
@@ -709,6 +991,7 @@ mod tests {
                 task: Some("fix it".into()),
                 activity: None,
                 agent: None,
+                subagent: None,
             })
         );
         assert_eq!(
@@ -721,7 +1004,8 @@ mod tests {
     fn the_settings_that_are_printed_are_valid() {
         let settings: Value = serde_json::from_str(&claude_settings()).unwrap();
         let hooks = settings["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), 5);
+        assert_eq!(hooks.len(), CLAUDE_EVENTS.len());
+        assert!(hooks.contains_key("SubagentStart") && hooks.contains_key("SubagentStop"));
         for (event, entry) in hooks {
             let command = entry[0]["hooks"][0]["command"].as_str().unwrap();
             assert!(command.contains("hook claude"), "{event}");
@@ -911,6 +1195,7 @@ mod tests {
                 task: task.map(str::to_string),
                 activity: activity.map(str::to_string),
                 agent: Some("omp".to_string()),
+                subagent: None,
             })
         };
         // A turn begins with what the user asked.
