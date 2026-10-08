@@ -122,14 +122,17 @@ pub fn spawn(
     let guard = SPAWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut master, mut slave) = (0, 0);
     let mut winsize = size.winsize();
-    // SAFETY: the out-pointers are valid; the winsize is read, not kept.
+    // SAFETY: the out-pointers are valid; the winsize is read, not kept. It is
+    // given as a pointer because the two systems declare it differently (macOS
+    // takes a mutable one, Linux a constant one), and a reference is right for
+    // only one of them.
     let status = unsafe {
         libc::openpty(
             &mut master,
             &mut slave,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut winsize,
+            std::ptr::addr_of_mut!(winsize),
         )
     };
     if status != 0 {
