@@ -38,6 +38,7 @@ actions!(
         OpenFind,
         FindNext,
         FindPrevious,
+        OpenHistory,
         // The application.
         Minimize,
         Zoom,

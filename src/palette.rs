@@ -46,6 +46,9 @@ pub enum Command {
     Find,
     FindNext,
     FindPrevious,
+    /// The commands that were run in the shell before, to put one on the line
+    /// again.
+    History,
     OpenSettings,
     OpenWelcome,
     /// The settings, at the other computers, with the name to be typed.
@@ -73,6 +76,7 @@ impl Command {
         Command::Find,
         Command::FindNext,
         Command::FindPrevious,
+        Command::History,
         Command::ClearScreen,
         Command::ToggleAppearance,
         Command::Bigger,
@@ -109,6 +113,7 @@ impl Command {
             Command::Find => "Find",
             Command::FindNext => "Find Next",
             Command::FindPrevious => "Find Previous",
+            Command::History => "Command History",
             Command::OpenSettings => "Open Settings",
             Command::OpenWelcome => "Welcome and Setup",
             Command::AddComputer => "Add Another Computer",
@@ -138,6 +143,7 @@ impl Command {
             Command::Find => "⌘F",
             Command::FindNext => "⌘G",
             Command::FindPrevious => "⇧⌘G",
+            Command::History => "⌘R",
             Command::RenameTab
             | Command::OpenSettings
             | Command::OpenWelcome
@@ -174,6 +180,7 @@ impl Command {
             Command::Find => "search text in this pane scrollback history look for",
             Command::FindNext => "search older match",
             Command::FindPrevious => "search newer match",
+            Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
             Command::OpenSettings => "config preferences configuration toml agents font",
             Command::OpenWelcome => "welcome first run setup set up hooks install agents onboarding intro",
             Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
@@ -246,6 +253,8 @@ pub enum Choice {
     Setup(Setup),
     /// The program in this pane is an agent, though Cursio does not know it.
     Teach(String),
+    /// A command that was run before: to be put on the command line again.
+    History(String),
 }
 
 #[derive(Clone, Debug)]
@@ -316,6 +325,16 @@ impl Entry {
         }
     }
 
+    /// A command that was run before.
+    pub fn history(command: &str) -> Entry {
+        Entry {
+            choice: Choice::History(command.to_string()),
+            title: command.to_string(),
+            detail: None,
+            keywords: String::new(),
+        }
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -335,6 +354,14 @@ pub enum PaletteEvent {
 
 impl EventEmitter<PaletteEvent> for Palette {}
 
+/// What a palette that lists the commands that were run before says and uses.
+struct Past {
+    /// What is said when there is nothing to list, and why.
+    nothing: String,
+    /// The font the commands are written in.
+    mono: SharedString,
+}
+
 pub struct Palette {
     field: Entity<Field>,
     entries: Vec<Entry>,
@@ -343,6 +370,8 @@ pub struct Palette {
     /// The first row shown.
     top: usize,
     theme: Theme,
+    /// Set when the entries are the commands that were run before.
+    past: Option<Past>,
     _subscription: Subscription,
 }
 
@@ -356,7 +385,32 @@ struct Hit {
 
 impl Palette {
     pub fn new(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = cx.new(|cx| Field::new("Search commands, agents and tabs", theme, 16.0, cx));
+        Self::build(entries, "Search commands, agents and tabs", None, theme, window, cx)
+    }
+
+    /// A palette of the commands that were run before, newest first. `nothing`
+    /// is what is said when there are none, and why.
+    pub fn history(
+        commands: &[String],
+        nothing: String,
+        mono: SharedString,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let entries = commands.iter().map(|command| Entry::history(command)).collect();
+        Self::build(entries, "Search the commands you ran", Some(Past { nothing, mono }), theme, window, cx)
+    }
+
+    fn build(
+        entries: Vec<Entry>,
+        placeholder: &'static str,
+        past: Option<Past>,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let field = cx.new(|cx| Field::new(placeholder, theme, 16.0, cx));
         let subscription = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
             this.refilter(cx);
         });
@@ -367,11 +421,41 @@ impl Palette {
             selected: 0,
             top: 0,
             theme,
+            past,
             _subscription: subscription,
         };
         palette.rank();
         palette.focus_handle(cx).focus(window, cx);
         palette
+    }
+
+    /// Whether this lists the commands that were run before.
+    pub fn is_history(&self) -> bool {
+        self.past.is_some()
+    }
+
+    /// What it lists and which row is chosen, for tests.
+    pub fn describe(&self, cx: &gpui_kit::App) -> String {
+        let count = self.hits.len();
+        let mut out = format!(
+            "palette: {}, query {:?}, {count} result{}\n",
+            if self.past.is_some() { "history" } else { "everything" },
+            self.query(cx),
+            if count == 1 { "" } else { "s" },
+        );
+        if let Some(past) = &self.past
+            && self.entries.is_empty()
+        {
+            out.push_str(&format!("  nothing: {}\n", past.nothing));
+        }
+        for (ix, hit) in self.hits.iter().enumerate().take(ROWS) {
+            out.push_str(&format!(
+                "  {} {}\n",
+                if ix == self.selected { ">" } else { " " },
+                self.entries[hit.entry].title
+            ));
+        }
+        out
     }
 
     /// Types into the query, as the input method would.
@@ -680,7 +764,7 @@ fn icon_for(choice: &Choice) -> &'static str {
     match choice {
         Choice::Agent(_) => assets::BOT,
         Choice::Command(_) => assets::ZAP,
-        Choice::Tab(_) => assets::PROMPT,
+        Choice::Tab(_) | Choice::History(_) => assets::PROMPT,
         Choice::Machine(_) => assets::SERVER,
         Choice::Rig { .. } | Choice::Teach(_) => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
@@ -753,6 +837,19 @@ impl Render for Palette {
                         .child("split")
                         .into_any_element(),
                 ),
+                Choice::History(_) if selected => Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(keycap("↵", theme))
+                        .child("on the line")
+                        .child(keycap("⌘↵", theme))
+                        .child("run")
+                        .into_any_element(),
+                ),
                 Choice::Tab(index) if *index < 9 => Some(
                     div()
                         .flex()
@@ -818,8 +915,12 @@ impl Render for Palette {
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .text_size(px(14.0))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .when_some(self.past.as_ref(), |title, past| {
+                                    title.font_family(past.mono.clone()).text_size(px(13.0))
+                                })
+                                .when(self.past.is_none(), |title| {
+                                    title.text_size(px(14.0)).font_weight(gpui_kit::FontWeight::MEDIUM)
+                                })
                                 .text_color(theme.text)
                                 .child(StyledText::new(title).with_highlights(highlights)),
                         )
@@ -839,6 +940,12 @@ impl Render for Palette {
         });
 
         let empty = self.hits.is_empty();
+        // Why there is nothing: no commands at all, or none like the query.
+        let nothing = match &self.past {
+            Some(past) if self.entries.is_empty() => past.nothing.clone(),
+            _ => "Nothing matches".to_string(),
+        };
+        let past = self.past.is_some();
         let list = div()
             .id("palette-list")
             .flex()
@@ -911,13 +1018,16 @@ impl Render for Palette {
                     .when(empty, |card| {
                         card.child(
                             div()
-                                .h(px(86.0))
+                                .min_h(px(86.0))
+                                .px(px(24.0))
+                                .py(px(14.0))
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .text_center()
                                 .text_size(px(13.0))
                                 .text_color(theme.text_faint)
-                                .child("Nothing matches"),
+                                .child(SharedString::from(nothing)),
                         )
                     })
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
@@ -931,7 +1041,8 @@ impl Render for Palette {
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
                             .child(hint("↑↓", "select", theme))
-                            .child(hint("↵", "run", theme))
+                            .child(hint("↵", if past { "on the line" } else { "run" }, theme))
+                            .when(past, |hints| hints.child(hint("⌘↵", "run", theme)))
                             .child(hint("esc", "close", theme))
                             .child(div().flex_1())
                             .child(SharedString::from(match self.hits.len() {
@@ -1091,6 +1202,44 @@ mod tests {
             assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");
         }
         assert_eq!(Setup::Doctor.command(), "\"$CURSIO_BIN\" doctor --machines");
+    }
+
+    #[test]
+    fn commands_that_were_run_are_found_by_a_few_of_their_letters() {
+        let ran = [
+            "docker compose up -d",
+            "git commit -m \"first\"",
+            "git status",
+            "cargo build --release",
+            "ssh macmini",
+        ];
+        let all: Vec<Entry> = ran.iter().map(|command| Entry::history(command)).collect();
+        let titles = |query: &str| -> Vec<String> {
+            rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
+        };
+        // Nothing typed: the order they were given in, which is newest first.
+        assert_eq!(titles(""), ran);
+        // The first letters of the words, or the words as they are.
+        assert_eq!(titles("gs")[0], "git status");
+        assert_eq!(titles("git st")[0], "git status");
+        assert_eq!(titles("cbr")[0], "cargo build --release");
+        assert_eq!(titles("mac"), ["ssh macmini"]);
+        // Only the title is looked in: there is nothing else to say about one.
+        assert!(titles("history").is_empty());
+        assert!(titles("zzz").is_empty());
+        // Each is put back as it was typed.
+        assert_eq!(all[1].choice, Choice::History("git commit -m \"first\"".to_string()));
+    }
+
+    #[test]
+    fn the_command_history_is_a_command_with_a_key() {
+        assert!(Command::ALL.contains(&Command::History));
+        assert_eq!(Command::History.shortcut(), Some("⌘R"));
+        let mut keys: Vec<&str> = Command::ALL.iter().filter_map(|command| command.shortcut()).collect();
+        let count = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), count, "two commands on one key");
     }
 
     #[test]

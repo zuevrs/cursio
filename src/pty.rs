@@ -146,6 +146,13 @@ pub fn spawn(cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Re
     let mut command = Command::new(&shell);
     // A leading dash in argv[0] is how a shell is told to be a login shell.
     command.arg0(format!("-{name}"));
+    if name == "zsh" {
+        // zsh writes its history when a shell ends, unless told otherwise: the
+        // commands of a shell that lives for days (as these do) would never be
+        // there to be found. This is the one thing the user's own files can
+        // still change.
+        command.args(["-o", "inc_append_history"]);
+    }
     command.stdin(Stdio::from(slave.try_clone()?));
     command.stdout(Stdio::from(slave.try_clone()?));
     command.stderr(Stdio::from(slave));

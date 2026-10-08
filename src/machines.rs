@@ -231,7 +231,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                         .into_any_element(),
                 ),
                 (Status::Failed, _) => Some(dot(theme.danger).into_any_element()),
-                (Status::Ready, true) => Some(dot(theme.accent).into_any_element()),
+                (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),
                 _ => None,
             };
             let mut row = div()
@@ -243,7 +243,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 .flex()
                 .items_center()
                 .gap(px(7.0))
-                .rounded_full()
+                .rounded(px(crate::widgets::RADIUS))
                 .when(active, |this| this.bg(theme.chip))
                 .child(glyph(
                     if remote { assets::SERVER } else { assets::LAPTOP },

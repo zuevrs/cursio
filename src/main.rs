@@ -23,6 +23,7 @@ mod config;
 mod config_edit;
 mod control;
 mod doctor;
+mod history;
 mod hooks;
 mod install;
 mod mcp;
@@ -87,6 +88,8 @@ mod palette;
 #[cfg(feature = "gui")]
 mod panel;
 #[cfg(feature = "gui")]
+mod probe;
+#[cfg(feature = "gui")]
 mod rail;
 #[cfg(feature = "gui")]
 mod rail_ui;
@@ -118,6 +121,8 @@ mod view;
 mod voice;
 #[cfg(feature = "gui")]
 mod welcome_ui;
+#[cfg(feature = "gui")]
+mod widgets;
 #[cfg(feature = "gui")]
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]

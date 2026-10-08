@@ -57,6 +57,8 @@ pub enum Shortcut {
     Dictation,
     /// The card of the agent that wants the user most.
     Agents,
+    /// A frame round something on the screen, whose picture goes to the pane.
+    Region,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -84,6 +86,8 @@ pub enum Pick {
     DictationMode(config::VoiceMode),
     DictationSend(bool),
     DictationOnDevice(bool),
+    /// Dictation starts when the frame on the screen is drawn.
+    RegionTalk(bool),
     /// A language such as `ru-RU`; empty is the system's.
     DictationLanguage(String),
     NotifyBell(bool),
@@ -169,6 +173,11 @@ impl Pick {
                     ],
                     (Shortcut::Dictation, None) => vec![set("voice", "enabled", Setting::Bool(false))],
                     (Shortcut::Agents, key) => vec![set("rail", "key", Setting::Text(key.clone().unwrap_or_default()))],
+                    (Shortcut::Region, Some(key)) => vec![
+                        set("region", "enabled", Setting::Bool(true)),
+                        set("region", "key", Setting::Text(key.clone())),
+                    ],
+                    (Shortcut::Region, None) => vec![set("region", "enabled", Setting::Bool(false))],
                 }
             }
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
@@ -186,6 +195,7 @@ impl Pick {
             ),
             Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
+            Pick::RegionTalk(on) => one("region", "talk", Setting::Bool(*on)),
             Pick::DictationLanguage(language) => one("voice", "language", Setting::Text(language.clone())),
             Pick::NotifyBell(on) => one("notifications", "bell", Setting::Bool(*on)),
             Pick::NotifyPrograms(on) => one("notifications", "programs", Setting::Bool(*on)),

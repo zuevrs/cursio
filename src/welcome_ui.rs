@@ -7,16 +7,18 @@
 
 use crate::assets;
 use crate::config::Config;
+use crate::probe::{self, named};
 use crate::settings_ui::describe_key;
 use crate::speech::{self, Access};
 use crate::theme::Theme;
 use crate::welcome::{self, Agent, Entry, Standing};
-use crate::workspace::{round_button, soft_shadow};
+use crate::widgets::{self, Kind};
+use crate::workspace::round_button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClickEvent, Context, Div, ElementId, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px, white,
+    ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 /// What the welcome asks of the window.
@@ -117,10 +119,11 @@ impl WelcomeView {
             ));
         }
         out.push_str(&format!(
-            "  keys: window {}, agents {}, dictation {}\n",
+            "  keys: window {}, agents {}, dictation {}, screen {}\n",
             describe_key(config.hotkey.enabled, &config.hotkey.key),
             describe_key(!config.rail.key.trim().is_empty(), &config.rail.key),
             describe_key(config.voice.enabled, &config.voice.key),
+            describe_key(config.region.enabled, &config.region.key),
         ));
         out
     }
@@ -172,39 +175,18 @@ impl WelcomeView {
             .flex_none()
             .pt(px(14.0))
             .pb(px(2.0))
-            .text_size(px(11.0))
+            .text_size(px(11.5))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(self.theme.text_faint)
+            .text_color(self.theme.text_dim)
             .child(title.to_uppercase())
     }
 
     fn note(&self, text: impl Into<SharedString>) -> Div {
-        div().flex_none().py(px(4.0)).text_size(px(11.5)).text_color(self.theme.text_faint).child(text.into())
+        div().flex_none().py(px(4.0)).text_size(px(12.0)).text_color(self.theme.text_dim).child(text.into())
     }
 
     fn rule(&self) -> Div {
         div().flex_none().h(px(1.0)).bg(self.theme.card_border)
-    }
-
-    fn text_button(&self, id: impl Into<ElementId>, label: &'static str, primary: bool) -> Stateful<Div> {
-        let theme = self.theme;
-        div()
-            .id(id)
-            .h(px(28.0))
-            .px(px(16.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .text_size(px(12.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .when(primary, |this| this.bg(theme.accent).text_color(white()).hover(|style| style.opacity(0.88)))
-            .when(!primary, |this| {
-                this.bg(theme.chip).text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
-            })
-            .child(label)
     }
 
     /// One agent: what it is, how it stands, and a button when there is
@@ -213,28 +195,30 @@ impl WelcomeView {
         let theme = self.theme;
         let agent = entry.agent;
         let (detail, color) = match &entry.standing {
-            Standing::Absent => ("Not found on this Mac".to_string(), theme.text_faint),
-            Standing::Open | Standing::Itself => (agent.gives().to_string(), theme.text_faint),
-            Standing::Some(have, all) => (format!("{have} of {all} hooks are in; Set up adds the rest"), theme.text_faint),
+            Standing::Absent => ("Not found on this Mac".to_string(), theme.text_dim),
+            Standing::Open | Standing::Itself => (agent.gives().to_string(), theme.text_dim),
+            Standing::Some(have, all) => (format!("{have} of {all} hooks are in; Set up adds the rest"), theme.text_dim),
             Standing::Untrusted => (
                 "The hooks are in, but Codex does not trust them yet; Set up tells it to".to_string(),
-                theme.text_faint,
+                theme.text_dim,
             ),
-            Standing::Old => ("An older Cursio's extension is there; Set up replaces it".to_string(), theme.text_faint),
+            Standing::Old => ("An older Cursio's extension is there; Set up replaces it".to_string(), theme.text_dim),
             Standing::Done => (format!("Set up in {}", entry.place), theme.accent),
             Standing::Trouble(problem) => (problem.clone(), theme.danger),
         };
         let said = self.said.iter().find(|(said_of, ..)| *said_of == agent);
         let button = if entry.standing.can_set_up() {
-            Some(
-                self.text_button(("set-up", ix), "Set up", true)
+            Some(named(
+                widgets::button(("set-up", ix), "Set up", Kind::Primary, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(agent, false, cx))),
-            )
+                move || format!("set-up-{}", probe::slug(agent.title(), String::new)),
+            ))
         } else if entry.standing == Standing::Done {
-            Some(
-                self.text_button(("take-out", ix), "Take out", false)
+            Some(named(
+                widgets::button(("take-out", ix), "Take out", Kind::Quiet, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(agent, true, cx))),
-            )
+                move || format!("take-out-{}", probe::slug(agent.title(), String::new)),
+            ))
         } else {
             None
         };
@@ -260,7 +244,7 @@ impl WelcomeView {
                             .text_color(if dim { theme.text_faint } else { theme.text })
                             .child(agent.title()),
                     )
-                    .child(div().text_size(px(11.5)).text_color(color).child(SharedString::from(detail)))
+                    .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
                     .when_some(said, |column, (_, lines, bad)| {
                         column.children(lines.iter().map(|line| {
                             div()
@@ -307,7 +291,7 @@ impl WelcomeView {
                             .text_color(theme.text)
                             .child(title),
                     )
-                    .child(div().text_size(px(11.5)).text_color(detail_color).child(detail.into())),
+                    .child(div().text_size(px(12.0)).text_color(detail_color).child(detail.into())),
             )
             .when_some(button, |row, button| row.child(button))
             .child(
@@ -319,7 +303,7 @@ impl WelcomeView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(widgets::RADIUS))
                     .bg(theme.chip)
                     .text_size(px(13.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -337,6 +321,7 @@ impl Focusable for WelcomeView {
 
 impl Render for WelcomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        probe::forget();
         let theme = self.theme;
         let viewport = window.viewport_size();
         let height = (f32::from(viewport.height) * 0.9).min(720.0);
@@ -373,7 +358,7 @@ impl Render for WelcomeView {
         let asking = config.voice.enabled && self.access == Access::Undecided;
         let (dictation_detail, dictation_color) = match (&self.access, config.voice.enabled) {
             (Access::Refused(why), true) => (why.clone(), theme.danger),
-            _ => ("Hold it and say it: the words are typed where the cursor is".to_string(), theme.text_faint),
+            _ => ("Hold it and say it: the words are typed where the cursor is".to_string(), theme.text_dim),
         };
         let dictation = self.key_row(
             "Dictation",
@@ -382,8 +367,11 @@ impl Render for WelcomeView {
             config.voice.enabled,
             &config.voice.key,
             asking.then(|| {
-                self.text_button("welcome-allow", "Allow\u{2026}", true)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice)))
+                named(
+                    widgets::button("welcome-allow", "Allow\u{2026}", Kind::Primary, theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice))),
+                    || "welcome-allow".to_string(),
+                )
             }),
         );
         let voice_note =
@@ -409,7 +397,7 @@ impl Render for WelcomeView {
             .child(self.key_row(
                 "Show Cursio",
                 "Brings the window up, and sends it away again",
-                theme.text_faint,
+                theme.text_dim,
                 config.hotkey.enabled,
                 &config.hotkey.key,
                 None,
@@ -418,14 +406,23 @@ impl Render for WelcomeView {
             .child(self.key_row(
                 "Answer agents",
                 "Opens the card of the agent that waits for you most",
-                theme.text_faint,
+                theme.text_dim,
                 !config.rail.key.trim().is_empty(),
                 &config.rail.key,
                 None,
             ))
             .child(self.rule())
             .child(dictation)
-            .when_some(voice_note, |body, note| body.child(self.note(note)));
+            .when_some(voice_note, |body, note| body.child(self.note(note)))
+            .child(self.rule())
+            .child(self.key_row(
+                "Point at the screen",
+                "Draw a frame round something: its picture goes on the line, for the agent to see",
+                theme.text_dim,
+                config.region.enabled,
+                &config.region.key,
+                None,
+            ));
 
         div()
             .id("welcome")
@@ -446,18 +443,10 @@ impl Render for WelcomeView {
             // a person sees is not to be lost by a stray click.
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
             .child(
-                div()
+                widgets::card(theme)
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
                     .max_h(px(height))
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(18.0))
-                    .bg(theme.overlay)
-                    .border_1()
-                    .border_color(theme.overlay_border)
-                    .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
@@ -492,10 +481,11 @@ impl Render for WelcomeView {
                                         ),
                                     ),
                             )
-                            .child(
+                            .child(named(
                                 round_button("welcome-close", assets::CLOSE, theme, 28.0)
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Done))),
-                            ),
+                                || "welcome-close".to_string(),
+                            )),
                     )
                     .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
                     .child(body)
@@ -513,22 +503,30 @@ impl Render for WelcomeView {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(px(11.5))
-                                    .text_color(theme.text_faint)
+                                    .text_color(theme.text_dim)
                                     .child("Later: palette, Welcome and Setup"),
                             )
-                            .child(
-                                self.text_button("welcome-settings", "Settings", false)
+                            .child(named(
+                                widgets::button("welcome-settings", "Settings", Kind::Quiet, theme)
                                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Settings))),
-                            )
-                            .child(
-                                self.text_button("welcome-done", "Done", to_do < 2)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Done))),
-                            )
-                            .when(to_do >= 2, |footer| {
-                                footer.child(
-                                    self.text_button("welcome-all", "Set up all", true)
-                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_up_all(cx))),
+                                || "welcome-settings".to_string(),
+                            ))
+                            .child(named(
+                                widgets::button(
+                                    "welcome-done",
+                                    "Done",
+                                    if to_do < 2 { Kind::Primary } else { Kind::Secondary },
+                                    theme,
                                 )
+                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Done))),
+                                || "welcome-done".to_string(),
+                            ))
+                            .when(to_do >= 2, |footer| {
+                                footer.child(named(
+                                    widgets::button("welcome-all", "Set up all", Kind::Primary, theme)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_up_all(cx))),
+                                    || "welcome-all".to_string(),
+                                ))
                             }),
                     ),
             )

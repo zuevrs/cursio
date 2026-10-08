@@ -16,22 +16,20 @@ use crate::region_ui::{Mode as RegionMode, RegionEvent, RegionView};
 use crate::notify::{self, Notifier};
 use crate::session::Session;
 use crate::settings_ui::{SettingsEvent, SettingsView};
+use crate::widgets::{self, Kind};
 use crate::summon::{self, Command, Frame};
 use crate::voice::{Senses, Voice};
-use crate::theme::Theme;
 use crate::welcome;
 use crate::welcome_ui::{WelcomeEvent, WelcomeView};
 use crate::workspace::{
-    self, BAR_HEIGHT, BAR_LEFT, CARD_RADIUS, Extras, Workspace, WorkspaceEvent, glyph,
+    self, BAR_HEIGHT, BAR_LEFT, Extras, Workspace, WorkspaceEvent, glyph,
 };
 use crate::{assets, theme};
 use futures::StreamExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
     FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
-    px, white,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -2518,7 +2516,7 @@ impl Shell {
             out.push_str(&welcome.read(cx).describe());
         }
         if let Some(settings) = &self.settings {
-            out.push_str(&settings.read(cx).describe());
+            out.push_str(&settings.read(cx).describe(cx));
             let local = self.local();
             let local = local.read(cx);
             out.push_str(&format!("  in use: text {}, {:?}\n", local.font_size(), local.theme.appearance));
@@ -2560,30 +2558,6 @@ impl Focusable for Shell {
 }
 
 // ---- drawing -------------------------------------------------------------
-
-fn button(id: &'static str, label: &'static str, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .h(px(30.0))
-        .px(px(16.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .text_size(px(12.5))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .when(primary, |this| {
-            this.bg(theme.accent).text_color(white()).hover(|style| style.opacity(0.88))
-        })
-        .when(!primary, |this| {
-            this.bg(theme.chip)
-                .text_color(theme.text_dim)
-                .hover(|style| style.bg(theme.pill_hover))
-        })
-        .child(label)
-}
 
 impl Shell {
     /// What the window shows for a machine that is not (yet) there.
@@ -2661,18 +2635,11 @@ impl Shell {
                     .child(SharedString::from(title)),
             );
 
-        let mut card = div()
+        let mut card = widgets::card(theme)
             .w(px(440.0))
             .max_w_full()
             .p(px(22.0))
-            .flex()
-            .flex_col()
             .gap(px(12.0))
-            .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
-            .border_1()
-            .border_color(theme.card_border)
-            .shadow(workspace::soft_shadow(theme.card_shadow, 18.0))
             .child(heading)
             .child(
                 div()
@@ -2698,18 +2665,18 @@ impl Shell {
         let buttons = if matches!(machine.slot, Slot::Failed(_)) {
             buttons
                 .child(
-                    button("machine-close", "Close", false, theme).on_click(cx.listener(
+                    widgets::button("machine-close", "Close", Kind::Secondary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
                     )),
                 )
                 .child(
-                    button("machine-retry", "Try again", true, theme).on_click(cx.listener(
+                    widgets::button("machine-retry", "Try again", Kind::Primary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.retry(ix, window, cx),
                     )),
                 )
         } else {
             buttons.child(
-                button("machine-cancel", "Cancel", false, theme).on_click(cx.listener(
+                widgets::button("machine-cancel", "Cancel", Kind::Secondary, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
                 )),
             )

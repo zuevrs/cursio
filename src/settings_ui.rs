@@ -4,22 +4,25 @@
 //! in the file, which is one click away.
 
 use crate::agent_sense;
-use crate::speech::{self, Access};
+use crate::assets;
 use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
-use crate::field::Field;
+use crate::field::{Field, FieldEvent};
 use crate::hotkey;
+use crate::probe::{self, named};
 use crate::remote;
+use crate::speech::{self, Access};
 use crate::theme::Theme;
-use crate::workspace::{round_button, soft_shadow};
-use crate::assets;
+use crate::widgets::{self, Kind};
+use crate::workspace::{glyph, round_button, soft_shadow};
 use gpui_kit::prelude::FluentBuilder as _;
-use std::collections::HashMap;
 use gpui_kit::{
-    AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
-    Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, white,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div, point,
+    px, white,
 };
+use std::collections::HashMap;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -54,9 +57,110 @@ const QUIET_STEP: u64 = 5;
 /// The languages that dictation is offered in; any other is in the file.
 const LANGUAGES: [(&str, &str); 3] = [("System", ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
 
-const WIDTH: f32 = 580.0;
+const WIDTH: f32 = 820.0;
+/// The side of the card that lists the pages.
+const SIDEBAR: f32 = 196.0;
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
+
+/// The pages of the settings, in the order they are listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Appearance,
+    Terminal,
+    Shortcuts,
+    Dictation,
+    Notifications,
+    Agents,
+    Computers,
+}
+
+impl Page {
+    const ALL: [Page; 7] = [
+        Page::Appearance,
+        Page::Terminal,
+        Page::Shortcuts,
+        Page::Dictation,
+        Page::Notifications,
+        Page::Agents,
+        Page::Computers,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Page::Appearance => "Appearance",
+            Page::Terminal => "Terminal",
+            Page::Shortcuts => "Shortcuts",
+            Page::Dictation => "Dictation",
+            Page::Notifications => "Notifications",
+            Page::Agents => "Agents",
+            Page::Computers => "Computers",
+        }
+    }
+
+    /// What the page is for, under its title.
+    fn about(self) -> &'static str {
+        match self {
+            Page::Appearance => "How Cursio looks.",
+            Page::Terminal => "How the panes behave.",
+            Page::Shortcuts => "Keys that work from anywhere, in any app.",
+            Page::Dictation => "Talk, and the words are typed where you are.",
+            Page::Notifications => "When Cursio tells you something while you are elsewhere.",
+            Page::Agents => "The coding agents Cursio follows, and the rail that shows them.",
+            Page::Computers => "Other computers, whose terminals open as tabs here: over ssh, with your own keys.",
+        }
+    }
+
+    /// The name that tests know it by.
+    fn name(self) -> String {
+        self.title().to_lowercase()
+    }
+
+    fn next(self, forward: bool) -> Page {
+        let at = Page::ALL.iter().position(|page| *page == self).unwrap_or(0);
+        let count = Page::ALL.len();
+        Page::ALL[if forward { (at + 1) % count } else { (at + count - 1) % count }]
+    }
+}
+
+/// One thing on a page, which a search looks through.
+enum Item {
+    /// A word over what follows, inside a page.
+    Heading(&'static str),
+    /// A setting: what it is, what it does, and the control that changes it.
+    Row(Row),
+    /// Something that is more than a row: a list that grows, a form.
+    Block { words: &'static str, body: AnyElement },
+    /// A line about what is wrong.
+    Trouble(SharedString),
+}
+
+struct Row {
+    title: &'static str,
+    detail: Option<(SharedString, Hsla)>,
+    /// More words that find it, which it does not say.
+    words: &'static str,
+    control: AnyElement,
+}
+
+/// How far the steps of reaching a computer have come: a mark and a few words
+/// for each, and what is said under them (with whether it is bad news).
+struct Steps {
+    marks: [Mark; 3],
+    words: [&'static str; 3],
+    note: Option<(String, bool)>,
+}
+
+/// How far one of the steps of connecting to a computer has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    Todo,
+    Now,
+    Done,
+    /// It is not so, and it can be made so with a click.
+    Missing,
+    Failed,
+}
 
 /// What is known of a computer of the list. Nothing is, until it is asked:
 /// adding one, or pressing Try.
@@ -95,6 +199,15 @@ pub struct SettingsView {
     machine_note: Option<String>,
     /// How the computers that were asked stand, by name.
     standing: HashMap<String, Standing>,
+    /// The computer that was just added: the steps of reaching it are shown.
+    connecting: Option<String>,
+    /// The names that the user's ssh config gives to computers.
+    ssh_hosts: Vec<String>,
+    /// The page that is open.
+    page: Page,
+    /// What is looked for in every page, and where it is typed.
+    search: Entity<Field>,
+    _search_changes: Subscription,
     /// Where the body is scrolled to: what is asked of a computer is at its
     /// end, and is shown there.
     scroll: ScrollHandle,
@@ -113,8 +226,10 @@ impl SettingsView {
         let program = cx.new(|cx| Field::new("A program, like my-agent", theme, 13.0, cx));
         let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, cx));
         let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, cx));
-        let machine_name = cx.new(|cx| Field::new("A name, like Mac mini", theme, 13.0, cx));
-        let machine_host = cx.new(|cx| Field::new("Where ssh goes, like me@mini.local", theme, 13.0, cx));
+        let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, cx));
+        let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, cx));
+        let search = cx.new(|cx| Field::new("Search", theme, 13.0, cx));
+        let search_changes = cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify());
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -130,6 +245,11 @@ impl SettingsView {
             machine_host,
             machine_note: None,
             standing: HashMap::new(),
+            connecting: None,
+            ssh_hosts: remote::ssh_hosts(),
+            page: Page::Appearance,
+            search,
+            _search_changes: search_changes,
             scroll: ScrollHandle::new(),
             recording: None,
             refused: None,
@@ -145,16 +265,34 @@ impl SettingsView {
         self.config = config.clone();
         self.chosen = chosen;
         self.problem = None;
+        self.ssh_hosts = remote::ssh_hosts();
         cx.notify();
     }
 
-    /// The end of the settings, where the other computers are, with the
-    /// keyboard in the field for the name of one to be added.
+    /// The page of the other computers, with the keyboard in the field for
+    /// the name of one to be added.
     pub fn show_machines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.scroll.scroll_to_bottom();
+        self.go(Page::Computers, cx);
+        self.connecting = None;
         let focus = self.machine_name.read(cx).focus.clone();
         window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// Opens a page, and puts what was searched for away.
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.recording.is_some() {
+            self.stop_recording(cx);
+        }
+        self.page = page;
+        self.search.update(cx, |field, cx| field.clear(cx));
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    /// Types into the search, as an input method would.
+    pub fn type_search(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.type_text(text, cx));
     }
 
     /// What macOS said about the microphone may have changed.
@@ -175,7 +313,14 @@ impl SettingsView {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme.appearance != theme.appearance {
             self.theme = theme;
-            for field in [&self.program, &self.agent_name, &self.agent_command, &self.machine_name, &self.machine_host] {
+            for field in [
+                &self.program,
+                &self.agent_name,
+                &self.agent_command,
+                &self.machine_name,
+                &self.machine_host,
+                &self.search,
+            ] {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             cx.notify();
@@ -213,10 +358,13 @@ impl SettingsView {
     }
 
     /// What the settings say, for tests.
-    pub fn describe(&self) -> String {
+    pub fn describe(&self, cx: &gpui_kit::App) -> String {
         let config = &self.config;
+        let searched = self.search.read(cx).text().to_string();
         format!(
-            "settings: open\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  machines: {}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n{}{}",
+            self.page.name(),
+            if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
             config.font.size,
             config.terminal.copy_on_select,
@@ -254,10 +402,30 @@ impl SettingsView {
             } else {
                 config.agents.iter().map(|one| format!("{} = {}", one.name, one.command)).collect::<Vec<_>>().join("; ")
             },
+            describe_key(config.region.enabled, &config.region.key),
+            config.region.talk,
             self.describe_machines(),
             self.problem.as_ref().map(|problem| format!("  problem: {problem}\n")).unwrap_or_default(),
             self.agent_note.as_ref().map(|note| format!("  palette note: {note}\n")).unwrap_or_default(),
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
+            + &self.describe_form(cx)
+    }
+
+    /// What is typed for a computer, and how far reaching the one that was
+    /// just added has come, for tests.
+    fn describe_form(&self, cx: &gpui_kit::App) -> String {
+        let (name, host) = (self.machine_name.read(cx).text(), self.machine_host.read(cx).text());
+        let mut out = String::new();
+        if !name.is_empty() || !host.is_empty() {
+            out.push_str(&format!("  machine form: name {name:?}, host {host:?}\n"));
+        }
+        if let Some((name, steps)) =
+            self.connecting.as_deref().and_then(|name| Some((name, self.progress(name)?)))
+        {
+            let marks: Vec<String> = steps.marks.iter().map(|mark| format!("{mark:?}").to_lowercase()).collect();
+            out.push_str(&format!("  connecting: {name}, steps {}\n", marks.join(" ")));
+        }
+        out
     }
 
     /// The computers of the list, and how each one stands, for tests.
@@ -330,15 +498,11 @@ impl SettingsView {
             (Shortcut::Window, "Show Cursio", config.hotkey.enabled, &config.hotkey.key),
             (Shortcut::Dictation, "Dictation", config.voice.enabled, &config.voice.key),
             (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
+            (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
         ]
         .into_iter()
         .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
         .map(|(_, name, ..)| name)
-        // The key for pointing at the screen is set in the file only.
-        .or_else(|| {
-            (config.region.enabled && hotkey::parse(&config.region.key).ok() == Some(asked))
-                .then_some("Pointing at the screen")
-        })
     }
 
     /// A key was pressed while a shortcut is being recorded.
@@ -441,12 +605,29 @@ impl SettingsView {
         }
         window.focus(&self.focus, cx);
         self.pick(Pick::AddMachine { name: name.clone(), host: host.clone() }, cx);
+        self.connecting = Some(name.clone());
         self.reach(MachineConfig { name, host, command: None, ssh_args: Vec::new() }, None, cx);
+    }
+
+    /// A name of the ssh config was pointed at: it is the name of the
+    /// computer, and where ssh goes.
+    fn suggest_machine(&mut self, alias: &str, cx: &mut Context<Self>) {
+        for field in [&self.machine_name, &self.machine_host] {
+            field.update(cx, |field, cx| {
+                field.clear(cx);
+                field.type_text(alias, cx);
+            });
+        }
+        self.machine_note = None;
+        cx.notify();
     }
 
     /// The computer is taken off the list, and what was known of it goes.
     fn forget_machine(&mut self, name: String, cx: &mut Context<Self>) {
         self.standing.remove(name.trim());
+        if self.connecting.as_deref() == Some(name.trim()) {
+            self.connecting = None;
+        }
         self.pick(Pick::ForgetMachine(name), cx);
     }
 
@@ -474,7 +655,6 @@ impl SettingsView {
     fn reach(&mut self, machine: MachineConfig, put: Option<String>, cx: &mut Context<Self>) {
         let name = machine.name.trim().to_string();
         self.standing.insert(name.clone(), Standing::Trying);
-        self.scroll.scroll_to_bottom();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let answer = cx.background_executor().spawn(async move { remote::reach(&machine) }).await;
@@ -486,21 +666,11 @@ impl SettingsView {
                         Err(why) => Standing::Failed(why),
                     };
                     this.standing.insert(name, standing);
-                    this.keep_answer_in_view();
                     cx.notify();
                 }
             });
         })
         .detach();
-    }
-
-    /// An answer comes in below the computers, which may be below what is in
-    /// the window: when the end of the settings is what is looked at, it
-    /// stays so.
-    fn keep_answer_in_view(&self) {
-        if self.scroll.max_offset().y + self.scroll.offset().y < px(80.0) {
-            self.scroll.scroll_to_bottom();
-        }
     }
 
     /// The Install button: Cursio is copied to the computer, which is then
@@ -512,7 +682,6 @@ impl SettingsView {
         let Some(machine) = self.machine_named(name) else { return };
         let name = name.to_string();
         self.standing.insert(name.clone(), Standing::Installing);
-        self.scroll.scroll_to_bottom();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let there = machine.clone();
@@ -525,7 +694,6 @@ impl SettingsView {
                     Ok(put) => this.reach(machine, Some(put), cx),
                     Err(why) => {
                         this.standing.insert(name, Standing::Failed(why));
-                        this.keep_answer_in_view();
                         cx.notify();
                     }
                 }
@@ -545,6 +713,10 @@ impl SettingsView {
         let in_command = self.agent_command.read(cx).focus.is_focused(window);
         let in_machine = self.machine_name.read(cx).focus.is_focused(window);
         let in_host = self.machine_host.read(cx).focus.is_focused(window);
+        let in_search = self.search.read(cx).focus.is_focused(window);
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search;
+        let held = &event.keystroke.modifiers;
+        let bare = !held.control && !held.alt && !held.shift && !held.platform;
         match event.keystroke.key.as_str() {
             "escape" => {
                 if in_program && !self.program.read(cx).text().is_empty() {
@@ -562,6 +734,11 @@ impl SettingsView {
                 } else if in_host && !self.machine_host.read(cx).text().is_empty() {
                     self.machine_note = None;
                     self.machine_host.update(cx, |field, cx| field.clear(cx));
+                } else if !self.search.read(cx).text().is_empty() {
+                    // What was searched for goes first; the page that was
+                    // open is back, and the keyboard with it.
+                    self.search.update(cx, |field, cx| field.clear(cx));
+                    window.focus(&self.focus, cx);
                 } else {
                     cx.emit(SettingsEvent::Close);
                 }
@@ -601,34 +778,54 @@ impl SettingsView {
                 self.add_machine(window, cx);
                 cx.stop_propagation();
             }
+            // The search is what is typed: Return has nothing more to say.
+            "enter" if in_search => cx.stop_propagation(),
+            // Looking for something: a slash, as in a browser, or Cmd-F.
+            "/" if bare && !in_field => self.focus_search(window, cx),
+            "f" if held.platform && !held.control && !held.alt => self.focus_search(window, cx),
+            // The pages, one after the other, with the arrows.
+            "down" | "up" if bare && !in_field && self.search.read(cx).text().is_empty() => {
+                self.go(self.page.next(event.keystroke.key == "down"), cx);
+                cx.stop_propagation();
+            }
             _ => {}
         }
+    }
+
+    fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.search.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+        cx.stop_propagation();
     }
 
     // ---- the controls ------------------------------------------------------
 
     fn switch(&self, id: &'static str, on: bool, pick: fn(bool) -> Pick, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
-        div()
-            .id(id)
-            .w(px(38.0))
-            .h(px(22.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .px(px(2.0))
-            .rounded_full()
-            .cursor_pointer()
-            .bg(if on { theme.accent } else { theme.text_faint })
-            .when(on, |track| track.justify_end())
-            .child(
-                div()
-                    .size(px(18.0))
-                    .rounded_full()
-                    .bg(white())
-                    .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0)),
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(!on), cx)))
+        named(
+            div()
+                .id(id)
+                .w(px(38.0))
+                .h(px(22.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(2.0))
+                .rounded_full()
+                .cursor_pointer()
+                .bg(if on { theme.accent } else { theme.text_faint })
+                .when(on, |track| track.justify_end())
+                .child(
+                    div()
+                        .size(px(18.0))
+                        .rounded_full()
+                        .bg(white())
+                        .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0)),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(!on), cx))),
+            || id.to_string(),
+        )
     }
 
     /// Choices of which one is the one, as words in a pill.
@@ -660,33 +857,41 @@ impl SettingsView {
             .items_center()
             .gap(px(2.0))
             .p(px(2.0))
-            .rounded_full()
+            .rounded(px(widgets::RADIUS))
             .bg(theme.chip)
             .children(options.into_iter().enumerate().map(|(ix, (label, value))| {
                 let active = value == current;
-                div()
-                    .id((id, ix))
-                    .h(px(24.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_size(px(12.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .when(active, |segment| {
-                        segment
-                            .bg(theme.pill_active)
-                            .border_1()
-                            .border_color(theme.pill_active_border)
-                            .text_color(theme.text)
-                            .shadow(soft_shadow(theme.card_shadow, 4.0))
-                    })
-                    .when(!active, |segment| {
-                        segment.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
-                    })
-                    .child(label)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(value.clone()), cx)))
+                let slug = probe::slug(&label, || ix.to_string());
+                named(
+                    div()
+                        .id((id, ix))
+                        .h(px(26.0))
+                        .px(px(12.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(widgets::RADIUS - 2.0))
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .when(active, |segment| {
+                            segment
+                                .bg(theme.pill_active)
+                                .border_1()
+                                .border_color(theme.pill_active_border)
+                                .text_color(theme.text)
+                                .shadow(soft_shadow(theme.card_shadow, 4.0))
+                        })
+                        .when(!active, |segment| {
+                            segment
+                                .border_1()
+                                .border_color(gpui_kit::transparent_black())
+                                .text_color(theme.text_dim)
+                                .hover(|style| style.bg(theme.pill_hover))
+                        })
+                        .child(label)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(value.clone()), cx))),
+                    move || format!("{id}-{slug}"),
+                )
             }))
     }
 
@@ -702,22 +907,25 @@ impl SettingsView {
         let theme = self.theme;
         let button = |which: usize, label: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
             let live = pick.is_some();
-            div()
-                .id((id, which))
-                .size(px(26.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(theme.chip)
-                .text_size(px(15.0))
-                .text_color(if live { theme.text } else { theme.text_faint })
-                .when(live, |button| button.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
-                .child(label)
-                .when_some(pick, |button, pick| {
-                    button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
-                })
+            named(
+                div()
+                    .id((id, which))
+                    .size(px(28.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(widgets::RADIUS))
+                    .bg(theme.chip)
+                    .text_size(px(15.0))
+                    .text_color(if live { theme.text } else { theme.text_faint })
+                    .when(live, |button| button.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+                    .child(label)
+                    .when_some(pick, |button, pick| {
+                        button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                    }),
+                move || format!("{id}-{}", if which == 0 { "down" } else { "up" }),
+            )
         };
         div()
             .flex_none()
@@ -738,96 +946,161 @@ impl SettingsView {
             .child(button(1, "+", up, cx))
     }
 
-    fn row(&self, title: &'static str, detail: Option<&'static str>, control: impl IntoElement) -> Div {
-        let faint = self.theme.text_faint;
-        self.row_with(title, detail.map(|detail| (SharedString::from(detail), faint)), control)
+    /// A setting: its name, what it does in words that can be read, and the
+    /// control that changes it.
+    fn row(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement) -> Item {
+        let told = Some((SharedString::from(detail), self.theme.text_dim));
+        self.row_told(title, told, words, control)
     }
 
     /// A row whose words under the title may be of another colour, and not
     /// known beforehand.
-    fn row_with(
+    fn row_told(
         &self,
         title: &'static str,
-        detail: Option<(SharedString, gpui_kit::Hsla)>,
+        detail: Option<(SharedString, Hsla)>,
+        words: &'static str,
         control: impl IntoElement,
-    ) -> Div {
-        let theme = self.theme;
-        div()
-            .min_h(px(42.0))
-            .py(px(5.0))
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.0))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(title),
-                    )
-                    .when_some(detail, |column, (detail, color)| {
-                        column.child(div().text_size(px(11.5)).text_color(color).child(detail))
-                    }),
-            )
-            .child(control)
-    }
-
-    fn section(&self, title: &'static str) -> Div {
-        div()
-            .flex_none()
-            .pt(px(14.0))
-            .pb(px(0.0))
-            .text_size(px(11.0))
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(theme_faint(self.theme))
-            .child(title.to_uppercase())
+    ) -> Item {
+        Item::Row(Row { title, detail, words, control: control.into_any_element() })
     }
 
     fn rule(&self) -> Div {
-        div().h(px(1.0)).bg(self.theme.card_border)
+        div().flex_none().h(px(1.0)).bg(self.theme.card_border)
     }
 
-    /// Rows, with a line between each.
-    fn rows(&self, list: Vec<Div>) -> Div {
-        // Nothing in the body is squeezed to fit: it scrolls.
-        let mut column = div().flex_none().flex().flex_col();
-        for (ix, row) in list.into_iter().enumerate() {
-            if ix > 0 {
-                column = column.child(self.rule());
+    /// What is on a page, as it is laid out: a line between rows, and a word
+    /// over each group.
+    fn lay_out(&self, items: Vec<Item>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let mut laid = Vec::new();
+        let mut after_row = false;
+        let mut after_block = false;
+        for (ix, item) in items.into_iter().enumerate() {
+            let before_block = std::mem::replace(&mut after_block, false);
+            match item {
+                Item::Heading(text) => {
+                    after_row = false;
+                    laid.push(
+                        div()
+                            .flex_none()
+                            .pt(px(if ix == 0 { 0.0 } else { 24.0 }))
+                            .pb(px(4.0))
+                            .text_size(px(11.5))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_dim)
+                            .child(text.to_uppercase())
+                            .into_any_element(),
+                    );
+                }
+                Item::Row(row) => {
+                    if after_row {
+                        laid.push(self.rule().into_any_element());
+                    }
+                    after_row = true;
+                    laid.push(
+                        div()
+                            .flex_none()
+                            .min_h(px(52.0))
+                            .py(px(9.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(24.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.5))
+                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(row.title),
+                                    )
+                                    .when_some(row.detail, |column, (detail, color)| {
+                                        column.child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .line_height(px(17.0))
+                                                .text_color(color)
+                                                .child(detail),
+                                        )
+                                    }),
+                            )
+                            .child(row.control)
+                            .into_any_element(),
+                    );
+                }
+                Item::Block { body, .. } => {
+                    after_row = false;
+                    after_block = true;
+                    // Two forms, one under the other, are two things.
+                    if before_block {
+                        laid.push(div().flex_none().h(px(12.0)).into_any_element());
+                        laid.push(self.rule().into_any_element());
+                        laid.push(div().flex_none().h(px(12.0)).into_any_element());
+                    }
+                    laid.push(body);
+                }
+                Item::Trouble(line) => {
+                    after_row = false;
+                    laid.push(
+                        div()
+                            .flex_none()
+                            .pt(px(8.0))
+                            .text_size(px(12.0))
+                            .text_color(theme.danger)
+                            .child(line)
+                            .into_any_element(),
+                    );
+                }
             }
-            column = column.child(row);
         }
-        column
+        laid
     }
 
-    /// A line to type in, in a pill. A click in it puts the keyboard there.
-    fn text_box(&self, id: &'static str, field: &Entity<Field>, refused: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A line to type in. A click in it puts the keyboard there, and the
+    /// keyboard being there is seen.
+    fn text_box(
+        &self,
+        id: &'static str,
+        field: &Entity<Field>,
+        refused: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let theme = self.theme;
         let focus = field.read(cx).focus.clone();
-        div()
-            .id(id)
-            .min_w_0()
-            .h(px(30.0))
-            .px(px(12.0))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(theme.chip)
-            .border_1()
-            .border_color(if refused { theme.danger } else { gpui_kit::transparent_black() })
-            .cursor_text()
-            .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
-                window.focus(&focus, cx);
-                cx.stop_propagation();
-            })
-            .child(div().flex_1().min_w_0().child(field.clone()))
+        let focused = focus.is_focused(window);
+        named(
+            div()
+                .id(id)
+                .min_w_0()
+                .h(px(32.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .border_1()
+                .border_color(if refused {
+                    theme.danger
+                } else if focused {
+                    theme.accent
+                } else {
+                    gpui_kit::transparent_black()
+                })
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                })
+                .child(div().flex_1().min_w_0().child(field.clone())),
+            || id.to_string(),
+        )
     }
 
     /// A row under a field, of its own, so that nothing moves when what was
@@ -835,75 +1108,89 @@ impl SettingsView {
     fn note_under_field(&self, note: Option<SharedString>) -> Div {
         div()
             .h(px(NOTE_HEIGHT))
-            .px(px(12.0))
-            .text_size(px(11.5))
+            .px(px(2.0))
+            .text_size(px(12.0))
             .text_color(self.theme.danger)
             .when_some(note, |row, note| row.child(note))
     }
 
-    fn programs(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let listed = &self.config.agent_programs;
-        let chips: Vec<_> = listed.iter().enumerate().map(|(ix, program)| {
-            let forget = program.clone();
-            div()
-                .flex_none()
-                .h(px(26.0))
-                .pl(px(11.0))
-                .pr(px(4.0))
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .rounded_full()
-                .bg(theme.chip)
-                .text_size(px(12.5))
-                .text_color(theme.text)
-                .child(SharedString::from(program.clone()))
-                .child(
-                    round_button(("forget-agent", ix), assets::CLOSE, theme, 18.0).on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| this.pick(Pick::Forget(forget.clone()), cx),
-                    )),
-                )
-        }).collect();
-        let field = self.text_box("program-field", &self.program, self.bad_name, cx).flex_1();
+    /// What a block says of itself, over its form.
+    fn block_title(&self, title: &'static str, about: &'static str) -> Div {
         div()
             .flex_none()
-            .py(px(8.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(self.theme.text)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(self.theme.text_dim)
+                    .child(about),
+            )
+    }
+
+    fn programs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let listed = &self.config.agent_programs;
+        let chips: Vec<_> = listed
+            .iter()
+            .enumerate()
+            .map(|(ix, program)| {
+                let forget = program.clone();
+                div()
+                    .flex_none()
+                    .h(px(28.0))
+                    .pl(px(11.0))
+                    .pr(px(4.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .rounded(px(widgets::RADIUS))
+                    .bg(theme.chip)
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .child(SharedString::from(program.clone()))
+                    .child(named(
+                        round_button(("forget-agent", ix), assets::CLOSE, theme, 20.0).on_click(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| this.pick(Pick::Forget(forget.clone()), cx),
+                        )),
+                        move || format!("forget-agent-{ix}"),
+                    ))
+            })
+            .collect();
+        let field = self.text_box("program-field", &self.program, self.bad_name, window, cx).flex_1();
+        div()
+            .flex_none()
+            .py(px(6.0))
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(theme.text_faint)
-                    .child(
-                        "Cursio follows the coding agents it knows by name. Programs you add here are \
-                         followed too, in the rail and in notifications. Cursio also offers to track \
-                         a program that looks like an agent.",
-                    ),
-            )
-            .when(!listed.is_empty(), |column| {
-                column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips))
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(field)
-                    .child(
-                        self.text_button("add-program", "Add", true).on_click(cx.listener(
-                            |this, _: &ClickEvent, window, cx| this.add_program(window, cx),
-                        )),
-                    ),
-            )
+            .child(self.block_title(
+                "Programs that are agents",
+                "Cursio follows the coding agents it knows by name. A program added here is followed too, in \
+                 the rail and in notifications. Cursio also offers to track a program that looks like an agent.",
+            ))
+            .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
+            .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
+                widgets::button("add-program", "Add", Kind::Primary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_program(window, cx))),
+                || "add-program".to_string(),
+            )))
             .child(self.note_under_field(self.bad_name.then(|| {
                 SharedString::from("That is not the name of a program: letters, digits and - _ . + only.")
             })))
     }
 
     /// The programs that the palette starts, which the user named.
-    fn palette_agents(&self, cx: &mut Context<Self>) -> Div {
+    fn palette_agents(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let listed: Vec<_> = self
@@ -917,7 +1204,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(12.0))
-                    .h(px(32.0))
+                    .h(px(34.0))
                     .child(
                         div()
                             .w(px(150.0))
@@ -938,47 +1225,63 @@ impl SettingsView {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .font_family(mono.clone())
-                            .text_size(px(11.5))
-                            .text_color(theme.text_faint)
+                            .text_size(px(12.0))
+                            .text_color(theme.text_dim)
                             .child(SharedString::from(one.command.clone())),
                     )
-                    .child(
+                    .child(named(
                         round_button(("forget-palette", ix), assets::CLOSE, theme, 22.0).on_click(cx.listener(
                             move |this, _: &ClickEvent, _, cx| this.pick(Pick::ForgetAgent(forget.clone()), cx),
                         )),
-                    )
+                        move || format!("forget-palette-{ix}"),
+                    ))
             })
             .collect();
-        let name = self.text_box("agent-name", &self.agent_name, false, cx).flex_none().w(px(170.0));
-        let command = self.text_box("agent-command", &self.agent_command, false, cx).flex_1();
+        let name = self.text_box("agent-name", &self.agent_name, false, window, cx).flex_none().w(px(170.0));
+        let command = self.text_box("agent-command", &self.agent_command, false, window, cx).flex_1();
         div()
             .flex_none()
-            .py(px(8.0))
+            .py(px(6.0))
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(
-                div().text_size(px(11.5)).text_color(theme.text_faint).child(
-                    "Programs that the command palette (\u{2318}P) starts in a new tab, besides the ones \
-                     Cursio knows. What starts it is typed as you would type it in a terminal.",
-                ),
-            )
+            .child(self.block_title(
+                "Programs for the palette",
+                "What the command palette (\u{2318}P) starts in a new tab, besides the agents Cursio knows. \
+                 What starts it is typed as you would type it in a terminal.",
+            ))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_col().children(listed)))
-            .child(
-                div().flex().items_center().gap(px(8.0)).child(name).child(command).child(
-                    self.text_button("add-agent", "Add", true).on_click(cx.listener(
-                        |this, _: &ClickEvent, window, cx| this.add_agent(window, cx),
-                    )),
-                ),
-            )
+            .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
+                widgets::button("add-agent", "Add", Kind::Primary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_agent(window, cx))),
+                || "add-agent".to_string(),
+            )))
             .child(self.note_under_field(self.agent_note.clone().map(SharedString::from)))
     }
 
-    /// The other computers, which Cursio reaches over ssh.
-    fn machines(&self, cx: &mut Context<Self>) -> Div {
+    /// How a computer of the list stands, in a word, and in what colour; and
+    /// the dot that says it before the word is read.
+    fn standing_of(&self, name: &str) -> (&'static str, Hsla, Option<Hsla>) {
+        let theme = self.theme;
+        match self.standing.get(name) {
+            None => ("Not asked yet", theme.text_dim, None),
+            Some(Standing::Trying) => ("Asking\u{2026}", theme.text_dim, None),
+            Some(Standing::Installing) => ("Putting Cursio there\u{2026}", theme.text_dim, None),
+            Some(Standing::Reached(_)) => ("Ready", theme.ok, Some(theme.ok)),
+            Some(Standing::Failed(why)) if remote::is_missing(why) => {
+                ("Cursio is not there yet", theme.warn, Some(theme.waiting))
+            }
+            Some(Standing::Failed(_)) => ("Cannot be reached", theme.danger, Some(theme.danger)),
+        }
+    }
+
+    /// The other computers, which Cursio reaches over ssh: the ones that are
+    /// added, and a way to add one.
+    fn machines(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let listed: Vec<Div> = self
+        let last = self.config.machines.len().saturating_sub(1);
+        let rows: Vec<Div> = self
             .config
             .machines
             .iter()
@@ -986,126 +1289,352 @@ impl SettingsView {
             .map(|(ix, machine)| {
                 let name = machine.name.trim().to_string();
                 let standing = self.standing.get(&name);
-                let (told, color) = match standing {
-                    None => (String::new(), theme.text_faint),
-                    Some(Standing::Trying) => ("Asking\u{2026}".to_string(), theme.text_faint),
-                    Some(Standing::Installing) => ("Putting Cursio there\u{2026}".to_string(), theme.text_faint),
-                    Some(Standing::Reached(None)) => ("Reached, and Cursio answers there".to_string(), theme.accent),
-                    Some(Standing::Reached(Some(put))) => {
-                        (format!("Cursio was put at {put}, and answers there"), theme.accent)
-                    }
-                    Some(Standing::Failed(why)) => (why.clone(), theme.danger),
-                };
+                let (word, color, dot) = self.standing_of(&name);
                 let missing = matches!(standing, Some(Standing::Failed(why)) if remote::is_missing(why));
-                let lines: Vec<Div> = told
-                    .lines()
-                    .map(|line| div().child(SharedString::from(line.to_string())))
-                    .collect();
                 let reached = matches!(standing, Some(Standing::Reached(_)));
+                let asking = self.asking(&name);
+                // What went wrong is told under the computer, unless the
+                // steps of reaching it, which say it, are on the page.
+                let told: Vec<String> = match standing {
+                    _ if self.connecting.as_deref() == Some(name.as_str()) => Vec::new(),
+                    Some(Standing::Failed(why)) => why.lines().map(str::to_string).collect(),
+                    Some(Standing::Reached(Some(put))) => vec![format!("Cursio was put at {put}, and answers there")],
+                    _ => Vec::new(),
+                };
+                let failed = matches!(standing, Some(Standing::Failed(_)));
                 let (try_name, install_name, forget_name, open_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
                 div()
                     .flex_none()
-                    .py(px(6.0))
+                    .px(px(14.0))
+                    .py(px(10.0))
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(6.0))
+                    .when(ix < last, |row| row.border_b_1().border_color(theme.card_border))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(12.0))
-                            .h(px(30.0))
-                            .child(
-                                div()
-                                    .w(px(110.0))
-                                    .flex_none()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(name.clone())),
-                            )
+                            .gap(px(10.0))
+                            .min_h(px(32.0))
+                            .child(match dot {
+                                Some(color) => widgets::dot(color, 8.0),
+                                None => div().size(px(8.0)).flex_none().rounded_full().border_1().border_color(theme.text_faint),
+                            })
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .font_family(mono.clone())
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(machine.host.clone())),
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .text_size(px(13.5))
+                                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                            .text_color(theme.text)
+                                            .child(SharedString::from(name.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
+                                            .font_family(mono.clone())
+                                            .text_size(px(11.5))
+                                            .text_color(theme.text_dim)
+                                            .child(SharedString::from(machine.host.clone())),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(12.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(color)
+                                    .child(word),
                             )
                             .when(reached, |row| {
-                                row.child(self.text_button(("open-machine", ix), "Open", true).on_click(cx.listener(
-                                    move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenMachine(open_name.clone())),
-                                )))
+                                row.child(named(
+                                    widgets::button(("open-machine", ix), "Open", Kind::Primary, theme).on_click(
+                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                            cx.emit(SettingsEvent::OpenMachine(open_name.clone()))
+                                        }),
+                                    ),
+                                    move || format!("open-machine-{ix}"),
+                                ))
                             })
-                            .child(self.text_button(("try-machine", ix), "Try", false).on_click(cx.listener(
-                                move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx),
-                            )))
-                            .child(round_button(("forget-machine", ix), assets::CLOSE, theme, 22.0).on_click(
-                                cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx)),
+                            .when(missing, |row| {
+                                row.child(named(
+                                    widgets::button(("install-machine", ix), "Install there", Kind::Primary, theme)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            this.install_machine(&install_name, cx)
+                                        })),
+                                    move || format!("install-machine-{ix}"),
+                                ))
+                            })
+                            .child(named(
+                                widgets::button(
+                                    ("try-machine", ix),
+                                    if failed && !missing { "Try again" } else { "Check" },
+                                    Kind::Secondary,
+                                    theme,
+                                )
+                                .when(asking, |button| button.opacity(0.5))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
+                                move || format!("try-machine-{ix}"),
+                            ))
+                            .child(named(
+                                round_button(("forget-machine", ix), assets::CLOSE, theme, 24.0).on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx),
+                                )),
+                                move || format!("forget-machine-{ix}"),
                             )),
                     )
-                    .when(!lines.is_empty(), |column| {
+                    .when(!told.is_empty(), |column| {
                         column.child(
                             div()
+                                .pl(px(18.0))
                                 .flex()
                                 .flex_col()
                                 .gap(px(1.0))
-                                .text_size(px(11.5))
-                                .text_color(color)
-                                .children(lines),
-                        )
-                    })
-                    .when(missing, |column| {
-                        column.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(12.0))
-                                .pt(px(4.0))
-                                .child(
-                                    div().flex_1().min_w_0().text_size(px(11.5)).text_color(theme.text_faint).child(
-                                        "Cursio can copy itself there over ssh, to ~/.local/bin/cursio, \
-                                         if that computer is of the same kind as this one.",
-                                    ),
-                                )
-                                .child(self.text_button(("install-machine", ix), "Install there", true).on_click(
-                                    cx.listener(move |this, _: &ClickEvent, _, cx| this.install_machine(&install_name, cx)),
-                                )),
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
+                                .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
                         )
                     })
             })
             .collect();
-        let name = self.text_box("machine-name", &self.machine_name, false, cx).flex_none().w(px(150.0));
-        let host = self.text_box("machine-host", &self.machine_host, false, cx).flex_1();
+
+        // Names that the ssh config gives, and that are not on the list yet.
+        let known = |alias: &str| {
+            self.config.machines.iter().any(|one| {
+                one.name.trim().eq_ignore_ascii_case(alias) || one.host.trim().eq_ignore_ascii_case(alias)
+            })
+        };
+        let typed = self.machine_name.read(cx).text().trim().to_string();
+        let suggestions: Vec<AnyElement> = self
+            .ssh_hosts
+            .iter()
+            .filter(|alias| !known(alias))
+            .take(10)
+            .map(|alias| {
+                let chosen = typed.eq_ignore_ascii_case(alias);
+                let pointed = alias.clone();
+                let label = alias.clone();
+                named(
+                    div()
+                        .id(SharedString::from(format!("ssh-host-{alias}")))
+                        .h(px(26.0))
+                        .px(px(10.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .border_1()
+                        .border_color(if chosen { theme.accent } else { gpui_kit::transparent_black() })
+                        .bg(theme.chip)
+                        .text_size(px(12.5))
+                        .text_color(if chosen { theme.accent } else { theme.text })
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .child(SharedString::from(alias.clone()))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.suggest_machine(&pointed, cx))),
+                    move || format!("ssh-host-{label}"),
+                )
+                .into_any_element()
+            })
+            .collect();
+
+        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(150.0));
+        let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
+        let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
         div()
             .flex_none()
-            .py(px(8.0))
+            .py(px(6.0))
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(14.0))
+            .child(if rows.is_empty() {
+                div()
+                    .flex_none()
+                    .text_size(px(12.5))
+                    .text_color(theme.text_dim)
+                    .child("No other computer yet. Add the first one below.")
+            } else {
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(widgets::RADIUS + 2.0))
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .children(rows)
+            })
             .child(
-                div().text_size(px(11.5)).text_color(theme.text_faint).child(
-                    "Computers whose terminals Cursio shows next to this one's, reached over ssh with \
-                     your own keys. Nothing is asked of one until it is added, or Try is pressed.",
-                ),
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(self.block_title(
+                        "Add a computer",
+                        "Cursio goes there over ssh, with your own keys, and asks for nothing. The terminals it \
+                         has there open as tabs next to the ones here.",
+                    ))
+                    .when(!suggestions.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .mr(px(4.0))
+                                        .text_size(px(12.0))
+                                        .text_color(theme.text_dim)
+                                        .child("From your ssh config"),
+                                )
+                                .children(suggestions),
+                        )
+                    })
+                    .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
+                        widgets::button("add-machine", "Connect", Kind::Primary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
+                        || "add-machine".to_string(),
+                    )))
+                    .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
+                    .when_some(steps, |column, steps| column.child(steps)),
             )
-            .when(!listed.is_empty(), |column| column.child(div().flex().flex_col().children(listed)))
-            .child(
-                div().flex().items_center().gap(px(8.0)).child(name).child(host).child(
-                    self.text_button("add-machine", "Add", true).on_click(cx.listener(
-                        |this, _: &ClickEvent, window, cx| this.add_machine(window, cx),
-                    )),
-                ),
-            )
-            .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
+    }
+
+    /// How far the steps of reaching a computer have come, in words, and what
+    /// is said under them (and whether it is bad news).
+    fn progress(&self, name: &str) -> Option<Steps> {
+        let machine = self.machine_named(name)?;
+        let steps = |marks: [Mark; 3], words: [&'static str; 3], note: Option<(String, bool)>| Steps { marks, words, note };
+        Some(match self.standing.get(name) {
+            None => steps([Mark::Todo; 3], ["Reach it over ssh", "Look for Cursio there", "Open it as a tab"], None),
+            Some(Standing::Trying) => steps(
+                [Mark::Now, Mark::Todo, Mark::Todo],
+                ["Reaching it over ssh", "Look for Cursio there", "Open it as a tab"],
+                None,
+            ),
+            Some(Standing::Installing) => steps(
+                [Mark::Done, Mark::Now, Mark::Todo],
+                ["Reached over ssh", "Putting Cursio there", "Open it as a tab"],
+                None,
+            ),
+            Some(Standing::Reached(put)) => steps(
+                [Mark::Done, Mark::Done, Mark::Now],
+                ["Reached over ssh", "Cursio answers there", "Open it as a tab"],
+                put.as_ref().map(|put| (format!("Cursio was put at {put}."), false)),
+            ),
+            Some(Standing::Failed(why)) if remote::is_missing(why) => steps(
+                [Mark::Done, Mark::Missing, Mark::Todo],
+                ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"],
+                Some((
+                    format!(
+                        "Cursio can copy itself to {}, to ~/.local/bin/cursio, if that computer is of the same \
+                         kind as this one. Press Install there above.",
+                        machine.name.trim()
+                    ),
+                    false,
+                )),
+            ),
+            Some(Standing::Failed(why)) => steps(
+                [Mark::Failed, Mark::Todo, Mark::Todo],
+                ["Could not reach it over ssh", "Look for Cursio there", "Open it as a tab"],
+                Some((why.clone(), true)),
+            ),
+        })
+    }
+
+    /// The steps of reaching a computer that was just added, each one as far
+    /// as it has come: it answers over ssh, Cursio is there, and its tabs
+    /// can be opened.
+    fn steps(&self, name: &str) -> Option<Div> {
+        let theme = self.theme;
+        let Steps { marks, words, note } = self.progress(name)?;
+        let note = note.map(|(text, bad)| (text, if bad { theme.danger } else { theme.text_dim }));
+        let steps: Vec<AnyElement> = marks
+            .iter()
+            .zip(words)
+            .enumerate()
+            .flat_map(|(ix, (mark, word))| {
+                let badge = div()
+                    .size(px(20.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .map(|badge| match mark {
+                        Mark::Done => badge.bg(theme.ok).child(glyph(assets::CHECK, 11.0, theme.on_fill)),
+                        Mark::Missing => badge.bg(theme.waiting).text_color(theme.on_fill).child("!"),
+                        Mark::Failed => badge.bg(theme.danger).text_color(theme.on_fill).child("!"),
+                        Mark::Now => {
+                            badge.border_2().border_color(theme.accent).text_color(theme.accent).child((ix + 1).to_string())
+                        }
+                        Mark::Todo => badge.bg(theme.chip).text_color(theme.text_faint).child((ix + 1).to_string()),
+                    });
+                let step = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(badge)
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(match mark {
+                                Mark::Todo => theme.text_faint,
+                                Mark::Now => theme.text,
+                                Mark::Done => theme.text_dim,
+                                Mark::Missing => theme.warn,
+                                Mark::Failed => theme.danger,
+                            })
+                            .child(word),
+                    )
+                    .into_any_element();
+                let line = (ix < 2)
+                    .then(|| div().w(px(18.0)).h(px(1.0)).flex_none().bg(theme.card_border).into_any_element());
+                [Some(step), line].into_iter().flatten()
+            })
+            .collect();
+        Some(
+            div()
+                .flex_none()
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .child(div().flex().flex_wrap().items_center().gap(px(10.0)).children(steps))
+                .when_some(note, |column, (text, color)| {
+                    column.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(color)
+                            .children(text.lines().map(|line| div().child(SharedString::from(line.to_string())))
+                                .collect::<Vec<_>>()),
+                    )
+                }),
+        )
     }
 
     /// The keys of a shortcut that works from anywhere: a click, and the next
@@ -1117,6 +1646,7 @@ impl SettingsView {
             Shortcut::Window => (config.hotkey.key.as_str(), config.hotkey.enabled, 0usize),
             Shortcut::Dictation => (config.voice.key.as_str(), config.voice.enabled, 1),
             Shortcut::Agents => (config.rail.key.as_str(), !config.rail.key.trim().is_empty(), 2),
+            Shortcut::Region => (config.region.key.as_str(), config.region.enabled, 3),
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
@@ -1132,16 +1662,16 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(
+            .child(named(
                 div()
                     .id(("shortcut", id))
-                    .h(px(28.0))
-                    .min_w(px(104.0))
+                    .h(px(30.0))
+                    .min_w(px(112.0))
                     .px(px(12.0))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(px(widgets::RADIUS))
                     .cursor_pointer()
                     .bg(theme.chip)
                     .border_1()
@@ -1164,30 +1694,37 @@ impl SettingsView {
                     .hover(|style| style.bg(theme.pill_hover))
                     .child(SharedString::from(shown))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
-            )
+                move || format!("shortcut-{id}"),
+            ))
             .when(on && !recording && which != Shortcut::Dictation, |row| {
-                row.child(
-                    round_button(("shortcut-off", id), assets::CLOSE, theme, 22.0).on_click(cx.listener(
+                row.child(named(
+                    round_button(("shortcut-off", id), assets::CLOSE, theme, 24.0).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.pick(Pick::Shortcut(which, None), cx),
                     )),
-                )
+                    move || format!("shortcut-off-{id}"),
+                ))
             })
     }
 
     /// The row about what macOS lets Cursio listen to, when it does not yet:
     /// what it says, and a button to be asked now if it has not been asked.
-    fn access_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn access_row(&self, cx: &mut Context<Self>) -> Option<Item> {
         match &self.access {
             Access::Ready => None,
             Access::Undecided => Some(self.row(
                 "Microphone and speech",
-                Some("macOS has not been asked yet: it asks the first time you dictate, or now"),
-                self.text_button("allow-voice", "Allow\u{2026}", true)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::AllowVoice))),
+                "macOS has not been asked yet: it asks the first time you dictate, or now",
+                "permission allow access",
+                named(
+                    widgets::button("allow-voice", "Allow\u{2026}", Kind::Primary, self.theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::AllowVoice))),
+                    || "allow-voice".to_string(),
+                ),
             )),
-            Access::Refused(why) => Some(self.row_with(
+            Access::Refused(why) => Some(self.row_told(
                 "Microphone and speech",
                 Some((SharedString::from(why.clone()), self.theme.danger)),
+                "permission denied access",
                 div(),
             )),
         }
@@ -1195,7 +1732,7 @@ impl SettingsView {
 
     /// The words under the title of a shortcut's row: what it does, or while
     /// it is recorded, what to press, or why that cannot be.
-    fn shortcut_detail(&self, which: Shortcut, does: &'static str) -> (SharedString, gpui_kit::Hsla) {
+    fn shortcut_detail(&self, which: Shortcut, does: &'static str) -> (SharedString, Hsla) {
         if self.recording == Some(which) {
             return match &self.refused {
                 Some(why) => (SharedString::from(why.clone()), self.theme.danger),
@@ -1207,79 +1744,30 @@ impl SettingsView {
                 ),
             };
         }
-        (SharedString::from(does), self.theme.text_faint)
+        (SharedString::from(does), self.theme.text_dim)
     }
 
-    fn text_button(&self, id: impl Into<ElementId>, label: &'static str, primary: bool) -> Stateful<Div> {
-        let theme = self.theme;
-        div()
-            .id(id)
-            .h(px(30.0))
-            .px(px(16.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .text_size(px(12.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .when(primary, |this| this.bg(theme.accent).text_color(white()).hover(|style| style.opacity(0.88)))
-            .when(!primary, |this| {
-                this.bg(theme.chip).text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
-            })
-            .child(label)
+    // ---- the pages ------------------------------------------------------------
+
+    /// What is on a page.
+    fn items(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        match page {
+            Page::Appearance => self.appearance_items(cx),
+            Page::Terminal => self.terminal_items(cx),
+            Page::Shortcuts => self.shortcut_items(cx),
+            Page::Dictation => self.dictation_items(cx),
+            Page::Notifications => self.notification_items(cx),
+            Page::Agents => self.agent_items(window, cx),
+            Page::Computers => vec![Item::Block {
+                words: "computers machines ssh remote server host install connect add mac mini",
+                body: self.machines(window, cx).into_any_element(),
+            }],
+        }
     }
-}
 
-/// A number of seconds, or that it is off.
-fn seconds_shown(seconds: u64) -> String {
-    if seconds == 0 { "Off".to_string() } else { format!("{seconds} s") }
-}
-
-/// The step below a number of seconds, on the steps of the stepper, when there
-/// is one.
-fn shorter(seconds: u64) -> Option<u64> {
-    (seconds > QUIET_SECONDS.0).then(|| (seconds - 1) / QUIET_STEP * QUIET_STEP)
-}
-
-/// The step above it, when there is one.
-fn longer(seconds: u64) -> Option<u64> {
-    let next = (seconds / QUIET_STEP + 1) * QUIET_STEP;
-    (next <= QUIET_SECONDS.1).then_some(next)
-}
-
-fn theme_faint(theme: Theme) -> gpui_kit::Hsla {
-    theme.text_faint
-}
-
-/// A shortcut as a person reads it, or that it is off.
-pub(crate) fn describe_key(on: bool, spec: &str) -> String {
-    if !on {
-        return "off".to_string();
-    }
-    match hotkey::parse(spec) {
-        Ok(key) => key.describe(),
-        Err(_) => format!("{spec:?} (not valid)"),
-    }
-}
-
-impl Focusable for SettingsView {
-    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-impl Render for SettingsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let viewport = window.viewport_size();
-        let height = (f32::from(viewport.height) * 0.9).min(740.0);
-        let config = self.config.clone();
+    fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
         let size = config.font.size;
-        let undo = config.rail.undo;
-        let place = crate::install::shown(&config::config_path());
-
         let theme_choice = self.segments(
             "theme",
             &[("Auto", ThemeChoice::Auto), ("Light", ThemeChoice::Light), ("Dark", ThemeChoice::Dark)],
@@ -1294,10 +1782,195 @@ impl Render for SettingsView {
             (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
             cx,
         );
+        let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
+        vec![
+            self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
+            self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
+            self.row(
+                "Menu bar icon",
+                "Cursio's icon at the top of the screen, with its menu",
+                "tray status bar",
+                menu_bar,
+            ),
+        ]
+    }
+
+    fn terminal_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
         let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
         let meta = self.switch("option-as-meta", config.terminal.option_as_meta, Pick::OptionAsMeta, cx);
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
-        let notifications = self.switch("notifications", config.notifications.enabled, Pick::Notifications, cx);
+        vec![
+            self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
+            self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
+            self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
+        ]
+    }
+
+    fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let mut items = vec![
+            self.row_told(
+                "Show Cursio",
+                Some(self.shortcut_detail(
+                    Shortcut::Window,
+                    "Brings the window up from anywhere, and sends it away again",
+                )),
+                "hotkey global summon window",
+                self.shortcut(Shortcut::Window, cx),
+            ),
+            self.row_told(
+                "Answer agents",
+                Some(self.shortcut_detail(
+                    Shortcut::Agents,
+                    "Opens the card of the agent that waits for you most",
+                )),
+                "hotkey global rail inbox card waiting",
+                self.shortcut(Shortcut::Agents, cx),
+            ),
+            self.row_told(
+                "Point at the screen",
+                Some(self.shortcut_detail(
+                    Shortcut::Region,
+                    "Draw a frame round something on the screen: its picture goes on the line, for the agent to see",
+                )),
+                "hotkey global region screenshot picture capture frame",
+                self.shortcut(Shortcut::Region, cx),
+            ),
+        ];
+        if config.region.enabled {
+            items.push(self.row(
+                "Talk after the frame",
+                "Dictation starts once the frame is drawn, to say what to look at",
+                "voice microphone region screenshot",
+                self.switch("region-talk", config.region.talk, Pick::RegionTalk, cx),
+            ));
+        }
+        items.push(self.row_told(
+            "Dictation key",
+            Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
+            "hotkey global voice talk microphone speech",
+            self.shortcut(Shortcut::Dictation, cx),
+        ));
+        items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
+        items
+    }
+
+    fn dictation_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let voice = &self.config.voice;
+        let dictation = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
+        let mut items = vec![self.row(
+            "Dictation",
+            "Hold the key, say it, and let go: the words are typed in the pane you are in",
+            "voice talk microphone speech",
+            dictation,
+        )];
+        if voice.enabled {
+            let voice_mode = self.segments(
+                "voice-mode",
+                &[("Hold", config::VoiceMode::Hold), ("Toggle", config::VoiceMode::Toggle)],
+                voice.mode,
+                Pick::DictationMode,
+                cx,
+            );
+            let voice_send = self.switch("voice-send", voice.send, Pick::DictationSend, cx);
+            let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
+            let languages = {
+                let mut options: Vec<(SharedString, String)> =
+                    LANGUAGES.iter().map(|(label, code)| (SharedString::from(*label), code.to_string())).collect();
+                // A language that was written in the file is shown as it is.
+                if !options.iter().any(|(_, code)| *code == voice.language) {
+                    options.push((SharedString::from(voice.language.clone()), voice.language.clone()));
+                }
+                self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
+            };
+            items.push(self.row_told(
+                "Dictation key",
+                Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
+                "hotkey global voice talk microphone speech",
+                self.shortcut(Shortcut::Dictation, cx),
+            ));
+            // What macOS says is told when it is not yes.
+            items.extend(self.access_row(cx));
+            items.extend([
+                self.row(
+                    "The key works as",
+                    "Hold it while you talk, or press it once to start and once to stop",
+                    "hold toggle push to talk",
+                    voice_mode,
+                ),
+                self.row(
+                    "Press Return after",
+                    "Sends what you said, as if you had typed it",
+                    "enter send submit",
+                    voice_send,
+                ),
+                self.row(
+                    "Recognize on this Mac",
+                    "Your voice stays here, when the language is installed for it",
+                    "offline privacy on device",
+                    voice_device,
+                ),
+                self.row(
+                    "Language",
+                    "Which one you speak. Any other is a code in config.toml, like de-DE",
+                    "speech english russian",
+                    languages,
+                ),
+            ]);
+        }
+        items
+    }
+
+    fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let told = &self.config.notifications;
+        let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
+        let mut items = vec![self.row(
+            "Notifications",
+            "Tell you when an agent waits for you, or a command ends",
+            "alerts banner",
+            notifications,
+        )];
+        if told.enabled {
+            let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
+            let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
+            let told_finished = self.stepper(
+                "told-finished",
+                seconds_shown(told.finished_after),
+                shorter(told.finished_after).map(Pick::NotifyFinished),
+                longer(told.finished_after).map(Pick::NotifyFinished),
+                cx,
+            );
+            let told_quiet = self.stepper(
+                "told-quiet",
+                seconds_shown(told.agent_idle),
+                shorter(told.agent_idle).map(Pick::NotifyQuiet),
+                longer(told.agent_idle).map(Pick::NotifyQuiet),
+                cx,
+            );
+            items.extend([
+                self.row("Bell", "A program rings the bell while you are somewhere else", "beep sound", told_bell),
+                self.row(
+                    "Messages from programs",
+                    "Agents and tools that ask for your attention themselves",
+                    "osc escape sequence",
+                    told_programs,
+                ),
+                self.row("A command that ends", "Tells when one that ran this long is done", "finished long running", told_finished),
+                self.row(
+                    "An agent that goes quiet",
+                    "Tells when it is done, or waits for you, after this long",
+                    "idle waiting silent",
+                    told_quiet,
+                ),
+            ]);
+        }
+        items
+    }
+
+    fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let undo = config.rail.undo;
         let show = self.segments(
             "rail-show",
             &[("Auto", RailShow::Auto), ("Always", RailShow::Always), ("Never", RailShow::Never)],
@@ -1319,171 +1992,254 @@ impl Render for SettingsView {
             (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
             cx,
         );
-        let programs = self.programs(cx);
-        let palette_agents = self.palette_agents(cx);
-        let machines = self.machines(cx);
-        let mono = SharedString::from(config.font.family.clone());
-
-        let window_key = self.shortcut(Shortcut::Window, cx);
-        let agents_key = self.shortcut(Shortcut::Agents, cx);
-        let voice_key = self.shortcut(Shortcut::Dictation, cx);
-        let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
-        let voice = &config.voice;
-        let dictation = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
-        let voice_mode = self.segments(
-            "voice-mode",
-            &[("Hold", config::VoiceMode::Hold), ("Toggle", config::VoiceMode::Toggle)],
-            voice.mode,
-            Pick::DictationMode,
-            cx,
+        let welcome = named(
+            widgets::button("open-welcome", "Open", Kind::Secondary, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Welcome))),
+            || "open-welcome".to_string(),
         );
-        let voice_send = self.switch("voice-send", voice.send, Pick::DictationSend, cx);
-        let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
-        let languages = {
-            let mut options: Vec<(SharedString, String)> =
-                LANGUAGES.iter().map(|(label, code)| (SharedString::from(*label), code.to_string())).collect();
-            // A language that was written in the file is shown as it is.
-            if !options.iter().any(|(_, code)| *code == voice.language) {
-                options.push((SharedString::from(voice.language.clone()), voice.language.clone()));
-            }
-            self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
-        };
-        let told = &config.notifications;
-        let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
-        let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
-        let told_finished = self.stepper(
-            "told-finished",
-            seconds_shown(told.finished_after),
-            shorter(told.finished_after).map(Pick::NotifyFinished),
-            longer(told.finished_after).map(Pick::NotifyFinished),
-            cx,
-        );
-        let told_quiet = self.stepper(
-            "told-quiet",
-            seconds_shown(told.agent_idle),
-            shorter(told.agent_idle).map(Pick::NotifyQuiet),
-            longer(told.agent_idle).map(Pick::NotifyQuiet),
-            cx,
-        );
-
-        let mut dictation_rows = vec![self.row(
-            "Dictation",
-            Some("Hold the key, say it, and let go: the words are typed in the pane you are in"),
-            dictation,
-        )];
-        if voice.enabled {
-            dictation_rows.push(self.row_with(
-                "Dictation key",
-                Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
-                voice_key,
-            ));
-            // What macOS says is told when it is not yes.
-            dictation_rows.extend(self.access_row(cx));
-            dictation_rows.extend([
-                self.row(
-                    "The key works as",
-                    Some("Hold it while you talk, or press it once to start and once to stop"),
-                    voice_mode,
-                ),
-                self.row("Press Return after", Some("Sends what you said, as if you had typed it"), voice_send),
-                self.row(
-                    "Recognize on this Mac",
-                    Some("Your voice stays here, when the language is installed for it"),
-                    voice_device,
-                ),
-                self.row(
-                    "Language",
-                    Some("Which one you speak. Any other is a code in config.toml, like de-DE"),
-                    languages,
-                ),
-            ]);
-        }
-        let mut agent_rows = vec![self.row(
-            "Notifications",
-            Some("Tell you when an agent waits for you, or a command ends"),
-            notifications,
-        )];
-        if config.notifications.enabled {
-            agent_rows.extend([
-                self.row("Bell", Some("A program rings the bell while you are somewhere else"), told_bell),
-                self.row(
-                    "Messages from programs",
-                    Some("Agents and tools that ask for your attention themselves"),
-                    told_programs,
-                ),
-                self.row("A command that ends", Some("Tells when one that ran this long is done"), told_finished),
-                self.row(
-                    "An agent that goes quiet",
-                    Some("Tells when it is done, or waits for you, after this long"),
-                    told_quiet,
-                ),
-            ]);
-        }
-        agent_rows.extend([
-            self.row("Rail", Some("A thin strip at the edge; a pill when you are needed"), show),
-            self.row("Rail side", None, side),
-            self.row("Take an answer back for", Some("An answer picked on the card waits, and Esc takes it back"), undo_stepper),
+        vec![
+            Item::Heading("The rail"),
+            self.row("Rail", "A thin strip at the edge; a pill when you are needed", "edge pill strip notch", show),
+            self.row("Rail side", "Which edge of the screen it is at", "left right edge", side),
+            self.row(
+                "Take an answer back for",
+                "An answer picked on the card waits, and Esc takes it back",
+                "undo esc",
+                undo_stepper,
+            ),
+            Item::Heading("Setting up"),
             self.row(
                 "Set up your agents",
-                Some("What tells Cursio how Claude Code, Codex, pi and OpenCode are doing"),
-                self.text_button("open-welcome", "Open", false)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Welcome))),
+                "What tells Cursio how Claude Code, Codex, pi and OpenCode are doing",
+                "welcome hooks claude codex pi opencode",
+                welcome,
             ),
-        ]);
+            Item::Heading("Programs"),
+            Item::Block {
+                words: "programs agents follow track names custom",
+                body: self.programs(window, cx).into_any_element(),
+            },
+            Item::Block {
+                words: "palette command start launch agents custom",
+                body: self.palette_agents(window, cx).into_any_element(),
+            },
+        ]
+    }
 
-        let body = div()
-            .id("settings-body")
-            .track_scroll(&self.scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px(px(24.0))
-            .pb(px(10.0))
+    /// Every page's rows that this is looked for in, with the page each is on.
+    /// A row that two pages have is told once.
+    fn found(&self, query: &str, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut found = Vec::new();
+        let mut told: Vec<&'static str> = Vec::new();
+        for page in Page::ALL {
+            let mut hits = Vec::new();
+            for item in self.items(page, window, cx) {
+                let hay = match &item {
+                    Item::Row(row) => format!(
+                        "{} {} {} {}",
+                        row.title,
+                        row.detail.as_ref().map(|(detail, _)| detail.as_ref()).unwrap_or(""),
+                        row.words,
+                        page.title()
+                    ),
+                    Item::Block { words, .. } => format!("{words} {}", page.title()),
+                    Item::Heading(_) | Item::Trouble(_) => continue,
+                }
+                .to_lowercase();
+                if !words.iter().all(|word| hay.contains(word.as_str())) {
+                    continue;
+                }
+                if let Item::Row(row) = &item {
+                    if told.contains(&row.title) {
+                        continue;
+                    }
+                    told.push(row.title);
+                }
+                hits.push(item);
+            }
+            if !hits.is_empty() {
+                found.push(Item::Heading(page.title()));
+                found.extend(hits);
+            }
+        }
+        found
+    }
+
+    /// The side of the card: what is looked for, the pages, and the file.
+    fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let place = crate::install::shown(&config::config_path());
+        let searching = !self.search.read(cx).text().is_empty();
+        let focused = self.search.read(cx).focus.is_focused(window);
+        let focus = self.search.read(cx).focus.clone();
+        let search = named(
+            div()
+                .id("search")
+                .h(px(32.0))
+                .px(px(10.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .border_1()
+                .border_color(if focused { theme.accent } else { gpui_kit::transparent_black() })
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                    window.focus(&focus, cx);
+                    cx.stop_propagation();
+                })
+                .child(glyph(assets::SEARCH, 13.0, theme.text_dim))
+                .child(div().flex_1().min_w_0().child(self.search.clone()))
+                .when(searching, |row| {
+                    row.child(named(
+                        round_button("search-clear", assets::CLOSE, theme, 18.0).on_click(cx.listener(
+                            |this, _: &ClickEvent, window, cx| {
+                                this.search.update(cx, |field, cx| field.clear(cx));
+                                window.focus(&this.focus, cx);
+                            },
+                        )),
+                        || "search-clear".to_string(),
+                    ))
+                }),
+            || "search".to_string(),
+        );
+        div()
+            .w(px(SIDEBAR))
+            .h_full()
+            .flex_none()
             .flex()
             .flex_col()
-            .child(self.section("Appearance"))
-            .child(self.rows(vec![
-                self.row("Theme", Some("Auto follows the system when Cursio opens"), theme_choice),
-                self.row("Text size", Some("What every pane uses, and \u{2318}0 goes back to"), text_size),
-            ]))
-            .child(self.section("Terminal"))
-            .child(self.rows(vec![
-                self.row("Copy on select", Some("What the mouse selects is copied as soon as you let go"), copy),
-                self.row("Option as Meta", Some("Option sends Escape-prefixed keys, as shells expect"), meta),
-                self.row("Visual bell", Some("The pane flashes when a program rings the bell"), bell),
-            ]))
-            .child(self.section("Shortcuts"))
-            .child(self.rows(vec![
-                self.row_with(
-                    "Show Cursio",
-                    Some(self.shortcut_detail(Shortcut::Window, "Brings the window up from anywhere, and sends it away again")),
-                    window_key,
-                ),
-                self.row_with(
-                    "Answer agents",
-                    Some(self.shortcut_detail(Shortcut::Agents, "Opens the card of the agent that waits for you most")),
-                    agents_key,
-                ),
-                self.row("Menu bar icon", Some("Cursio's icon at the top of the screen, with its menu"), menu_bar),
-            ]))
-            .children(self.trouble.iter().map(|line| {
-                div()
-                    .flex_none()
-                    .pb(px(4.0))
-                    .text_size(px(11.5))
-                    .text_color(theme.danger)
-                    .child(SharedString::from(line.clone()))
+            .gap(px(2.0))
+            .p(px(12.0))
+            .bg(theme.sidebar)
+            .border_r_1()
+            .border_color(theme.card_border)
+            .child(search)
+            .child(div().h(px(8.0)).flex_none())
+            .children(Page::ALL.map(|page| {
+                let active = page == self.page && !searching;
+                named(
+                    div()
+                        .id(SharedString::from(format!("page-{}", page.name())))
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .text_size(px(13.0))
+                        .when(active, |item| {
+                            item.bg(theme.row_selected).text_color(theme.text).font_weight(gpui_kit::FontWeight::MEDIUM)
+                        })
+                        .when(!active, |item| {
+                            item.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
+                        })
+                        .child(page.title())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.go(page, cx);
+                            window.focus(&this.focus, cx);
+                        })),
+                    move || format!("page-{}", page.name()),
+                )
             }))
-            .child(self.section("Dictation"))
-            .child(self.rows(dictation_rows))
-            .child(self.section("Agents"))
-            .child(self.rows(agent_rows))
-            .child(self.section("Programs that are agents"))
-            .child(programs)
-            .child(self.section("Agents for the palette"))
-            .child(palette_agents)
-            .child(self.section("Other computers"))
-            .child(machines);
+            .child(div().flex_1())
+            .child(named(
+                widgets::button("open-config", "Open config.toml", Kind::Secondary, theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
+                || "open-config".to_string(),
+            ))
+            .child(
+                div()
+                    .pt(px(6.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(mono)
+                    .text_size(px(10.5))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(place)),
+            )
+    }
+}
+
+
+/// A number of seconds, or that it is off.
+fn seconds_shown(seconds: u64) -> String {
+    if seconds == 0 { "Off".to_string() } else { format!("{seconds} s") }
+}
+
+/// The step below a number of seconds, on the steps of the stepper, when there
+/// is one.
+fn shorter(seconds: u64) -> Option<u64> {
+    (seconds > QUIET_SECONDS.0).then(|| (seconds - 1) / QUIET_STEP * QUIET_STEP)
+}
+
+/// The step above it, when there is one.
+fn longer(seconds: u64) -> Option<u64> {
+    let next = (seconds / QUIET_STEP + 1) * QUIET_STEP;
+    (next <= QUIET_SECONDS.1).then_some(next)
+}
+
+/// A shortcut as a person reads it, or that it is off.
+pub(crate) fn describe_key(on: bool, spec: &str) -> String {
+    if !on {
+        return "off".to_string();
+    }
+    match hotkey::parse(spec) {
+        Ok(key) => key.describe(),
+        Err(_) => format!("{spec:?} (not valid)"),
+    }
+}
+
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        probe::forget();
+        let theme = self.theme;
+        let viewport = window.viewport_size();
+        let height = (f32::from(viewport.height) * 0.88).min(680.0);
+
+        let query = self.search.read(cx).text().trim().to_string();
+        let searching = !query.is_empty();
+        let items = if searching { self.found(&query, window, cx) } else { self.items(self.page, window, cx) };
+        let (title, about) = if searching {
+            let count = items.iter().filter(|item| !matches!(item, Item::Heading(_))).count();
+            let about = if count == 0 {
+                format!("Nothing found for \u{201c}{query}\u{201d}.")
+            } else {
+                format!("{count} found for \u{201c}{query}\u{201d}.")
+            };
+            ("Search", about)
+        } else {
+            (self.page.title(), self.page.about().to_string())
+        };
+
+        let sidebar = self.sidebar(window, cx);
+        let body = named(
+            div()
+                .id("settings-body")
+                .track_scroll(&self.scroll)
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(px(28.0))
+                .pt(px(18.0))
+                .pb(px(24.0))
+                .flex()
+                .flex_col()
+                .children(self.lay_out(items)),
+            || "settings-body".to_string(),
+        );
 
         div()
             .id("settings")
@@ -1496,7 +2252,7 @@ impl Render for SettingsView {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px((f32::from(viewport.height) * 0.05).max(24.0)))
+            .pt(px((f32::from(viewport.height) * 0.06).max(24.0)))
             .bg(theme.scrim)
             .track_focus(&self.focus)
             // While a shortcut is recorded every key is for it, and no
@@ -1513,86 +2269,82 @@ impl Render for SettingsView {
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SettingsEvent::Close)),
             )
             .child(
-                div()
+                widgets::card(theme)
+                    .flex_row()
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
                     .h(px(height))
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(18.0))
-                    .bg(theme.overlay)
-                    .border_1()
-                    .border_color(theme.overlay_border)
-                    .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0))
                     // A click inside is not a click on the scrim; it takes the
                     // keyboard back from the field.
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
                     }))
+                    .child(sidebar)
                     .child(
                         div()
-                            .h(px(58.0))
-                            .flex_none()
-                            .pl(px(24.0))
-                            .pr(px(14.0))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
                             .flex()
-                            .items_center()
-                            .gap(px(10.0))
+                            .flex_col()
                             .child(
                                 div()
-                                    .flex_1()
-                                    .text_size(px(16.0))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text)
-                                    .child("Settings"),
+                                    .h(px(72.0))
+                                    .flex_none()
+                                    .pl(px(28.0))
+                                    .pr(px(14.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.0))
+                                    .border_b_1()
+                                    .border_color(theme.card_border)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(2.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(18.0))
+                                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                                    .text_color(theme.text)
+                                                    .child(title),
+                                            )
+                                            .child(
+                                                div()
+                                                    .overflow_hidden()
+                                                    .whitespace_nowrap()
+                                                    .text_ellipsis()
+                                                    .text_size(px(12.5))
+                                                    .text_color(theme.text_dim)
+                                                    .child(SharedString::from(about)),
+                                            ),
+                                    )
+                                    .child(named(
+                                        round_button("settings-close", assets::CLOSE, theme, 28.0)
+                                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
+                                        || "settings-close".to_string(),
+                                    )),
                             )
-                            .child(
-                                round_button("settings-close", assets::CLOSE, theme, 28.0)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
-                            ),
-                    )
-                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
-                    .child(body)
-                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
-                    .when_some(self.problem.clone(), |card, problem| {
-                        card.child(
-                            div()
-                                .flex_none()
-                                .px(px(24.0))
-                                .py(px(8.0))
-                                .max_h(px(90.0))
-                                .overflow_hidden()
-                                .text_size(px(11.5))
-                                .text_color(theme.danger)
-                                .child(SharedString::from(problem)),
-                        )
-                    })
-                    .child(
-                        div()
-                            .h(px(54.0))
-                            .flex_none()
-                            .px(px(24.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .font_family(mono)
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(place)),
-                            )
-                            .child(
-                                self.text_button("open-config", "Open config.toml", false)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
-                            ),
+                            .child(body)
+                            .when_some(self.problem.clone(), |column, problem| {
+                                column.child(
+                                    div()
+                                        .flex_none()
+                                        .px(px(28.0))
+                                        .py(px(8.0))
+                                        .max_h(px(90.0))
+                                        .overflow_hidden()
+                                        .border_t_1()
+                                        .border_color(theme.card_border)
+                                        .text_size(px(12.0))
+                                        .text_color(theme.danger)
+                                        .child(SharedString::from(problem)),
+                                )
+                            }),
                     ),
             )
     }

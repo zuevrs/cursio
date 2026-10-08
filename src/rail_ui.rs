@@ -25,7 +25,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyWindowHandle, App, ClickEvent, Context, Entity, EventEmitter,
     FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Task, Transformation, Window, WindowId, div, hsla, percentage, px, relative, transparent_black,
+    Task, Transformation, Window, WindowId, div, percentage, px, relative, transparent_black,
     white,
 };
 use std::cell::{Cell, RefCell};
@@ -90,8 +90,8 @@ fn emit(state: &Entity<RailState>, event: RailEvent, cx: &mut App) {
 pub fn tone(look: Look, theme: &Theme) -> Hsla {
     match look {
         Look::Working => theme.accent,
-        Look::Waiting => hsla(28.0 / 360.0, 0.95, 0.58, 1.0),
-        Look::Done => hsla(145.0 / 360.0, 0.62, 0.46, 1.0),
+        Look::Waiting => theme.waiting,
+        Look::Done => theme.done,
         Look::Error => theme.danger,
         Look::Idle => theme.text_faint,
     }
@@ -273,7 +273,7 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
                 .text_size(px(9.5))
                 .line_height(px(12.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(white())
+                .text_color(theme.on_fill)
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
     }
@@ -1035,7 +1035,7 @@ impl Render for CardView {
                     .bg(if has_text { theme.accent } else { theme.pill_hover })
                     .when(has_text, |this| this.cursor_pointer())
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send(cx)))
-                    .child(glyph(assets::SEND, 14.0, if has_text { white() } else { theme.text_faint })),
+                    .child(glyph(assets::SEND, 14.0, if has_text { theme.on_fill } else { theme.text_faint })),
             );
 
         let working = agent.look == Look::Working;

@@ -1,0 +1,87 @@
+//! Where the controls are, for the scripted runs of an offscreen build: a
+//! control that has a name can be clicked by it, so that a run does not
+//! depend on where on the card the control happens to be.
+//!
+//! A build for people leaves all of this out: `mark` gives nothing, and the
+//! name is not even made.
+
+use gpui_kit::AnyElement;
+
+#[cfg(feature = "offscreen")]
+use std::collections::BTreeMap;
+#[cfg(feature = "offscreen")]
+use std::sync::Mutex;
+
+/// Where each named control was drawn last: x, y, width, height, in points
+/// from the top left of the window.
+#[cfg(feature = "offscreen")]
+static SEEN: Mutex<BTreeMap<String, (f32, f32, f32, f32)>> = Mutex::new(BTreeMap::new());
+
+/// Something to put among the children of a control, to have it known by
+/// this name. It takes no room.
+#[cfg(feature = "offscreen")]
+pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
+    use gpui_kit::{IntoElement, Styled, canvas};
+    let name = name();
+    Some(
+        canvas(
+            move |bounds, _, _| {
+                let at = (
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                );
+                SEEN.lock().unwrap().insert(name, at);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+        .into_any_element(),
+    )
+}
+
+#[cfg(not(feature = "offscreen"))]
+pub fn mark(_: impl FnOnce() -> String) -> Option<AnyElement> {
+    None
+}
+
+/// A control, known by a name to the scripted runs of an offscreen build.
+pub fn named<E: gpui_kit::ParentElement>(element: E, name: impl FnOnce() -> String) -> E {
+    element.children(mark(name))
+}
+
+/// What a label is called in a name: its letters and digits, or this
+/// instead when it has none (a language written in its own letters).
+pub fn slug(label: &str, instead: impl FnOnce() -> String) -> String {
+    let slug: String = label
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
+        .collect();
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() { instead() } else { slug.to_string() }
+}
+
+/// A card is about to be drawn again: what was known of its controls is not
+/// to be believed any more.
+pub fn forget() {
+    #[cfg(feature = "offscreen")]
+    SEEN.lock().unwrap().clear();
+}
+
+/// The middle of the control of this name, in points.
+#[cfg(feature = "offscreen")]
+pub fn centre(name: &str) -> Option<(f32, f32)> {
+    SEEN.lock().unwrap().get(name).map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+}
+
+/// Every control that is known, one to a line.
+#[cfg(feature = "offscreen")]
+pub fn all() -> String {
+    SEEN.lock()
+        .unwrap()
+        .iter()
+        .map(|(name, (x, y, w, h))| format!("{name}: {x:.0} {y:.0} {w:.0} {h:.0}\n"))
+        .collect()
+}
