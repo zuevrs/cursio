@@ -94,6 +94,32 @@ pub fn area(scripted: bool) -> (Frame, f64) {
     FALLBACK
 }
 
+/// The whole of the screen with the pointer (the menu bar and the Dock are on
+/// it too), and how tall the main screen is: where something laid over all of
+/// that screen goes. A test is told the same thing wherever it runs.
+pub fn screen(scripted: bool) -> (Frame, f64) {
+    #[cfg(target_os = "macos")]
+    if !scripted
+        && let Some(screen) = crate::macos::screen_at_pointer()
+    {
+        return screen;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = scripted;
+    (Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, 900.0)
+}
+
+/// Where the pointer is, in the same coordinates as the panels' frames (a test
+/// has no pointer to ask).
+pub fn pointer(scripted: bool) -> Option<(f64, f64)> {
+    #[cfg(target_os = "macos")]
+    if !scripted {
+        return crate::macos::pointer();
+    }
+    let _ = scripted;
+    None
+}
+
 /// Options for a borderless, transparent window that floats above other apps
 /// without activating this one. `focus` says whether it takes the keyboard
 /// as it opens.

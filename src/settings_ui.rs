@@ -334,6 +334,11 @@ impl SettingsView {
         .into_iter()
         .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
         .map(|(_, name, ..)| name)
+        // The key for pointing at the screen is set in the file only.
+        .or_else(|| {
+            (config.region.enabled && hotkey::parse(&config.region.key).ok() == Some(asked))
+                .then_some("Pointing at the screen")
+        })
     }
 
     /// A key was pressed while a shortcut is being recorded.
@@ -1415,7 +1420,7 @@ impl Render for SettingsView {
             ]);
         }
         agent_rows.extend([
-            self.row("Rail", Some("The pill with your agents at the edge of the screen"), show),
+            self.row("Rail", Some("A thin strip at the edge; a pill when you are needed"), show),
             self.row("Rail side", None, side),
             self.row("Take an answer back for", Some("An answer picked on the card waits, and Esc takes it back"), undo_stepper),
             self.row(

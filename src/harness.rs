@@ -53,6 +53,16 @@
 //!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
 //!                     dismiss, cursio
 //! rail on|off         the menu bar menu's Agent Rail item
+//! point open          the key for pointing at the screen: the frame comes up, or goes
+//! point access yes    pretend macOS lets Cursio see the screen (`no`: it does not;
+//!                     `ask`: it is asked, which a scripted run answers with no)
+//! point drag 100 80 400 300   draw a frame, as a person would with the mouse (`hold`:
+//!                     without letting go, for a picture of it)
+//! point click 50 50   a click in the frame (it frames nothing, and cancels)
+//! point key escape    press a key in the frame
+//! point allow         the button that has macOS be asked (`notnow` is the other)
+//! point report /tmp/p.txt   what there is of the frame and the picture
+//! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build)
 //! quit
 //! ```
 
@@ -538,6 +548,107 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     }
                 }
+                "point" => {
+                    let mut words = rest.split_whitespace();
+                    let what = words.next().unwrap_or("").to_string();
+                    let words: Vec<String> = words.map(str::to_string).collect();
+                    let at: Vec<f32> = words.iter().filter_map(|word| word.parse().ok()).collect();
+                    match what.as_str() {
+                        "open" => {
+                            let _ = window.update(cx, |_, window, cx| {
+                                let _ = shell.update(cx, |shell, cx| shell.command(Command::PointAtScreen, window, cx));
+                            });
+                        }
+                        "access" => crate::region::pretend_access(match words.first().map(String::as_str) {
+                            Some("yes") => Some(true),
+                            Some("no" | "ask") => Some(false),
+                            _ => None,
+                        }),
+                        "report" => {
+                            if let (Ok(text), Some(path)) =
+                                (shell.read_with(cx, |shell, cx| shell.region_report(cx)), words.first())
+                            {
+                                let _ = std::fs::write(path, text);
+                            }
+                        }
+                        "allow" | "notnow" => {
+                            if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.region_view()) {
+                                cx.update(|cx| {
+                                    view.update(cx, |_, cx| {
+                                        cx.emit(if what == "allow" {
+                                            crate::region_ui::RegionEvent::Allow
+                                        } else {
+                                            crate::region_ui::RegionEvent::Cancelled
+                                        })
+                                    })
+                                });
+                            } else {
+                                eprintln!("cursio: no frame to answer in");
+                            }
+                        }
+                        "drag" | "hold" | "click" | "key" => {
+                            let Ok(Some(target)) = shell.read_with(cx, |shell, _| shell.region_window()) else {
+                                eprintln!("cursio: no frame to use");
+                                continue;
+                            };
+                            draw_now(&target, cx);
+                            match what.as_str() {
+                                "drag" | "hold" if at.len() >= 4 => {
+                                    mouse_drag(&target, cx, (at[0], at[1]), (at[2], at[3]), what == "drag").await;
+                                }
+                                "click" if at.len() >= 2 => {
+                                    mouse_press_release(&target, cx, point(px(at[0]), px(at[1])), 1, Modifiers::none())
+                                        .await;
+                                }
+                                "key" => match Keystroke::parse(words.join(" ").trim()) {
+                                    Ok(keystroke) => {
+                                        let _ = target.update(cx, |_, window, cx| {
+                                            window.dispatch_event(
+                                                PlatformInput::KeyDown(KeyDownEvent {
+                                                    keystroke,
+                                                    is_held: false,
+                                                    prefer_character_input: false,
+                                                }),
+                                                cx,
+                                            );
+                                        });
+                                    }
+                                    Err(_) => eprintln!("cursio: bad keystroke {words:?}"),
+                                },
+                                _ => eprintln!("cursio: bad point command {rest:?}"),
+                            }
+                        }
+                        _ => eprintln!("cursio: unknown point command `{what}`"),
+                    }
+                }
+                "pointshot" => {
+                    #[cfg(feature = "offscreen")]
+                    {
+                        let mut parts = rest.split_whitespace();
+                        let path = parts.next().unwrap_or("/tmp/cursio-point.png").to_string();
+                        let backdrop = parts
+                            .next()
+                            .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
+                            .unwrap_or(0xd7dae0);
+                        match shell.read_with(cx, |shell, _| shell.region_window()) {
+                            Ok(Some(target)) => {
+                                draw_now(&target, cx);
+                                match target.update(cx, |_, window, _| window.render_to_image()) {
+                                    Ok(Ok(mut image)) => {
+                                        over_backdrop(&mut image, backdrop);
+                                        if let Err(error) = image.save(&path) {
+                                            eprintln!("cursio: cannot write {path}: {error}");
+                                        }
+                                    }
+                                    _ => eprintln!("cursio: cannot render the frame"),
+                                }
+                            }
+                            _ => eprintln!("cursio: no frame to draw"),
+                        }
+                    }
+                    #[cfg(not(feature = "offscreen"))]
+                    eprintln!("cursio: pointshot needs the offscreen build: {rest}");
+                }
                 "bell" => {
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
@@ -679,6 +790,60 @@ fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     let _ = window.update(cx, |_, window, cx| {
         let needed = window.draw(cx);
         needed.clear(cx);
+    });
+}
+
+/// Presses at one place, moves to another in a few steps with the button
+/// down, and lets go: as a hand does.
+async fn mouse_drag(
+    window: &AnyWindowHandle,
+    cx: &mut gpui_kit::AsyncApp,
+    from: (f32, f32),
+    to: (f32, f32),
+    let_go: bool,
+) {
+    let place = |at: (f32, f32)| point(px(at.0), px(at.1));
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: place(from),
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+    });
+    const STEPS: u32 = 5;
+    for step in 1..=STEPS {
+        let t = step as f32 / STEPS as f32;
+        let here = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        cx.background_executor().timer(Duration::from_millis(20)).await;
+        let _ = window.update(cx, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: place(here),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::none(),
+                }),
+                cx,
+            );
+        });
+    }
+    if !let_go {
+        return;
+    }
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: place(to),
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
     });
 }
 

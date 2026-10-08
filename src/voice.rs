@@ -168,6 +168,22 @@ impl Voice {
         self.dictation.listening()
     }
 
+    /// Says something on the pill, which goes by itself: something done, or
+    /// something that could not be. (Dictation need not be on.)
+    pub fn notice(&mut self, text: String, now: Instant) {
+        self.show(Caption::Notice(text), now);
+    }
+
+    pub fn trouble(&mut self, text: String, now: Instant) {
+        self.show(Caption::Failed(text), now);
+    }
+
+    /// Whether dictation would start now, if it was asked to, without asking
+    /// the user anything: it is on, and the system has let it.
+    pub fn ready(&self) -> bool {
+        self.config.enabled && (self.senses.access)() == Access::Ready
+    }
+
     /// Whether to type what was said, with Return after it.
     pub fn sends(&self) -> bool {
         self.config.send

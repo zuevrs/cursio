@@ -34,6 +34,9 @@ pub enum Command {
     NextAttention,
     /// The card of the agent that wants the user most, from the rail.
     AnswerAgents,
+    /// A frame drawn round something on the screen, and its picture put in
+    /// the pane.
+    PointAtScreen,
     EqualizePanes,
     ToggleAppearance,
     Bigger,
@@ -65,6 +68,7 @@ impl Command {
         Command::PreviousPane,
         Command::NextAttention,
         Command::AnswerAgents,
+        Command::PointAtScreen,
         Command::EqualizePanes,
         Command::Find,
         Command::FindNext,
@@ -95,6 +99,7 @@ impl Command {
             Command::PreviousPane => "Previous Pane",
             Command::NextAttention => "Next Pane That Needs You",
             Command::AnswerAgents => "Answer Agents",
+            Command::PointAtScreen => "Point at the Screen",
             Command::EqualizePanes => "Equalize Panes",
             Command::ToggleAppearance => "Switch Light or Dark",
             Command::Bigger => "Bigger Text",
@@ -137,7 +142,8 @@ impl Command {
             | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
-            | Command::AnswerAgents => return None,
+            | Command::AnswerAgents
+            | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
         })
@@ -158,6 +164,7 @@ impl Command {
             Command::PreviousPane => "focus switch back",
             Command::NextAttention => "jump agent waiting asking done failed attention inbox needs",
             Command::AnswerAgents => "inbox rail card agents permission question reply waiting needs answer keys",
+            Command::PointAtScreen => "screenshot picture image region frame area show agent look this capture select draw point",
             Command::EqualizePanes => "balance resize same size layout",
             Command::ToggleAppearance => "theme dark mode light mode appearance",
             Command::Bigger => "zoom in font larger increase",

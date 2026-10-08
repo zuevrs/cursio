@@ -1,0 +1,67 @@
+# What cargo-deny looks at in what Cursio is built of. `cargo deny check` runs
+# all of it; CI does the same on every push.
+#
+# It is about three things: that nothing we build with has a known hole (or
+# was taken back by its author), that every licence is one Cursio may ship
+# under, and that everything comes from crates.io and not from somewhere that
+# can change under us.
+
+[graph]
+# What is shipped: the Mac app, and the helpers it puts on other computers.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+version = 2
+# A version its author took back is not one to build on.
+yanked = "deny"
+# Why an advisory is let through, one by one, with the reason. These four say
+# that a crate has no maintainer any more; none is a hole, and all four come
+# with GPUI (the interface toolkit), which has to move off them: when it does,
+# an entry that is not needed any more is told, and goes.
+ignore = [
+    { id = "RUSTSEC-2024-0384", reason = "`instant`, unmaintained: comes with gpui-base and gpui-component" },
+    { id = "RUSTSEC-2024-0436", reason = "`paste`, unmaintained: comes with gpui-component, metal and exr" },
+    { id = "RUSTSEC-2026-0206", reason = "`rustybuzz`, unmaintained: comes with gpui-pre, through usvg" },
+    { id = "RUSTSEC-2026-0192", reason = "`ttf-parser`, unmaintained: comes with gpui-pre, through fontdb and usvg" },
+]
+
+[licenses]
+version = 2
+# What may be built into Cursio. Anything not here makes the check fail, and
+# is looked at by a person before it is added.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "0BSD",
+    "BSL-1.0",
+    "MPL-2.0",
+    # The licence of bzip2, as short and as free as BSD's.
+    "bzip2-1.0.6",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of a crate is slower to build and larger, not wrong: it is
+# said, and not failed on.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
