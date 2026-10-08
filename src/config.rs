@@ -126,6 +126,9 @@ pub struct TerminalConfig {
     /// Whether the rest of a command is shown, in grey, after what is typed
     /// at the prompt, from the commands that were run before.
     pub suggest: bool,
+    /// Whether Tab at a zsh prompt opens a list of what the line can be
+    /// completed with (flags, subcommands, folders), with what each is for.
+    pub tab_menu: bool,
 }
 
 impl Default for TerminalConfig {
@@ -138,6 +141,7 @@ impl Default for TerminalConfig {
             history_at_once: true,
             history_file: String::new(),
             suggest: true,
+            tab_menu: true,
         }
     }
 }
@@ -616,6 +620,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # prompt, from the commands you ran before. Right arrow takes it all, Option
 # and right arrow one word.
 # suggest = true
+# Whether Tab at a zsh prompt opens a list of what the line can be completed
+# with (the subcommands of git, the flags of cargo, folders for cd), with what
+# each is for: the same words zsh's own completion has, in a list you can move
+# in with the arrow keys. Enter takes the one you are on, Esc closes it. When
+# zsh has one word or none, Tab is zsh's own.
+# tab_menu = true
 
 # [window]
 # width = 1180
@@ -838,6 +848,10 @@ pub struct TabState {
     /// The name the user gave the tab; without one it shows what runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// What the user marked the panes with (a colour, a picture), by the number
+    /// of the pane: `coral:rocket`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub marks: std::collections::BTreeMap<u32, String>,
 }
 
 /// Where the window was, in points on the screen.
@@ -1228,6 +1242,7 @@ mod tests {
                 },
                 focused: 2,
                 name: Some("build".into()),
+                marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -1246,6 +1261,12 @@ mod tests {
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // A tab saved before the marks is read without them, and one without
+        // marks is written without the field.
+        let old = r#"{"tabs":[{"root":{"leaf":{"pane":1,"cwd":null}},"focused":1}]}"#;
+        assert!(serde_json::from_str::<State>(old).unwrap().tabs[0].marks.is_empty());
+        let plain = State { tabs: vec![TabState { marks: Default::default(), ..state.tabs[0].clone() }], ..state.clone() };
+        assert!(!serde_json::to_string(&plain).unwrap().contains("marks"));
         assert!(text.contains(r#""name":"build""#));
         assert!(text.contains(r#""style":"dropdown""#));
         assert!(text.contains(r#""fullscreen":true"#));
@@ -1333,10 +1354,10 @@ mod tests {
     #[test]
     fn commands_are_kept_at_once_and_continued_and_read_from_the_shells_own_place_unless_told_otherwise() {
         let none = Config::parse("").unwrap().terminal;
-        assert!(none.history_at_once && none.suggest);
+        assert!(none.history_at_once && none.suggest && none.tab_menu);
         assert_eq!(none.history_file, "");
-        let told = Config::parse("[terminal]\nhistory_at_once = false\nsuggest = false\nhistory_file = \"~/h\"").unwrap().terminal;
-        assert!(!told.history_at_once && !told.suggest);
+        let told = Config::parse("[terminal]\nhistory_at_once = false\nsuggest = false\ntab_menu = false\nhistory_file = \"~/h\"").unwrap().terminal;
+        assert!(!told.history_at_once && !told.suggest && !told.tab_menu);
         assert_eq!(told.history_file, "~/h");
         assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
     }

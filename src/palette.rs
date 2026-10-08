@@ -28,6 +28,9 @@ pub enum Command {
     ClosePane,
     CloseTab,
     RenameTab,
+    /// A colour and a picture for the agent in the pane in front, to tell it
+    /// by in the tabs and the rail.
+    MarkAgent,
     NextTab,
     PreviousTab,
     NextPane,
@@ -66,6 +69,7 @@ impl Command {
         Command::ClosePane,
         Command::CloseTab,
         Command::RenameTab,
+        Command::MarkAgent,
         Command::NextTab,
         Command::PreviousTab,
         Command::NextPane,
@@ -98,6 +102,7 @@ impl Command {
             Command::ClosePane => "Close Pane",
             Command::CloseTab => "Close Tab",
             Command::RenameTab => "Rename Tab",
+            Command::MarkAgent => "Mark This Agent",
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
             Command::NextPane => "Next Pane",
@@ -146,6 +151,7 @@ impl Command {
             Command::FindPrevious => "⇧⌘G",
             Command::History => "⌘R",
             Command::RenameTab
+            | Command::MarkAgent
             | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
@@ -165,6 +171,7 @@ impl Command {
             Command::ClosePane => "kill remove end",
             Command::CloseTab => "kill remove end",
             Command::RenameTab => "name title label call tab",
+            Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",
             Command::NextPane => "focus switch forward",

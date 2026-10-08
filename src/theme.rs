@@ -268,6 +268,14 @@ impl TermPalette {
     }
 }
 
+/// A colour with some of another in it: `amount` (0 to 1) of `towards`.
+pub fn mix(base: Hsla, towards: Hsla, amount: f32) -> Hsla {
+    let (from, to) = (base.to_rgb(), towards.to_rgb());
+    let amount = amount.clamp(0.0, 1.0);
+    let part = |from: f32, to: f32| from + (to - from) * amount;
+    gpui_kit::Rgba { r: part(from.r, to.r), g: part(from.g, to.g), b: part(from.b, to.b), a: part(from.a, to.a) }.into()
+}
+
 fn dim(color: Rgb) -> Rgb {
     let f = |v: u8| (f32::from(v) * 0.66) as u8;
     Rgb {

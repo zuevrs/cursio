@@ -75,6 +75,8 @@ pub enum Pick {
     HistoryAtOnce(bool),
     /// The rest of a command is shown, in grey, after what is typed.
     Suggest(bool),
+    /// Tab at a zsh prompt opens a list of what the line can be completed with.
+    TabMenu(bool),
     /// The file the commands that were run are read from; empty is where the
     /// shell keeps them.
     HistoryFile(String),
@@ -141,6 +143,7 @@ impl Pick {
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
             Pick::HistoryAtOnce(on) => one("terminal", "history_at_once", Setting::Bool(*on)),
             Pick::Suggest(on) => one("terminal", "suggest", Setting::Bool(*on)),
+            Pick::TabMenu(on) => one("terminal", "tab_menu", Setting::Bool(*on)),
             Pick::HistoryFile(path) => one("terminal", "history_file", Setting::Text(path.clone())),
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
@@ -638,6 +641,7 @@ mod tests {
             Pick::OptionAsMeta(false),
             Pick::VisualBell(false),
             Pick::Suggest(false),
+            Pick::TabMenu(false),
             Pick::HistoryAtOnce(false),
             Pick::HistoryFile("~/.cache/zsh/history".to_string()),
             Pick::Notifications(false),
@@ -656,7 +660,7 @@ mod tests {
             assert_eq!(config.theme, ThemeChoice::Dark);
             assert_eq!(config.font.size, 15.0);
             assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
-            assert!(!config.terminal.suggest && !config.terminal.history_at_once);
+            assert!(!config.terminal.suggest && !config.terminal.history_at_once && !config.terminal.tab_menu);
             assert_eq!(config.terminal.history_file, "~/.cache/zsh/history");
             assert!(!config.notifications.enabled);
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));

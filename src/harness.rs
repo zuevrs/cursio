@@ -10,10 +10,12 @@
 //! key ctrl-c          a keystroke through the key handlers
 //! click 400 300       a left click at window coordinates (points); add
 //!                     `cmd` to hold ⌘
+//! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! ctl theme-1         click the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are)
+//! ctlr tab-disc-0-0   the same with the right button
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! dump /tmp/s.txt     the visible screen as text
 //! selection /tmp/s.txt   the selected text
@@ -170,6 +172,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         mouse_press_release(&window, cx, point(px(at[0]), px(at[1])), 1, held).await;
                     }
                 }
+                "rclick" => {
+                    let at = numbers(rest);
+                    if at.len() >= 2 {
+                        mouse_click(&window, cx, point(px(at[0]), px(at[1])), MouseButton::Right, 1, Modifiers::none()).await;
+                    }
+                }
                 "dclick" => {
                     let at = numbers(rest);
                     if at.len() >= 2 {
@@ -263,6 +271,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     match crate::probe::centre(name) {
                         Some((x, y)) => {
                             mouse_press_release(&window, cx, point(px(x), px(y)), 1, Modifiers::none()).await;
+                        }
+                        None => eprintln!("cursio: there is no control called {name:?}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "ctlr" => {
+                    let name = rest.split_whitespace().next().unwrap_or("");
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            mouse_click(&window, cx, point(px(x), px(y)), MouseButton::Right, 1, Modifiers::none()).await;
                         }
                         None => eprintln!("cursio: there is no control called {name:?}"),
                     }
@@ -945,10 +963,22 @@ async fn mouse_press_release(
     click_count: usize,
     modifiers: Modifiers,
 ) {
+    mouse_click(window, cx, position, MouseButton::Left, click_count, modifiers).await;
+}
+
+/// A press and a release of one button of the mouse.
+async fn mouse_click(
+    window: &AnyWindowHandle,
+    cx: &mut gpui_kit::AsyncApp,
+    position: Point<gpui_kit::Pixels>,
+    button: MouseButton,
+    click_count: usize,
+    modifiers: Modifiers,
+) {
     let _ = window.update(cx, |_, window, cx| {
         window.dispatch_event(
             PlatformInput::MouseDown(MouseDownEvent {
-                button: MouseButton::Left,
+                button,
                 position,
                 modifiers,
                 click_count,
@@ -961,7 +991,7 @@ async fn mouse_press_release(
     let _ = window.update(cx, |_, window, cx| {
         window.dispatch_event(
             PlatformInput::MouseUp(MouseUpEvent {
-                button: MouseButton::Left,
+                button,
                 position,
                 modifiers,
                 click_count,

@@ -1,0 +1,187 @@
+#!/bin/zsh -f
+# What the shell would offer for a command line, one candidate to a line.
+#
+#   zsh -f -c "$(cat capture.zsh)" cursio DIRECTORY CACHE LINE
+#
+# The completion system of zsh does the work, in a shell of its own that runs in
+# a pty (it can only run where a line is edited). The one thing changed there is
+# `compadd`, the call every completion makes to say what it has: it says it to a
+# file instead of the screen.
+#
+# Each line out has five fields with a TAB between them: the word as it stands
+# after it is taken; what it is for (or nothing); `d` for a directory (or
+# nothing); the group it came in (or nothing); `u` if the completion has them
+# in an order of its own that is not to be sorted (or nothing).
+
+zmodload zsh/zpty || exit 3
+
+local dir=$1 cache=$2 text=$3
+local work out init
+work=$(mktemp -d "${TMPDIR:-/tmp}/cursio-complete.XXXXXX") || exit 4
+out=$work/out
+init=$work/init
+: > $out
+
+cat > $init <<'INIT'
+PROMPT=
+RPROMPT=
+setopt no_beep
+# Where completions are kept that a shell with no startup files would not look in.
+() {
+  local dir
+  for dir in ${(s.:.)FPATH} /opt/homebrew/share/zsh/site-functions /usr/local/share/zsh/site-functions \
+      $HOME/.zfunc $HOME/.zsh/completions $HOME/.local/share/zsh/site-functions \
+      $HOME/.rustup/toolchains/*/share/zsh/site-functions(N); do
+    [[ -d $dir ]] && (( ! ${fpath[(I)$dir]} )) && fpath+=( $dir )
+  done
+}
+autoload -Uz compinit
+compinit -u -d "$CURSIO_ZCOMPDUMP"
+zstyle ':completion:*' list-grouped false
+zstyle ':completion:*' insert-tab false
+zstyle ':completion:*' menu no
+zstyle ':completion:*' verbose yes
+zstyle ':completion:*' use-cache no
+
+# What would be put on the line: said to the file instead.
+compadd() {
+  setopt localoptions norcexpandparam extendedglob noshwordsplit
+  # The options of the call, as far as they matter here. Those with a value
+  # take the next word (or what is left of the word they are in).
+  local -A given
+  local -a words=("$@")
+  local i=1 word letters letter
+  integer j
+  while (( i <= $#words )); do
+    word=$words[i]
+    [[ $word == -- ]] && break
+    [[ $word == -?* ]] || break
+    letters=${word#-}
+    for (( j = 1; j <= $#letters; j++ )); do
+      letter=$letters[j]
+      case $letter in
+        # Another call: these are not for the list on the line.
+        (O|A|D)
+          builtin compadd "$@"
+          return $?
+          ;;
+        (F|P|S|p|s|i|I|W|d|J|V|X|x|r|R|E|M)
+          if (( j < $#letters )); then
+            given[$letter]=${letters[j+1,-1]}
+          else
+            (( i++ ))
+            given[$letter]=$words[i]
+          fi
+          break
+          ;;
+        (*)
+          given[$letter]=1
+          ;;
+      esac
+    done
+    (( i++ ))
+  done
+
+  typeset -a __hits __dscr
+  if [[ -n ${given[d]} ]]; then
+    local name=${given[d]}
+    if [[ $name == \(* ]]; then
+      eval "__dscr=$name"
+    else
+      __dscr=( "${(@P)name}" )
+    fi
+  fi
+  # -A puts what matches in an array instead of the list, and -D takes out of
+  # the descriptions those that go with what did not match.
+  builtin compadd -A __hits -D __dscr "$@"
+  [[ -n $__hits ]] || return
+
+  local dsuf dscr kind base group ordered
+  group=${given[J]:-${given[V]}}
+  # The completions that describe what they offer (git's commands) name the
+  # descriptions after the kind of thing: main_porcelain_commands_d.
+  if [[ -z $group || $group == -default- ]] && [[ ${given[d]} == [a-z_]##_d ]]; then
+    group=${given[d]%_d}
+  fi
+  [[ -n ${given[V]} ]] && ordered=u || ordered=
+  integer count=$#__hits
+  (( count > 400 )) && count=400
+  for i in {1..$count}; do
+    # A word with a line break in it would break the lines of what is said.
+    [[ ${__hits[$i]} == *[[:cntrl:]]* ]] && continue
+    dsuf= kind=
+    if [[ -n ${given[f]} ]]; then
+      base=${given[W]}
+      [[ $base == '~'* ]] && base=${~base}
+      [[ -n $base ]] && base=${base%/}/
+      if [[ -d ${base}${IPREFIX/#\~/$HOME}${__hits[$i]} || -d ${__hits[$i]} ]]; then
+        dsuf=/ kind=d
+      fi
+    fi
+    if (( $#__dscr >= $i )); then
+      dscr=${__dscr[$i]}
+      dscr=${dscr##${__hits[$i]} #}
+      dscr=${dscr#-- #}
+      dscr=${dscr#- #}
+      dscr=${dscr//[[:cntrl:]]/ }
+    else
+      dscr=
+    fi
+    print -r -- "${IPREFIX}${given[P]}${given[p]}${__hits[$i]}${dsuf}${given[s]}${given[S]}"$'\t'"${dscr}"$'\t'"${kind}"$'\t'"${group}"$'\t'"${ordered}" >> "$CURSIO_OUT"
+  done
+}
+
+cursio-start() {
+  print -r -- begin >> "$CURSIO_OUT"
+}
+cursio-done() {
+  print -r -- end >> "$CURSIO_OUT"
+  exit
+}
+compprefuncs=( cursio-start )
+comppostfuncs=( cursio-done )
+
+cursio-complete() {
+  BUFFER=$CURSIO_LINE
+  CURSOR=${#BUFFER}
+  zle complete-word
+}
+zle -N cursio-complete
+bindkey '^X^A' cursio-complete
+bindkey '^M' undefined
+bindkey '^J' undefined
+print -r -- ready >> "$CURSIO_OUT"
+INIT
+
+# The shell for the completion gets its work in its environment, which is
+# what a line of text typed into a pty could not carry safely.
+export CURSIO_OUT=$out CURSIO_LINE=$text CURSIO_ZCOMPDUMP=$cache
+cd -- "$dir" 2>/dev/null
+zpty cz zsh -f -i
+zpty -w cz "source ${(q)init}"
+
+# The shell in the pty is held up by its own output until that is read, so
+# waiting is reading.
+drain() {
+  local junk
+  while zpty -r -t cz junk 2>/dev/null; do :; done
+}
+wait_for() { # marker, how many polls of 10 ms
+  integer waited=0
+  until grep -q "^$1\$" $out 2>/dev/null; do
+    drain
+    sleep 0.01
+    (( ++waited > $2 )) && return 1
+  done
+  return 0
+}
+
+if wait_for ready 300; then
+  # A key that no tty takes for itself (not ^T, ^Y, ^V, ...).
+  zpty -w -n cz $'\C-x\C-a'
+  wait_for end 400
+fi
+
+zpty -d cz 2>/dev/null
+awk '/^begin$/ { on = 1; next } /^end$/ { on = 0; next } on' $out
+rm -rf $work
