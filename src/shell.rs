@@ -1971,6 +1971,9 @@ impl Shell {
                 if agent.guessed { " | guessed" } else { "" },
                 if agent.seat.is_some() { format!(" | is {}", agent.name) } else { String::new() },
             ));
+            if !agent.mark.is_empty() {
+                out.push_str(&format!("   mark: {}\n", agent.mark.words()));
+            }
             if let Some(silence) = agent.silence {
                 out.push_str(&format!(
                     "   silence: {}\n",

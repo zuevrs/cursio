@@ -378,7 +378,7 @@ impl SettingsView {
         let config = &self.config;
         let searched = self.search.read(cx).text().to_string();
         format!(
-            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
@@ -424,6 +424,7 @@ impl SettingsView {
             config.terminal.suggest,
             config.terminal.history_at_once,
             config.terminal.history_file,
+            config.terminal.tab_menu,
             self.problem.as_ref().map(|problem| format!("  problem: {problem}\n")).unwrap_or_default(),
             self.agent_note.as_ref().map(|note| format!("  palette note: {note}\n")).unwrap_or_default(),
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
@@ -1792,6 +1793,7 @@ impl SettingsView {
         let meta = self.switch("option-as-meta", config.terminal.option_as_meta, Pick::OptionAsMeta, cx);
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
+        let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         vec![
             self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
@@ -1803,6 +1805,12 @@ impl SettingsView {
                 "Grey text after what you type, from the commands you ran before. \u{2192} takes it, \u{2325}\u{2192} one word",
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
+            ),
+            self.row(
+                "Tab menu",
+                "Tab at a zsh prompt lists what the line can be completed with (subcommands, flags, folders) and what each is for. \u{2191}\u{2193} choose, Enter takes, Esc closes",
+                "tab complete completion menu list flags subcommands options folders warp zsh",
+                tab_menu,
             ),
             self.row(
                 "Save each command at once",

@@ -139,9 +139,10 @@ fn text_between<T: EventListener>(term: &Term<T>, line: Line, from: usize, to: u
         .collect()
 }
 
-/// The rest of the most recent command that begins with what is typed, if
-/// there is a place for it after the cursor.
-pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[String]) -> Option<Suggestion> {
+/// What is typed at the prompt of the screen, from where the line began to the
+/// cursor, and where the cursor is: for a line that is followed from its first
+/// key, on a screen that is a prompt, looked at where the prompt is.
+pub fn typed_at<T: EventListener>(term: &Term<T>, typing: Typing) -> Option<(Point, String)> {
     let Typing::From(start) = typing else {
         return None;
     };
@@ -158,10 +159,13 @@ pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[Stri
         return None;
     }
     let typed = text_between(term, cursor.line, start.column.0, cursor.column.0);
-    if typed.is_empty() {
-        return None;
-    }
-    // What is left of the line must be empty, or far enough to leave room.
+    (!typed.is_empty()).then_some((cursor, typed))
+}
+
+/// How many cells of the cursor's row are free after the cursor: what is left of the
+/// line must be empty, or far enough away to leave room (a prompt on the
+/// right). `None` when there is something in the way.
+pub fn room_after<T: EventListener>(term: &Term<T>, cursor: Point) -> Option<usize> {
     let row = &term.grid()[cursor.line];
     let columns = row.len();
     let end = (cursor.column.0..columns)
@@ -175,6 +179,14 @@ pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[Stri
     if end < columns && room < GAP {
         return None;
     }
+    Some(room)
+}
+
+/// The rest of the most recent command that begins with what is typed, if
+/// there is a place for it after the cursor.
+pub fn suggest<T: EventListener>(term: &Term<T>, typing: Typing, history: &[String]) -> Option<Suggestion> {
+    let (cursor, typed) = typed_at(term, typing)?;
+    let room = room_after(term, cursor)?;
     // The last cell of a row is left alone: a letter there would wrap.
     let room = room.saturating_sub(1);
     if room == 0 {

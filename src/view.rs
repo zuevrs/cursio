@@ -2,6 +2,7 @@
 //! handling around the element that paints the screen.
 
 use crate::actions::{ClearScreen, CopySelection, PasteClipboard, SelectAllText};
+use crate::complete::{self, Candidate, Choices};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
 use crate::history;
@@ -21,10 +22,11 @@ use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths,
     FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta,
-    ScrollWheelEvent, SharedString, Size, Styled, Subscription, UTF16Selection, Window, div, point,
+    ScrollWheelEvent, SharedString, Size, Styled, Subscription, Task, UTF16Selection, Window, div, point,
     px,
 };
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Where the terminal was last painted, so that pointer positions can be
@@ -64,6 +66,14 @@ pub struct TerminalView {
     pub history: Option<Arc<history::Cache>>,
     /// The line that is being typed at a prompt, and where it began.
     typing: Typing,
+    /// Whether Tab at a zsh prompt opens a list of what the line can be
+    /// completed with.
+    pub tab_menu: bool,
+    /// The list that Tab opened, while it is open.
+    offer: Option<Choices>,
+    /// How many times Tab has asked zsh, and the wait for the answer to the last.
+    asked: u64,
+    asking: Option<Task<()>>,
     pub geometry: Geometry,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
@@ -99,6 +109,7 @@ impl TerminalView {
             }),
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.terminal.read(cx).focus_changed(false);
+                this.offer = None;
                 cx.notify();
             }),
         ];
@@ -115,6 +126,10 @@ impl TerminalView {
             suggest: true,
             history: None,
             typing: Typing::default(),
+            tab_menu: false,
+            offer: None,
+            asked: 0,
+            asking: None,
             geometry: Geometry::default(),
             marked_text: None,
             find: None,
@@ -194,6 +209,7 @@ impl TerminalView {
 
     /// Types as an input method does, into the program: for tests.
     pub fn type_input(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.narrow_list(text);
         self.note_text(text, cx);
         self.terminal.read(cx).input(text.as_bytes().to_vec());
         cx.notify();
@@ -346,6 +362,21 @@ impl TerminalView {
             }
         }
 
+        // The list that Tab opened takes the keys that move in it.
+        if self.offer.is_some() && self.offer_key(keystroke, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // Tab at a zsh prompt asks what the line can be completed with.
+        if key == "tab" && plain && let Some((line, dir)) = self.line_for_tab(cx) {
+            // A second Tab while zsh is asked is not another question.
+            if self.asking.is_none() {
+                self.ask_for_the_list(line, dir, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+
         if let Some(bytes) = keys::encode(keystroke, mode, self.option_as_meta) {
             self.note_key(keystroke, cx);
             self.terminal.read(cx).input(bytes);
@@ -374,7 +405,7 @@ impl TerminalView {
 
     /// A key goes to the shell: what it does to the line that is being typed.
     fn note_key(&mut self, keystroke: &gpui_kit::Keystroke, cx: &App) {
-        if !self.suggest {
+        if !self.suggest && !self.tab_menu {
             return;
         }
         let modifiers = &keystroke.modifiers;
@@ -384,7 +415,7 @@ impl TerminalView {
 
     /// Text goes to the shell, typed or pasted.
     fn note_text(&mut self, text: &str, cx: &App) {
-        if !self.suggest {
+        if !self.suggest && !self.tab_menu {
             return;
         }
         self.typing = if !self.at_prompt(cx) {
@@ -405,7 +436,8 @@ impl TerminalView {
         cx: &App,
     ) -> Option<Suggestion> {
         // The screen is locked by whoever asks: it is not locked again here.
-        if !self.suggest || !self.at_prompt_with(*term.mode(), cx) {
+        // The list that Tab opened is what is offered while it is open.
+        if !self.suggest || self.offer.is_some() || !self.at_prompt_with(*term.mode(), cx) {
             return None;
         }
         let cache = self.history.as_ref()?;
@@ -413,6 +445,323 @@ impl TerminalView {
         let name = self.terminal.read(cx).process.clone().unwrap_or_else(crate::pty::shell_name);
         let kind = history::Kind::of(&name).or_else(|| cache.is_there().then_some(history::Kind::Zsh))?;
         suggest::suggest(term, self.typing, &cache.commands(kind))
+    }
+
+    // ---- what Tab offers -----------------------------------------------------
+
+    /// The line before the cursor and the folder the shell is in, when Tab is
+    /// to ask what it can be completed with: a zsh at a prompt, on this Mac,
+    /// with something typed and nothing after the cursor.
+    fn line_for_tab(&self, cx: &App) -> Option<(String, PathBuf)> {
+        if !self.tab_menu || !complete::available() {
+            return None;
+        }
+        let terminal = self.terminal.read(cx);
+        if terminal.process.as_deref().map(|name| name.trim_start_matches('-')) != Some("zsh") {
+            return None;
+        }
+        let (typed, ok) = {
+            let term = terminal.term.lock();
+            if !self.at_prompt_with(*term.mode(), cx) {
+                return None;
+            }
+            let (cursor, typed) = suggest::typed_at(&term, self.typing)?;
+            (typed, suggest::room_after(&term, cursor).is_some())
+        };
+        if !ok || typed.trim().is_empty() {
+            return None;
+        }
+        let dir = terminal.cwd.clone().or_else(crate::procinfo::home)?;
+        Some((typed, dir))
+    }
+
+    /// zsh is asked, out of the way of the window, what `line` can be
+    /// completed with.
+    fn ask_for_the_list(&mut self, line: String, dir: PathBuf, cx: &mut Context<Self>) {
+        self.asked += 1;
+        let turn = self.asked;
+        let question = line.clone();
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_executor()
+                .spawn(async move { complete::candidates(&dir, &question) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.listed(turn, line, answer, cx));
+        }));
+    }
+
+    /// zsh has answered. Two words or more are a list to choose from; one or
+    /// none, or no answer, and Tab goes to the shell, which does what it
+    /// always did.
+    fn listed(&mut self, turn: u64, line: String, answer: Result<Vec<Candidate>, String>, cx: &mut Context<Self>) {
+        if turn != self.asked {
+            return;
+        }
+        self.asking = None;
+        // More was typed since: the answer is for another line, and Tab is not
+        // pressed again for them.
+        let same = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            suggest::typed_at(&term, self.typing).is_some_and(|(_, typed)| typed == line)
+        };
+        if !same {
+            return;
+        }
+        let word = line[complete::word_start(&line)..].to_string();
+        let choices = Choices::new(answer.unwrap_or_default(), &word);
+        if choices.len() >= 2 {
+            self.offer = Some(choices);
+            cx.notify();
+        } else {
+            self.terminal.read(cx).input(b"\t".to_vec());
+        }
+    }
+
+    /// A key while the list is open. Whether the list took it: the keys that
+    /// move in it, take from it, or close it. Letters, and what erases them,
+    /// are the shell's as always, and the list follows them.
+    fn offer_key(&mut self, keystroke: &gpui_kit::Keystroke, cx: &mut Context<Self>) -> bool {
+        let modifiers = &keystroke.modifiers;
+        let key = keystroke.key.as_str();
+        let plain = !modifiers.control && !modifiers.alt && !modifiers.platform;
+        let only_control = modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
+        let Some(choices) = self.offer.as_mut() else {
+            return false;
+        };
+        match key {
+            "down" if plain => choices.step(1),
+            "up" if plain => choices.step(-1),
+            "tab" if plain => choices.step(if modifiers.shift { -1 } else { 1 }),
+            "n" if only_control => choices.step(1),
+            "p" if only_control => choices.step(-1),
+            "pagedown" if plain => choices.step(complete::ROWS as isize),
+            "pageup" if plain => choices.step(-(complete::ROWS as isize)),
+            "escape" => self.offer = None,
+            "enter" if plain && !modifiers.shift => {
+                self.take_from_list(None, cx);
+            }
+            "backspace" if plain => {
+                // The shell erases it as always; the list stays while it is
+                // still for the line.
+                if !choices.erase() {
+                    self.offer = None;
+                }
+                cx.notify();
+                return false;
+            }
+            // Something that is typed: the text comes by the input method.
+            _ if plain && keystroke.key_char.is_some() => return false,
+            // Any other key is for the shell, and the list is done.
+            _ => {
+                self.offer = None;
+                cx.notify();
+                return false;
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    /// Takes a word of the list, the chosen one or the `at`th: it is typed in
+    /// place of what was, and the list is done.
+    fn take_from_list(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        let Some(choices) = self.offer.take() else {
+            return;
+        };
+        let text = match at {
+            Some(index) => choices.take_at(index),
+            None => choices.take(),
+        };
+        if let Some(text) = text {
+            self.note_text(&text, cx);
+            self.terminal.read(cx).input(text.into_bytes());
+            cx.emit(TerminalViewEvent::Typed);
+        }
+        cx.notify();
+    }
+
+    /// Text goes to the shell: what is typed narrows the list that is open,
+    /// or ends it.
+    fn narrow_list(&mut self, text: &str) {
+        if let Some(choices) = self.offer.as_mut()
+            && !choices.type_text(text)
+        {
+            self.offer = None;
+        }
+    }
+
+    /// The list that is open, as a test reads it: how many words, which is
+    /// chosen, and the first of them.
+    pub fn offer_text(&self) -> Option<String> {
+        let choices = self.offer.as_ref()?;
+        let shown = choices.shown();
+        let list: Vec<String> = shown
+            .iter()
+            .take(complete::ROWS)
+            .enumerate()
+            .map(|(row, candidate)| {
+                let mark = if choices.first() + row == choices.picked() { "*" } else { "" };
+                let note = if candidate.note.is_empty() { String::new() } else { format!(" ({})", candidate.note) };
+                format!("{mark}{}{note}", candidate.word)
+            })
+            .collect();
+        Some(format!("{} words after {:?}, chosen {}: {}", shown.len(), choices.word(), choices.picked() + 1, list.join(" | ")))
+    }
+
+    /// The list that Tab opened, below the word that is typed, or above it
+    /// where there is no room below. What is shown of each word is its last
+    /// step, with the letters that are typed of it marked.
+    fn offer_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::{FontWeight, relative};
+        let choices = self.offer.as_ref()?;
+        let theme = self.theme;
+        let (cell, bounds) = (self.geometry.cell, self.geometry.bounds);
+        let (cell_w, cell_h) = (f32::from(cell.width), f32::from(cell.height));
+        if cell_w < 1.0 || cell_h < 1.0 {
+            return None;
+        }
+        let shown = choices.shown();
+        if shown.is_empty() {
+            return None;
+        }
+        // The cursor's row, and the cell the last step of the word begins in.
+        let (row, column) = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            let cursor = term.grid().cursor.point;
+            (cursor.line.0.max(0) as usize, cursor.column.0)
+        };
+        let tail = choices.word().rsplit('/').next().unwrap_or("").to_string();
+        let tail_cells: usize = tail.chars().map(suggest::width).sum();
+        let (view_w, view_h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+
+        const ROW: f32 = 24.0;
+        const FOOT: f32 = 22.0;
+        const PAD: f32 = 4.0;
+        let rows = shown.len().min(complete::ROWS);
+        let height = rows as f32 * ROW + FOOT + PAD * 2.0;
+        // As wide as what is in view needs: the words in a column of their
+        // own, and what each is for after it.
+        let seen = || shown.iter().skip(choices.first()).take(rows);
+        let label_w = seen().map(|candidate| candidate.label().chars().count()).max().unwrap_or(0).min(32) as f32 * 7.55;
+        let note_w = seen().map(|candidate| candidate.note.chars().count()).max().unwrap_or(0).min(60) as f32 * 6.0;
+        let wanted = PAD * 2.0 + 16.0 + 14.0 + 8.0 + label_w + if note_w > 0.0 { 12.0 + note_w } else { 0.0 } + 12.0;
+        let width = wanted.clamp(260.0, 580.0).min((view_w - 16.0).max(180.0));
+        let left = (column.saturating_sub(tail_cells) as f32 * cell_w - 8.0).clamp(4.0, (view_w - width - 4.0).max(4.0));
+        let below = (row + 1) as f32 * cell_h;
+        let top = if below + height + 4.0 <= view_h {
+            below + 2.0
+        } else if row as f32 * cell_h >= height + 4.0 {
+            row as f32 * cell_h - height - 2.0
+        } else {
+            (view_h - height - 4.0).max(0.0)
+        };
+
+        let first = choices.first();
+        let picked = choices.picked();
+        let total = shown.len();
+        let mono = self.font_family.clone();
+        let list = shown.iter().enumerate().skip(first).take(rows).map(|(index, candidate)| {
+            let label = candidate.label();
+            let (hit, rest) = if !tail.is_empty() && label.starts_with(&tail) { label.split_at(tail.len()) } else { ("", label) };
+            let (hit, rest) = (SharedString::from(hit.to_string()), SharedString::from(rest.to_string()));
+            let chosen = index == picked;
+            div()
+                .id(("offer", index))
+                .h(px(ROW))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .when(chosen, |row| row.bg(theme.row_selected))
+                .when(!chosen, |row| row.hover(|style| style.bg(theme.pill_hover)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.take_from_list(Some(index), cx);
+                    }),
+                )
+                .child(
+                    div().size(px(14.0)).flex_none().flex().items_center().justify_center().when(candidate.dir, |icon| {
+                        icon.child(crate::workspace::glyph("icons/folder.svg", 13.0, theme.text_dim))
+                    }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .min_w(px(label_w))
+                        .mr(px(4.0))
+                        .flex()
+                        .font_family(mono.clone())
+                        .text_size(px(12.5))
+                        .whitespace_nowrap()
+                        .text_color(theme.text)
+                        .child(div().text_color(theme.accent).font_weight(FontWeight::BOLD).child(hit))
+                        .child(rest),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(candidate.note.clone())),
+                )
+        });
+        Some(
+            div()
+                .id("tab-menu")
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .max_w(relative(1.0))
+                .p(px(PAD))
+                .flex()
+                .flex_col()
+                .rounded(px(10.0))
+                .bg(theme.overlay)
+                .border_1()
+                .border_color(theme.overlay_border)
+                .shadow(vec![BoxShadow {
+                    color: gpui_kit::black().opacity(0.16),
+                    offset: point(px(0.0), px(6.0)),
+                    blur_radius: px(18.0),
+                    spread_radius: px(0.0),
+                    inset: false,
+                }])
+                // The pane behind is not for the mouse while it is over the list.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                    cx.stop_propagation();
+                    let up = f32::from(event.delta.pixel_delta(px(16.0)).y) > 0.0;
+                    if let Some(choices) = this.offer.as_mut() {
+                        choices.step(if up { -1 } else { 1 });
+                        cx.notify();
+                    }
+                }))
+                .children(list)
+                .child(
+                    div()
+                        .h(px(FOOT))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(10.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from("\u{2191}\u{2193} choose   \u{23ce} take   esc close"))
+                        .child(SharedString::from(format!("{}/{}", picked + 1, total))),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The rest of a command that is shown now in grey, for tests.
@@ -425,6 +774,9 @@ impl TerminalView {
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
+        }
+        if self.offer.take().is_some() {
+            cx.notify();
         }
         let button = match event.button {
             MouseButton::Left => Button::Left,
@@ -643,6 +995,8 @@ impl Render for TerminalView {
             .on_scroll_wheel(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+            // What Tab offers, below the word that is typed.
+            .when_some(self.offer_view(cx), |this, list| this.child(list))
             // Where a link leads is shown before it is followed, as a browser
             // does: what the text says and where it goes can differ.
             .when_some(self.hover_link.as_ref(), |this, link| {
@@ -725,6 +1079,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.marked_text = None;
+        self.narrow_list(text);
         self.note_text(text, cx);
         self.terminal.read(cx).input(text.to_owned().into_bytes());
         cx.notify();

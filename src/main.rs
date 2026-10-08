@@ -19,6 +19,7 @@ mod agent_sense;
 mod agents;
 mod browser;
 mod codex_hooks;
+mod complete;
 mod config;
 mod config_edit;
 mod control;
@@ -80,6 +81,8 @@ mod logging;
 mod links;
 #[cfg(feature = "gui")]
 mod machines;
+#[cfg(feature = "gui")]
+mod mark;
 #[cfg(feature = "gui")]
 mod mouse;
 #[cfg(feature = "gui")]

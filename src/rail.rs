@@ -119,6 +119,8 @@ pub struct Agent {
     /// The helpers it started (subagents), those at work and those that are
     /// done with this turn.
     pub subagents: Vec<Subagent>,
+    /// What the user marked its pane with.
+    pub mark: crate::mark::Mark,
 }
 
 impl Agent {
@@ -138,6 +140,11 @@ impl Agent {
 
     pub fn monogram(&self) -> String {
         monogram(self.title())
+    }
+
+    /// The colour it is told by: the one that was chosen, else its kind's own.
+    pub fn tint(&self) -> u32 {
+        self.mark.tint_rgb().unwrap_or_else(|| crate::mark::auto_rgb(&self.name))
     }
 }
 
@@ -772,6 +779,7 @@ mod tests {
             guessed: false,
             silence: None,
             subagents: Vec::new(),
+            mark: crate::mark::Mark::default(),
         }
     }
 

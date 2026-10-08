@@ -149,9 +149,61 @@ pub fn dot(color: gpui_kit::Hsla, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded_full().bg(color)
 }
 
+/// What is shown in a disc of an agent.
+pub enum Face {
+    /// Its two letters.
+    Initials(String),
+    /// A picture.
+    Glyph(&'static str),
+}
+
+/// The disc an agent is told by: its colour, with its letters or the picture
+/// that was chosen for it. A ring in the colour of how it stands goes round it
+/// when it is at work, wants something, or failed. It is not see-through, so
+/// that discs can lie over one another.
+pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    use crate::theme::{Appearance, mix};
+    let tint: gpui_kit::Hsla = gpui_kit::rgb(tint).into();
+    let fill = mix(theme.overlay, tint, if theme.appearance == Appearance::Dark { 0.30 } else { 0.24 });
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(fill)
+        .map(|disc| match ring {
+            Some(ring) => disc.border_2().border_color(ring),
+            None => disc.border_1().border_color(mix(theme.overlay, tint, 0.55)),
+        })
+        .child(match face {
+            Face::Initials(letters) => div()
+                .text_size(px(size * 0.44))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.text)
+                .child(SharedString::from(letters))
+                .into_any_element(),
+            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.54, mix(theme.text, tint, 0.55)).into_any_element(),
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_mixed_with_another_goes_from_the_one_to_the_other() {
+        use crate::theme::mix;
+        let (black, white) = (gpui_kit::black(), gpui_kit::white());
+        assert_eq!(mix(black, white, 0.0).to_rgb().r, 0.0);
+        assert!((mix(black, white, 1.0).to_rgb().r - 1.0).abs() < 1e-4);
+        let half = mix(black, white, 0.5).to_rgb();
+        assert!((half.r - 0.5).abs() < 1e-3 && (half.g - 0.5).abs() < 1e-3 && (half.b - 0.5).abs() < 1e-3);
+        // More than all of it, or less than none, is all, or none.
+        assert!((mix(black, white, 3.0).to_rgb().r - 1.0).abs() < 1e-4);
+        assert_eq!(mix(black, white, -2.0).to_rgb().r, 0.0);
+    }
 
     #[test]
     fn what_arrives_starts_clear_of_nothing_and_ends_in_its_place() {

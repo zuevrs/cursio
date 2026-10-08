@@ -11,6 +11,7 @@ use crate::field::Field;
 use crate::history;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
+use crate::mark::{self, Mark};
 use crate::menu::Press;
 use crate::notify::{self, Kind, Note};
 use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup};
@@ -28,7 +29,7 @@ use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, Context, ElementId,
-    Entity, EventEmitter, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    Entity, EventEmitter, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Render, SharedString, ScrollHandle, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     point, px, svg,
@@ -119,7 +120,25 @@ struct Pane {
     sense: Sense,
     /// What the screen of an agent that says nothing shows of how it is.
     seen: Option<Seen>,
+    /// What the user marked the pane with: a colour and a picture to tell
+    /// its agent by.
+    mark: Mark,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The disc a tab shows for one of its panes.
+struct Badge {
+    pane: PaneId,
+    face: widgets::Face,
+    tint: u32,
+    look: rail::Look,
+}
+
+/// The menu to mark a pane with, open under the bar.
+struct MarkMenu {
+    pane: PaneId,
+    /// Where it was asked for, across the window.
+    at: f32,
 }
 
 struct Tab {
@@ -287,6 +306,9 @@ pub struct Workspace {
     /// How the rail is, and whether its menu in the bar is open.
     rail_info: RailInfo,
     rail_menu: bool,
+    mark_menu: Option<MarkMenu>,
+    /// Where the keyboard is while the menu to mark a pane is open, so that Esc closes it.
+    mark_focus: FocusHandle,
     /// How the agents that run here stand with Cursio, as their folders say:
     /// looked at now and then, and when it is when they were looked at.
     standings: HashMap<crate::welcome::Agent, (Instant, crate::welcome::Standing)>,
@@ -402,6 +424,8 @@ impl Workspace {
             not_agents: HashSet::new(),
             rail_info: RailInfo::default(),
             rail_menu: false,
+            mark_menu: None,
+            mark_focus: cx.focus_handle(),
             standings: HashMap::new(),
             last_find: String::new(),
             palette: None,
@@ -436,8 +460,10 @@ impl Workspace {
 
         let saved: &[TabState] = if self.persist { &state.tabs } else { &[] };
         for tab in saved {
+            // What the user marked the panes with goes to the panes they are now.
+            let mut marked: Vec<(PaneId, Mark)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
-                if same_server {
+                let made = if same_server {
                     // The program carries on where it was: attach to it. One
                     // that has ended quietly while we were away is let go.
                     let info = live.get(&pane)?;
@@ -445,14 +471,23 @@ impl Workspace {
                         return None;
                     }
                     shown.insert(pane);
-                    Some(self.attach_pane(info, window, cx))
+                    self.attach_pane(info, window, cx)
                 } else {
-                    Some(self.spawn_pane(cwd.map(PathBuf::from), None, window, cx))
+                    self.spawn_pane(cwd.map(PathBuf::from), None, window, cx)
+                };
+                if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
+                    marked.push((made, mark));
                 }
+                Some(made)
             };
             let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
                 continue;
             };
+            for (id, mark) in marked {
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.mark = mark;
+                }
+            }
             let focused = if same_server { tab.focused } else { 0 };
             let focused = if root.contains(focused) {
                 focused
@@ -551,6 +586,9 @@ impl Workspace {
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
         let suggest = self.config.terminal.suggest;
+        // The list of what Tab offers is zsh's, asked on this Mac: a pane on
+        // another computer has its own Tab.
+        let tab_menu = self.config.terminal.tab_menu && self.machine.is_none();
         let history = self.history.clone();
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         view.update(cx, |view, _| {
@@ -558,6 +596,7 @@ impl Workspace {
             view.option_as_meta = option_as_meta;
             view.copy_on_select = copy_on_select;
             view.suggest = suggest;
+            view.tab_menu = tab_menu;
             view.history = Some(history);
         });
         let subscriptions = vec![
@@ -615,6 +654,7 @@ impl Workspace {
                 note: None,
                 sense: Sense::default(),
                 seen: None,
+                mark: Mark::default(),
                 _subscriptions: subscriptions,
             },
         );
@@ -765,6 +805,7 @@ impl Workspace {
                     guessed,
                     silence,
                     subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),
+                    mark: pane.mark,
                 });
             }
         }
@@ -791,7 +832,75 @@ impl Workspace {
 
     fn toggle_rail_menu(&mut self, cx: &mut Context<Self>) {
         self.rail_menu = !self.rail_menu;
+        self.mark_menu = None;
         cx.notify();
+    }
+
+    // ---- marks -------------------------------------------------------------
+
+    /// Opens the menu to mark a pane with, near where it was asked for. The
+    /// keyboard goes to it, to be given back to the pane when it is closed.
+    fn open_mark_menu(&mut self, pane: PaneId, at: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.contains_key(&pane) {
+            self.mark_menu = Some(MarkMenu { pane, at });
+            self.rail_menu = false;
+            window.focus(&self.mark_focus, cx);
+            cx.notify();
+        }
+    }
+
+    fn close_mark_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mark_menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the user marked a pane with changed: it is kept, and shown.
+    fn set_mark(&mut self, id: PaneId, mark: Mark, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get_mut(&id)
+            && pane.mark != mark
+        {
+            pane.mark = mark;
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// What a tab tells of the agents in its panes: a disc for each pane that
+    /// has an agent in it, or that was marked.
+    fn badges(&self, leaves: &[PaneId], agents: &[rail::Agent]) -> Vec<Badge> {
+        leaves
+            .iter()
+            .filter_map(|id| {
+                let pane = self.panes.get(id)?;
+                match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
+                    Some(agent) => Some(Badge {
+                        pane: *id,
+                        face: match pane.mark.glyph_path() {
+                            Some(path) => widgets::Face::Glyph(path),
+                            // Where discs lie over one another there is room for one letter.
+                            None if leaves.len() > 1 => widgets::Face::Initials(agent.monogram().chars().take(1).collect()),
+                            None => widgets::Face::Initials(agent.monogram()),
+                        },
+                        tint: agent.tint(),
+                        // A failure that was seen is over, as far as a tab goes.
+                        look: match agent.look {
+                            rail::Look::Error if !pane.attention => rail::Look::Idle,
+                            look => look,
+                        },
+                    }),
+                    // A pane that has no agent in it, and was marked.
+                    None if !pane.mark.is_empty() => Some(Badge {
+                        pane: *id,
+                        face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
+                        tint: pane.mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb("shell")),
+                        look: rail::Look::Idle,
+                    }),
+                    None => None,
+                }
+            })
+            .collect()
     }
 
     /// Why the agent in a pane says nothing of how it is, when that is for the
@@ -1756,6 +1865,12 @@ impl Workspace {
                     root: tab.root.to_state(&cwd_of),
                     focused: tab.focused,
                     name: tab.name.clone(),
+                    marks: tab
+                        .root
+                        .leaves()
+                        .into_iter()
+                        .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
+                        .collect(),
                 })
                 .collect(),
             appearance: self.appearance_chosen.then(|| match self.theme.appearance {
@@ -1886,6 +2001,15 @@ impl Workspace {
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, cx| {
                     view.suggest = suggest;
+                    cx.notify();
+                });
+            }
+        }
+        if new.terminal.tab_menu != old.terminal.tab_menu {
+            let tab_menu = new.terminal.tab_menu && self.machine.is_none();
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.tab_menu = tab_menu;
                     cx.notify();
                 });
             }
@@ -2094,6 +2218,12 @@ impl Workspace {
                         if let Some(hint) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
                             link.push_str(&format!(" [hint: {hint:?}]"));
                         }
+                        if let Some(list) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).offer_text()) {
+                            link.push_str(&format!(" [tab menu: {list}]"));
+                        }
+                        if let Some(mark) = self.panes.get(&id).map(|pane| pane.mark).filter(|mark| !mark.is_empty()) {
+                            link.push_str(&format!(" [mark: {}]", mark.words()));
+                        }
                         (terminal.heading(), link)
                     })
                     .unwrap_or_default();
@@ -2105,6 +2235,9 @@ impl Workspace {
         }
         if self.rail_menu {
             out.push_str("rail menu: open\n");
+        }
+        if let Some(menu) = &self.mark_menu {
+            out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
         }
         if let Some(palette) = &self.palette {
             out.push_str(&palette.read(cx).describe(cx));
@@ -2131,6 +2264,12 @@ impl Workspace {
             }
             Command::CloseTab => self.close_tab_at(self.active, window, cx),
             Command::RenameTab => self.start_rename(self.active, window, cx),
+            Command::MarkAgent => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let id = tab.focused;
+                    self.open_mark_menu(id, BAR_LEFT + 150.0, window, cx);
+                }
+            }
             Command::NextAttention => self.next_attention(window, cx),
             Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
             Command::PointAtScreen => cx.emit(WorkspaceEvent::PointAtScreen),
@@ -2352,6 +2491,8 @@ impl Workspace {
             },
         ));
         self.palette = Some(palette);
+        // Two things asking for the keyboard at once is one too many.
+        self.mark_menu = None;
         cx.notify();
     }
 
@@ -2695,6 +2836,7 @@ impl Workspace {
         let theme = self.theme;
 
         let host = machines::chips(&self.machines, theme, cx);
+        let agents = self.agents(cx);
 
         let tabs = self.tabs.iter().enumerate().map(|(ix, tab)| {
             let active = ix == self.active;
@@ -2711,6 +2853,11 @@ impl Workspace {
                 label: SharedString::from(name.clone()),
             };
             let leaves = tab.root.leaves();
+            // A pane that has an agent in it has a disc, which says how it is;
+            // the others say it in a dot.
+            let badges = self.badges(&leaves, &agents);
+            let plain: Vec<PaneId> =
+                leaves.iter().copied().filter(|id| !badges.iter().any(|badge| badge.pane == *id)).collect();
             let state_of = |id: &PaneId| {
                 self.panes
                     .get(id)
@@ -2721,25 +2868,84 @@ impl Workspace {
             let wants = |id: &PaneId| {
                 self.panes.get(id).is_some_and(|pane| pane.attention) || seen_of(id) == Some(Seen::Asking)
             };
-            let attention = leaves.iter().any(wants);
+            let attention = plain.iter().any(wants);
             // An agent that failed is told apart from one that waits.
-            let failed = leaves.iter().any(|id| {
+            let failed = plain.iter().any(|id| {
                 self.panes.get(id).is_some_and(|pane| pane.attention) && state_of(id) == Some(AgentState::Error)
             });
-            let working = leaves
+            let working = plain
                 .iter()
                 .any(|id| state_of(id) == Some(AgentState::Working) || seen_of(id) == Some(Seen::Working));
             // How many of its panes want the user: more than one is told.
             let asking = leaves.iter().filter(|id| wants(id)).count();
             let group = SharedString::from(format!("tab-{}", tab.id));
-            div()
+            let discs = !badges.is_empty();
+            // The discs of the panes, one over the next; with more than three, how many more.
+            let stack = discs.then(|| {
+                const DISC: f32 = 20.0;
+                const STEP: f32 = 14.0;
+                let more = badges.len().saturating_sub(3);
+                let count = badges.len().min(3) + usize::from(more > 0);
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(DISC + STEP * (count - 1) as f32))
+                    .h(px(DISC))
+                    .children(badges.into_iter().take(3).enumerate().map(|(n, badge)| {
+                        let pane = badge.pane;
+                        let ring = match badge.look {
+                            rail::Look::Working => Some(theme.accent),
+                            rail::Look::Waiting => Some(theme.waiting),
+                            rail::Look::Error => Some(theme.danger),
+                            _ => None,
+                        };
+                        probe::named(
+                            div()
+                                .id(("tab-disc", tab.id * 4 + n as u64))
+                                .absolute()
+                                .top_0()
+                                .left(px(STEP * n as f32))
+                                .flex()
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
+                                    }),
+                                )
+                                .child(widgets::disc(DISC, badge.tint, badge.face, ring, theme)),
+                            move || format!("tab-disc-{ix}-{n}"),
+                        )
+                    }))
+                    .when(more > 0, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(STEP * (count - 1) as f32))
+                                .size(px(DISC))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(crate::theme::mix(theme.overlay, theme.text, 0.12))
+                                .border_1()
+                                .border_color(crate::theme::mix(theme.overlay, theme.text, 0.3))
+                                .text_size(px(9.5))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(format!("+{more}"))),
+                        )
+                    })
+            });
+            let chip = div()
                 .id(("tab", tab.id))
                 .group(group.clone())
                 .h(px(28.0))
-                .pl(px(11.0))
+                .pl(px(if discs { 6.0 } else { 11.0 }))
                 .pr(px(5.0))
                 .min_w(px(if renaming { 200.0 } else { 116.0 }))
-                .max_w(px(if renaming { 260.0 } else { 200.0 }))
+                .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 244.0 } else { 200.0 }))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -2777,6 +2983,18 @@ impl Workspace {
                     cx.stop_propagation();
                     this.move_tab(carried.id, ix, cx);
                 }))
+                // A right click marks the pane that is in front in it.
+                .when(!renaming, |this| {
+                    this.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            if let Some(pane) = this.tabs.get(ix).map(|tab| tab.focused) {
+                                this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
+                            }
+                        }),
+                    )
+                })
+                .when_some(stack, |this, stack| this.child(stack))
                 .when(attention || working, |this| {
                     this.child(
                         div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(if attention {
@@ -2876,7 +3094,8 @@ impl Workspace {
                             this.close_tab_at(ix, window, cx);
                         }))
                         .child(glyph(assets::CLOSE, 10.0, theme.text_dim)),
-                ))
+                ));
+            probe::named(chip, move || format!("tab-{ix}"))
         });
 
         let appearance_icon = match theme.appearance {
@@ -3095,6 +3314,214 @@ impl Workspace {
                     .child(row("Position", Some("Drag it along the edge, or to the other one."), middle.into_any_element())),
                 "rail-menu-card",
             ))
+    }
+
+    /// The menu to mark a pane with, under the bar: a colour and a picture to
+    /// tell its agent by. Until one is chosen each is what it is without a
+    /// mark: the colour of the kind, and the initials. A click anywhere else
+    /// closes it.
+    fn render_mark_menu(&self, menu: &MarkMenu, window_width: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        const WIDTH: f32 = 280.0;
+        let theme = self.theme;
+        let id = menu.pane;
+        let mark = self.panes.get(&id)?.mark;
+        let agents = self.agents(cx);
+        let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
+        let title = agent.map_or_else(|| "This pane".to_string(), |agent| agent.title().to_string());
+        let kind = agent.map_or("shell".to_string(), |agent| agent.name.clone());
+        let initials = match agent {
+            Some(agent) => widgets::Face::Initials(agent.monogram()),
+            None => widgets::Face::Glyph(assets::PROMPT),
+        };
+        let tint = mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind));
+        let preview = widgets::disc(
+            34.0,
+            tint,
+            match mark.glyph_path() {
+                Some(path) => widgets::Face::Glyph(path),
+                None => match &initials {
+                    widgets::Face::Initials(letters) => widgets::Face::Initials(letters.clone()),
+                    widgets::Face::Glyph(path) => widgets::Face::Glyph(path),
+                },
+            },
+            None,
+            theme,
+        );
+
+        // What a row is about, and what it is now.
+        let label = |what: &'static str, now: String| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(what))
+                .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(now)))
+        };
+
+        let swatches = mark::TINTS.iter().enumerate().map(|(ix, (name, rgb))| {
+            let chosen = mark.tint == Some(ix);
+            let colour: Hsla = gpui_kit::rgb(*rgb).into();
+            probe::named(
+                div()
+                    .id(("mark-tint", ix))
+                    .size(px(26.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .border_2()
+                    .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
+                    .when(!chosen, |this| this.hover(|style| style.border_color(theme.text_faint)))
+                    .child(div().size(px(16.0)).rounded_full().bg(colour))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        let now = this.panes.get(&id).map(|pane| pane.mark).unwrap_or_default();
+                        // The colour that is chosen, chosen again, is the kind's own.
+                        let tint = if now.tint == Some(ix) { None } else { Some(ix) };
+                        this.set_mark(id, now.with_tint(tint), cx);
+                    })),
+                move || format!("mark-tint-{name}"),
+            )
+            .into_any_element()
+        });
+
+        let faces = std::iter::once(None).chain((0..mark::GLYPHS.len()).map(Some)).map(|choice: Option<usize>| {
+            let chosen = mark.glyph == choice;
+            let name = choice.map_or("initials", |ix| mark::GLYPHS[ix].0);
+            probe::named(
+                div()
+                    .id(("mark-glyph", choice.map_or(0, |ix| ix + 1)))
+                    .size(px(26.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(widgets::RADIUS - 1.0))
+                    .cursor_pointer()
+                    .border_1()
+                    .when(chosen, |this| this.bg(theme.pill_active).border_color(theme.accent))
+                    .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)))
+                    .child(match choice {
+                        Some(ix) => glyph(mark::GLYPHS[ix].1, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
+                        None => div()
+                            .text_size(px(11.0))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(if chosen { theme.text } else { theme.text_dim })
+                            .child("Aa")
+                            .into_any_element(),
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        let now = this.panes.get(&id).map(|pane| pane.mark).unwrap_or_default();
+                        this.set_mark(id, now.with_glyph(choice), cx);
+                    })),
+                move || format!("mark-glyph-{name}"),
+            )
+            .into_any_element()
+        });
+
+        let reset = probe::named(
+            widgets::button("mark-reset", "Reset", widgets::Kind::Quiet, theme)
+                .when(mark.is_empty(), |this| this.opacity(0.4).cursor_default())
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.set_mark(id, Mark::default(), cx);
+                })),
+            || "mark-reset".to_string(),
+        );
+
+        let left = (menu.at - 24.0).clamp(8.0, (window_width - WIDTH - 8.0).max(8.0));
+        let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_mark_menu(window, cx));
+        let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_mark_menu(window, cx));
+        Some(
+            div()
+                .id("mark-menu")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .track_focus(&self.mark_focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.close_mark_menu(window, cx);
+                    }
+                }))
+                // Anywhere else closes it.
+                .on_mouse_down(MouseButton::Left, close)
+                .on_mouse_down(MouseButton::Right, close_again)
+                .child(widgets::arrive(
+                    widgets::card(theme)
+                        .absolute()
+                        .top(px(BAR_HEIGHT - 6.0))
+                        .left(px(left))
+                        .w(px(WIDTH))
+                        .p(px(14.0))
+                        .gap(px(12.0))
+                        // What is inside is not "anywhere else".
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(preview)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_size(px(13.5))
+                                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                                .text_color(theme.text)
+                                                .child(SharedString::from(title)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .line_height(px(16.0))
+                                                .text_color(theme.text_dim)
+                                                .child("How it is told apart in the tabs and the rail."),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .child(label(
+                                    "Colour",
+                                    mark.tint.and_then(|ix| mark::TINTS.get(ix)).map_or("its kind's own".to_string(), |(name, _)| (*name).to_string()),
+                                ))
+                                .child(div().flex().items_center().justify_between().children(swatches)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .child(label(
+                                    "Picture",
+                                    mark.glyph.and_then(|ix| mark::GLYPHS.get(ix)).map_or(
+                                        if agent.is_some() { "its initials" } else { "the prompt" }.to_string(),
+                                        |(name, _)| (*name).to_string(),
+                                    ),
+                                ))
+                                .child(div().flex().flex_wrap().gap(px(4.0)).children(faces)),
+                        )
+                        .child(div().flex().items_center().justify_end().child(reset)),
+                    "mark-menu-card",
+                ))
+                .into_any_element(),
+        )
     }
 
     fn render_pane(
@@ -3504,6 +3931,14 @@ impl Render for Workspace {
         {
             self.finish_rename(true, false, window, cx);
         }
+        // The pane being marked may have gone away since.
+        if self.mark_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
+            self.mark_menu = None;
+        }
+        // The keyboard does not stay in a menu that is not there any more.
+        if self.mark_menu.is_none() && self.mark_focus.is_focused(window) {
+            self.focus_current(window, cx);
+        }
         let viewport = window.viewport_size();
         let area = Rect::new(
             INSET,
@@ -3582,6 +4017,11 @@ impl Render for Workspace {
         }
         if self.rail_menu {
             root = root.child(self.render_rail_menu(cx));
+        }
+        if let Some(menu) = &self.mark_menu
+            && let Some(card) = self.render_mark_menu(menu, f32::from(viewport.width), cx)
+        {
+            root = root.child(card);
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());

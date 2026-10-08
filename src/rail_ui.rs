@@ -187,6 +187,7 @@ fn step_of(clock: Duration, period: Duration) -> f32 {
 /// one that breathes for a question, a still one for what is over.
 fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duration) -> Stateful<gpui_kit::Div> {
     let tone = tone(agent.look, &theme);
+    let tint: gpui_kit::Hsla = gpui_kit::rgb(agent.tint()).into();
     let size = DOT as f32;
     let mut circle = div()
         .id(("agent", ix))
@@ -198,14 +199,17 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
         .justify_center()
         .rounded_full()
         .border_1()
-        .border_color(if selected { theme.card_focus_border } else { theme.card_border })
-        .bg(if selected { theme.pill_active } else { theme.chip })
+        .border_color(if selected { theme.card_focus_border } else { crate::theme::mix(theme.card_border, tint, 0.5) })
+        .bg(if selected { theme.pill_active } else { tint.opacity(0.24) })
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
         .text_size(px(12.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if agent.look == Look::Idle { theme.text_dim } else { theme.text })
-        .child(SharedString::from(agent.monogram()));
+        .child(match agent.mark.glyph_path() {
+            Some(path) => crate::workspace::glyph(path, 14.0, theme.text).into_any_element(),
+            None => SharedString::from(agent.monogram()).into_any_element(),
+        });
     match agent.look {
         Look::Working => {
             circle = circle
@@ -948,11 +952,14 @@ impl Render for CardView {
                     .rounded_full()
                     .border_2()
                     .border_color(tone.opacity(0.85))
-                    .bg(theme.chip)
+                    .bg(gpui_kit::Hsla::from(gpui_kit::rgb(agent.tint())).opacity(0.26))
                     .text_size(px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.text)
-                    .child(SharedString::from(agent.monogram())),
+                    .child(match agent.mark.glyph_path() {
+                        Some(path) => crate::workspace::glyph(path, 17.0, theme.text).into_any_element(),
+                        None => SharedString::from(agent.monogram()).into_any_element(),
+                    }),
             )
             .child(
                 div()
