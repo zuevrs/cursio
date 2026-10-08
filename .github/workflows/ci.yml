@@ -1,0 +1,77 @@
+name: CI
+
+# What runs where, and why:
+#
+# * Linux, on every push: the part of Cursio that has no window (the session
+#   server, the CLI, the remote install). It is cheap, and it is what runs on a
+#   far computer.
+# * macOS, by hand, on a version tag, and once a week: the window and
+#   everything else. The first build of the window's libraries takes a while,
+#   and macOS minutes cost ten times as much as Linux ones in a private
+#   repository; when the repository is public, add `push` and `pull_request`
+#   to `on:` and let it run every time.
+# * The dependencies, on every push and once a week: licences, known
+#   vulnerabilities and where the code comes from (see deny.toml).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The compiler the code is tested with (see rust-version in Cargo.toml).
+  RUST_VERSION: "1.95"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (no window)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
+      - name: Tests
+        run: cargo test --locked --release --no-default-features
+
+  macos:
+    name: macOS (window and everything)
+    # Not on every push: see the note at the top.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --release
+
+  dependencies:
+    name: Dependencies (licences, advisories, sources)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
