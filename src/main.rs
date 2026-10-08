@@ -40,6 +40,7 @@ mod sha256;
 mod snapshot;
 mod stdio;
 mod ttyio;
+mod welcome;
 mod wire;
 
 // The window.
@@ -111,6 +112,8 @@ mod theme;
 mod view;
 #[cfg(feature = "gui")]
 mod voice;
+#[cfg(feature = "gui")]
+mod welcome_ui;
 #[cfg(feature = "gui")]
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]

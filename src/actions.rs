@@ -33,6 +33,8 @@ actions!(
         NextMachine,
         PreviousMachine,
         OpenSettings,
+        OpenWelcome,
+        About,
         OpenFind,
         FindNext,
         FindPrevious,

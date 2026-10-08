@@ -443,10 +443,46 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: no card to type in");
                     }
                 }
+                "writeconfig" => {
+                    // `writeconfig FILE`: the config file is replaced by this one, as an
+                    // editor would write it (the window is to take it up by itself).
+                    let from = rest.trim();
+                    let to = crate::config::config_path();
+                    if let Err(error) = std::fs::copy(from, &to) {
+                        eprintln!("cursio: cannot write the config from {from}: {error}");
+                    }
+                }
+                "firstrun" => {
+                    // What opening Cursio does the first time: the welcome comes by itself
+                    // if it was never shown here (a scripted window does not do it alone).
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| shell.show_welcome_once(window, cx));
+                    });
+                }
                 "settingstype" => {
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingsagent" => {
+                    // `settingsagent name TEXT` or `settingsagent command TEXT`.
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let (command, text) = (which == "command", unescape(text));
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_agent(command, &text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingsmachine" => {
+                    // `settingsmachine name TEXT` or `settingsmachine host TEXT`.
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let (host, text) = (which == "host", unescape(text));
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_machine(host, &text, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

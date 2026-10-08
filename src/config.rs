@@ -88,7 +88,7 @@ pub enum ThemeChoice {
     Dark,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FontConfig {
     pub family: String,
@@ -104,7 +104,7 @@ impl Default for FontConfig {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TerminalConfig {
     /// Lines kept above the screen.
@@ -129,7 +129,7 @@ impl Default for TerminalConfig {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct WindowConfig {
     pub width: f32,
@@ -165,7 +165,7 @@ pub enum SummonStyle {
 }
 
 /// The key that shows Cursio from anywhere, and hides it again.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct HotkeyConfig {
     pub enabled: bool,
@@ -195,7 +195,7 @@ impl Default for HotkeyConfig {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MenubarConfig {
     /// An icon in the menu bar, with a menu. While it is there, closing the
@@ -210,7 +210,7 @@ impl Default for MenubarConfig {
 }
 
 /// When Cursio speaks up through the system, while you are somewhere else.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct NotificationConfig {
     pub enabled: bool,
@@ -252,7 +252,7 @@ pub enum VoiceMode {
 }
 
 /// Dictation: the words you say are typed into the pane you are in.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct VoiceConfig {
     pub enabled: bool,
@@ -313,7 +313,7 @@ impl RailSide {
 }
 
 /// The rail: agents at the edge of the screen, and a card to answer them.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct RailConfig {
     pub show: RailShow,
@@ -407,7 +407,7 @@ fn rig_word(name: &str) -> String {
         .collect()
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
@@ -428,7 +428,8 @@ pub struct Config {
     /// asked to (Track as an Agent, in the palette, or the chip in a pane's
     /// header), or in the settings.
     pub agent_programs: Vec<String>,
-    /// Other computers, one `[[machine]]` each.
+    /// Other computers, one `[[machine]]` each. The settings add and take out
+    /// the ones that are only a name and a place; the rest is for the file.
     #[serde(rename = "machine")]
     pub machines: Vec<MachineConfig>,
     /// Groups of agents started together, one `[[rig]]` each.
@@ -474,6 +475,15 @@ impl Config {
                 Some(format!("{}: {error}", path.display())),
             ),
         }
+    }
+
+    /// What is wrong with the text of a config file, in a line: where, and what.
+    pub fn mistake_in(text: &str, error: &toml::de::Error) -> String {
+        let at = error.span().map_or(0, |span| span.start).min(text.len());
+        let before = &text.as_bytes()[..at];
+        let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+        let column = at - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+        format!("line {line}, column {column}: {}", error.message())
     }
 
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
@@ -525,7 +535,8 @@ impl Config {
 pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what is left out has the value
 # shown here. What is changed in the Settings window (⌘,) is written here and
 # is in effect at once, with these words left as they are; what is changed
-# here by hand applies the next time Cursio is opened. `cursio doctor` (Check
+# here by hand is taken up within a second, when the file is saved (what is
+# for the next time Cursio opens is said to be). `cursio doctor` (Check
 # Setup, in the palette) says what is set up for Cursio, and what is not.
 
 # "auto" follows the system; "light" and "dark" fix it.

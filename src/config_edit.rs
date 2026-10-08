@@ -11,7 +11,7 @@
 use crate::config::{self, Config};
 use crate::install::{self, Wrote};
 use std::path::Path;
-use toml_edit::{Array, DocumentMut, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +42,21 @@ pub enum Change {
     AddProgram(String),
     /// Takes it out of `agent_programs` again.
     RemoveProgram(String),
+    /// Adds one `[[array]]` entry with these keys, as the last of them.
+    AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
+    /// Takes out the `[[array]]` entries whose `key` is `value`.
+    RemoveEntry { array: &'static str, key: &'static str, value: String },
+}
+
+/// The shortcuts that work from anywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    /// Shows Cursio, and sends it away again.
+    Window,
+    /// Dictation.
+    Dictation,
+    /// The card of the agent that wants the user most.
+    Agents,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -62,6 +77,27 @@ pub enum Pick {
     /// A program to follow as an agent.
     Track(String),
     Forget(String),
+    /// A shortcut that works from anywhere; none turns it off.
+    Shortcut(Shortcut, Option<String>),
+    MenuBarIcon(bool),
+    Dictation(bool),
+    DictationMode(config::VoiceMode),
+    DictationSend(bool),
+    DictationOnDevice(bool),
+    /// A language such as `ru-RU`; empty is the system's.
+    DictationLanguage(String),
+    NotifyBell(bool),
+    NotifyPrograms(bool),
+    /// Seconds a command runs before its end is told; none is off.
+    NotifyFinished(u64),
+    /// Seconds an agent is quiet before it is told to be waiting; none is off.
+    NotifyQuiet(u64),
+    /// A program for the palette to start.
+    AddAgent { name: String, command: String },
+    ForgetAgent(String),
+    /// A computer to be reached over ssh: what its chip says, and where to go.
+    AddMachine { name: String, host: String },
+    ForgetMachine(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -119,6 +155,56 @@ impl Pick {
             Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
             Pick::Track(program) => vec![Change::AddProgram(program.clone())],
             Pick::Forget(program) => vec![Change::RemoveProgram(program.clone())],
+            Pick::Shortcut(which, key) => {
+                let set = |table, key, value| Change::Set { table, key, value };
+                match (which, key) {
+                    (Shortcut::Window, Some(key)) => vec![
+                        set("hotkey", "enabled", Setting::Bool(true)),
+                        set("hotkey", "key", Setting::Text(key.clone())),
+                    ],
+                    (Shortcut::Window, None) => vec![set("hotkey", "enabled", Setting::Bool(false))],
+                    (Shortcut::Dictation, Some(key)) => vec![
+                        set("voice", "enabled", Setting::Bool(true)),
+                        set("voice", "key", Setting::Text(key.clone())),
+                    ],
+                    (Shortcut::Dictation, None) => vec![set("voice", "enabled", Setting::Bool(false))],
+                    (Shortcut::Agents, key) => vec![set("rail", "key", Setting::Text(key.clone().unwrap_or_default()))],
+                }
+            }
+            Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
+            Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
+            Pick::DictationMode(mode) => one(
+                "voice",
+                "mode",
+                Setting::Text(
+                    match mode {
+                        config::VoiceMode::Hold => "hold",
+                        config::VoiceMode::Toggle => "toggle",
+                    }
+                    .to_string(),
+                ),
+            ),
+            Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
+            Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
+            Pick::DictationLanguage(language) => one("voice", "language", Setting::Text(language.clone())),
+            Pick::NotifyBell(on) => one("notifications", "bell", Setting::Bool(*on)),
+            Pick::NotifyPrograms(on) => one("notifications", "programs", Setting::Bool(*on)),
+            Pick::NotifyFinished(seconds) => one("notifications", "finished_after", Setting::Int(*seconds as i64)),
+            Pick::NotifyQuiet(seconds) => one("notifications", "agent_idle", Setting::Int(*seconds as i64)),
+            Pick::AddAgent { name, command } => vec![Change::AddEntry {
+                array: "agents",
+                fields: vec![("name", name.clone()), ("command", command.clone())],
+            }],
+            Pick::ForgetAgent(name) => {
+                vec![Change::RemoveEntry { array: "agents", key: "name", value: name.clone() }]
+            }
+            Pick::AddMachine { name, host } => vec![Change::AddEntry {
+                array: "machine",
+                fields: vec![("name", name.clone()), ("host", host.clone())],
+            }],
+            Pick::ForgetMachine(name) => {
+                vec![Change::RemoveEntry { array: "machine", key: "name", value: name.clone() }]
+            }
         }
     }
 }
@@ -154,6 +240,70 @@ fn set(doc: &mut DocumentMut, table: &str, key: &str, value: Value) -> Result<()
         }
     }
     Ok(())
+}
+
+/// A `[[array]]` entry with these keys, as a table that stands apart from
+/// what is before it.
+fn entry_table(fields: &[(&str, String)], apart: bool) -> Table {
+    let mut table = Table::new();
+    table.decor_mut().set_prefix(if apart { "\n" } else { "" });
+    for (key, value) in fields {
+        let mut value = Value::from(value.as_str());
+        value.decor_mut().set_prefix(" ");
+        table.insert(key, Item::Value(value));
+    }
+    table
+}
+
+/// Adds an entry to the list of tables called `array`: one that is written as
+/// `[[array]]`, or as a list in a line.
+fn add_entry(doc: &mut DocumentMut, array: &str, fields: &[(&str, String)]) -> Result<(), String> {
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    match root.get_mut(array) {
+        None => {
+            let mut tables = ArrayOfTables::new();
+            tables.push(entry_table(fields, had_content));
+            root.insert(array, Item::ArrayOfTables(tables));
+        }
+        Some(Item::ArrayOfTables(tables)) => tables.push(entry_table(fields, true)),
+        Some(Item::Value(Value::Array(values))) => {
+            let mut inline = InlineTable::new();
+            for (key, value) in fields {
+                inline.insert(*key, Value::from(value.as_str()));
+            }
+            values.push(inline);
+        }
+        Some(_) => return Err(format!("`{array}` is not a list of tables, so an entry cannot be added to it")),
+    }
+    Ok(())
+}
+
+/// Takes the entries out of the list of tables `array` whose `key` is `value`.
+/// A list with none left is taken out too, as if none had ever been.
+fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
+    let root = doc.as_table_mut();
+    let emptied = match root.get_mut(array) {
+        Some(Item::ArrayOfTables(tables)) => {
+            let mut at = 0;
+            while at < tables.len() {
+                if tables.get(at).and_then(|table| table.get(key)).and_then(Item::as_str) == Some(value) {
+                    tables.remove(at);
+                } else {
+                    at += 1;
+                }
+            }
+            tables.is_empty()
+        }
+        Some(Item::Value(Value::Array(values))) => {
+            values.retain(|one| one.as_inline_table().and_then(|table| table.get(key)).and_then(Value::as_str) != Some(value));
+            values.is_empty()
+        }
+        _ => false,
+    };
+    if emptied {
+        root.remove(array);
+    }
 }
 
 fn programs(doc: &mut DocumentMut, create: bool) -> Result<Option<&mut Array>, String> {
@@ -205,6 +355,8 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
                     list.push(program.as_str());
                 }
             }
+            Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
+            Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
             Change::RemoveProgram(program) => {
                 let emptied = match programs(&mut doc, false)? {
                     Some(list) => {
@@ -532,5 +684,129 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&broken).unwrap(), "theme = \"dark\nfont = [\n");
         assert!(!install::backup_path(&broken).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn agents(text: &str) -> Vec<(String, String)> {
+        Config::parse(text).unwrap().agents.into_iter().map(|one| (one.name, one.command)).collect()
+    }
+
+    fn mine(name: &str, command: &str) -> Pick {
+        Pick::AddAgent { name: name.into(), command: command.into() }
+    }
+
+    #[test]
+    fn an_agent_is_added_as_a_table_and_taken_out_again() {
+        let after = apply(SAMPLE, &mine("Mine", "mine --fast").changes()).unwrap();
+        assert!(after.starts_with(SAMPLE), "what was there stays as it was:\n{after}");
+        assert!(after.ends_with("\n[[agents]]\nname = \"Mine\"\ncommand = \"mine --fast\"\n"), "{after}");
+        assert_eq!(agents(&after), vec![("Mine".to_string(), "mine --fast".to_string())]);
+
+        let more = apply(&after, &mine("Other", "other").changes()).unwrap();
+        assert_eq!(agents(&more).len(), 2);
+        assert!(more.contains("\n\n[[agents]]\nname = \"Other\""), "{more}");
+
+        let less = apply(&more, &Pick::ForgetAgent("Mine".into()).changes()).unwrap();
+        assert_eq!(agents(&less), vec![("Other".to_string(), "other".to_string())]);
+        assert!(less.starts_with(SAMPLE.trim_end()), "{less}");
+
+        // None left: as if none had ever been.
+        let none = apply(&less, &Pick::ForgetAgent("Other".into()).changes()).unwrap();
+        assert!(!none.contains("agents"), "{none}");
+        assert_eq!(none.trim_end(), SAMPLE.trim_end());
+    }
+
+    fn machines(text: &str) -> Vec<(String, String)> {
+        Config::parse(text).unwrap().machines.into_iter().map(|one| (one.name, one.host)).collect()
+    }
+
+    #[test]
+    fn a_machine_is_added_as_a_table_and_taken_out_with_only_its_own_lines() {
+        let before = format!(
+            "{SAMPLE}\n# my box, with a port of its own\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\nssh_args = [\"-p\", \"2222\"]\n"
+        );
+        let after = apply(&before, &Pick::AddMachine { name: "mini".into(), host: "me@mini.local".into() }.changes()).unwrap();
+        assert!(after.starts_with(&before), "what was there stays as it was:\n{after}");
+        assert_eq!(machines(&after), vec![("box".into(), "me@box".into()), ("mini".into(), "me@mini.local".into())]);
+        let config = Config::parse(&after).unwrap();
+        assert_eq!(config.machines[0].ssh_args, ["-p", "2222"], "its options are not lost");
+
+        let less = apply(&after, &Pick::ForgetMachine("mini".into()).changes()).unwrap();
+        assert_eq!(machines(&less), vec![("box".into(), "me@box".into())]);
+        assert!(less.contains("# my box, with a port of its own"), "{less}");
+        assert!(less.contains("ssh_args = [\"-p\", \"2222\"]"), "{less}");
+        // A name that is not there leaves the file as it was.
+        assert_eq!(apply(&after, &Pick::ForgetMachine("nothing".into()).changes()).unwrap(), after);
+        // None left: as if none had ever been.
+        let none = apply(&less, &Pick::ForgetMachine("box".into()).changes()).unwrap();
+        assert!(!none.contains("machine"), "{none}");
+    }
+
+    #[test]
+    fn an_agent_is_added_to_a_list_that_is_written_in_a_line() {
+        let text = "agents = [{ name = \"A\", command = \"a\" }]\ntheme = \"dark\"\n";
+        let after = apply(text, &mine("B", "b -x").changes()).unwrap();
+        assert_eq!(agents(&after), vec![("A".into(), "a".into()), ("B".into(), "b -x".into())]);
+        assert!(after.contains("theme = \"dark\""), "{after}");
+        let less = apply(&after, &Pick::ForgetAgent("A".into()).changes()).unwrap();
+        assert_eq!(agents(&less), vec![("B".into(), "b -x".into())]);
+        let none = apply(&less, &Pick::ForgetAgent("B".into()).changes()).unwrap();
+        assert!(!none.contains("agents"), "{none}");
+        // A name that is not there leaves the file as it was.
+        assert_eq!(apply(text, &Pick::ForgetAgent("Z".into()).changes()).unwrap(), text);
+    }
+
+    #[test]
+    fn what_is_in_the_file_for_an_agent_is_not_mistaken() {
+        // A name that needs quoting is written so that it reads back.
+        let after = apply("", &mine("Quote \" and \\ slash", "run \"it\"").changes()).unwrap();
+        assert_eq!(agents(&after), vec![("Quote \" and \\ slash".to_string(), "run \"it\"".to_string())]);
+        // Something that is not a list of tables is not written over.
+        let error = apply("agents = 3\n", &mine("A", "a").changes()).unwrap_err();
+        assert!(error.contains("not a list of tables"), "{error}");
+    }
+
+    #[test]
+    fn a_shortcut_is_set_or_turned_off() {
+        let on = apply("", &Pick::Shortcut(Shortcut::Window, Some("ctrl-alt-j".into())).changes()).unwrap();
+        let config = Config::parse(&on).unwrap();
+        assert!(config.hotkey.enabled && config.hotkey.key == "ctrl-alt-j", "{on}");
+
+        let off = apply(&on, &Pick::Shortcut(Shortcut::Window, None).changes()).unwrap();
+        let config = Config::parse(&off).unwrap();
+        assert!(!config.hotkey.enabled && config.hotkey.key == "ctrl-alt-j", "the key is kept for later:\n{off}");
+
+        let rail = apply("", &Pick::Shortcut(Shortcut::Agents, Some("ctrl-alt-k".into())).changes()).unwrap();
+        assert_eq!(Config::parse(&rail).unwrap().rail.key, "ctrl-alt-k");
+        let none = apply(&rail, &Pick::Shortcut(Shortcut::Agents, None).changes()).unwrap();
+        assert_eq!(Config::parse(&none).unwrap().rail.key, "");
+
+        let voice = apply("", &Pick::Shortcut(Shortcut::Dictation, Some("ctrl-alt-d".into())).changes()).unwrap();
+        let config = Config::parse(&voice).unwrap();
+        assert!(config.voice.enabled && config.voice.key == "ctrl-alt-d", "{voice}");
+    }
+
+    #[test]
+    fn dictation_and_notification_details_are_set_where_they_are_read() {
+        let picks = [
+            Pick::MenuBarIcon(false),
+            Pick::Dictation(true),
+            Pick::DictationMode(config::VoiceMode::Toggle),
+            Pick::DictationSend(true),
+            Pick::DictationOnDevice(true),
+            Pick::DictationLanguage("ru-RU".into()),
+            Pick::NotifyBell(false),
+            Pick::NotifyPrograms(false),
+            Pick::NotifyFinished(30),
+            Pick::NotifyQuiet(0),
+        ];
+        let changes: Vec<Change> = picks.iter().flat_map(Pick::changes).collect();
+        let config = Config::parse(&apply("", &changes).unwrap()).unwrap();
+        assert!(!config.menubar.icon);
+        assert!(config.voice.enabled && config.voice.send && config.voice.on_device);
+        assert_eq!(config.voice.mode, config::VoiceMode::Toggle);
+        assert_eq!(config.voice.language, "ru-RU");
+        assert!(!config.notifications.bell && !config.notifications.programs);
+        assert_eq!(config.notifications.finished_after, 30);
+        assert_eq!(config.notifications.agent_idle, 0);
     }
 }

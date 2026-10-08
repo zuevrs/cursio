@@ -416,6 +416,21 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     i32::from(failed)
 }
 
+/// What `cursio hooks install` (or `uninstall`) comes to for one agent, for the
+/// window to do on a click: what was said of it, line by line, and what went
+/// wrong if something did. An agent that is named is given its file even if it
+/// has not been used here yet.
+pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
+    match agent {
+        "claude" => claude_command(verb, false),
+        "codex" => codex_command(verb, false, true),
+        other => match plugins::Which::from_word(other) {
+            Some(which) => plugins::command(verb, which, false),
+            None => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
+        },
+    }
+}
+
 /// What was done to an agent, as it is said; whether something went wrong.
 fn tell(name: &str, lines: Vec<String>, problem: Option<String>) -> bool {
     for line in lines {

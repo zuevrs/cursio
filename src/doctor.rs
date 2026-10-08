@@ -352,7 +352,7 @@ fn tilde(path: &Path) -> String {
 /// How a machine answers: an ssh connection to it, and Cursio there saying it
 /// is ready.
 fn reach(machine: &MachineConfig) -> Result<(), String> {
-    remote::connect_machine(machine).map(drop).map_err(|error| error.to_string())
+    remote::reach(machine)
 }
 
 pub fn gather(try_machines: bool) -> Facts {

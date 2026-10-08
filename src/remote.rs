@@ -106,6 +106,22 @@ fn ssh_args_to_run(machine: &MachineConfig, remote: String) -> Vec<String> {
     args
 }
 
+/// What is said when Cursio is not where it is looked for on the other
+/// computer: the settings know it by these words, and offer to put it there.
+pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not where it is looked for.";
+
+/// Whether what went wrong in reaching a machine is that Cursio is not there.
+pub fn is_missing(problem: &str) -> bool {
+    problem.contains(NOT_THERE)
+}
+
+/// Whether this can be given to ssh as the place to go to: `user@host`, or a
+/// name from `~/.ssh/config`. Not a word that has spaces in it, and not one
+/// that ssh would read as an option.
+pub fn is_place(host: &str) -> bool {
+    !host.is_empty() && !host.starts_with('-') && !host.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
 /// What went wrong, as it should be put to the user: what ssh said, and, for
 /// the things that go wrong most, what to do about it.
 pub fn explain(said: &str, host: &str) -> String {
@@ -135,11 +151,7 @@ pub fn explain(said: &str, host: &str) -> String {
         || lower.contains("not found") && lower.contains("cursio")
         || lower.contains("no such file") && lower.contains("cursio")
     {
-        Some(
-            "Cursio is not installed on that computer, or is not where it is looked for. \
-             Install it there, or give its place as `command` in the config."
-                .to_string(),
-        )
+        Some(format!("{NOT_THERE} Install it there, or give its place as `command` in the config."))
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
         Some(format!("The name {host} is not known. Check it, and the network."))
     } else if lower.contains("timed out") || lower.contains("connection refused") || lower.contains("no route") {
@@ -157,6 +169,130 @@ pub fn explain(said: &str, host: &str) -> String {
 /// that works its panes.
 pub fn connect_machine(machine: &MachineConfig) -> io::Result<UnixStream> {
     connect_with(&program(), machine, CONNECT)
+}
+
+/// Whether a machine answers: an ssh connection to it, and Cursio there saying
+/// it is ready. If not, why, as `explain` puts it.
+pub fn reach(machine: &MachineConfig) -> Result<(), String> {
+    connect_machine(machine).map(drop).map_err(|error| error.to_string())
+}
+
+/// Where Cursio is put on another computer, as the shell there says it:
+/// the first place the command that starts Cursio there looks in.
+const THERE_DIR: &str = "$HOME/.local/bin";
+
+/// What `uname -sm` says on a computer of this kind.
+fn own_platform() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "Darwin",
+        "linux" => "Linux",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        // macOS says arm64 where Linux says aarch64.
+        "aarch64" if cfg!(target_os = "macos") => "arm64",
+        other => other,
+    };
+    format!("{os} {arch}")
+}
+
+/// A command for ssh (or what stands in for it): started the way the other
+/// connections are.
+fn ssh_command(program: &str, args: Vec<String>) -> Command {
+    let mut command = Command::new(program);
+    command.args(args);
+    // This may be a thread of the system's pool, which blocks signals; ssh
+    // must be one that can be asked to end.
+    // SAFETY: the closure only makes async-signal-safe calls, as it must
+    // between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            Ok(())
+        });
+    }
+    command
+}
+
+/// Runs a small `sh` script on the other computer, and returns what it said.
+fn run_there(program: &str, machine: &MachineConfig, script: &str) -> Result<String, String> {
+    let output = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(script))))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    match output.status.code() {
+        Some(0) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        // ssh itself ends with 255 when it could not do what it was asked.
+        Some(255) | None => Err(explain(&said, &machine.host)),
+        Some(_) => Err(said.trim().to_string()),
+    }
+}
+
+/// Puts the program that is running here on the other computer, where
+/// `cursio` is looked for there (`~/.local/bin`), if that computer is of the
+/// same kind as this one. The program goes to a new file first, and replaces
+/// the old only when it is whole; what is there is run, and must say it is
+/// this version. Says where it is, or why not.
+pub fn install(machine: &MachineConfig) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {error}"))?;
+    // Tests put it somewhere that is theirs.
+    let dir = std::env::var("CURSIO_REMOTE_DIR").ok().filter(|dir| !dir.trim().is_empty());
+    install_with(&program(), machine, &exe, dir.as_deref(), env!("CARGO_PKG_VERSION"))
+}
+
+fn install_with(
+    program: &str,
+    machine: &MachineConfig,
+    exe: &std::path::Path,
+    dir: Option<&str>,
+    version: &str,
+) -> Result<String, String> {
+    let theirs = run_there(program, machine, "uname -sm")?.trim().to_string();
+    let ours = own_platform();
+    if theirs != ours {
+        return Err(format!(
+            "{} is a {theirs}, and this is a {ours}: this program would not run there. \
+             Build Cursio on it (cargo build --release --no-default-features), and put it \
+             on its PATH.",
+            machine.host
+        ));
+    }
+    let target = dir.map_or_else(|| format!("\"{THERE_DIR}\""), quote);
+    let copy = format!(
+        "set -e; dir={target}; mkdir -p \"$dir\"; cat > \"$dir/.cursio-new\"; \
+         chmod 755 \"$dir/.cursio-new\"; mv -f \"$dir/.cursio-new\" \"$dir/cursio\""
+    );
+    let mut child = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(&copy))))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let mut file = std::fs::File::open(exe).map_err(|error| format!("cannot read {}: {error}", exe.display()))?;
+    let copied = child.stdin.take().map(|mut stdin| io::copy(&mut file, &mut stdin));
+    // Its input is closed here, which is how the far end is told the file is over.
+    let output = child.wait_with_output().map_err(|error| format!("cannot wait for {program}: {error}"))?;
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.status.success() {
+        return Err(match output.status.code() {
+            Some(255) | None => explain(&said, &machine.host),
+            Some(_) => format!("{} could not take it: {}", machine.host, said.trim()),
+        });
+    }
+    if let Some(Err(error)) = copied {
+        return Err(format!("the copy to {} broke: {error}", machine.host));
+    }
+    let says = run_there(program, machine, &format!("dir={target}; \"$dir/cursio\" --version"))?;
+    let expected = format!("cursio {version}");
+    if says.trim() != expected {
+        return Err(format!(
+            "it was copied to {}, but what is there says {:?}, not {expected:?}",
+            machine.host,
+            says.trim()
+        ));
+    }
+    Ok(format!("{}/cursio", dir.unwrap_or("~/.local/bin")))
 }
 
 /// How a command that was run on another computer ended.
@@ -437,7 +573,13 @@ mod tests {
 
     /// A stand-in for ssh that runs what it is told to run, here.
     fn here() -> Fake {
-        Fake::new("ssh-here", "for last; do :; done; exec sh -c \"$last\"")
+        here_called("ssh-here")
+    }
+
+    /// The same, called something else: tests that run side by side must not
+    /// remove each other's.
+    fn here_called(name: &str) -> Fake {
+        Fake::new(name, "for last; do :; done; exec sh -c \"$last\"")
     }
 
     fn running(command: &str) -> MachineConfig {
@@ -566,5 +708,104 @@ mod tests {
         let fake = Fake::new("ssh-chatty", "yes 'blah blah blah blah blah blah'");
         let error = connect_with(fake.program(), &machine(), Duration::from_secs(10)).unwrap_err();
         assert!(!error.to_string().is_empty());
+    }
+
+    /// A folder of its own for a test of putting a program somewhere, and the
+    /// program: a script that says what version it is.
+    struct Place {
+        root: std::path::PathBuf,
+        exe: std::path::PathBuf,
+    }
+
+    impl Place {
+        fn new(name: &str, says: &str) -> Place {
+            let root = std::env::temp_dir().join(format!("cursio-install-test-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            let exe = root.join("program");
+            std::fs::write(&exe, format!("#!/bin/sh\necho '{says}'\n")).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Place { root, exe }
+        }
+
+        fn bin(&self) -> String {
+            self.root.join("far/bin").to_str().unwrap().to_string()
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn this_computer_is_named_as_uname_names_it() {
+        let said = Command::new("uname").arg("-sm").output().unwrap();
+        assert_eq!(own_platform(), String::from_utf8_lossy(&said.stdout).trim());
+    }
+
+    #[test]
+    fn the_program_is_put_where_cursio_is_looked_for_and_found_to_be_the_right_one() {
+        let fake = here_called("ssh-here-copy");
+        let place = Place::new("copy", "cursio 9.9.9");
+        let put = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap();
+        assert_eq!(put, format!("{}/cursio", place.bin()));
+        let there = std::path::Path::new(&place.bin()).join("cursio");
+        assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&place.exe).unwrap());
+        assert_ne!(std::fs::metadata(&there).unwrap().permissions().mode() & 0o111, 0, "it runs");
+        assert!(!std::path::Path::new(&place.bin()).join(".cursio-new").exists(), "no half of it is left");
+        // A newer one replaces it, as one file.
+        let newer = Place::new("newer", "cursio 10.0.0");
+        install_with(fake.program(), &machine(), &newer.exe, Some(&place.bin()), "10.0.0").unwrap();
+        assert_eq!(std::fs::read(&there).unwrap(), std::fs::read(&newer.exe).unwrap());
+    }
+
+    #[test]
+    fn a_computer_of_another_kind_is_not_given_a_program_that_would_not_run() {
+        let fake = Fake::new(
+            "ssh-other",
+            "for last; do :; done; case \"$last\" in *uname*) echo 'Plan9 mips';; *) exec sh -c \"$last\";; esac",
+        );
+        let place = Place::new("other", "cursio 9.9.9");
+        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        assert!(error.contains("Plan9 mips"), "{error}");
+        assert!(error.contains(&own_platform()), "{error}");
+        assert!(!std::path::Path::new(&place.bin()).exists(), "nothing was written there");
+    }
+
+    #[test]
+    fn what_was_put_there_must_say_it_is_this_version() {
+        let fake = here_called("ssh-here-version");
+        let place = Place::new("old", "cursio 1.0.0");
+        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        assert!(error.contains("cursio 1.0.0") && error.contains("cursio 9.9.9"), "{error}");
+    }
+
+    #[test]
+    fn a_machine_that_cannot_be_reached_is_told_as_when_it_is_connected_to() {
+        let fake = Fake::new("ssh-closed", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
+        let place = Place::new("closed", "cursio 9.9.9");
+        let error = install_with(fake.program(), &machine(), &place.exe, Some(&place.bin()), "9.9.9").unwrap_err();
+        assert!(error.contains("ssh-copy-id"), "{error}");
+        assert!(!is_missing(&error), "{error}");
+    }
+
+    #[test]
+    fn a_place_is_one_word_that_is_not_an_option() {
+        for place in ["me@devbox", "devbox", "10.0.0.7", "me@fe80::1%en0", "mini.local", "[::1]"] {
+            assert!(is_place(place), "{place}");
+        }
+        for not in ["", " ", "-oProxyCommand=x", "-p", "me@dev box", "dev\tbox", "dev\nbox", "a\u{7}b"] {
+            assert!(!is_place(not), "{not:?}");
+        }
+    }
+
+    #[test]
+    fn a_far_end_without_cursio_is_the_one_that_can_be_given_it() {
+        let said = explain("sh: cursio: command not found", "me@devbox");
+        assert!(is_missing(&said), "{said}");
+        let said = explain("me@devbox: Permission denied (publickey).", "me@devbox");
+        assert!(!is_missing(&said), "{said}");
     }
 }

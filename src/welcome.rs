@@ -1,0 +1,235 @@
+//! The first run: what Cursio can set up for the agents that are on this Mac,
+//! and whether the user has been shown it.
+//!
+//! Nothing here changes an agent's files by itself. `set_up` is what a click
+//! comes to, and it is what `cursio hooks install <agent>` does: the file as
+//! it was is kept beside it the first time, and what was done is said.
+
+use crate::agents;
+use crate::config;
+use crate::install::{self, Hooked};
+use crate::plugins;
+use std::path::{Path, PathBuf};
+
+/// The agents that Cursio follows through something it is given in their
+/// folders (or, for omp, that follows Cursio by itself).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Pi,
+    OpenCode,
+    Omp,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Pi, Agent::OpenCode, Agent::Omp];
+
+    /// What it is called on the command line.
+    pub fn word(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Pi => "pi",
+            Agent::OpenCode => "opencode",
+            Agent::Omp => "omp",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude Code",
+            Agent::Codex => "Codex",
+            Agent::Pi => "pi",
+            Agent::OpenCode => "OpenCode",
+            Agent::Omp => "omp",
+        }
+    }
+
+    /// What setting it up gives.
+    pub fn gives(self) -> &'static str {
+        match self {
+            Agent::Claude => "Shows when it works, waits for you or asks, and its subagents",
+            Agent::Codex => "Shows when it works, waits for you or asks, and its subagents. It is told to trust the hooks too",
+            Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
+            Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
+        }
+    }
+}
+
+/// How an agent stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It is not on this Mac: no program, and no folder it would have used.
+    Absent,
+    /// It is here, and none of Cursio's hooks are in its settings.
+    Open,
+    /// Some are: so many of so many.
+    Some(usize, usize),
+    /// Codex has them, and has not been told to trust some of them.
+    Untrusted,
+    /// What is there is an older Cursio's extension.
+    Old,
+    Done,
+    /// It needs nothing.
+    Itself,
+    /// What is there cannot be read; what is wrong.
+    Trouble(String),
+}
+
+impl Standing {
+    /// Whether a click could set it up (or finish setting it up).
+    pub fn can_set_up(&self) -> bool {
+        matches!(self, Standing::Open | Standing::Some(..) | Standing::Untrusted | Standing::Old)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub agent: Agent,
+    pub standing: Standing,
+    /// The file that is changed, as it is shown.
+    pub place: String,
+}
+
+/// How an agent stands, from what its folder says and whether its program is
+/// here.
+pub fn standing_of(hooked: &Hooked, program_here: bool) -> Standing {
+    match hooked {
+        Hooked::NotHere if program_here => Standing::Open,
+        Hooked::NotHere => Standing::Absent,
+        Hooked::No => Standing::Open,
+        Hooked::Partly(have, all) => Standing::Some(*have, *all),
+        Hooked::Untrusted(_) => Standing::Untrusted,
+        Hooked::Yes => Standing::Done,
+        Hooked::Old => Standing::Old,
+        Hooked::Unreadable(problem) => Standing::Trouble(problem.clone()),
+    }
+}
+
+/// How each of the agents stands on this Mac now. Changes nothing.
+pub fn look() -> Vec<Entry> {
+    let programs = agents::installed(&["claude", "codex", "pi", "opencode", "omp"], &agents::search_dirs());
+    Agent::ALL
+        .into_iter()
+        .map(|agent| {
+            let here = programs.contains(agent.word());
+            let (hooked, place) = match agent {
+                Agent::Claude => install::hooked("claude"),
+                Agent::Codex => install::hooked("codex"),
+                Agent::Pi => plugins::hooked(plugins::Which::Pi),
+                Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
+                Agent::Omp => (Hooked::NotHere, String::new()),
+            };
+            let standing = if agent == Agent::Omp {
+                // It has a folder of its own where it has been used.
+                let used = crate::procinfo::home().is_some_and(|home| home.join(".omp").exists());
+                if here || used { Standing::Itself } else { Standing::Absent }
+            } else {
+                standing_of(&hooked, here)
+            };
+            Entry { agent, standing, place }
+        })
+        .collect()
+}
+
+/// Sets the agent up, as a click asks: what was said of it, and what went
+/// wrong if something did.
+pub fn set_up(agent: Agent) -> (Vec<String>, Option<String>) {
+    change(agent, "install")
+}
+
+/// Takes what was set up out again.
+pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
+    change(agent, "uninstall")
+}
+
+fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
+    if agent == Agent::Omp {
+        return (Vec::new(), Some("omp has nothing to set up: it tells Cursio how it is by itself".to_string()));
+    }
+    install::change_for(verb, agent.word())
+}
+
+/// The file whose presence says that the user has been shown the welcome.
+fn marker_in(folder: &Path) -> PathBuf {
+    folder.join("welcomed")
+}
+
+/// Whether the welcome has been shown (and is not to be shown again by
+/// itself).
+pub fn seen() -> bool {
+    seen_in(&config::data_dir())
+}
+
+fn seen_in(folder: &Path) -> bool {
+    marker_in(folder).exists()
+}
+
+/// Notes that it was shown.
+pub fn mark_seen() {
+    mark_seen_in(&config::data_dir());
+}
+
+fn mark_seen_in(folder: &Path) {
+    let _ = std::fs::create_dir_all(folder);
+    let _ = std::fs::write(marker_in(folder), "1\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_folder_says_is_how_the_agent_stands() {
+        assert_eq!(standing_of(&Hooked::NotHere, false), Standing::Absent);
+        // A program that was never run has no folder yet: it can be set up.
+        assert_eq!(standing_of(&Hooked::NotHere, true), Standing::Open);
+        assert_eq!(standing_of(&Hooked::No, false), Standing::Open);
+        assert_eq!(standing_of(&Hooked::Partly(2, 7), true), Standing::Some(2, 7));
+        assert_eq!(standing_of(&Hooked::Untrusted(3), true), Standing::Untrusted);
+        assert_eq!(standing_of(&Hooked::Old, true), Standing::Old);
+        assert_eq!(standing_of(&Hooked::Yes, true), Standing::Done);
+        assert_eq!(standing_of(&Hooked::Unreadable("a problem".into()), true), Standing::Trouble("a problem".into()));
+    }
+
+    #[test]
+    fn only_what_can_be_finished_has_a_button() {
+        for open in [Standing::Open, Standing::Some(1, 7), Standing::Untrusted, Standing::Old] {
+            assert!(open.can_set_up(), "{open:?}");
+        }
+        for shut in [Standing::Absent, Standing::Done, Standing::Itself, Standing::Trouble("x".into())] {
+            assert!(!shut.can_set_up(), "{shut:?}");
+        }
+    }
+
+    #[test]
+    fn every_agent_has_words_for_what_it_gives() {
+        for agent in Agent::ALL {
+            assert!(!agent.title().is_empty() && !agent.gives().is_empty());
+        }
+        // The words are what `cursio hooks install` is given.
+        assert_eq!(Agent::ALL.map(Agent::word), ["claude", "codex", "pi", "opencode", "omp"]);
+    }
+
+    #[test]
+    fn omp_has_nothing_to_set_up() {
+        let (lines, problem) = set_up(Agent::Omp);
+        assert!(lines.is_empty());
+        assert!(problem.unwrap().contains("nothing to set up"));
+        assert!(take_out(Agent::Omp).1.is_some());
+    }
+
+    #[test]
+    fn the_welcome_is_shown_once() {
+        let dir = std::env::temp_dir().join(format!("cursio-welcome-{}", std::process::id())).join("not-made-yet");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!seen_in(&dir));
+        mark_seen_in(&dir);
+        assert!(seen_in(&dir), "the folder is made for it");
+        // Saying it twice is no harm.
+        mark_seen_in(&dir);
+        assert!(seen_in(&dir));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+}

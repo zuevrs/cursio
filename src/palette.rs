@@ -44,6 +44,9 @@ pub enum Command {
     FindNext,
     FindPrevious,
     OpenSettings,
+    OpenWelcome,
+    /// The settings, at the other computers, with the name to be typed.
+    AddComputer,
     Quit,
     QuitAndEnd,
 }
@@ -72,6 +75,8 @@ impl Command {
         Command::Smaller,
         Command::ActualSize,
         Command::OpenSettings,
+        Command::OpenWelcome,
+        Command::AddComputer,
         Command::Quit,
         Command::QuitAndEnd,
     ];
@@ -100,6 +105,8 @@ impl Command {
             Command::FindNext => "Find Next",
             Command::FindPrevious => "Find Previous",
             Command::OpenSettings => "Open Settings",
+            Command::OpenWelcome => "Welcome and Setup",
+            Command::AddComputer => "Add Another Computer",
             Command::Quit => "Quit Cursio",
             Command::QuitAndEnd => "Quit and End All Sessions",
         }
@@ -126,7 +133,11 @@ impl Command {
             Command::Find => "⌘F",
             Command::FindNext => "⌘G",
             Command::FindPrevious => "⇧⌘G",
-            Command::RenameTab | Command::OpenSettings | Command::AnswerAgents => return None,
+            Command::RenameTab
+            | Command::OpenSettings
+            | Command::OpenWelcome
+            | Command::AddComputer
+            | Command::AnswerAgents => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
         })
@@ -157,6 +168,8 @@ impl Command {
             Command::FindNext => "search older match",
             Command::FindPrevious => "search newer match",
             Command::OpenSettings => "config preferences configuration toml agents font",
+            Command::OpenWelcome => "welcome first run setup set up hooks install agents onboarding intro",
+            Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
             Command::Quit => "exit close window detach keep running",
             Command::QuitAndEnd => "exit kill sessions stop everything shutdown",
         }
