@@ -7,12 +7,14 @@
 //! to write each command as it is run, which is why Cursio starts zsh that way
 //! (see `pty`); bash and fish do what they are set to do.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The shells whose history files are read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Zsh,
     Bash,
@@ -50,6 +52,11 @@ pub struct Env {
     pub zdotdir: Option<PathBuf>,
     /// Where fish keeps its data instead of `home/.local/share`.
     pub data_home: Option<PathBuf>,
+    /// The other places that the files of a shell are moved to by the
+    /// freedesktop names (a startup file says `$XDG_STATE_HOME/zsh/history`).
+    pub state_home: Option<PathBuf>,
+    pub cache_home: Option<PathBuf>,
+    pub config_home: Option<PathBuf>,
 }
 
 impl Env {
@@ -63,7 +70,25 @@ impl Env {
             home: var("HOME"),
             zdotdir: var("ZDOTDIR"),
             data_home: var("XDG_DATA_HOME"),
+            state_home: var("XDG_STATE_HOME"),
+            cache_home: var("XDG_CACHE_HOME"),
+            config_home: var("XDG_CONFIG_HOME"),
         }
+    }
+
+    /// What a variable that a startup file may use is, when it is one of the
+    /// few that are known.
+    fn variable(&self, name: &str) -> Option<String> {
+        let path = match name {
+            "HOME" => self.home.as_ref(),
+            "ZDOTDIR" => self.zdotdir.as_ref(),
+            "XDG_DATA_HOME" => self.data_home.as_ref(),
+            "XDG_STATE_HOME" => self.state_home.as_ref(),
+            "XDG_CACHE_HOME" => self.cache_home.as_ref(),
+            "XDG_CONFIG_HOME" => self.config_home.as_ref(),
+            _ => None,
+        };
+        path.and_then(|path| path.to_str()).map(str::to_string)
     }
 }
 
@@ -79,6 +104,159 @@ pub fn file_for(kind: Kind, env: &Env) -> Option<PathBuf> {
             .or_else(|| env.home.as_ref().map(|home| home.join(".local/share")))?
             .join("fish/fish_history"),
     })
+}
+
+/// Where the history of a shell is, and how that is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The user named the file, in the settings.
+    Named,
+    /// A startup file of the shell says so: `HISTFILE=...`. This is the file.
+    Startup(PathBuf),
+    /// Where the shell puts it when nothing says otherwise.
+    Usual,
+}
+
+/// The file the commands of a shell are read from: the one the user named,
+/// else the one that the startup files of the shell say, else where the shell
+/// puts it.
+pub fn locate(kind: Kind, env: &Env, named: &str) -> Option<(PathBuf, Origin)> {
+    let named = named.trim();
+    if !named.is_empty()
+        && let Some(path) = expand(named, env)
+    {
+        let path = PathBuf::from(path);
+        let path = if path.is_absolute() { path } else { env.home.as_ref()?.join(path) };
+        return Some((path, Origin::Named));
+    }
+    if let Some((path, from)) = declared(kind, env) {
+        return Some((path, Origin::Startup(from)));
+    }
+    file_for(kind, env).map(|path| (path, Origin::Usual))
+}
+
+/// How much of a startup file is looked through.
+const STARTUP_HEAD: u64 = 256 << 10;
+
+/// Where the startup files of a shell say that its history is, and which of
+/// them says so. Only a plain line is believed (`HISTFILE=~/.cache/zsh/h`,
+/// `export HISTFILE="$XDG_STATE_HOME/zsh/history"`); a path that something is
+/// run to make is not guessed at. When several say, the one read last wins, as
+/// it does in the shell. fish has no such variable.
+pub fn declared(kind: Kind, env: &Env) -> Option<(PathBuf, PathBuf)> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    match kind {
+        Kind::Zsh => {
+            let home = env.home.as_ref();
+            // The one in the home folder is read even when ZDOTDIR says where
+            // the others are.
+            if let (Some(dir), Some(home)) = (&env.zdotdir, home)
+                && dir != home
+            {
+                files.push(home.join(".zshenv"));
+            }
+            let dir = env.zdotdir.as_ref().or(home)?;
+            files.extend([".zshenv", ".zprofile", ".zshrc", ".zlogin"].map(|name| dir.join(name)));
+        }
+        Kind::Bash => {
+            let home = env.home.as_ref()?;
+            files.extend([".bash_profile", ".bash_login", ".profile", ".bashrc"].map(|name| home.join(name)));
+        }
+        Kind::Fish => return None,
+    }
+    let mut found = None;
+    for file in files {
+        let Ok(handle) = std::fs::File::open(&file) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if handle.take(STARTUP_HEAD).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            if let Some(path) = assigned(line, env) {
+                found = Some((path, file.clone()));
+            }
+        }
+    }
+    found
+}
+
+/// The path that a line of a startup file gives `HISTFILE`, when it does and
+/// the path can be told without running anything.
+fn assigned(line: &str, env: &Env) -> Option<PathBuf> {
+    let mut rest = line.trim_start();
+    for word in ["export ", "typeset -x ", "declare -x ", "typeset ", "declare ", "readonly "] {
+        if let Some(after) = rest.strip_prefix(word) {
+            rest = after.trim_start();
+            break;
+        }
+    }
+    let value = word_of(rest.strip_prefix("HISTFILE=")?)?;
+    if value.contains("$(") || value.contains('`') {
+        return None;
+    }
+    let path = PathBuf::from(expand(&value, env)?);
+    path.is_absolute().then_some(path)
+}
+
+/// The first word of what follows an `=`: what is between quotes, or what
+/// goes up to a space or a `;`.
+fn word_of(text: &str) -> Option<String> {
+    let word = match text.chars().next()? {
+        quote @ ('"' | '\'') => {
+            let inner = &text[1..];
+            inner[..inner.find(quote)?].to_string()
+        }
+        _ => text
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '#'))
+            .next()?
+            .to_string(),
+    };
+    (!word.is_empty()).then_some(word)
+}
+
+/// A path with its `~` and the variables that are known put in. Anything else
+/// in it, and it cannot be told.
+fn expand(text: &str, env: &Env) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    if let Some(after) = rest.strip_prefix('~') {
+        if !(after.is_empty() || after.starts_with('/')) {
+            // `~someone` is somebody else's.
+            return None;
+        }
+        out.push_str(env.variable("HOME")?.as_str());
+        rest = after;
+    }
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let (name, fallback, after) = if let Some(inner) = rest.strip_prefix('{') {
+            let end = inner.find('}')?;
+            let (name, fallback) = match inner[..end].split_once(":-") {
+                Some((name, fallback)) => (name, Some(fallback)),
+                None => (&inner[..end], None),
+            };
+            (name, fallback, &inner[end + 1..])
+        } else {
+            let end = rest
+                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                .unwrap_or(rest.len());
+            (&rest[..end], None, &rest[end..])
+        };
+        if name.is_empty() {
+            return None;
+        }
+        match (env.variable(name), fallback) {
+            (Some(value), _) => out.push_str(&value),
+            (None, Some(fallback)) => out.push_str(&expand(fallback, env)?),
+            (None, None) => return None,
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// How much of the end of a file is read: the commands of years are not
@@ -260,6 +438,163 @@ pub fn shown(path: &Path, env: &Env) -> String {
     path.display().to_string()
 }
 
+// ---- what is asked for on every key -----------------------------------------
+
+/// Where the commands of a `Cache` come from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// This computer, and the file that the user named for them (empty: where
+    /// each shell keeps its own).
+    Here(String),
+    /// Another computer, reached over ssh.
+    There(crate::config::MachineConfig),
+    /// A computer that is not known (it was taken out of the settings).
+    Nowhere,
+}
+
+/// The commands of the shells, kept as they were last read, so that something
+/// that asks on every key (the rest of a command, shown in grey) does not read
+/// a file for it. A file is looked at again when it changed, and read on a
+/// thread of its own: what is asked for is what was last read, at once.
+pub struct Cache {
+    place: Mutex<Place>,
+    slots: Mutex<HashMap<Option<Kind>, Slot>>,
+    /// How long what was looked at is believed.
+    recheck: Duration,
+}
+
+#[derive(Default)]
+struct Slot {
+    commands: Arc<Vec<String>>,
+    /// What the file was like when it was read.
+    stamp: Option<(SystemTime, u64)>,
+    checked: Option<Instant>,
+    loading: bool,
+    /// Where the file was found to be, and when: the startup files that say so
+    /// are not read again on every look.
+    path: Option<PathBuf>,
+    located: Option<Instant>,
+}
+
+/// How long where a history file is believed to be stays so.
+const LOCATED_FOR: Duration = Duration::from_secs(20);
+
+impl Cache {
+    pub fn new(place: Place) -> Arc<Cache> {
+        Self::checking_every(place, Duration::from_millis(1500))
+    }
+
+    fn checking_every(place: Place, recheck: Duration) -> Arc<Cache> {
+        Arc::new(Cache { place: Mutex::new(place), slots: Mutex::new(HashMap::new()), recheck })
+    }
+
+    /// Whether the commands are those of another computer.
+    pub fn is_there(&self) -> bool {
+        matches!(*self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), Place::There(_))
+    }
+
+    /// Reads from somewhere else from now on, when it is another place.
+    pub fn set_place(&self, place: Place) {
+        let mut current = self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *current != place {
+            *current = place;
+            self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        }
+    }
+
+    /// The commands of a shell, the latest first: what was read last, which is
+    /// nothing until the first reading is over.
+    pub fn commands(self: &Arc<Self>, kind: Kind) -> Arc<Vec<String>> {
+        let place = self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        // The commands of another computer are the ones of the shell that it
+        // has, whichever this is.
+        let key = match place {
+            Place::Here(_) => Some(kind),
+            Place::There(_) | Place::Nowhere => None,
+        };
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let slot = slots.entry(key).or_default();
+        let first = slot.checked.is_none();
+        let due = slot.checked.is_none_or(|at| at.elapsed() >= self.recheck);
+        if slot.loading || !due {
+            return slot.commands.clone();
+        }
+        slot.checked = Some(Instant::now());
+        match place {
+            Place::Here(named) => {
+                if slot.located.is_none_or(|at| at.elapsed() >= LOCATED_FOR) {
+                    slot.path = locate(kind, &Env::current(), &named).map(|(path, _)| path);
+                    slot.located = Some(Instant::now());
+                }
+                let Some(path) = slot.path.clone() else {
+                    return slot.commands.clone();
+                };
+                let stamp = std::fs::metadata(&path)
+                    .ok()
+                    .map(|meta| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()));
+                if stamp.is_some() && stamp != slot.stamp {
+                    slot.loading = true;
+                    let this = Arc::clone(self);
+                    self.read_on_a_thread(move || {
+                        let commands = load(kind, &path).unwrap_or_default();
+                        this.finish(Some(kind), commands, stamp);
+                    });
+                }
+            }
+            // Another computer is asked once: a connection is not made on
+            // every look at a file.
+            Place::There(machine) if first => {
+                slot.loading = true;
+                let this = Arc::clone(self);
+                self.read_on_a_thread(move || {
+                    let commands = of_machine(&machine).map(|(_, commands)| commands).unwrap_or_default();
+                    this.finish(None, commands, None);
+                });
+            }
+            Place::There(_) | Place::Nowhere => {}
+        }
+        slot.commands.clone()
+    }
+
+    fn read_on_a_thread(&self, work: impl FnOnce() + Send + 'static) {
+        let _ = std::thread::Builder::new().name("history".to_string()).spawn(work);
+    }
+
+    fn finish(&self, key: Option<Kind>, commands: Vec<String>, stamp: Option<(SystemTime, u64)>) {
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(slot) = slots.get_mut(&key) {
+            slot.loading = false;
+            slot.stamp = stamp;
+            if !commands.is_empty() || slot.commands.is_empty() {
+                slot.commands = Arc::new(commands);
+            }
+        }
+    }
+}
+
+/// How much of the end of the file on another computer is asked for.
+pub const THERE_TAIL: u64 = TAIL;
+
+/// The commands of the shell on another computer, the latest first, and the
+/// name of that shell; or what went wrong in asking.
+pub fn of_machine(machine: &crate::config::MachineConfig) -> Result<(String, Vec<String>), String> {
+    let (shell, bytes) = crate::remote::history_of(machine, THERE_TAIL)?;
+    let commands = match Kind::of(&shell) {
+        Some(kind) => {
+            // The first line of a file that was cut is not whole.
+            let mut bytes = bytes.as_slice();
+            if bytes.len() as u64 >= THERE_TAIL
+                && let Some(at) = bytes.iter().position(|&byte| byte == b'\n')
+            {
+                bytes = &bytes[at + 1..];
+            }
+            latest_first(parse(kind, bytes))
+        }
+        None => Vec::new(),
+    };
+    Ok((shell, commands))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +632,7 @@ mod tests {
             home: Some("/Users/me".into()),
             zdotdir: Some("/Users/me/.config/zsh".into()),
             data_home: Some("/data".into()),
+            ..Env::default()
         };
         assert_eq!(file_for(Kind::Zsh, &moved), Some("/Users/me/.config/zsh/.zsh_history".into()));
         assert_eq!(file_for(Kind::Fish, &moved), Some("/data/fish/fish_history".into()));
@@ -392,6 +728,177 @@ mod tests {
         assert_eq!(commands.len(), KEEP);
         assert!(commands.iter().all(|command| command.ends_with(&line)));
         assert!(load(Kind::Bash, &dir.join("missing")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-history-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_path_has_its_home_and_the_variables_that_are_known_put_in_and_nothing_else() {
+        let env = Env {
+            home: Some("/Users/me".into()),
+            cache_home: Some("/c".into()),
+            ..Env::default()
+        };
+        let said = |text: &str| expand(text, &env);
+        assert_eq!(said("~/x").as_deref(), Some("/Users/me/x"));
+        assert_eq!(said("~").as_deref(), Some("/Users/me"));
+        assert_eq!(said("~root/x"), None, "somebody else's home is not guessed at");
+        assert_eq!(said("$HOME/a").as_deref(), Some("/Users/me/a"));
+        assert_eq!(said("${HOME}/a").as_deref(), Some("/Users/me/a"));
+        assert_eq!(said("${XDG_CACHE_HOME:-$HOME/.cache}/z").as_deref(), Some("/c/z"));
+        assert_eq!(said("${XDG_STATE_HOME:-$HOME/.local/state}/z").as_deref(), Some("/Users/me/.local/state/z"));
+        assert_eq!(said("${ZDOTDIR:-$HOME}/h").as_deref(), Some("/Users/me/h"));
+        assert_eq!(said("/plain/path").as_deref(), Some("/plain/path"));
+        assert_eq!(said("$UNKNOWN/a"), None);
+        assert_eq!(said("$HOMEX/a"), None, "a longer name is another variable");
+        assert_eq!(said("a$"), None);
+        assert_eq!(expand("~/x", &Env::default()), None, "without a home it cannot be told");
+    }
+
+    #[test]
+    fn the_value_of_an_assignment_is_its_first_word() {
+        assert_eq!(word_of("\"a b\" more").as_deref(), Some("a b"));
+        assert_eq!(word_of("'x y'").as_deref(), Some("x y"));
+        assert_eq!(word_of("a;b").as_deref(), Some("a"));
+        assert_eq!(word_of("a # a note").as_deref(), Some("a"));
+        assert_eq!(word_of("").as_deref(), None);
+        assert_eq!(word_of("\"never closed").as_deref(), None);
+        assert_eq!(word_of(";x").as_deref(), None);
+    }
+
+    #[test]
+    fn a_startup_file_that_says_where_the_history_is_is_believed_when_it_is_plain() {
+        let dir = folder("declared");
+        let env = Env {
+            home: Some(dir.clone()),
+            state_home: Some(dir.join("state")),
+            ..Env::default()
+        };
+        assert_eq!(declared(Kind::Zsh, &env), None, "nothing says");
+        std::fs::write(
+            dir.join(".zshrc"),
+            "# HISTFILE=~/never\nHISTSIZE=1000\n   export HISTFILE=\"$XDG_STATE_HOME/zsh/history\"\nexport HISTSIZE=5\n",
+        )
+        .unwrap();
+        assert_eq!(declared(Kind::Zsh, &env), Some((dir.join("state/zsh/history"), dir.join(".zshrc"))));
+        // The file that is read last wins, as it does in the shell.
+        std::fs::write(dir.join(".zlogin"), "typeset -x HISTFILE=~/.later\n").unwrap();
+        assert_eq!(declared(Kind::Zsh, &env).unwrap().0, dir.join(".later"));
+        // What has to be run to be told, what is not whole, and what is not
+        // known, leaves the line before standing.
+        std::fs::write(
+            dir.join(".zlogin"),
+            "HISTFILE=$(mktemp)\nHISTFILE=`mktemp`\nHISTFILE=relative/h\nHISTFILE=$NOT_KNOWN/h\nHISTFILE=\n",
+        )
+        .unwrap();
+        assert_eq!(declared(Kind::Zsh, &env).unwrap().0, dir.join("state/zsh/history"));
+        // bash reads others, and fish has no such thing.
+        std::fs::write(dir.join(".bashrc"), "export HISTFILE=~/.my_bash_history # mine\n").unwrap();
+        assert_eq!(declared(Kind::Bash, &env), Some((dir.join(".my_bash_history"), dir.join(".bashrc"))));
+        assert_eq!(declared(Kind::Fish, &env), None);
+        assert_eq!(declared(Kind::Zsh, &Env::default()), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn zsh_looks_in_zdotdir_and_in_the_zshenv_of_home() {
+        let dir = folder("zdotdir");
+        let zsh = dir.join("zsh");
+        std::fs::create_dir_all(&zsh).unwrap();
+        let env = Env {
+            home: Some(dir.clone()),
+            zdotdir: Some(zsh.clone()),
+            ..Env::default()
+        };
+        std::fs::write(dir.join(".zshenv"), "export ZDOTDIR=~/zsh\nHISTFILE=~/.from_zshenv\n").unwrap();
+        assert_eq!(declared(Kind::Zsh, &env), Some((dir.join(".from_zshenv"), dir.join(".zshenv"))));
+        std::fs::write(zsh.join(".zshrc"), "HISTFILE=$ZDOTDIR/history\n").unwrap();
+        assert_eq!(declared(Kind::Zsh, &env), Some((zsh.join("history"), zsh.join(".zshrc"))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_file_is_the_one_that_was_named_else_the_one_that_was_declared_else_the_usual() {
+        let dir = folder("locate");
+        let env = Env { home: Some(dir.clone()), ..Env::default() };
+        assert_eq!(locate(Kind::Zsh, &env, ""), Some((dir.join(".zsh_history"), Origin::Usual)));
+        std::fs::write(dir.join(".zshrc"), "HISTFILE=~/.zhist\n").unwrap();
+        let declared_in = dir.join(".zshrc");
+        assert_eq!(locate(Kind::Zsh, &env, "  "), Some((dir.join(".zhist"), Origin::Startup(declared_in.clone()))));
+        assert_eq!(locate(Kind::Zsh, &env, "~/named"), Some((dir.join("named"), Origin::Named)));
+        assert_eq!(locate(Kind::Zsh, &env, "  /abs/h  "), Some((PathBuf::from("/abs/h"), Origin::Named)));
+        assert_eq!(
+            locate(Kind::Zsh, &env, "in/home"),
+            Some((dir.join("in/home"), Origin::Named)),
+            "a path that is not whole starts at home"
+        );
+        assert_eq!(
+            locate(Kind::Zsh, &env, "$NOWHERE/h"),
+            Some((dir.join(".zhist"), Origin::Startup(declared_in))),
+            "what cannot be told is not taken for what was meant"
+        );
+        // bash has its own place.
+        assert_eq!(locate(Kind::Bash, &env, ""), Some((dir.join(".bash_history"), Origin::Usual)));
+        assert_eq!(locate(Kind::Bash, &Env::default(), ""), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Waits for what a thread of the cache is to do.
+    fn until(mut done: impl FnMut() -> bool) -> bool {
+        for _ in 0..300 {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        done()
+    }
+
+    #[test]
+    fn the_cache_has_nothing_at_first_then_what_was_read_and_what_it_is_changed_to() {
+        let dir = folder("cache");
+        let path = dir.join("history");
+        std::fs::write(&path, "one\ntwo\n").unwrap();
+        let place = Place::Here(path.to_str().unwrap().to_string());
+        let cache = Cache::checking_every(place, Duration::ZERO);
+        assert!(!cache.is_there());
+        // The first look does not wait for the file.
+        let _ = cache.commands(Kind::Bash);
+        assert!(until(|| !cache.commands(Kind::Bash).is_empty()), "the file is read on a thread");
+        assert_eq!(*cache.commands(Kind::Bash), strings(&["two", "one"]));
+        // The file grows and it is read again.
+        std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        assert!(until(|| cache.commands(Kind::Bash).len() == 3));
+        assert_eq!(cache.commands(Kind::Bash)[0], "three");
+        // Another file, and what was read is not what is shown.
+        let other = dir.join("other");
+        std::fs::write(&other, "x\n").unwrap();
+        cache.set_place(Place::Here(other.to_str().unwrap().to_string()));
+        assert!(cache.commands(Kind::Bash).is_empty() || cache.commands(Kind::Bash).len() == 1);
+        assert!(until(|| *cache.commands(Kind::Bash) == strings(&["x"])));
+        // A computer that is not known has no commands.
+        cache.set_place(Place::Nowhere);
+        assert!(cache.commands(Kind::Bash).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_cache_that_is_asked_again_before_it_is_time_does_not_look_at_the_file() {
+        let dir = folder("cache-wait");
+        let path = dir.join("history");
+        std::fs::write(&path, "one\n").unwrap();
+        let cache = Cache::checking_every(Place::Here(path.to_str().unwrap().to_string()), Duration::from_secs(3600));
+        let _ = cache.commands(Kind::Bash);
+        assert!(until(|| !cache.commands(Kind::Bash).is_empty()));
+        std::fs::write(&path, "one\ntwo\n").unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(cache.commands(Kind::Bash).len(), 1, "an hour has not passed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

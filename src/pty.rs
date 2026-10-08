@@ -108,8 +108,14 @@ fn forget_the_starter(command: &mut Command, names: impl IntoIterator<Item = std
 }
 
 /// `extra` is what the shell is told about where it is: the pane, and how to
-/// reach the server (see `hooks`).
-pub fn spawn(cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Result<Spawned> {
+/// reach the server (see `hooks`). `history_at_once` is whether zsh is asked to
+/// write each command to its history file as it is run.
+pub fn spawn(
+    cwd: Option<&Path>,
+    size: Size,
+    extra: &[(&str, String)],
+    history_at_once: bool,
+) -> io::Result<Spawned> {
     let shell = user_shell();
     let name = shell_name();
 
@@ -146,11 +152,11 @@ pub fn spawn(cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Re
     let mut command = Command::new(&shell);
     // A leading dash in argv[0] is how a shell is told to be a login shell.
     command.arg0(format!("-{name}"));
-    if name == "zsh" {
+    if name == "zsh" && history_at_once {
         // zsh writes its history when a shell ends, unless told otherwise: the
         // commands of a shell that lives for days (as these do) would never be
         // there to be found. This is the one thing the user's own files can
-        // still change.
+        // still change, and the settings can say not to.
         command.args(["-o", "inc_append_history"]);
     }
     command.stdin(Stdio::from(slave.try_clone()?));

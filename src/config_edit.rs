@@ -71,6 +71,13 @@ pub enum Pick {
     CopyOnSelect(bool),
     OptionAsMeta(bool),
     VisualBell(bool),
+    /// zsh writes each command to its history file as it is run.
+    HistoryAtOnce(bool),
+    /// The rest of a command is shown, in grey, after what is typed.
+    Suggest(bool),
+    /// The file the commands that were run are read from; empty is where the
+    /// shell keeps them.
+    HistoryFile(String),
     Notifications(bool),
     RailShow(config::RailShow),
     RailSide(config::RailSide),
@@ -132,6 +139,9 @@ impl Pick {
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
+            Pick::HistoryAtOnce(on) => one("terminal", "history_at_once", Setting::Bool(*on)),
+            Pick::Suggest(on) => one("terminal", "suggest", Setting::Bool(*on)),
+            Pick::HistoryFile(path) => one("terminal", "history_file", Setting::Text(path.clone())),
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
                 "rail",
@@ -627,6 +637,9 @@ mod tests {
             Pick::CopyOnSelect(false),
             Pick::OptionAsMeta(false),
             Pick::VisualBell(false),
+            Pick::Suggest(false),
+            Pick::HistoryAtOnce(false),
+            Pick::HistoryFile("~/.cache/zsh/history".to_string()),
             Pick::Notifications(false),
             Pick::RailShow(RailShow::Always),
             Pick::RailSide(RailSide::Left),
@@ -643,15 +656,23 @@ mod tests {
             assert_eq!(config.theme, ThemeChoice::Dark);
             assert_eq!(config.font.size, 15.0);
             assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
+            assert!(!config.terminal.suggest && !config.terminal.history_at_once);
+            assert_eq!(config.terminal.history_file, "~/.cache/zsh/history");
             assert!(!config.notifications.enabled);
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
             assert_eq!(config.agent_programs, vec!["my-agent"]);
             // And taken back, to what they were, and what is set stays one key.
-            for pick in [Pick::Theme(ThemeChoice::Auto), Pick::RailUndo(0.0), Pick::Forget("my-agent".to_string())] {
+            for pick in [
+                Pick::Theme(ThemeChoice::Auto),
+                Pick::RailUndo(0.0),
+                Pick::Forget("my-agent".to_string()),
+                Pick::HistoryFile(String::new()),
+            ] {
                 text = apply(&text, &pick.changes()).unwrap();
             }
             let config = Config::parse(&text).unwrap();
             assert_eq!((config.theme, config.rail.undo, config.agent_programs.len()), (ThemeChoice::Auto, 0.0, 0));
+            assert_eq!(config.terminal.history_file, "", "a path that is taken back is none");
             // The key is set once; in the template, its comment is the other mention.
             assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");
         }

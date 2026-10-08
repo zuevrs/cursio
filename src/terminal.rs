@@ -61,6 +61,9 @@ pub struct Terminal {
     link: Link,
     wake_pending: Arc<AtomicBool>,
     scrollback: usize,
+    /// Whether zsh is told to write each command to its history file as it is
+    /// run, when this pane's shell is started.
+    pub history_at_once: bool,
     pub palette: TermPalette,
 
     /// Set by the program with an escape sequence.
@@ -219,6 +222,7 @@ impl Terminal {
             link: Link::Live,
             wake_pending,
             scrollback,
+            history_at_once: true,
             palette,
             title: None,
             process: None,
@@ -503,6 +507,7 @@ impl Terminal {
             cwd: cwd.take().map(|dir| dir.to_string_lossy().into_owned()),
             input: input.take(),
             scrollback: self.scrollback,
+            history_at_once: self.history_at_once,
         });
         self.link = Link::Live;
         self.sent = Some(wanted);
@@ -609,7 +614,8 @@ impl Terminal {
                 if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                     continue;
                 }
-                text.push(cell.c);
+                // The mark of a tab is a blank on the screen, as it is shown.
+                text.push(if cell.c.is_control() { ' ' } else { cell.c });
                 if let Some(extra) = cell.zerowidth() {
                     text.extend(extra.iter());
                 }

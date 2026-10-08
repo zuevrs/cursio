@@ -186,6 +186,13 @@ pub struct Shell {
     /// it now and then while the rail can shrink to a strip.
     rail_pointer: rail::Pointer,
     rail_watch: Option<Task<()>>,
+    /// The rail is being taken along the edge by a hand: the task that
+    /// follows the pointer, and whether it has moved at all.
+    rail_drag: Option<Task<()>>,
+    rail_moving: bool,
+    /// When the last drag ended: the click that comes of the button going up
+    /// on the rail is not one.
+    rail_dragged: Option<Instant>,
     /// How many answers were picked, to tell them apart.
     rail_answers: u64,
     /// The card was brought with the inbox key: when it is answered, the next
@@ -244,7 +251,7 @@ impl Shell {
                 cx,
             )
         });
-        let rail = Host::new(
+        let mut rail = Host::new(
             local.read(cx).theme,
             SharedString::from(config.font.family.clone()),
             config.rail.show,
@@ -252,6 +259,7 @@ impl Shell {
             scripted,
             cx,
         );
+        rail.at = state.rail_at.map_or(rail::MIDDLE, |at| at.clamp(0.0, 1.0));
         let subscriptions = vec![
             cx.subscribe_in(&rail.state, window, Self::on_rail),
             // Whatever the agents do shows in the rail.
@@ -326,6 +334,9 @@ impl Shell {
             rail_pending_task: None,
             rail_pointer: rail::Pointer::default(),
             rail_watch: None,
+            rail_drag: None,
+            rail_moving: false,
+            rail_dragged: None,
             rail_answers: 0,
             rail_inbox: false,
             settings: None,
@@ -593,6 +604,7 @@ impl Shell {
             fullscreen: (self.over_fullscreen != self.config.hotkey.over_fullscreen)
                 .then_some(self.over_fullscreen),
             rail_side: (self.rail.side != self.config.rail.side).then_some(self.rail.side),
+            rail_at: ((self.rail.at - rail::MIDDLE).abs() > 0.001).then_some(self.rail.at),
         }
     }
 
@@ -655,6 +667,8 @@ impl Shell {
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
+            WorkspaceEvent::RailPick(pick) => self.pick(pick, window, cx),
+            WorkspaceEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             WorkspaceEvent::AddComputer => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
@@ -818,6 +832,7 @@ impl Shell {
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
             SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
             SettingsEvent::Welcome => self.open_welcome(window, cx),
+            SettingsEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             SettingsEvent::AllowVoice => self.allow_voice(window, cx),
             SettingsEvent::OpenMachine(name) => {
                 self.close_settings(window, cx);
@@ -1614,6 +1629,7 @@ impl Shell {
     /// Puts the rail in order with how things are: who is there, what the
     /// card says, and whether it is to be on the screen at all.
     fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.tell_rail_menu(cx);
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
         let agents = self.rail_agents(cx);
@@ -1677,6 +1693,89 @@ impl Shell {
                 }
             }
         }));
+    }
+
+    /// Tells every machine's window how the rail is, for the menu of the rail
+    /// in the bar to show.
+    fn tell_rail_menu(&self, cx: &mut Context<Self>) {
+        let info = crate::workspace::RailInfo {
+            show: self.rail.show,
+            side: self.rail.side,
+            moved: (self.rail.at - rail::MIDDLE).abs() > 0.001,
+        };
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.set_rail_info(info, cx));
+            }
+        }
+    }
+
+    /// The button went down on the rail where nothing was to be clicked: the
+    /// rail follows the pointer, along the edge and to the other edge, until
+    /// the button is up. A press that does not move is a click, and is left to
+    /// be one.
+    fn grab_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.rail_drag.is_some() || (self.scripted && !crate::panel::pretending()) {
+            return;
+        }
+        let scripted = self.scripted;
+        let Some(start) = crate::panel::pointer(scripted) else {
+            return;
+        };
+        let (area, _) = crate::panel::area(scripted);
+        let middle = rail::middle_of(area, self.rail.at);
+        self.rail_pointer.set(true);
+        self.rail.set_hovered(true);
+        self.rail_drag = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let go = this.update_in(cx, |this, window, cx| {
+                    if !crate::panel::button_down(scripted) {
+                        // Let go. What the button did on the way up is told
+                        // after this: it is not a click if the rail moved.
+                        if this.rail_moving {
+                            this.rail_moving = false;
+                            this.rail_dragged = Some(Instant::now());
+                            this.publish_extras(cx);
+                        }
+                        this.rail_drag = None;
+                        this.refresh_rail(window, cx);
+                        return false;
+                    }
+                    let Some(now) = crate::panel::pointer(scripted) else {
+                        return true;
+                    };
+                    let (across, along) = (now.0 - start.0, now.1 - start.1);
+                    if !this.rail_moving && across.hypot(along) < 5.0 {
+                        return true;
+                    }
+                    this.rail_moving = true;
+                    // A card that is open would be left behind: it goes with it.
+                    this.rail_pointer.set(true);
+                    let at = rail::at_of(area, middle + along);
+                    let side = rail::side_near(area, now.0);
+                    this.rail.follow(at, side, cx);
+                    true
+                });
+                if !go.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Whether a click is what the rail was told or is the end of a drag.
+    fn dragged_just_now(&self) -> bool {
+        self.rail_moving || self.rail_dragged.is_some_and(|at| at.elapsed() < Duration::from_millis(350))
+    }
+
+    /// Puts the rail at a place along the edge, and at an edge (what a test
+    /// says, and what the settings do when the place is to be reset).
+    pub fn move_rail(&mut self, at: f64, side: Option<rail::Side>, window: &Window, cx: &mut Context<Self>) {
+        let side = side.unwrap_or(self.rail.side);
+        self.rail.follow(at, side, cx);
+        self.publish_extras(cx);
+        self.refresh_rail(window, cx);
     }
 
     /// An open card shows a screen, which changes without anyone saying so:
@@ -1847,11 +1946,12 @@ impl Shell {
     pub fn rail_report(&self, cx: &App) -> String {
         let state = self.rail.state.read(cx);
         let mut out = format!(
-            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\ntheme: {}\nstrip: {}\nagents: {}\n",
+            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\nat: {:.3}\ntheme: {}\nnotch: {}\nagents: {}\n",
             if self.rail.visible() { "shown" } else { "away" },
             self.rail.enabled(),
             if self.rail_inbox { "yes" } else { "no" },
             self.rail.side,
+            self.rail.at,
             if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
             if state.tucked { "yes" } else { "no" },
             state.agents.len()
@@ -1871,6 +1971,15 @@ impl Shell {
                 if agent.guessed { " | guessed" } else { "" },
                 if agent.seat.is_some() { format!(" | is {}", agent.name) } else { String::new() },
             ));
+            if let Some(silence) = agent.silence {
+                out.push_str(&format!(
+                    "   silence: {}\n",
+                    match silence {
+                        rail::Silence::SetUp(which) => format!("set up {}", which.word()),
+                        rail::Silence::Restart(which) => format!("restart {}", which.word()),
+                    }
+                ));
+            }
             for sub in &agent.subagents {
                 out.push_str(&format!(
                     "   subagent: {} | {} | {}\n",
@@ -1967,6 +2076,8 @@ impl Shell {
             "stop" => card.map(RailEvent::Interrupt),
             "seen" => card.map(RailEvent::Clear),
             "flip" => Some(RailEvent::Flip),
+            "grab" => Some(RailEvent::Grab),
+            "setup" => card.map(RailEvent::SetUp),
             "dismiss" => Some(RailEvent::Dismiss),
             "cursio" => Some(RailEvent::ShowCursio),
             // The pointer comes onto the rail, or goes off it.
@@ -1990,7 +2101,16 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The button going up where it was pressed is a click to the toolkit,
+        // and not to the user, when the rail was taken along the edge.
+        if self.dragged_just_now() && !matches!(event, RailEvent::Grab | RailEvent::Hover(_)) {
+            return;
+        }
         match event {
+            RailEvent::Grab => {
+                self.grab_rail(window, cx);
+                return;
+            }
             RailEvent::Pick(key) => {
                 // The circle of the card that is open puts it away.
                 self.rail_card = if self.rail_card.as_ref() == Some(key) { None } else { Some(key.clone()) };
@@ -2045,6 +2165,11 @@ impl Shell {
             RailEvent::ShowCursio => {
                 self.rail_card = None;
                 self.show(window, cx);
+            }
+            RailEvent::SetUp(key) => {
+                if let Some(workspace) = self.workspace_of(&key.0) {
+                    workspace.update(cx, |workspace, cx| workspace.set_up_pane(key.1, cx));
+                }
             }
             RailEvent::Hover(on) => {
                 // A test says where the pointer is: the looks at it go on from there.

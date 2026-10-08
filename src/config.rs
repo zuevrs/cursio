@@ -116,6 +116,16 @@ pub struct TerminalConfig {
     /// Whether what the mouse selects is copied as soon as it is let go,
     /// without a ⌘C.
     pub copy_on_select: bool,
+    /// Whether zsh writes each command to its history file as it is run, and
+    /// not only when the shell ends: a shell that lives for days would never
+    /// write. It is for the panes that are started after it is set.
+    pub history_at_once: bool,
+    /// Where the commands that were run are read from, when the shell keeps
+    /// them somewhere that cannot be told. Empty is where the shell does.
+    pub history_file: String,
+    /// Whether the rest of a command is shown, in grey, after what is typed
+    /// at the prompt, from the commands that were run before.
+    pub suggest: bool,
 }
 
 impl Default for TerminalConfig {
@@ -125,6 +135,9 @@ impl Default for TerminalConfig {
             option_as_meta: true,
             visual_bell: true,
             copy_on_select: true,
+            history_at_once: true,
+            history_file: String::new(),
+            suggest: true,
         }
     }
 }
@@ -281,19 +294,21 @@ impl Default for VoiceConfig {
     }
 }
 
-/// When the rail (the pill with a circle for every agent) is on the screen.
+/// When the rail is on the screen. It is a notch against the edge with a
+/// mark for each agent; the pointer on it opens it into the pill with a circle
+/// for every agent; and it opens by itself for what cannot wait (an agent
+/// asks, or fails). An agent that is done is a mark that turned green: the
+/// rail does not open for it.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RailShow {
     /// While there are agents and Cursio's window is not in front: it is the
-    /// way to see them from somewhere else. When none of them wants a look
-    /// (they are working, or resting) it is a thin strip against the edge,
-    /// which opens into the pill when the pointer comes to it, and as soon
-    /// as one asks, fails, or is done.
+    /// way to see them from somewhere else.
     #[default]
     Auto,
-    /// While there are agents, as the pill.
+    /// While there are agents, Cursio's window in front or not.
     Always,
+    /// There is no rail.
     Never,
 }
 
@@ -588,6 +603,19 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # herdr and most terminals on Linux (a word with a double click, a line with
 # a triple one). Command-C copies a selection either way.
 # copy_on_select = true
+# Whether zsh writes each command to its history file the moment it is run,
+# and not when the shell ends (a shell in a pane may live for days). Only the
+# panes started afterwards are told.
+# history_at_once = true
+# Where the commands you ran are read from (Command History, and the grey rest
+# of a command), when your shell keeps them somewhere that Cursio could not
+# tell: Cursio looks for `HISTFILE=` in your shell's startup files first. A
+# `~` and $HOME are put in.
+# history_file = "~/.cache/zsh/history"
+# Whether the rest of a command is shown, in grey, after what you typed at a
+# prompt, from the commands you ran before. Right arrow takes it all, Option
+# and right arrow one word.
+# suggest = true
 
 # [window]
 # width = 1180
@@ -871,6 +899,10 @@ pub struct State {
     pub fullscreen: Option<bool>,
     /// The edge the rail is on, once it was moved to the other.
     pub rail_side: Option<RailSide>,
+    /// How far down the edge the rail is, once it was taken along it: 0 is at
+    /// the top of the free part of the screen, 1 at the bottom. The middle is
+    /// where it is when this is not here.
+    pub rail_at: Option<f64>,
 }
 
 impl State {
@@ -1210,6 +1242,7 @@ mod tests {
             style: Some(SummonStyle::Dropdown),
             fullscreen: Some(true),
             rail_side: Some(RailSide::Left),
+            rail_at: Some(0.25),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -1217,6 +1250,7 @@ mod tests {
         assert!(text.contains(r#""style":"dropdown""#));
         assert!(text.contains(r#""fullscreen":true"#));
         assert!(text.contains(r#""rail_side":"left""#));
+        assert!(text.contains(r#""rail_at":0.25"#));
     }
 
     #[test]
@@ -1253,6 +1287,7 @@ mod tests {
         assert_eq!(state.style, None);
         assert_eq!(state.fullscreen, None);
         assert_eq!(state.rail_side, None);
+        assert_eq!(state.rail_at, None);
     }
 
     #[test]
@@ -1293,5 +1328,16 @@ mod tests {
         assert!(!keeps.terminal.copy_on_select);
         // The other settings of the table are not lost for it.
         assert_eq!(keeps.terminal.scrollback, 10_000);
+    }
+
+    #[test]
+    fn commands_are_kept_at_once_and_continued_and_read_from_the_shells_own_place_unless_told_otherwise() {
+        let none = Config::parse("").unwrap().terminal;
+        assert!(none.history_at_once && none.suggest);
+        assert_eq!(none.history_file, "");
+        let told = Config::parse("[terminal]\nhistory_at_once = false\nsuggest = false\nhistory_file = \"~/h\"").unwrap().terminal;
+        assert!(!told.history_at_once && !told.suggest);
+        assert_eq!(told.history_file, "~/h");
+        assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
     }
 }

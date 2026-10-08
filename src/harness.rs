@@ -52,6 +52,11 @@
 //! railkey card enter  press a key in a window of the rail
 //! railtype hello      type in the card's reply
 //! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail
+//! railmove 0.2 left   put the rail 0.2 of the way down the edge (0 top, 1 bottom, 0.5
+//!                     the middle), at the left edge or the `right` one
+//! railpointer 1400 450 down   put the pointer there with its button down, as
+//!                     a drag by hand would (`up` lets go; `off` takes it away)
+//! raildo grab         the button went down on the rail: it follows the pointer
 //! raildo stop         what a click in the card does, without the click: pick N,
 //!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
 //!                     dismiss, cursio
@@ -427,6 +432,36 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let _ = std::fs::write(rest.trim(), text);
                     }
                 }
+                "railmove" => {
+                    let mut words = rest.split_whitespace();
+                    let at = words.next().and_then(|at| at.parse::<f64>().ok()).unwrap_or(0.5);
+                    let side = match words.next() {
+                        Some("left") => Some(crate::rail::Side::Left),
+                        Some("right") => Some(crate::rail::Side::Right),
+                        _ => None,
+                    };
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| shell.move_rail(at, side, window, cx));
+                    });
+                }
+                "railpointer" => {
+                    #[cfg(feature = "offscreen")]
+                    {
+                        let words: Vec<&str> = rest.split_whitespace().collect();
+                        let pointer = match words.as_slice() {
+                            ["off"] => None,
+                            [x, y, button] => x
+                                .parse::<f64>()
+                                .ok()
+                                .zip(y.parse::<f64>().ok())
+                                .map(|at| (at, *button == "down")),
+                            _ => None,
+                        };
+                        crate::panel::pretend_pointer(pointer);
+                    }
+                    #[cfg(not(feature = "offscreen"))]
+                    eprintln!("cursio: railpointer needs an offscreen build");
+                }
                 "raildo" => {
                     let (what, text) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     let (what, text) = (what.to_string(), text.to_string());
@@ -531,6 +566,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (command, text) = (which == "command", unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         cx.update(|cx| view.update(cx, |view, cx| view.type_agent(command, &text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingshistory" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_history(&text, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

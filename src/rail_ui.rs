@@ -13,7 +13,7 @@ use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
     self, ACTIVITY, Agent, BUTTON, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, GAP, HEADER,
     HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
-    SECTION, Show, Side, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
+    SECTION, Show, Side, Silence, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
 };
 use crate::shell::Shell;
 use crate::summon::Frame;
@@ -64,8 +64,14 @@ pub enum RailEvent {
     /// The round button: bring Cursio's window.
     ShowCursio,
     /// The pointer is on the rail, or is not: the shell looks for it now and
-    /// then, and a test tells it. The strip the rail shrinks to opens for it.
+    /// then, and a test tells it. The notch the rail shrinks to opens for it.
     Hover(bool),
+    /// The button went down on the rail where nothing is to be clicked: it may
+    /// be taken along the edge. The shell follows the pointer from here until
+    /// the button comes up.
+    Grab,
+    /// An agent that does not say how it is is to be set up so that it does.
+    SetUp(Key),
 }
 
 /// What the rail's windows show.
@@ -284,31 +290,101 @@ fn tool(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit
     round_button(id, icon, theme, 24.0)
 }
 
-/// The strip the rail shrinks to: a thin line at the edge in the colour of
-/// what the agents are doing, that breathes while they work. It is glass with
-/// a core of colour, so that it is seen and does not shout.
-fn strip(agents: &[Agent], theme: Theme, clock: Duration) -> gpui_kit::Div {
-    let working = agents.iter().any(|agent| agent.look == Look::Working);
-    let core = tone(if working { Look::Working } else { Look::Idle }, &theme);
-    let alpha = if working { 0.55 + 0.45 * wave(turn_of(clock, BREATH)) } else { 0.55 };
-    div()
-        .w(px(rail::NOTCH as f32))
-        .h(px(rail::NOTCH_HEIGHT as f32))
-        .flex_none()
+/// The mark of an agent in the notch: a ring that turns for work, a dot that
+/// breathes for a question, a still one for what is done (green) or failed
+/// (red), and a ring left empty for one that has said nothing.
+fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
+    let tone = tone(agent.look, &theme);
+    let size = rail::MARK as f32;
+    let slot = div().relative().size(px(size)).flex_none();
+    match agent.look {
+        Look::Working => slot
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size(px(size))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(tone.opacity(0.25)),
+            )
+            .child(
+                gpui_kit::svg()
+                    .path(assets::ARC)
+                    .size(px(size))
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .text_color(tone)
+                    .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN)))),
+            ),
+        Look::Waiting => slot.child(
+            div()
+                .absolute()
+                .top(px(1.5))
+                .left(px(1.5))
+                .size(px(size - 3.0))
+                .rounded_full()
+                .bg(tone)
+                .opacity(0.45 + 0.55 * wave(turn_of(clock, BREATH))),
+        ),
+        Look::Done | Look::Error => slot.child(
+            div().absolute().top(px(1.5)).left(px(1.5)).size(px(size - 3.0)).rounded_full().bg(tone),
+        ),
+        Look::Idle => slot.child(
+            div()
+                .absolute()
+                .top(px(1.5))
+                .left(px(1.5))
+                .size(px(size - 3.0))
+                .rounded_full()
+                .border_2()
+                .border_color(tone.opacity(0.8)),
+        ),
+    }
+}
+
+/// The notch the rail shrinks to when nothing wants the user: a tab of glass
+/// against the edge with a mark for each agent, so that how many there are and
+/// how each is can be seen without the rail opening. The pointer on it opens
+/// it into the pill. The tab is a capsule of which the half at the edge is not
+/// in the window: what is seen is flat against the screen, and round inward.
+fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_kit::Div {
+    let (shown, more) = rail::marks(agents.len());
+    let r = rail::NOTCH as f32 / 2.0;
+    let tab = div()
+        .absolute()
+        .top(px(PAD as f32))
+        .w(px(rail::NOTCH as f32 + r))
+        .h(px(rail::notch_height(agents.len()) as f32))
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .gap(px(rail::MARK_GAP as f32))
+        .rounded(px(r))
         .border_1()
-        .border_color(theme.card_border)
-        // The core is inside the glass, and a little shorter.
-        .child(
+        .border_color(theme.card_border);
+    // The room for the marks is what is seen: the half at the edge is not.
+    let tab = match side {
+        Side::Left => tab.left(px(-r)).pl(px(r)),
+        Side::Right => tab.right(px(-r)).pr(px(r)),
+    };
+    tab.children(agents.iter().take(shown).map(|agent| mark(agent, theme, clock))).when(more > 0, |this| {
+        this.child(
             div()
-                .w(px(rail::NOTCH as f32 - 3.0))
-                .h(px(rail::NOTCH_HEIGHT as f32 - 14.0))
-                .rounded_full()
-                .bg(core.opacity(alpha)),
+                .size(px(rail::MARK as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(9.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.text_dim)
+                .child(SharedString::from(format!("+{}", more.min(99)))),
         )
+    })
 }
 
 impl Render for Pill {
@@ -327,13 +403,15 @@ impl Render for Pill {
         // not the one in front, and is redrawn all the time, is told by the
         // toolkit that the pointer is on it long after it has left.
         let root = div().id("rail").size_full();
+        // The button went down where nothing is to be clicked: the rail may
+        // be taken along the edge from here.
+        let root = root.on_mouse_down(MouseButton::Left, {
+            let pill = pill.clone();
+            move |_, _, cx| emit(&pill, RailEvent::Grab, cx)
+        });
         if tucked {
-            // The strip lies against the edge, and its window has no margin there.
-            let aligned = match side {
-                Side::Left => root.flex().items_center().justify_start(),
-                Side::Right => root.flex().items_center().justify_end(),
-            };
-            return aligned.child(strip(&agents, theme, clock));
+            // The notch lies against the edge, and its window has no margin there.
+            return root.relative().overflow_hidden().child(notch(&agents, side, theme, clock));
         }
 
         let top = div()
@@ -748,6 +826,77 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .child(text)
 }
 
+/// The note on a card that says why Cursio does not know how the agent is, and
+/// when a click puts that right, the button for it.
+fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailState>) -> gpui_kit::Div {
+    let which = silence.agent().title();
+    let (line, hint) = match silence {
+        Silence::SetUp(_) => (
+            format!("Cursio can\u{2019}t see how {which} is"),
+            "Set it up, and it says when it works, asks or is done".to_string(),
+        ),
+        Silence::Restart(_) => (
+            format!("{which} is set up, but this one began before"),
+            "Start it again, and it says how it is, and shows its subagents".to_string(),
+        ),
+    };
+    let button = matches!(silence, Silence::SetUp(_)).then(|| {
+        let (pill, key) = (pill.clone(), key.clone());
+        div()
+            .id("rail-set-up")
+            .h(px(26.0))
+            .px(px(12.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(theme.accent)
+            .text_size(px(12.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.on_fill)
+            .cursor_pointer()
+            .hover(|style| style.opacity(0.85))
+            .child("Set up")
+            .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::SetUp(key.clone()), cx))
+    });
+    div()
+        .h(px(rail::SILENCE as f32))
+        .flex_none()
+        .px(px(12.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .rounded(px(12.0))
+        .border_1()
+        .border_color(theme.warn.opacity(0.35))
+        .bg(theme.warn.opacity(0.10))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.text)
+                        .child(SharedString::from(line)),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .line_height(px(15.0))
+                        .text_color(theme.text_dim)
+                        .line_clamp(2)
+                        .child(SharedString::from(hint)),
+                ),
+        )
+        .children(button)
+}
+
 impl Render for CardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
@@ -778,7 +927,7 @@ impl Render for CardView {
                 parts.push(rail::brief(agent.for_secs));
             }
             if agent.guessed {
-                parts.push("quiet".to_string());
+                parts.push("from its screen".to_string());
             }
             parts.join(" \u{b7} ")
         };
@@ -858,6 +1007,9 @@ impl Render for CardView {
             .flex()
             .flex_col()
             .gap(px(rail::BLOCK as f32));
+        if let Some(silence) = agent.silence {
+            body = body.child(silence_note(silence, &key, theme, &pill));
+        }
         if let Some(task) = &agent.task {
             body = body.child(
                 div()
@@ -1189,6 +1341,8 @@ pub struct Host {
     card: Option<Panel>,
     pub show: Show,
     pub side: Side,
+    /// Where along the edge it is: `rail::MIDDLE` unless the user moved it.
+    pub at: f64,
     dismissed: Dismissal,
     /// The card was asked for with the inbox key: the rail is there for it
     /// whether or not Cursio's window is in front.
@@ -1224,12 +1378,15 @@ pub fn pill_shapes(n: usize) -> Vec<Shape> {
     ]
 }
 
-/// The shapes of the glass of the strip the pill shrinks to. There are as
-/// many as the pill has, lying on one another, so that when the rail grows
-/// and shrinks the glass runs from the one to the other.
-pub fn strip_shapes(side: Side) -> Vec<Shape> {
+/// The shapes of the glass of the notch the pill shrinks to, for `n` agents.
+/// There are as many as the pill has, lying on one another, so that when the
+/// rail grows and shrinks the glass runs from the one to the other.
+pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
     let (x, y) = rail::notch_glass(side);
-    let glass = Shape { x, y, w: rail::NOTCH, h: rail::NOTCH_HEIGHT, radius: rail::NOTCH / 2.0 };
+    // A capsule of which the half at the edge is outside the window, which is
+    // the end of the screen: it is flat there, and round where it faces in.
+    let r = rail::NOTCH / 2.0;
+    let glass = Shape { x, y, w: rail::NOTCH + r, h: rail::notch_height(n), radius: r };
     vec![glass, glass]
 }
 
@@ -1238,21 +1395,24 @@ pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
     vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
 }
 
-/// Where the rail's pieces are for the given agents and card: the pill's look
-/// (or the strip's, when `tucked`) and, when a card is open, the card's.
+/// Where the rail's pieces are for the given agents and card, `at` along the
+/// edge: the pill's look (or the notch's, when `tucked`) and, when a card is
+/// open, the card's.
 pub fn looks(
     area: Frame,
     side: Side,
+    at: f64,
     agents: &[Agent],
     card: Option<&Card>,
     tucked: bool,
 ) -> (PanelLook, Option<PanelLook>) {
     if tucked {
-        let strip = PanelLook { frame: rail::notch_frame(area, side), shapes: strip_shapes(side) };
-        return (strip, None);
+        let notch =
+            PanelLook { frame: rail::notch_frame(area, side, agents.len(), at), shapes: notch_shapes(side, agents.len()) };
+        return (notch, None);
     }
     let size = rail::rail_size(agents.len());
-    let frame = rail::rail_frame(area, size, side);
+    let frame = rail::rail_frame(area, size, side, at);
     let pill = PanelLook { frame, shapes: pill_shapes(agents.len()) };
     let card = card.map(|card| {
         let at = agents
@@ -1282,6 +1442,7 @@ impl Host {
             card: None,
             show,
             side,
+            at: rail::MIDDLE,
             dismissed: Dismissal::none(),
             forced: false,
             hovered: false,
@@ -1321,10 +1482,11 @@ impl Host {
         self.hovered
     }
 
-    /// Whether the pointer is to be looked for: only the rail that shrinks
-    /// when nothing wants the user opens for it.
+    /// Whether the pointer is to be looked for: the notch that the rail
+    /// shrinks to opens for it, and whether it is on the rail is what a card
+    /// that is open waits on to close.
     pub fn watches_the_pointer(&self) -> bool {
-        self.show == Show::Auto && self.pill.is_some() && self.panels_allowed && !self.scripted
+        self.show != Show::Never && self.pill.is_some() && self.panels_allowed && !self.scripted
     }
 
     /// Whether the pointer, at `at`, is on the rail: on the pill, or on the
@@ -1415,7 +1577,7 @@ impl Host {
             return;
         }
         let (area, ceiling) = panel::area(self.scripted);
-        let (pill, card_look) = looks(area, self.side, &agents, card.as_ref(), tucked);
+        let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
         self.place_pill(pill, ceiling, cx);
         match card_look {
             Some(look) => self.place_card(look, ceiling, cx),
@@ -1507,6 +1669,45 @@ impl Host {
         if let Some(panel) = &mut self.pill {
             Self::glide(panel, look, cx);
         }
+    }
+
+    /// Puts the rail at once where a hand takes it, along the edge or to the
+    /// other edge, with no gliding: it goes as the hand does, and the card, if
+    /// there is one, goes with it.
+    pub fn follow(&mut self, at: f64, side: Side, cx: &mut Context<Shell>) {
+        self.at = at.clamp(0.0, 1.0);
+        self.side = side;
+        let (agents, card) = {
+            let state = self.state.read(cx);
+            (state.agents.clone(), state.card.clone())
+        };
+        self.state.update(cx, |state, cx| {
+            if state.side != side {
+                state.side = side;
+                cx.notify();
+            }
+        });
+        let (area, _) = panel::area(self.scripted);
+        let (pill, card_look) = looks(area, side, self.at, &agents, card.as_ref(), self.tucked);
+        Self::put(&mut self.pill, pill);
+        if let Some(look) = card_look {
+            Self::put(&mut self.card, look);
+        }
+    }
+
+    /// Sets a panel where it is to be this instant, and stops what was moving it.
+    fn put(panel: &mut Option<Panel>, look: PanelLook) {
+        let Some(panel) = panel else {
+            return;
+        };
+        panel.motion = None;
+        if let Some(native) = &panel.native {
+            native.show(&look);
+            native.fade(1.0);
+        }
+        panel.alpha.set(1.0);
+        panel.target = look.clone();
+        *panel.at.borrow_mut() = look;
     }
 
     fn place_card(&mut self, look: PanelLook, ceiling: f64, cx: &mut Context<Shell>) {

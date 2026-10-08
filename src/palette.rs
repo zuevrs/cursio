@@ -5,6 +5,7 @@ use crate::agents::Agent;
 use crate::assets;
 use crate::field::{Field, FieldEvent};
 use crate::theme::Theme;
+use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle,
@@ -432,6 +433,17 @@ impl Palette {
     /// Whether this lists the commands that were run before.
     pub fn is_history(&self) -> bool {
         self.past.is_some()
+    }
+
+    /// The commands that were being fetched have come (or there are none, and
+    /// `nothing` says why).
+    pub fn fill_history(&mut self, commands: &[String], nothing: String, cx: &mut Context<Self>) {
+        let Some(past) = &mut self.past else {
+            return;
+        };
+        past.nothing = nothing;
+        self.entries = commands.iter().map(|command| Entry::history(command)).collect();
+        self.refilter(cx);
     }
 
     /// What it lists and which row is chosen, for tests.
@@ -975,7 +987,7 @@ impl Render for Palette {
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(PaletteEvent::Dismiss)),
             )
-            .child(
+            .child(widgets::arrive(
                 div()
                     .w(px(640.0))
                     .max_w(gpui_kit::relative(0.94))
@@ -1050,7 +1062,8 @@ impl Render for Palette {
                                 count => format!("{count} results"),
                             })),
                     ),
-            )
+                "palette-card",
+            ))
     }
 }
 

@@ -42,8 +42,11 @@ pub const SEND: &str = "cursio/send.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
+pub const RAIL: &str = "cursio/rail.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    // A window with the rail at its edge: a short bar, apart from the border.
+    icon!("rail", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M16.5 9.5v5"/>"#),
     icon!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     icon!("close", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#),
     icon!(

@@ -4,9 +4,12 @@
 use crate::actions::{ClearScreen, CopySelection, PasteClipboard, SelectAllText};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
+use crate::history;
 use crate::keys;
 use crate::links::{self, Link};
 use crate::mouse::{self, Action as MouseAction, Button};
+use crate::procinfo::is_shell;
+use crate::suggest::{self, Effect, Suggestion, Typing};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
 use alacritty_terminal::grid::Scroll;
@@ -22,6 +25,7 @@ use gpui_kit::{
     px,
 };
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Where the terminal was last painted, so that pointer positions can be
 /// turned into cells.
@@ -53,6 +57,13 @@ pub struct TerminalView {
     pub option_as_meta: bool,
     /// Whether a selection is copied the moment the mouse lets go of it.
     pub copy_on_select: bool,
+    /// Whether the rest of a command is shown, in grey, after what is typed at
+    /// a prompt.
+    pub suggest: bool,
+    /// The commands that were run, which the rest of a command is taken from.
+    pub history: Option<Arc<history::Cache>>,
+    /// The line that is being typed at a prompt, and where it began.
+    typing: Typing,
     pub geometry: Geometry,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
@@ -101,6 +112,9 @@ impl TerminalView {
             ),
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
             copy_on_select: true,
+            suggest: true,
+            history: None,
+            typing: Typing::default(),
             geometry: Geometry::default(),
             marked_text: None,
             find: None,
@@ -176,6 +190,13 @@ impl TerminalView {
             }
             _ => false,
         }
+    }
+
+    /// Types as an input method does, into the program: for tests.
+    pub fn type_input(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.note_text(text, cx);
+        self.terminal.read(cx).input(text.as_bytes().to_vec());
+        cx.notify();
     }
 
     /// Goes to the next match, if the bar is open: toward older text, or
@@ -302,11 +323,103 @@ impl TerminalView {
             }
         }
 
+        // The rest of a command that is shown in grey is taken with → (or End,
+        // or Ctrl-F, or Ctrl-E, as in fish), or a word of it with ⌥→ (⌥F).
+        let key = keystroke.key.as_str();
+        let plain = !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
+        let only_control = modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
+        let only_alt = modifiers.alt && !modifiers.control && !modifiers.platform && !modifiers.shift;
+        let all = (plain && matches!(key, "right" | "end")) || (only_control && matches!(key, "f" | "e"));
+        let by_word = only_alt && matches!(key, "right" | "f");
+        if all || by_word {
+            let found = {
+                let terminal = self.terminal.read(cx);
+                let term = terminal.term.lock();
+                self.suggestion_for(&term, cx)
+            };
+            if let Some(found) = found {
+                let text = if by_word { suggest::first_word(&found.text) } else { found.text.as_str() };
+                self.terminal.read(cx).input(text.as_bytes().to_vec());
+                cx.emit(TerminalViewEvent::Typed);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         if let Some(bytes) = keys::encode(keystroke, mode, self.option_as_meta) {
+            self.note_key(keystroke, cx);
             self.terminal.read(cx).input(bytes);
             cx.emit(TerminalViewEvent::Typed);
             cx.stop_propagation();
         }
+    }
+
+    // ---- the rest of a command ---------------------------------------------
+
+    /// Whether what is in front is a shell with a prompt: not a program with a
+    /// screen of its own. (Not for use while the screen is locked: it locks it.)
+    fn at_prompt(&self, cx: &App) -> bool {
+        self.at_prompt_with(self.mode(cx), cx)
+    }
+
+    /// The same, with the mode of a screen that is already in hand.
+    fn at_prompt_with(&self, mode: TermMode, cx: &App) -> bool {
+        self.terminal.read(cx).process.as_deref().is_none_or(is_shell) && !mode.contains(TermMode::ALT_SCREEN)
+    }
+
+    /// Where the cursor is on the screen.
+    fn cursor(&self, cx: &App) -> GridPoint {
+        self.terminal.read(cx).term.lock().grid().cursor.point
+    }
+
+    /// A key goes to the shell: what it does to the line that is being typed.
+    fn note_key(&mut self, keystroke: &gpui_kit::Keystroke, cx: &App) {
+        if !self.suggest {
+            return;
+        }
+        let modifiers = &keystroke.modifiers;
+        let effect = Effect::of(&keystroke.key, modifiers.control, modifiers.alt, modifiers.platform);
+        self.typing = if self.at_prompt(cx) { self.typing.key(effect, self.cursor(cx)) } else { Typing::Fresh };
+    }
+
+    /// Text goes to the shell, typed or pasted.
+    fn note_text(&mut self, text: &str, cx: &App) {
+        if !self.suggest {
+            return;
+        }
+        self.typing = if !self.at_prompt(cx) {
+            Typing::Fresh
+        } else if text.contains(['\n', '\r']) {
+            // A paste of lines runs them.
+            Typing::Fresh
+        } else {
+            self.typing.typed(self.cursor(cx))
+        };
+    }
+
+    /// The rest of a command that could follow what is typed at the prompt of
+    /// the screen `term`, which is what the shell in the pane is showing.
+    pub fn suggestion_for<T: alacritty_terminal::event::EventListener>(
+        &self,
+        term: &alacritty_terminal::term::Term<T>,
+        cx: &App,
+    ) -> Option<Suggestion> {
+        // The screen is locked by whoever asks: it is not locked again here.
+        if !self.suggest || !self.at_prompt_with(*term.mode(), cx) {
+            return None;
+        }
+        let cache = self.history.as_ref()?;
+        // The shell that is there: its own commands are the ones that count.
+        let name = self.terminal.read(cx).process.clone().unwrap_or_else(crate::pty::shell_name);
+        let kind = history::Kind::of(&name).or_else(|| cache.is_there().then_some(history::Kind::Zsh))?;
+        suggest::suggest(term, self.typing, &cache.commands(kind))
+    }
+
+    /// The rest of a command that is shown now in grey, for tests.
+    pub fn hint_now(&self, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        let term = terminal.term.lock();
+        self.suggestion_for(&term, cx).map(|found| found.text)
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -468,6 +581,7 @@ impl TerminalView {
         }
         text.push(' ');
         window.focus(&self.focus, cx);
+        self.note_text(&text, cx);
         self.terminal.read(cx).paste(&text);
     }
 
@@ -493,6 +607,7 @@ impl TerminalView {
 
     fn paste_text(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.note_text(&text, cx);
             self.terminal.read(cx).paste(&text);
         }
     }
@@ -610,6 +725,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.marked_text = None;
+        self.note_text(text, cx);
         self.terminal.read(cx).input(text.to_owned().into_bytes());
         cx.notify();
     }

@@ -57,6 +57,38 @@ impl Look {
     }
 }
 
+/// Why Cursio cannot tell how an agent is from what the agent says: it says
+/// nothing, and the look is made out from its screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// Nothing of Cursio's is in its settings: a click puts it there.
+    SetUp(crate::welcome::Agent),
+    /// It is set up, and this one began before it was: it says how it is
+    /// from its next start.
+    Restart(crate::welcome::Agent),
+}
+
+impl Silence {
+    pub fn agent(self) -> crate::welcome::Agent {
+        match self {
+            Silence::SetUp(agent) | Silence::Restart(agent) => agent,
+        }
+    }
+}
+
+/// Why an agent that has said nothing is silent, when that is for the user to
+/// put right: nothing of Cursio's is in its settings, or it is and the agent
+/// is at work without saying so, which is how one that began before them is.
+pub fn silence_of(agent: crate::welcome::Agent, standing: &crate::welcome::Standing, seen: bool) -> Option<Silence> {
+    if standing.can_set_up() {
+        Some(Silence::SetUp(agent))
+    } else if *standing == crate::welcome::Standing::Done && seen {
+        Some(Silence::Restart(agent))
+    } else {
+        None
+    }
+}
+
 /// Which agent: the machine it is on (`None` for this Mac) and its pane.
 pub type Key = (Option<String>, u32);
 
@@ -80,9 +112,10 @@ pub struct Agent {
     pub activity: Option<String>,
     /// How long it has been this way.
     pub for_secs: u64,
-    /// The look was made out from the screen going quiet; the agent did not
-    /// say it.
+    /// The look was made out from the screen; the agent did not say it.
     pub guessed: bool,
+    /// Why the agent says nothing, when that is a thing to be put right.
+    pub silence: Option<Silence>,
     /// The helpers it started (subagents), those at work and those that are
     /// done with this turn.
     pub subagents: Vec<Subagent>,
@@ -409,6 +442,8 @@ pub const LABEL: f64 = 16.0;
 pub const ACTIVITY: f64 = 18.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
+/// The note that says why an agent is not heard from, with its button.
+pub const SILENCE: f64 = 58.0;
 pub const TAIL_LINE: f64 = 14.0;
 /// A line of the helpers an agent has, and how many of them the card lists.
 pub const HELPER: f64 = 20.0;
@@ -459,6 +494,9 @@ pub fn helpers_height(agent: &Agent) -> f64 {
 pub fn card_height(card: &Card) -> f64 {
     let agent = &card.agent;
     let mut blocks: Vec<f64> = Vec::new();
+    if agent.silence.is_some() {
+        blocks.push(SILENCE);
+    }
     if let Some(task) = &agent.task {
         blocks.push(LABEL + 4.0 + bubble_height(task, 3));
     }
@@ -498,17 +536,56 @@ fn fit(size: (f64, f64), area: Frame) -> (f64, f64) {
     )
 }
 
-/// The rail hugs the chosen edge and sits at the vertical middle of `area`,
-/// the part of a screen that is not under the menu bar nor the Dock (and so
-/// never under the notch). `size` is the rail's window, margins and all: the
-/// pill is `PAD` inside it, so its edge is `EDGE` from the screen's.
-pub fn rail_frame(area: Frame, size: (f64, f64), side: Side) -> Frame {
+/// Where along the edge the rail is, from 0 at the top to 1 at the bottom of
+/// the free part of the screen. The middle is where it begins, and where the
+/// header's button puts it back.
+pub const MIDDLE: f64 = 0.5;
+
+/// What the rail's place counts from: the least a rail is tall, halved. A
+/// place is where the middle of the rail is, so that the pill and the notch it
+/// shrinks to stay level with each other wherever they are.
+const HALF: f64 = 30.0;
+
+/// The place of the middle of a rail along the edge, in the system's
+/// coordinates (which count upwards), for `at`.
+pub fn middle_of(area: Frame, at: f64) -> f64 {
+    let top = area.y + area.h - EDGE - HALF;
+    let bottom = area.y + EDGE + HALF;
+    top - (top - bottom).max(0.0) * at.clamp(0.0, 1.0)
+}
+
+/// How far down the free part of the screen a rail is whose middle is at
+/// `middle`: the other way round from `middle_of`.
+pub fn at_of(area: Frame, middle: f64) -> f64 {
+    let top = area.y + area.h - EDGE - HALF;
+    let bottom = area.y + EDGE + HALF;
+    if top - bottom < 1.0 {
+        return MIDDLE;
+    }
+    ((top - middle) / (top - bottom)).clamp(0.0, 1.0)
+}
+
+/// Where a window `h` tall goes along the edge for `at`: its middle is where
+/// the rail's is, and it is kept within the screen.
+fn along(area: Frame, h: f64, at: f64) -> f64 {
+    // The window has a margin, which is not part of what is to be apart.
+    let lowest = area.y + EDGE - PAD;
+    let highest = (area.y + area.h - EDGE + PAD - h).max(lowest);
+    (middle_of(area, at) - h / 2.0).clamp(lowest, highest)
+}
+
+/// The rail hugs the chosen edge, at `at` along it (the middle, unless the
+/// user moved it), within `area`, the part of a screen that is not under the
+/// menu bar nor the Dock (and so never under the notch). `size` is the rail's
+/// window, margins and all: the pill is `PAD` inside it, so its edge is
+/// `EDGE` from the screen's.
+pub fn rail_frame(area: Frame, size: (f64, f64), side: Side, at: f64) -> Frame {
     let (w, h) = fit(size, area);
     let x = match side {
         Side::Left => area.x + EDGE - PAD,
         Side::Right => area.x + area.w - EDGE + PAD - w,
     };
-    Frame { x, y: area.y + (area.h - h) / 2.0, w, h }
+    Frame { x, y: along(area, h, at), w, h }
 }
 
 /// The card opens on the inner side of the rail, level with the agent that
@@ -526,67 +603,85 @@ pub fn card_frame(area: Frame, rail: Frame, size: (f64, f64), side: Side, level:
     Frame { x, y: (level - h / 2.0).clamp(lowest, highest), w, h }
 }
 
-// ---- the strip -----------------------------------------------------------
+// ---- the notch ------------------------------------------------------------
 
-/// How wide the strip is that the rail shrinks to when nothing wants the
-/// user: it lies against the edge of the screen, and shows the colour of
-/// what the agents are doing.
-pub const NOTCH: f64 = 6.0;
-/// How tall it is. It is easy to hit for its place at the very edge, where
-/// the pointer stops of itself, so it need not be wide.
-pub const NOTCH_HEIGHT: f64 = 64.0;
+/// How wide the notch is that the rail shrinks to when nothing wants the
+/// user: a tab of glass against the edge of the screen, with a mark in it for
+/// each agent, as the pill has a circle for each.
+pub const NOTCH: f64 = 22.0;
+/// A mark in the notch, and the space between marks.
+pub const MARK: f64 = 12.0;
+pub const MARK_GAP: f64 = 8.0;
+/// The glass above the first mark and under the last.
+pub const NOTCH_PAD: f64 = 11.0;
+/// The most marks in the notch: the last of them says how many more there are.
+pub const MARKS: usize = 6;
 
-/// Whether the rail is the strip: only the ones that are working, or
-/// resting, are there; the user did not ask for the rail, has no card open,
-/// and the pointer is not on it. With `Always` the rail is never less than
-/// the pill: the strip is what `Auto` does with an idle edge.
-pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool) -> bool {
-    show == Show::Auto
-        && tally.urgent() == 0
-        && tally.done == 0
-        && !card_open
-        && !forced
-        && !hovered
+/// How many marks show, and how many agents are left out of them.
+pub fn marks(agents: usize) -> (usize, usize) {
+    if agents <= MARKS {
+        (agents, 0)
+    } else {
+        // The last mark says how many are not shown, and takes a place.
+        (MARKS - 1, agents - (MARKS - 1))
+    }
 }
 
-/// The strip's window: a margin on the side that faces the screen, where its
+/// How tall the notch's glass is: the marks, and some room round them. It
+/// is as tall as one mark with its room even when there is none to show.
+pub fn notch_height(agents: usize) -> f64 {
+    let (shown, more) = marks(agents);
+    let places = (shown + usize::from(more > 0)).max(1);
+    NOTCH_PAD * 2.0 + places as f64 * MARK + (places - 1) as f64 * MARK_GAP
+}
+
+/// Whether the rail is the notch: nothing asks the user, nothing has failed,
+/// no card is open, the user did not ask for the rail with the key, and the
+/// pointer is not on it. What is done is told by a mark that turned green, not
+/// by the rail opening: it opens for what cannot wait.
+pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool) -> bool {
+    show != Show::Never && tally.urgent() == 0 && !card_open && !forced && !hovered
+}
+
+/// The notch's window: a margin on the side that faces the screen, where its
 /// shadow falls, and none on the side at the edge, so that it does not reach
 /// into a neighbouring display.
-pub fn notch_size() -> (f64, f64) {
-    (PAD + NOTCH, PAD * 2.0 + NOTCH_HEIGHT)
+pub fn notch_size(agents: usize) -> (f64, f64) {
+    (PAD + NOTCH, PAD * 2.0 + notch_height(agents))
 }
 
-/// Where the strip's window goes: against the edge of `area`, at its
-/// vertical middle, as the pill is.
-pub fn notch_frame(area: Frame, side: Side) -> Frame {
-    let (w, h) = notch_size();
+/// Where the notch's window goes: against the edge of `area`, at `at` along
+/// it, as the pill is.
+pub fn notch_frame(area: Frame, side: Side, agents: usize, at: f64) -> Frame {
+    let (w, h) = notch_size(agents);
     let x = match side {
         Side::Left => area.x,
         Side::Right => area.x + area.w - w,
     };
-    Frame { x, y: area.y + (area.h - h) / 2.0, w, h }
+    Frame { x, y: along(area, h, at), w, h }
 }
 
-/// Where the strip's glass is, in its window: the side at the edge has no
-/// margin.
+/// Where the notch's glass starts, in its window: the side at the edge has no
+/// margin, and the glass goes past it by half its width, so that what is seen
+/// of it is flat at the edge.
 pub fn notch_glass(side: Side) -> (f64, f64) {
     match side {
-        Side::Left => (0.0, PAD),
+        Side::Left => (-NOTCH / 2.0, PAD),
         Side::Right => (PAD, PAD),
     }
 }
 
-/// How far from the glass the pointer is still taken to be on it. The strip
-/// is thin, and a hand does not aim at points.
+/// How far from the glass the pointer is still taken to be on it. The notch
+/// is slim, and a hand does not aim at points.
 const NEAR: f64 = 8.0;
 
 /// Whether the pointer, at `at` (in the system's coordinates), is on the rail
-/// whose window is `frame`: on the strip at the edge, or on the pill. Past
-/// the edge of the screen there is nothing to be on: the strip is not
+/// whose window is `frame`: on the notch at the edge, or on the pill. Past
+/// the edge of the screen there is nothing to be on: the notch is not
 /// reached from the display next to it.
-pub fn on_the_rail(frame: Frame, strip: bool, side: Side, at: (f64, f64)) -> bool {
+pub fn on_the_rail(frame: Frame, notch: bool, side: Side, at: (f64, f64)) -> bool {
     let (mut left, mut right) = (frame.x + PAD - NEAR, frame.x + frame.w - PAD + NEAR);
-    if strip {
+    if notch {
         // Its glass lies against the edge, and has no margin there.
         match side {
             Side::Left => left = frame.x,
@@ -595,6 +690,11 @@ pub fn on_the_rail(frame: Frame, strip: bool, side: Side, at: (f64, f64)) -> boo
     }
     let (bottom, top) = (frame.y + PAD - NEAR, frame.y + frame.h - PAD + NEAR);
     at.0 >= left && at.0 <= right && at.1 >= bottom && at.1 <= top
+}
+
+/// Which edge the rail is dragged to: the one the pointer is nearer to.
+pub fn side_near(area: Frame, pointer_x: f64) -> Side {
+    if pointer_x < area.x + area.w / 2.0 { Side::Left } else { Side::Right }
 }
 
 /// How often the pointer is looked for, in milliseconds.
@@ -670,6 +770,7 @@ mod tests {
             activity: None,
             for_secs: 0,
             guessed: false,
+            silence: None,
             subagents: Vec::new(),
         }
     }
@@ -712,6 +813,35 @@ mod tests {
         with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
         let more = card_height(&with) - card_height(&bare);
         assert!((more - (helpers_height(&with.agent) + BLOCK)).abs() < 0.01, "{more}");
+    }
+
+    #[test]
+    fn an_agent_is_silent_for_a_reason_only_when_it_is_for_the_user_to_put_right() {
+        use crate::welcome::{Agent as Which, Standing};
+        // Nothing of Cursio's in its settings, or some, or a part not trusted: a click.
+        for standing in [Standing::Open, Standing::Some(2, 7), Standing::Untrusted, Standing::Old] {
+            for seen in [false, true] {
+                assert_eq!(silence_of(Which::Claude, &standing, seen), Some(Silence::SetUp(Which::Claude)), "{standing:?}");
+            }
+        }
+        // Set up, and at work without saying so: it began before, and is to be started again.
+        assert_eq!(silence_of(Which::Codex, &Standing::Done, true), Some(Silence::Restart(Which::Codex)));
+        // Set up, and at rest: it has had nothing to say yet.
+        assert_eq!(silence_of(Which::Codex, &Standing::Done, false), None);
+        // Not Cursio's to put right.
+        assert_eq!(silence_of(Which::Omp, &Standing::Itself, true), None);
+        assert_eq!(silence_of(Which::Pi, &Standing::Trouble("x".to_string()), true), None);
+        assert_eq!(silence_of(Which::Pi, &Standing::Absent, true), None);
+    }
+
+    #[test]
+    fn a_card_that_says_why_the_agent_is_silent_is_taller_by_that_note() {
+        let bare = Card { agent: agent(1, Look::Working), menu: None, tail: vec!["a line".to_string()], pending: None };
+        let mut with = bare.clone();
+        with.agent.silence = Some(Silence::SetUp(crate::welcome::Agent::Claude));
+        let more = card_height(&with) - card_height(&bare);
+        assert!((more - (SILENCE + BLOCK)).abs() < 0.01, "{more}");
+        assert_eq!(with.agent.silence.map(Silence::agent), Some(crate::welcome::Agent::Claude));
     }
 
     #[test]
@@ -776,71 +906,138 @@ mod tests {
     }
 
     #[test]
-    fn the_rail_shrinks_to_a_strip_only_when_nothing_wants_a_look() {
+    fn the_rail_shrinks_to_the_notch_unless_something_cannot_wait() {
         let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
-        assert!(tucked(Show::Auto, &quiet, false, false, false));
-        // The pointer on it, a card open, or the inbox key: it is the pill.
-        assert!(!tucked(Show::Auto, &quiet, false, false, true));
-        assert!(!tucked(Show::Auto, &quiet, true, false, false));
-        assert!(!tucked(Show::Auto, &quiet, false, true, false));
-        // `Always` is always the pill.
-        assert!(!tucked(Show::Always, &quiet, false, false, false));
-        // A question, a failure, or what is done and not looked at: the pill.
-        for look in [Look::Waiting, Look::Error, Look::Done] {
-            let tally = Tally::of(&[agent(1, Look::Working), agent(2, look)]);
-            assert!(!tucked(Show::Auto, &tally, false, false, false), "{look:?}");
-        }
-    }
-
-    #[test]
-    fn the_strip_lies_against_the_edge_in_the_middle_and_never_past_it() {
-        let area = laptop();
-        for side in [Side::Left, Side::Right] {
-            let frame = notch_frame(area, side);
-            assert!(inside(area, frame), "{side:?}");
-            assert_eq!(frame.y + frame.h / 2.0, area.y + area.h / 2.0);
-            // The glass is what touches the edge: there is no margin there.
-            let (gx, gy) = notch_glass(side);
-            let (left, right) = (frame.x + gx, frame.x + gx + NOTCH);
-            match side {
-                Side::Left => assert_eq!(left, area.x),
-                Side::Right => assert_eq!(right, area.x + area.w),
+        for show in [Show::Auto, Show::Always] {
+            assert!(tucked(show, &quiet, false, false, false), "{show:?}");
+            // The pointer on it, a card open, or the inbox key: it is the pill.
+            assert!(!tucked(show, &quiet, false, false, true), "{show:?}");
+            assert!(!tucked(show, &quiet, true, false, false), "{show:?}");
+            assert!(!tucked(show, &quiet, false, true, false), "{show:?}");
+            // A question or a failure: the pill.
+            for look in [Look::Waiting, Look::Error] {
+                let tally = Tally::of(&[agent(1, Look::Working), agent(2, look)]);
+                assert!(!tucked(show, &tally, false, false, false), "{show:?} {look:?}");
             }
-            assert_eq!(gy, PAD);
-            assert!(left >= frame.x && right <= frame.x + frame.w);
         }
-        // And it is much smaller than the pill, whatever the agents.
-        let (w, h) = notch_size();
-        assert!(w < rail_size(1).0 / 2.0 && h < rail_size(1).1 / 2.0);
+        // What is done is a mark that turned green, and the rail stays shut.
+        let done = Tally::of(&[agent(1, Look::Working), agent(2, Look::Done)]);
+        assert!(tucked(Show::Auto, &done, false, false, false));
+        // Turned off, there is no rail at all, and so no notch.
+        assert!(!tucked(Show::Never, &quiet, false, false, false));
     }
 
     #[test]
-    fn the_pointer_is_on_the_strip_at_the_edge_and_not_beyond_it() {
+    fn the_notch_lies_against_the_edge_in_the_middle_and_never_past_it() {
         let area = laptop();
         for side in [Side::Left, Side::Right] {
-            let strip = notch_frame(area, side);
-            let middle = strip.y + strip.h / 2.0;
+            for agents in [1, 2, 4, 9] {
+                let frame = notch_frame(area, side, agents, MIDDLE);
+                assert!(inside(area, frame), "{side:?} {agents}");
+                assert!((frame.y + frame.h / 2.0 - (area.y + area.h / 2.0)).abs() < 0.01, "{side:?} {agents}");
+                // The glass is a capsule of which the half at the edge is outside the
+                // window (and so the screen): what is seen of it touches the edge, flat,
+                // and is as wide as the notch.
+                let (gx, gy) = notch_glass(side);
+                let (left, right) = (frame.x + gx, frame.x + gx + NOTCH * 1.5);
+                match side {
+                    Side::Left => assert_eq!((left, right), (area.x - NOTCH / 2.0, area.x + NOTCH)),
+                    Side::Right => assert_eq!((left, right), (area.x + area.w - NOTCH, area.x + area.w + NOTCH / 2.0)),
+                }
+                assert_eq!(gy, PAD);
+                let (seen_left, seen_right) = (left.max(frame.x), right.min(frame.x + frame.w));
+                assert_eq!(seen_right - seen_left, NOTCH, "{side:?} {agents}");
+                // The glass is as tall as the window less its margins.
+                assert_eq!(frame.h, PAD * 2.0 + notch_height(agents));
+            }
+        }
+    }
+
+    #[test]
+    fn the_notch_has_a_mark_for_each_agent_up_to_a_few_and_is_smaller_than_the_pill() {
+        assert_eq!(marks(0), (0, 0));
+        assert_eq!(marks(1), (1, 0));
+        assert_eq!(marks(MARKS), (MARKS, 0));
+        // More than there are places: the last place says how many are left.
+        assert_eq!(marks(MARKS + 3), (MARKS - 1, 4));
+        let heights: Vec<f64> = (1..=MARKS + 4).map(notch_height).collect();
+        assert!(heights.windows(2).all(|pair| pair[1] >= pair[0]));
+        assert_eq!(notch_height(MARKS + 4), notch_height(MARKS));
+        // One mark and the room round it; none at all is as tall as one.
+        assert_eq!(notch_height(1), NOTCH_PAD * 2.0 + MARK);
+        assert_eq!(notch_height(0), notch_height(1));
+        // And it is much smaller than the pill, whatever the agents.
+        for agents in [1, 3, 8] {
+            let (w, h) = notch_size(agents);
+            assert!(w < rail_size(1).0 / 2.0 && h < rail_size(agents).1 / 2.0, "{agents}");
+        }
+    }
+
+    #[test]
+    fn the_pointer_is_on_the_notch_at_the_edge_and_not_beyond_it() {
+        let area = laptop();
+        for side in [Side::Left, Side::Right] {
+            let notch = notch_frame(area, side, 2, MIDDLE);
+            let middle = notch.y + notch.h / 2.0;
             let (edge, inward) = match side {
                 Side::Left => (area.x, 1.0),
                 Side::Right => (area.x + area.w, -1.0),
             };
             // At the very edge, and a hand's width in from it.
-            assert!(on_the_rail(strip, true, side, (edge + inward * 0.5, middle)), "{side:?}");
-            assert!(on_the_rail(strip, true, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
+            assert!(on_the_rail(notch, true, side, (edge + inward * 0.5, middle)), "{side:?}");
+            assert!(on_the_rail(notch, true, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
             // Far from it, or above or below it.
-            assert!(!on_the_rail(strip, true, side, (edge + inward * 200.0, middle)), "{side:?}");
-            assert!(!on_the_rail(strip, true, side, (edge + inward * 2.0, middle + strip.h)), "{side:?}");
-            assert!(!on_the_rail(strip, true, side, (edge + inward * 2.0, middle - strip.h)), "{side:?}");
+            assert!(!on_the_rail(notch, true, side, (edge + inward * 200.0, middle)), "{side:?}");
+            assert!(!on_the_rail(notch, true, side, (edge + inward * 2.0, middle + notch.h)), "{side:?}");
+            assert!(!on_the_rail(notch, true, side, (edge + inward * 2.0, middle - notch.h)), "{side:?}");
             // Past the edge there is another display, not the rail.
-            assert!(!on_the_rail(strip, true, side, (edge - inward * 3.0, middle)), "{side:?}");
+            assert!(!on_the_rail(notch, true, side, (edge - inward * 3.0, middle)), "{side:?}");
         }
+    }
+
+    #[test]
+    fn the_rail_goes_along_the_edge_with_the_middle_of_the_pill_and_the_notch_together() {
+        let area = laptop();
+        for side in [Side::Left, Side::Right] {
+            for at in [0.0, 0.1, 0.25, MIDDLE, 0.8, 1.0] {
+                let pill = rail_frame(area, rail_size(3), side, at);
+                let notch = notch_frame(area, side, 3, at);
+                assert!(inside(area, pill) && inside(area, notch), "{side:?} {at}");
+                // Level with each other, unless the pill has no more room.
+                let (a, b) = (pill.y + pill.h / 2.0, notch.y + notch.h / 2.0);
+                if at > 0.2 && at < 0.8 {
+                    assert!((a - b).abs() < 0.01, "{side:?} {at}: {a} {b}");
+                }
+                // The place says the same thing back.
+                if at > 0.2 && at < 0.8 {
+                    assert!((at_of(area, b) - at).abs() < 0.001, "{side:?} {at}");
+                }
+            }
+        }
+        // Up is up: the nearer 0, the higher it is, and the system counts upwards.
+        let (high, low) = (rail_frame(area, rail_size(2), Side::Right, 0.0), rail_frame(area, rail_size(2), Side::Right, 1.0));
+        assert!(high.y > low.y);
+        // Every place is a place: a drag that goes past the ends does not leave the screen.
+        assert_eq!(at_of(area, area.y + area.h + 500.0), 0.0);
+        assert_eq!(at_of(area, area.y - 500.0), 1.0);
+        // A screen with no room to move on has only the middle.
+        assert_eq!(at_of(Frame { x: 0.0, y: 0.0, w: 400.0, h: 40.0 }, 20.0), MIDDLE);
+    }
+
+    #[test]
+    fn a_drag_ends_at_the_edge_that_is_nearer() {
+        let area = laptop();
+        assert_eq!(side_near(area, area.x + 10.0), Side::Left);
+        assert_eq!(side_near(area, area.x + area.w * 0.49), Side::Left);
+        assert_eq!(side_near(area, area.x + area.w * 0.51), Side::Right);
+        assert_eq!(side_near(area, area.x + area.w - 3.0), Side::Right);
     }
 
     #[test]
     fn the_pointer_is_on_the_pill_where_its_glass_is() {
         let area = laptop();
         for side in [Side::Left, Side::Right] {
-            let pill = rail_frame(area, rail_size(2), side);
+            let pill = rail_frame(area, rail_size(2), side, MIDDLE);
             let (cx, cy) = (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0);
             assert!(on_the_rail(pill, false, side, (cx, cy)), "{side:?}");
             // The margin round the glass is not the pill, but near it is.
@@ -973,12 +1170,12 @@ mod tests {
     fn the_rail_hugs_the_edge_and_is_centred_in_what_is_free() {
         let area = laptop();
         let size = rail_size(3);
-        let right = rail_frame(area, size, Side::Right);
+        let right = rail_frame(area, size, Side::Right, MIDDLE);
         // The pill, inside the margin of the window, is the margin away.
         assert_eq!(area.x + area.w - (right.x + right.w - PAD), EDGE);
         assert_eq!(right.y + right.h / 2.0, area.y + area.h / 2.0);
         assert!(right.x + right.w - area.x - area.w <= PAD);
-        let left = rail_frame(area, size, Side::Left);
+        let left = rail_frame(area, size, Side::Left, MIDDLE);
         assert_eq!(left.x + PAD - area.x, EDGE);
         assert_eq!((left.w, left.h), (right.w, right.h));
     }
@@ -986,7 +1183,7 @@ mod tests {
     #[test]
     fn nothing_is_put_above_the_free_part_of_the_screen() {
         let area = laptop();
-        let rail = rail_frame(area, rail_size(30), Side::Right);
+        let rail = rail_frame(area, rail_size(30), Side::Right, MIDDLE);
         assert!(rail.y >= area.y && rail.y + rail.h <= area.y + area.h);
         // A card taller than the room is made to fit.
         let card = card_frame(area, rail, (CARD_WIDTH, 5000.0), Side::Right, rail.y + 10.0);
@@ -997,14 +1194,14 @@ mod tests {
     #[test]
     fn the_card_opens_towards_the_middle_of_the_screen_level_with_its_agent() {
         let area = laptop();
-        let rail = rail_frame(area, rail_size(4), Side::Right);
+        let rail = rail_frame(area, rail_size(4), Side::Right, MIDDLE);
         let level = dot_level(rail, 1);
         let card = card_frame(area, rail, (CARD_WIDTH, 400.0), Side::Right, level);
         // The pill and the card are `APART`, margins aside.
         assert_eq!((rail.x + PAD) - (card.x + card.w - PAD), APART);
         assert!((card.y + card.h / 2.0 - level).abs() < 1.0);
 
-        let rail = rail_frame(area, rail_size(4), Side::Left);
+        let rail = rail_frame(area, rail_size(4), Side::Left, MIDDLE);
         let card = card_frame(area, rail, (CARD_WIDTH, 400.0), Side::Left, dot_level(rail, 0));
         assert_eq!((card.x + PAD) - (rail.x + rail.w - PAD), APART);
     }
@@ -1012,7 +1209,7 @@ mod tests {
     #[test]
     fn a_card_is_kept_inside_when_its_agent_is_near_the_edge() {
         let area = laptop();
-        let rail = rail_frame(area, rail_size(7), Side::Right);
+        let rail = rail_frame(area, rail_size(7), Side::Right, MIDDLE);
         let high = card_frame(area, rail, (CARD_WIDTH, 500.0), Side::Right, area.y + area.h - 5.0);
         assert!(high.y + high.h <= area.y + area.h + PAD - EDGE + 0.5);
         let low = card_frame(area, rail, (CARD_WIDTH, 500.0), Side::Right, area.y + 5.0);
@@ -1022,7 +1219,7 @@ mod tests {
     #[test]
     fn a_second_screen_to_the_left_keeps_its_place() {
         let area = Frame { x: -1920.0, y: 0.0, w: 1920.0, h: 1055.0 };
-        let rail = rail_frame(area, rail_size(2), Side::Right);
+        let rail = rail_frame(area, rail_size(2), Side::Right, MIDDLE);
         assert!(rail.x >= area.x && rail.x + rail.w <= area.x + area.w + PAD);
         let card = card_frame(area, rail, (CARD_WIDTH, 420.0), Side::Right, dot_level(rail, 0));
         assert!(card.x >= area.x);

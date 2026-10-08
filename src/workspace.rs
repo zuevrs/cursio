@@ -2,11 +2,11 @@
 //! panes of the current tab as cards on the glass.
 
 use crate::actions::*;
-use crate::agent_sense::{self, Sense};
+use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent};
 use crate::assets;
-use crate::config::{Config, State, SummonStyle, TabState, ThemeChoice, WindowState};
-use crate::config_edit::{self, Change};
+use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, ThemeChoice, WindowState};
+use crate::config_edit::{self, Change, Pick};
 use crate::field::Field;
 use crate::history;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
@@ -14,6 +14,7 @@ use crate::machines::{self, Machines};
 use crate::menu::Press;
 use crate::notify::{self, Kind, Note};
 use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup};
+use crate::probe;
 use crate::procinfo::is_shell;
 use crate::rail;
 use crate::rigs;
@@ -34,6 +35,7 @@ use gpui_kit::{
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Height of the bar with the tabs; the traffic lights sit in its left end.
@@ -115,6 +117,8 @@ struct Pane {
     /// What the pane has looked like, to tell an agent that is not known by
     /// name.
     sense: Sense,
+    /// What the screen of an agent that says nothing shows of how it is.
+    seen: Option<Seen>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -135,6 +139,10 @@ struct Renaming {
 /// How long an agent that said it was at work may print nothing before it is
 /// taken to have been stopped, which it does not report.
 const STALE_WORK: Duration = Duration::from_secs(30);
+
+/// How long what the folder of an agent says of Cursio is taken to be so,
+/// before it is read again.
+const STANDING_EVERY: Duration = Duration::from_secs(4);
 
 /// How long the pane flashes when the bell rings.
 const FLASH: Duration = Duration::from_millis(320);
@@ -192,11 +200,30 @@ pub enum WorkspaceEvent {
     Settings,
     /// The welcome is asked for, from the palette or the menu.
     Welcome,
+    /// A choice about the rail was made in the menu of the bar.
+    RailPick(Pick),
+    /// The rail is to go back to the middle of its edge.
+    RailMiddle,
     /// The settings are to be opened at the other computers.
     AddComputer,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
+
+/// What the rail's menu in the bar shows, as the window says it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RailInfo {
+    pub show: RailShow,
+    pub side: RailSide,
+    /// It was taken from the middle of its edge.
+    pub moved: bool,
+}
+
+impl Default for RailInfo {
+    fn default() -> Self {
+        RailInfo { show: RailShow::Auto, side: RailSide::Right, moved: false }
+    }
+}
 
 /// What the window keeps about itself, saved with this Mac's layout.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -210,6 +237,8 @@ pub struct Extras {
     pub fullscreen: Option<bool>,
     /// The edge the rail is on, when it was moved from the one the config says.
     pub rail_side: Option<crate::config::RailSide>,
+    /// How far down the edge the rail is, when it was taken along it.
+    pub rail_at: Option<f64>,
 }
 
 pub struct Workspace {
@@ -225,6 +254,9 @@ pub struct Workspace {
     /// The machine whose shells these are; `None` for this Mac.
     machine: Option<String>,
     machines: Entity<Machines>,
+    /// The commands that were run in the shells here, as they were last read:
+    /// what the grey rest of a command is taken from.
+    history: Arc<history::Cache>,
     /// Whether this is the machine in front of the window.
     in_front: bool,
     /// What the window keeps about itself.
@@ -252,6 +284,12 @@ pub struct Workspace {
     notes: u64,
     /// Programs the user said are no agents (until Cursio is opened again).
     not_agents: HashSet<String>,
+    /// How the rail is, and whether its menu in the bar is open.
+    rail_info: RailInfo,
+    rail_menu: bool,
+    /// How the agents that run here stand with Cursio, as their folders say:
+    /// looked at now and then, and when it is when they were looked at.
+    standings: HashMap<crate::welcome::Agent, (Instant, crate::welcome::Standing)>,
 
     /// What the find bar looked for last, offered again when it is reopened.
     last_find: String,
@@ -268,7 +306,21 @@ pub struct Workspace {
     _quiet: Option<Task<()>>,
     /// Hears of panes that something else started, named, or closed.
     _news: Option<Task<()>>,
+    /// Asks another computer for the commands that were run in its shell.
+    remote_history: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// Where the commands that were run are: in the files of this Mac, or on the
+/// computer that the shells of a window are on.
+fn history_place(config: &Config, machine: Option<&str>) -> history::Place {
+    match machine {
+        None => history::Place::Here(config.terminal.history_file.clone()),
+        Some(name) => match config.machines.iter().find(|known| known.name == name) {
+            Some(known) => history::Place::There(known.clone()),
+            None => history::Place::Nowhere,
+        },
+    }
 }
 
 impl Workspace {
@@ -317,7 +369,9 @@ impl Workspace {
             style: state.style,
             fullscreen: state.fullscreen,
             rail_side: state.rail_side,
+            rail_at: state.rail_at,
         };
+        let history = history::Cache::new(history_place(&config, machine.as_deref()));
         let mut workspace = Workspace {
             theme,
             tabs: Vec::new(),
@@ -330,6 +384,7 @@ impl Workspace {
             font_size,
             machine,
             machines,
+            history,
             in_front: true,
             extras,
             reported_attention: 0,
@@ -345,6 +400,9 @@ impl Workspace {
             flashes: 0,
             notes: 0,
             not_agents: HashSet::new(),
+            rail_info: RailInfo::default(),
+            rail_menu: false,
+            standings: HashMap::new(),
             last_find: String::new(),
             palette: None,
             palette_events: None,
@@ -354,6 +412,7 @@ impl Workspace {
             _scan: None,
             _quiet: None,
             _news: None,
+            remote_history: None,
             _subscriptions: subscriptions,
         };
         workspace.restore(&state, window, cx);
@@ -455,8 +514,11 @@ impl Workspace {
         let session = self.session.clone();
         let palette = self.theme.term;
         let scrollback = self.config.terminal.scrollback;
+        let history_at_once = self.config.terminal.history_at_once;
         let terminal = cx.new(|cx| {
-            Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx)
+            let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
+            terminal.history_at_once = history_at_once;
+            terminal
         });
         self.add_pane(id, terminal, window, cx)
     }
@@ -488,11 +550,15 @@ impl Workspace {
         let family = SharedString::from(self.config.font.family.clone());
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
+        let suggest = self.config.terminal.suggest;
+        let history = self.history.clone();
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         view.update(cx, |view, _| {
             view.font_family = family;
             view.option_as_meta = option_as_meta;
             view.copy_on_select = copy_on_select;
+            view.suggest = suggest;
+            view.history = Some(history);
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
@@ -548,6 +614,7 @@ impl Workspace {
                 flash: None,
                 note: None,
                 sense: Sense::default(),
+                seen: None,
                 _subscriptions: subscriptions,
             },
         );
@@ -661,13 +728,17 @@ impl Workspace {
                     (None, Some(process)) if !is_shell(process) => self.program_name(process),
                     _ => "Agent".to_string(),
                 };
-                let (look, guessed) = match &terminal.status {
-                    Some(status) => (rail::Look::of(status.state), false),
-                    // An agent that went quiet after working is taken to
-                    // want its user, though it did not say so.
-                    None if pane.attention => (rail::Look::Waiting, true),
-                    None => (rail::Look::Idle, false),
+                // An agent that says nothing is read from its screen: the line
+                // that says how to stop it is work, a question is a question.
+                // One that went quiet after working is taken to want its user.
+                let (look, guessed) = match (&terminal.status, pane.seen) {
+                    (Some(status), _) => (rail::Look::of(status.state), false),
+                    (None, Some(Seen::Asking)) => (rail::Look::Waiting, true),
+                    (None, Some(Seen::Working)) => (rail::Look::Working, true),
+                    (None, None) if pane.attention => (rail::Look::Waiting, true),
+                    (None, None) => (rail::Look::Idle, false),
                 };
+                let silence = self.silence_of(process, terminal.status.is_some(), pane.seen.is_some());
                 let status = terminal.status.as_ref();
                 // A tab of its own that is named after a seat of a rig is
                 // that seat: it is called so, and the rig is where it is.
@@ -692,6 +763,7 @@ impl Workspace {
                         .or_else(|| terminal.running_for())
                         .map_or(0, |age| age.as_secs()),
                     guessed,
+                    silence,
                     subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),
                 });
             }
@@ -709,7 +781,106 @@ impl Workspace {
         Some(self.panes.get(&id)?.terminal.read(cx).screen_text_marked())
     }
 
-    /// Answers an agent with words. They are typed in as a paste, and sent a
+    /// The window says how the rail is: what its menu in the bar shows.
+    pub fn set_rail_info(&mut self, info: RailInfo, cx: &mut Context<Self>) {
+        if self.rail_info != info {
+            self.rail_info = info;
+            cx.notify();
+        }
+    }
+
+    fn toggle_rail_menu(&mut self, cx: &mut Context<Self>) {
+        self.rail_menu = !self.rail_menu;
+        cx.notify();
+    }
+
+    /// Why the agent in a pane says nothing of how it is, when that is for the
+    /// user to put right. Only for what runs on this Mac: what Cursio sets up
+    /// is in this Mac's folders.
+    fn silence_of(&self, process: Option<&str>, speaks: bool, seen: bool) -> Option<rail::Silence> {
+        if speaks || self.machine.is_some() {
+            return None;
+        }
+        let agent = crate::welcome::Agent::of_program(process?)?;
+        let (_, standing) = self.standings.get(&agent)?;
+        rail::silence_of(agent, standing, seen)
+    }
+
+    /// Looks at what the agents that say nothing show on their screens, and at
+    /// how their folders stand with Cursio, so that the rail has something to
+    /// say of them. Whether anything changed is the answer.
+    fn look_at_silent_agents(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        let mut kinds: Vec<crate::welcome::Agent> = Vec::new();
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            let (terminal, silent, process) = {
+                let Some(pane) = self.panes.get(&id) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                let silent = terminal.status.is_none()
+                    && terminal.exited.is_none()
+                    && !terminal.lost
+                    && terminal.process.as_deref().is_some_and(|process| self.is_agent(process));
+                (pane.terminal.clone(), silent, terminal.process.clone())
+            };
+            let seen = if silent { agent_sense::seen(&terminal.read(cx).screen_text()) } else { None };
+            if let Some(pane) = self.panes.get_mut(&id)
+                && pane.seen != seen
+            {
+                pane.seen = seen;
+                changed = true;
+            }
+            if silent
+                && self.machine.is_none()
+                && let Some(agent) = process.as_deref().and_then(crate::welcome::Agent::of_program)
+                && !kinds.contains(&agent)
+            {
+                kinds.push(agent);
+            }
+        }
+        for agent in kinds {
+            let stale = self.standings.get(&agent).is_none_or(|(at, _)| at.elapsed() >= STANDING_EVERY);
+            if !stale {
+                continue;
+            }
+            let now = crate::welcome::standing_running(agent);
+            if self.standings.get(&agent).is_none_or(|(_, before)| *before != now) {
+                changed = true;
+            }
+            self.standings.insert(agent, (Instant::now(), now));
+        }
+        changed
+    }
+
+    /// The user asked for the agent in a pane to be set up, so that it says
+    /// how it is. What was done, or what went wrong, is said in the pane.
+    pub fn set_up_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let agent = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).process.clone())
+            .as_deref()
+            .and_then(crate::welcome::Agent::of_program);
+        let Some(agent) = agent else {
+            return;
+        };
+        let (_, problem) = crate::welcome::set_up(agent);
+        // How it stands is looked at again at once.
+        self.standings.remove(&agent);
+        self.look_at_silent_agents(cx);
+        match problem {
+            Some(problem) => self.say_for(id, problem, true, TROUBLED, cx),
+            None => {
+                let text = format!("Set up. {} says how it is from its next start", agent.title());
+                self.say_for(id, text, false, SETTLED, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Answers an agent with words. They are typed in as a paste, and sent a    /// Answers an agent with words. They are typed in as a paste, and sent a
     /// moment later: a program that is shown a paste and a Return together
     /// takes the Return for a part of the paste.
     pub fn reply_to(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
@@ -1085,7 +1256,7 @@ impl Workspace {
     /// Starts looking, now and then, for agents that have gone quiet.
     fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let idle = self.config.notifications.agent_idle;
-        let every = Duration::from_millis(if idle == 0 { 2000 } else { (idle * 500).clamp(250, 2000) });
+        let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
         self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(every).await;
@@ -1156,6 +1327,9 @@ impl Workspace {
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.look_for_unknown_agents(cx);
+        if self.look_at_silent_agents(cx) {
+            cx.notify();
+        }
         // An agent that said it was at work, and went silent, was stopped.
         let at_work: Vec<Entity<Terminal>> = self
             .panes
@@ -1596,6 +1770,7 @@ impl Workspace {
             style: self.extras.style,
             fullscreen: self.extras.fullscreen,
             rail_side: self.extras.rail_side,
+            rail_at: self.extras.rail_at,
         }
     }
 
@@ -1705,6 +1880,18 @@ impl Workspace {
                     view.copy_on_select = copy_on_select;
                 });
             }
+        }
+        if new.terminal.suggest != old.terminal.suggest {
+            let suggest = new.terminal.suggest;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.suggest = suggest;
+                    cx.notify();
+                });
+            }
+        }
+        if new.terminal.history_file != old.terminal.history_file || new.machines != old.machines {
+            self.history.set_place(history_place(new, self.machine.as_deref()));
         }
         if new.agents != old.agents
             || new.agent_programs != old.agent_programs
@@ -1827,11 +2014,11 @@ impl Workspace {
         let Some(pane) = self.focused_pane() else {
             return;
         };
-        let (view, terminal) = (pane.view.clone(), pane.terminal.clone());
+        let view = pane.view.clone();
         if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
             return;
         }
-        terminal.read(cx).input(text.as_bytes().to_vec());
+        view.update(cx, |view, cx| view.type_input(text, cx));
     }
 
     /// Rings the bell in the focused pane, as a program would.
@@ -1896,8 +2083,16 @@ impl Workspace {
                         if self.suggestion(id).is_some() {
                             link.push_str(" [looks like an agent]");
                         }
+                        match self.panes.get(&id).and_then(|pane| pane.seen) {
+                            Some(Seen::Working) => link.push_str(" [seen: working]"),
+                            Some(Seen::Asking) => link.push_str(" [seen: asking]"),
+                            None => {}
+                        }
                         if let Some(note) = self.panes.get(&id).and_then(|pane| pane.note.as_ref()) {
                             link.push_str(&format!(" [note{}: {}]", if note.bad { " (trouble)" } else { "" }, note.text));
+                        }
+                        if let Some(hint) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
+                            link.push_str(&format!(" [hint: {hint:?}]"));
                         }
                         (terminal.heading(), link)
                     })
@@ -1907,6 +2102,9 @@ impl Workspace {
                     if id == tab.focused { "*" } else { " " }
                 ));
             }
+        }
+        if self.rail_menu {
+            out.push_str("rail menu: open\n");
         }
         if let Some(palette) = &self.palette {
             out.push_str(&palette.read(cx).describe(cx));
@@ -2169,22 +2367,50 @@ impl Workspace {
         if was_history {
             return;
         }
-        let (commands, nothing) = self.past_commands(cx);
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
+        if let Some(name) = self.machine.clone() {
+            // Another computer's: it is asked, and the list fills in when it has answered.
+            let known = self.config.machines.iter().find(|known| known.name == name).cloned();
+            let waiting = format!("Reading the commands from {name}\u{2026}");
+            let palette = cx.new(|cx| Palette::history(&[], waiting, mono, theme, window, cx));
+            self.show_palette(palette.clone(), window, cx);
+            let Some(known) = known else {
+                palette.update(cx, |palette, cx| {
+                    palette.fill_history(&[], format!("{name} is not among the computers of the settings."), cx);
+                });
+                return;
+            };
+            self.remote_history = Some(cx.spawn_in(window, async move |_, cx| {
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move { history::of_machine(&known) })
+                    .await;
+                let (commands, nothing) = match outcome {
+                    Ok((_, commands)) if !commands.is_empty() => (commands, String::new()),
+                    Ok((shell, _)) => (
+                        Vec::new(),
+                        match history::Kind::of(&shell) {
+                            Some(kind) => format!("{name} has kept no command of {} so far.", kind.name()),
+                            None => format!("The commands are read from zsh, bash and fish. {name} has {}.", {
+                                if shell.is_empty() { "none that can be told" } else { shell.as_str() }
+                            }),
+                        },
+                    ),
+                    Err(problem) => (Vec::new(), problem),
+                };
+                palette.update(cx, |palette, cx| palette.fill_history(&commands, nothing, cx));
+            }));
+            return;
+        }
+        let (commands, nothing) = self.past_commands(cx);
         let palette = cx.new(|cx| Palette::history(&commands, nothing, mono, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 
-    /// The commands of the shell of the pane in front, the latest first, and,
-    /// when there are none, what to say about it.
+    /// The commands of the shell of the pane in front, on this Mac, the latest
+    /// first, and, when there are none, what to say about it.
     fn past_commands(&self, cx: &gpui_kit::App) -> (Vec<String>, String) {
-        if let Some(machine) = &self.machine {
-            return (
-                Vec::new(),
-                format!("The commands are read from the shell of this Mac, and this pane is on {machine}."),
-            );
-        }
         // The program in front, when it is a shell; else the one that was
         // started, which is what the pane goes back to.
         let in_front = self
@@ -2199,16 +2425,26 @@ impl Workspace {
             );
         };
         let env = history::Env::current();
-        let Some(path) = history::file_for(kind, &env) else {
+        let Some((path, origin)) = history::locate(kind, &env, &self.config.terminal.history_file) else {
             return (Vec::new(), format!("There is no home folder to look for the commands of {} in.", kind.name()));
         };
         let shown = history::shown(&path, &env);
         match history::load(kind, &path) {
             Ok(commands) if !commands.is_empty() => (commands, String::new()),
             Ok(_) => (Vec::new(), format!("There is nothing in {shown} yet.")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                (Vec::new(), format!("There is no {shown} yet: {} has not kept a command so far.", kind.name()))
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                Vec::new(),
+                match origin {
+                    history::Origin::Named => format!("{shown}, which the settings give for the commands, is not there."),
+                    history::Origin::Startup(from) => format!(
+                        "{} says the commands are in {shown}, and it is not there yet.",
+                        history::shown(&from, &env)
+                    ),
+                    history::Origin::Usual => {
+                        format!("There is no {shown} yet: {} has not kept a command so far.", kind.name())
+                    }
+                },
+            ),
             Err(error) => (Vec::new(), format!("{shown} could not be read: {error}")),
         }
     }
@@ -2480,20 +2716,21 @@ impl Workspace {
                     .get(id)
                     .and_then(|pane| pane.terminal.read(cx).status.as_ref().map(|status| status.state))
             };
-            let attention = leaves
-                .iter()
-                .any(|id| self.panes.get(id).is_some_and(|pane| pane.attention));
+            // An agent that says nothing is as its screen shows it.
+            let seen_of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.seen);
+            let wants = |id: &PaneId| {
+                self.panes.get(id).is_some_and(|pane| pane.attention) || seen_of(id) == Some(Seen::Asking)
+            };
+            let attention = leaves.iter().any(wants);
             // An agent that failed is told apart from one that waits.
             let failed = leaves.iter().any(|id| {
-                self.panes.get(id).is_some_and(|pane| pane.attention)
-                    && state_of(id) == Some(AgentState::Error)
+                self.panes.get(id).is_some_and(|pane| pane.attention) && state_of(id) == Some(AgentState::Error)
             });
-            let working = leaves.iter().any(|id| state_of(id) == Some(AgentState::Working));
-            // How many of its panes want the user: more than one is told.
-            let asking = leaves
+            let working = leaves
                 .iter()
-                .filter(|id| self.panes.get(id).is_some_and(|pane| pane.attention))
-                .count();
+                .any(|id| state_of(id) == Some(AgentState::Working) || seen_of(id) == Some(Seen::Working));
+            // How many of its panes want the user: more than one is told.
+            let asking = leaves.iter().filter(|id| wants(id)).count();
             let group = SharedString::from(format!("tab-{}", tab.id));
             div()
                 .id(("tab", tab.id))
@@ -2725,6 +2962,14 @@ impl Workspace {
                 ),
             )
             .child(
+                probe::named(
+                    round_button("rail-menu", assets::RAIL, theme, 28.0)
+                        .when(self.rail_menu, |this| this.bg(theme.pill_active))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
+                    || "rail-menu".to_string(),
+                ),
+            )
+            .child(
                 round_button("appearance", appearance_icon, theme, 28.0).on_click(cx.listener(
                     |this, _: &ClickEvent, window, cx| {
                         let appearance = this.theme.appearance.toggled();
@@ -2732,6 +2977,124 @@ impl Workspace {
                     },
                 )),
             )
+    }
+
+    /// The menu of the rail, under its button in the bar: whether it is there,
+    /// on which edge, and a way to put it back in the middle of the edge. A
+    /// click anywhere else closes it.
+    fn render_rail_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let info = self.rail_info;
+        // The word and what changes it on one line, and under them, in a line of
+        // its own so that nothing is pushed out of the card, what it means.
+        let row = |label: &'static str, hint: Option<&'static str>, control: gpui_kit::AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(label),
+                        )
+                        .child(control),
+                )
+                .children(hint.map(|hint| {
+                    div().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_faint).child(hint)
+                }))
+        };
+        let shows = [("Smart", RailShow::Auto), ("Always", RailShow::Always), ("Off", RailShow::Never)];
+        let show = widgets::segments().bg(theme.chip).children(shows.into_iter().enumerate().map(
+            |(ix, (label, value))| {
+                probe::named(
+                    widgets::segment(("rail-show", ix), label, info.show == value, theme).on_click(cx.listener(
+                        move |_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::RailPick(Pick::RailShow(value))),
+                    )),
+                    move || format!("rail-show-{}", label.to_lowercase()),
+                )
+            },
+        ));
+        let sides = [("Left", RailSide::Left), ("Right", RailSide::Right)];
+        let side = widgets::segments().bg(theme.chip).children(sides.into_iter().enumerate().map(
+            |(ix, (label, value))| {
+                probe::named(
+                    widgets::segment(("rail-side", ix), label, info.side == value, theme).on_click(cx.listener(
+                        move |_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::RailPick(Pick::RailSide(value))),
+                    )),
+                    move || format!("rail-side-{}", label.to_lowercase()),
+                )
+            },
+        ));
+        let middle = probe::named(
+            widgets::button("rail-middle", "Middle", widgets::Kind::Secondary, theme)
+                .when(!info.moved, |this| this.opacity(0.45).cursor_default())
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    if info.moved {
+                        cx.emit(WorkspaceEvent::RailMiddle);
+                    }
+                })),
+            || "rail-middle".to_string(),
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            // Anywhere else closes it.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.rail_menu = false;
+                    cx.notify();
+                }),
+            )
+            .child(widgets::arrive(
+                widgets::card(theme)
+                    .absolute()
+                    .top(px(BAR_HEIGHT - 6.0))
+                    .right(px(12.0))
+                    .w(px(318.0))
+                    .p(px(14.0))
+                    .gap(px(12.0))
+                    // What is inside is not "anywhere else".
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text)
+                                    .child("Agent rail"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .line_height(px(16.0))
+                                    .text_color(theme.text_dim)
+                                    .child("A notch at the edge of the screen with a mark for each agent. Point at it to open it."),
+                            ),
+                    )
+                    .child(row(
+                        "Show",
+                        Some("Smart shows it while Cursio is not in front. Always shows it with Cursio in front too."),
+                        show.into_any_element(),
+                    ))
+                    .child(row("Edge", None, side.into_any_element()))
+                    .child(row("Position", Some("Drag it along the edge, or to the other one."), middle.into_any_element())),
+                "rail-menu-card",
+            ))
     }
 
     fn render_pane(
@@ -2743,7 +3106,7 @@ impl Workspace {
     ) -> impl IntoElement {
         let theme = self.theme;
         let pane = &self.panes[&id];
-        let (heading, dir, exited, lost, reconnecting, status) = {
+        let (heading, dir, exited, lost, reconnecting, status, process) = {
             let terminal = pane.terminal.read(cx);
             (
                 terminal.heading(),
@@ -2752,15 +3115,28 @@ impl Workspace {
                 terminal.lost,
                 terminal.reconnecting,
                 terminal.status.clone(),
+                terminal.process.clone(),
             )
         };
+        // An agent that does not say how it is, and why.
+        let silence = self
+            .silence_of(process.as_deref(), status.is_some(), pane.seen.is_some())
+            .filter(|_| exited.is_none() && !lost);
         // What an agent in the pane says of itself: a word, in a colour.
-        let said = status.as_ref().map(|status| match status.state {
-            AgentState::Working => ("working", theme.accent),
-            AgentState::Waiting => ("waiting", theme.warn),
-            AgentState::Done => ("done", theme.text_dim),
-            AgentState::Error => ("failed", theme.danger),
-        });
+        let said = match &status {
+            Some(status) => Some(match status.state {
+                AgentState::Working => ("working", theme.accent),
+                AgentState::Waiting => ("waiting", theme.warn),
+                AgentState::Done => ("done", theme.text_dim),
+                AgentState::Error => ("failed", theme.danger),
+            }),
+            // One that says nothing is as its screen shows it.
+            None => match pane.seen {
+                Some(Seen::Working) => Some(("working", theme.accent)),
+                Some(Seen::Asking) => Some(("waiting", theme.warn)),
+                None => None,
+            },
+        };
         let said_message = status.as_ref().and_then(|status| status.message.clone());
         // The helpers it has at work (its subagents).
         let helpers = status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count());
@@ -2872,6 +3248,49 @@ impl Workspace {
                             "{helpers} subagent{}",
                             if helpers == 1 { "" } else { "s" }
                         ))),
+                )
+            })
+            .when_some(silence, |this, silence| {
+                let which = silence.agent();
+                this.child(
+                    div()
+                        .id(("pane-silent", id))
+                        .flex_none()
+                        .h(px(20.0))
+                        .pl(px(8.0))
+                        .pr(px(3.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .rounded_full()
+                        .bg(theme.warn.opacity(0.14))
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.warn)
+                        .child(match silence {
+                            rail::Silence::SetUp(_) => "Can\u{2019}t see its state",
+                            rail::Silence::Restart(_) => "Restart it to see its state",
+                        })
+                        .when(matches!(silence, rail::Silence::SetUp(_)), |this| {
+                            this.child(
+                                div()
+                                    .id(("pane-set-up", id))
+                                    .h(px(15.0))
+                                    .px(px(7.0))
+                                    .flex()
+                                    .items_center()
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .bg(theme.warn)
+                                    .text_color(theme.on_fill)
+                                    .hover(|style| style.opacity(0.85))
+                                    .child(SharedString::from(format!("Set up {}", which.title())))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.set_up_pane(id, cx);
+                                    })),
+                            )
+                        }),
                 )
             })
             .when_some(suggestion, |this, program| {
@@ -3160,6 +3579,9 @@ impl Render for Workspace {
         }
         for (index, divider) in layout.dividers.iter().enumerate() {
             root = root.child(self.render_divider(index, divider, cx));
+        }
+        if self.rail_menu {
+            root = root.child(self.render_rail_menu(cx));
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());
