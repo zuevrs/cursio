@@ -274,6 +274,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-f", OpenFind, Some("Workspace")),
         KeyBinding::new("cmd-g", FindNext, Some("Workspace")),
         KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
+        KeyBinding::new("cmd-r", OpenHistory, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -327,6 +328,7 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Find Next", FindNext),
             MenuItem::action("Find Previous", FindPrevious),
             MenuItem::separator(),
+            MenuItem::action("Command History…", OpenHistory),
             MenuItem::action("Clear Screen", ClearScreen),
         ]),
         Menu::new("View").items([

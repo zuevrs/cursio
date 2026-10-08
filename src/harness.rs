@@ -12,6 +12,9 @@
 //!                     `cmd` to hold ⌘
 //! drag 100 200 300 200
 //! scroll 400 300 -5   wheel at a point; positive is up
+//! ctl theme-1         click the control that has this name (an offscreen build;
+//!                     `controls /tmp/c.txt` lists them, with where they are)
+//! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! dump /tmp/s.txt     the visible screen as text
 //! selection /tmp/s.txt   the selected text
 //! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
@@ -248,6 +251,43 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         });
                     }
                 }
+                // A control that has a name, where it was drawn (an offscreen build).
+                #[cfg(feature = "offscreen")]
+                "ctl" => {
+                    let name = rest.split_whitespace().next().unwrap_or("");
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            mouse_press_release(&window, cx, point(px(x), px(y)), 1, Modifiers::none()).await;
+                        }
+                        None => eprintln!("cursio: there is no control called {name:?}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "ctlscroll" => {
+                    let mut words = rest.split_whitespace();
+                    let name = words.next().unwrap_or("");
+                    let lines: f32 = words.next().and_then(|number| number.parse().ok()).unwrap_or(0.0);
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            let _ = window.update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                        position: point(px(x), px(y)),
+                                        delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
+                                        modifiers: Modifiers::none(),
+                                        touch_phase: TouchPhase::Moved,
+                                    }),
+                                    cx,
+                                );
+                            });
+                        }
+                        None => eprintln!("cursio: there is no control called {name:?}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "controls" => {
+                    let _ = std::fs::write(rest.trim(), crate::probe::all());
+                }
                 "dump" => {
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))
@@ -475,6 +515,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingssearch" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_search(&text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to search in");
                     }
                 }
                 "settingsagent" => {

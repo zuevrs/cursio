@@ -123,6 +123,41 @@ pub fn is_place(host: &str) -> bool {
     !host.is_empty() && !host.starts_with('-') && !host.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
+/// The names that an ssh config gives to computers: each word of a `Host`
+/// line that is a name, and not a pattern (`Host *` and `Host *.example.com`
+/// are rules for many, and are not a computer to offer).
+#[cfg(feature = "gui")]
+pub fn hosts_in(config: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in config.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let Some((keyword, rest)) = line.split_once(|c: char| c.is_whitespace() || c == '=') else { continue };
+        if !keyword.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        for word in rest.split(|c: char| c.is_whitespace() || c == '=') {
+            let word = word.trim_matches('"');
+            if word.is_empty() || word.contains(['*', '?', '!']) || !is_place(word) {
+                continue;
+            }
+            if !names.iter().any(|name| name == word) {
+                names.push(word.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// The computers that the user's ssh config names: `~/.ssh/config`, or the
+/// file that `CURSIO_SSH_CONFIG` says (tests use their own).
+#[cfg(feature = "gui")]
+pub fn ssh_hosts() -> Vec<String> {
+    let path = std::env::var_os("CURSIO_SSH_CONFIG")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".ssh").join("config")));
+    path.and_then(|path| std::fs::read_to_string(path).ok()).map(|text| hosts_in(&text)).unwrap_or_default()
+}
+
 /// What went wrong, as it should be put to the user: what ssh said, and, for
 /// the things that go wrong most, what to do about it.
 pub fn explain(said: &str, host: &str) -> String {
@@ -556,6 +591,32 @@ fn reap(child: &mut Child, grace: Duration) {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_computers_of_an_ssh_config_are_its_names_and_not_its_patterns() {
+        let config = "\
+# my machines
+Host macmini mini
+    HostName 192.168.1.20
+    User me
+
+Host *
+    ServerAliveInterval 30
+
+host=devbox   # the one at work
+  Hostname dev.example.com
+
+Host *.internal !prod build-?
+Host \"quoted\" -bad
+Match host nothing
+Hostname-looking-line
+";
+        assert_eq!(hosts_in(config), ["macmini", "mini", "devbox", "quoted"]);
+        assert!(hosts_in("").is_empty());
+        // The same name twice is one.
+        assert_eq!(hosts_in("Host a\nHost a b"), ["a", "b"]);
+    }
     use std::os::unix::fs::PermissionsExt as _;
 
     fn machine() -> MachineConfig {

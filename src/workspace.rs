@@ -8,6 +8,7 @@ use crate::assets;
 use crate::config::{Config, State, SummonStyle, TabState, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change};
 use crate::field::Field;
+use crate::history;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
 use crate::menu::Press;
@@ -21,6 +22,7 @@ use crate::tabs::{self, DraggedTab, TabGhost};
 use crate::terminal::{Terminal, TerminalEvent};
 use crate::theme::{Appearance, Theme};
 use crate::view::{TerminalView, TerminalViewEvent};
+use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -1906,6 +1908,9 @@ impl Workspace {
                 ));
             }
         }
+        if let Some(palette) = &self.palette {
+            out.push_str(&palette.read(cx).describe(cx));
+        }
         out
     }
 
@@ -1957,6 +1962,7 @@ impl Workspace {
             Command::Find => self.open_find(window, cx),
             Command::FindNext => self.find_step(true, window, cx),
             Command::FindPrevious => self.find_step(false, window, cx),
+            Command::History => self.open_history(window, cx),
             Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
             Command::OpenWelcome => cx.emit(WorkspaceEvent::Welcome),
             Command::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
@@ -2069,6 +2075,10 @@ impl Workspace {
         self.run_command(Command::FindPrevious, window, cx);
     }
 
+    fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::History, window, cx);
+    }
+
     /// Opens the bar for finding text in the focused pane.
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
@@ -2125,6 +2135,12 @@ impl Workspace {
         let entries = self.palette_entries(cx);
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::new(entries, theme, window, cx));
+        self.show_palette(palette, window, cx);
+        self.look_for_agents(cx);
+    }
+
+    /// Puts a palette in front, and hears what is picked in it.
+    fn show_palette(&mut self, palette: Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) {
         self.palette_events = Some(cx.subscribe_in(
             &palette,
             window,
@@ -2138,8 +2154,85 @@ impl Workspace {
             },
         ));
         self.palette = Some(palette);
-        self.look_for_agents(cx);
         cx.notify();
+    }
+
+    // ---- the commands that were run before -------------------------------
+
+    /// Opens the list of the commands that were run in the shell before; the
+    /// key that opens it closes it again.
+    fn open_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_history = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_history());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_history {
+            return;
+        }
+        let (commands, nothing) = self.past_commands(cx);
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let palette = cx.new(|cx| Palette::history(&commands, nothing, mono, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// The commands of the shell of the pane in front, the latest first, and,
+    /// when there are none, what to say about it.
+    fn past_commands(&self, cx: &gpui_kit::App) -> (Vec<String>, String) {
+        if let Some(machine) = &self.machine {
+            return (
+                Vec::new(),
+                format!("The commands are read from the shell of this Mac, and this pane is on {machine}."),
+            );
+        }
+        // The program in front, when it is a shell; else the one that was
+        // started, which is what the pane goes back to.
+        let in_front = self
+            .focused_pane()
+            .and_then(|pane| pane.terminal.read(cx).process.clone())
+            .filter(|process| is_shell(process));
+        let name = in_front.unwrap_or_else(crate::pty::shell_name);
+        let Some(kind) = history::Kind::of(&name) else {
+            return (
+                Vec::new(),
+                format!("The commands are read from zsh, bash and fish. {name} keeps them in its own way."),
+            );
+        };
+        let env = history::Env::current();
+        let Some(path) = history::file_for(kind, &env) else {
+            return (Vec::new(), format!("There is no home folder to look for the commands of {} in.", kind.name()));
+        };
+        let shown = history::shown(&path, &env);
+        match history::load(kind, &path) {
+            Ok(commands) if !commands.is_empty() => (commands, String::new()),
+            Ok(_) => (Vec::new(), format!("There is nothing in {shown} yet.")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (Vec::new(), format!("There is no {shown} yet: {} has not kept a command so far.", kind.name()))
+            }
+            Err(error) => (Vec::new(), format!("{shown} could not be read: {error}")),
+        }
+    }
+
+    /// Puts a command that was run before on the command line of the pane in
+    /// front, in place of what was typed there, and runs it only if asked.
+    fn put_on_line(&mut self, command: &str, run: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        // Whatever else is in front (an agent, an editor) is no command line.
+        let at_prompt = pane.terminal.read(cx).process.as_deref().is_none_or(is_shell);
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, _| {
+            if at_prompt {
+                // Ctrl-U: a shell clears the line, as it would to be given
+                // another.
+                terminal.input(&b"\x15"[..]);
+            }
+            terminal.paste(command);
+            if run {
+                terminal.input(&b"\r"[..]);
+            }
+        });
     }
 
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2248,6 +2341,7 @@ impl Workspace {
                     self.teach(&program, id, cx);
                 }
             }
+            Choice::History(command) => self.put_on_line(&command, alternate, cx),
             Choice::Setup(setup) => {
                 // Cursio's own command, in a tab of its own: what it says, and
                 // what it changed in the settings of the agents, is there to
@@ -2395,6 +2489,11 @@ impl Workspace {
                     && state_of(id) == Some(AgentState::Error)
             });
             let working = leaves.iter().any(|id| state_of(id) == Some(AgentState::Working));
+            // How many of its panes want the user: more than one is told.
+            let asking = leaves
+                .iter()
+                .filter(|id| self.panes.get(id).is_some_and(|pane| pane.attention))
+                .count();
             let group = SharedString::from(format!("tab-{}", tab.id));
             div()
                 .id(("tab", tab.id))
@@ -2408,7 +2507,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(7.0))
-                .rounded_full()
+                .rounded(px(widgets::RADIUS))
                 .cursor_pointer()
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
@@ -2441,42 +2540,16 @@ impl Workspace {
                     cx.stop_propagation();
                     this.move_tab(carried.id, ix, cx);
                 }))
-                .child(if attention {
-                    div()
-                        .size(px(14.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(8.0)).rounded_full().bg(if failed {
-                            theme.danger
+                .when(attention || working, |this| {
+                    this.child(
+                        div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(if attention {
+                            // Something is wanted: a dot, and red when it failed.
+                            div().size(px(8.0)).rounded_full().bg(if failed { theme.danger } else { theme.waiting })
                         } else {
-                            theme.accent
-                        }))
-                } else if working {
-                    // At work, and nothing is wanted: a ring, not a dot.
-                    div()
-                        .size(px(14.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .size(px(9.0))
-                                .rounded_full()
-                                .border_2()
-                                .border_color(theme.accent),
-                        )
-                } else {
-                    div()
-                        .size(px(14.0))
-                        .flex_none()
-                        .child(glyph(
-                            assets::PROMPT,
-                            14.0,
-                            if active { theme.text } else { theme.text_dim },
-                        ))
+                            // At work, and nothing is wanted: a ring, not a dot.
+                            div().size(px(9.0)).rounded_full().border_2().border_color(theme.accent)
+                        }),
+                    )
                 })
                 .child(match field {
                     Some(field) => div()
@@ -2530,6 +2603,24 @@ impl Workspace {
                         })
                         .into_any_element(),
                 })
+                .when(asking > 1 && !renaming, |this| {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .h(px(16.0))
+                            .min_w(px(16.0))
+                            .px(px(5.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(theme.waiting.opacity(0.18))
+                            .text_size(px(11.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.warn)
+                            .child(SharedString::from(asking.to_string())),
+                    )
+                })
                 .when(!renaming, |this| this.child(
                     div()
                         .id(("tab-close", tab.id))
@@ -2579,6 +2670,7 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Left, drag_window),
             )
             .child(host)
+            .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(theme.card_border))
             .child(
                 div()
                     .id("tab-strip")
@@ -2665,7 +2757,7 @@ impl Workspace {
         // What an agent in the pane says of itself: a word, in a colour.
         let said = status.as_ref().map(|status| match status.state {
             AgentState::Working => ("working", theme.accent),
-            AgentState::Waiting => ("waiting", theme.accent),
+            AgentState::Waiting => ("waiting", theme.warn),
             AgentState::Done => ("done", theme.text_dim),
             AgentState::Error => ("failed", theme.danger),
         });
@@ -2810,7 +2902,7 @@ impl Workspace {
                                 .rounded_full()
                                 .cursor_pointer()
                                 .bg(theme.accent)
-                                .text_color(gpui_kit::white())
+                                .text_color(theme.on_fill)
                                 .hover(|style| style.opacity(0.85))
                                 .child("Track")
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -3049,6 +3141,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_find))
             .on_action(cx.listener(Self::on_find_next))
             .on_action(cx.listener(Self::on_find_previous))
+            .on_action(cx.listener(Self::on_open_history))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 this.drag_divider(event, cx);
             }))

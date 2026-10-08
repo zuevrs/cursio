@@ -7,7 +7,7 @@
 
 use crate::region::{self, Point, Rect};
 use crate::theme::Theme;
-use gpui_kit::prelude::FluentBuilder as _;
+use crate::widgets::{self, Kind};
 use gpui_kit::{
     ClickEvent, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
@@ -143,25 +143,6 @@ impl Render for RegionView {
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| key(this, event, cx)));
 
         if self.mode == Mode::Access {
-            let button = |id: &'static str, label: &'static str, primary: bool| {
-                div()
-                    .id(id)
-                    .h(px(30.0))
-                    .px(px(16.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .when(primary, |this| this.bg(theme.accent).text_color(white()))
-                    .when(!primary, |this| {
-                        this.bg(theme.chip).text_color(theme.text).hover(|style| style.bg(theme.pill_hover))
-                    })
-                    .child(label)
-            };
             return root
                 .bg(dim)
                 .flex()
@@ -170,16 +151,10 @@ impl Render for RegionView {
                 // A click on the dim is not on the card.
                 .on_mouse_down(MouseButton::Left, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(RegionEvent::Cancelled)))
                 .child(
-                    div()
+                    widgets::card(theme)
                         .w(px(420.0))
                         .p(px(22.0))
-                        .flex()
-                        .flex_col()
                         .gap(px(10.0))
-                        .rounded(px(18.0))
-                        .bg(theme.overlay)
-                        .border_1()
-                        .border_color(theme.overlay_border)
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                         .child(
                             div()
@@ -202,10 +177,10 @@ impl Render for RegionView {
                                 .flex()
                                 .justify_end()
                                 .gap(px(8.0))
-                                .child(button("region-not-now", "Not now", false).on_click(cx.listener(
+                                .child(widgets::button("region-not-now", "Not now", Kind::Secondary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Cancelled),
                                 )))
-                                .child(button("region-allow", "Open Settings", true).on_click(cx.listener(
+                                .child(widgets::button("region-allow", "Open Settings", Kind::Primary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Allow),
                                 ))),
                         ),
