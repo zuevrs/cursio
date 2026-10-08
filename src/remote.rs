@@ -252,17 +252,61 @@ fn ssh_command(program: &str, args: Vec<String>) -> Command {
 
 /// Runs a small `sh` script on the other computer, and returns what it said.
 fn run_there(program: &str, machine: &MachineConfig, script: &str) -> Result<String, String> {
+    run_there_bytes(program, machine, script).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The same, for what is not text.
+fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str) -> Result<Vec<u8>, String> {
     let output = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(script))))
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
     match output.status.code() {
-        Some(0) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Some(0) => Ok(output.stdout),
         // ssh itself ends with 255 when it could not do what it was asked.
         Some(255) | None => Err(explain(&said, &machine.host)),
         Some(_) => Err(said.trim().to_string()),
     }
+}
+
+/// The line that begins the answer, after whatever a login says.
+const ANSWER: &str = "--cursio-answer--";
+
+/// What the shell on the other computer has kept of the commands run in it: the
+/// name of the shell, and the last `limit` bytes of its history file (nothing
+/// when it keeps none, or none that can be read).
+pub fn history_of(machine: &MachineConfig, limit: u64) -> Result<(String, Vec<u8>), String> {
+    history_with(&program(), machine, limit)
+}
+
+fn history_with(program: &str, machine: &MachineConfig, limit: u64) -> Result<(String, Vec<u8>), String> {
+    // Plain `sh`, so that it means the same whatever the login shell is. The
+    // login shell is what `$SHELL` says, and decides which file it is.
+    let script = format!(
+        "shell=${{SHELL:-}}; shell=${{shell##*/}}; \
+         case \"$shell\" in \
+           zsh) file=\"${{ZDOTDIR:-$HOME}}/.zsh_history\" ;; \
+           bash) file=\"$HOME/.bash_history\" ;; \
+           fish) file=\"${{XDG_DATA_HOME:-$HOME/.local/share}}/fish/fish_history\" ;; \
+           *) file= ;; \
+         esac; \
+         printf '%s\\n' '{ANSWER}' \"$shell\"; \
+         if [ -n \"$file\" ] && [ -r \"$file\" ]; then tail -c {limit} \"$file\"; fi; true"
+    );
+    let bytes = run_there_bytes(program, machine, &script)?;
+    let marker = format!("{ANSWER}\n");
+    let at = bytes
+        .windows(marker.len())
+        .position(|window| window == marker.as_bytes())
+        .ok_or_else(|| format!("{} did not answer as it should.", machine.host))?;
+    let rest = &bytes[at + marker.len()..];
+    let end = rest
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .ok_or_else(|| format!("{} did not answer as it should.", machine.host))?;
+    let shell = String::from_utf8_lossy(&rest[..end]).trim().to_string();
+    Ok((shell, rest[end + 1..].to_vec()))
 }
 
 /// What the programs made for a kind of computer are called, from what
@@ -653,6 +697,47 @@ Hostname-looking-line
                 let _ = std::fs::remove_dir(dir);
             }
         }
+    }
+
+    #[test]
+    fn the_history_of_another_computer_is_what_its_shell_kept_after_whatever_a_login_says() {
+        let home = std::env::temp_dir().join(format!("cursio-remote-history-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join(".zsh_history");
+        std::fs::write(&file, ": 1:0;ls -la\n: 2:0;git status\n").unwrap();
+        // A login says a few things first, and then the command runs there.
+        let there = |name: &str, shell: &str| {
+            Fake::new(
+                name,
+                &format!(
+                    "echo 'Welcome to the box'; echo 'Last login: yesterday' >&2; for last; do :; done; \
+                     HOME='{}' ZDOTDIR= XDG_DATA_HOME= SHELL={shell} exec sh -c \"$last\"",
+                    home.display()
+                ),
+            )
+        };
+        let fake = there("ssh-history-zsh", "/usr/bin/zsh");
+        let (shell, bytes) = history_with(fake.program(), &machine(), 1 << 20).unwrap();
+        assert_eq!(shell, "zsh");
+        assert_eq!(bytes, b": 1:0;ls -la\n: 2:0;git status\n");
+        // What is asked for is the end of the file.
+        let (_, end) = history_with(fake.program(), &machine(), 10).unwrap();
+        assert_eq!(end, b"it status\n");
+        // A shell whose file is not known is told, and has no commands.
+        let fake = there("ssh-history-nu", "/usr/bin/nu");
+        assert_eq!(history_with(fake.program(), &machine(), 1 << 20).unwrap(), ("nu".to_string(), Vec::new()));
+        // A shell that has kept nothing.
+        std::fs::remove_file(&file).unwrap();
+        let fake = there("ssh-history-none", "/usr/bin/zsh");
+        assert_eq!(history_with(fake.program(), &machine(), 1 << 20).unwrap(), ("zsh".to_string(), Vec::new()));
+        // Something that answers, but not like this, is not believed.
+        let fake = Fake::new("ssh-history-odd", "echo hello");
+        let error = history_with(fake.program(), &machine(), 1 << 20).unwrap_err();
+        assert!(error.contains("did not answer as it should"), "{error}");
+        // And ssh that cannot get in is told as it says.
+        let fake = Fake::new("ssh-history-refused", "echo 'Permission denied (publickey).' >&2; exit 255");
+        assert!(history_with(fake.program(), &machine(), 1 << 20).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

@@ -36,6 +36,8 @@ pub enum SettingsEvent {
     Recording(bool),
     /// The welcome is asked for: it sets agents up.
     Welcome,
+    /// The rail is to go back to the middle of its edge.
+    RailMiddle,
     /// macOS is to be asked now for the microphone and speech recognition.
     AllowVoice,
     /// The computer of this name is to be opened, and the settings put away.
@@ -187,6 +189,8 @@ pub struct SettingsView {
     program: Entity<Field>,
     /// A program that was typed is not a name that can be followed.
     bad_name: bool,
+    /// The file the commands that were run are read from, as it is typed.
+    history_file: Entity<Field>,
     /// What a program of the palette is called, and what starts it.
     agent_name: Entity<Field>,
     agent_command: Entity<Field>,
@@ -224,6 +228,11 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(config: &Config, theme: Theme, chosen: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let program = cx.new(|cx| Field::new("A program, like my-agent", theme, 13.0, cx));
+        let history_file = cx.new(|cx| {
+            let mut field = Field::new("Where the shell keeps it, like ~/.cache/zsh/history", theme, 13.0, cx);
+            field.preset(&config.terminal.history_file);
+            field
+        });
         let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, cx));
         let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, cx));
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, cx));
@@ -238,6 +247,7 @@ impl SettingsView {
             problem: None,
             program,
             bad_name: false,
+            history_file,
             agent_name,
             agent_command,
             agent_note: None,
@@ -319,6 +329,7 @@ impl SettingsView {
                 &self.agent_command,
                 &self.machine_name,
                 &self.machine_host,
+                &self.history_file,
                 &self.search,
             ] {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
@@ -345,6 +356,11 @@ impl SettingsView {
         field.update(cx, |field, cx| field.type_text(text, cx));
     }
 
+    /// Types into the field of the history file.
+    pub fn type_history(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.history_file.update(cx, |field, cx| field.type_text(text, cx));
+    }
+
     /// What the system said about the shortcuts that are set.
     pub fn set_trouble(&mut self, trouble: Vec<String>, cx: &mut Context<Self>) {
         if self.trouble != trouble {
@@ -362,7 +378,7 @@ impl SettingsView {
         let config = &self.config;
         let searched = self.search.read(cx).text().to_string();
         format!(
-            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
@@ -405,6 +421,9 @@ impl SettingsView {
             describe_key(config.region.enabled, &config.region.key),
             config.region.talk,
             self.describe_machines(),
+            config.terminal.suggest,
+            config.terminal.history_at_once,
+            config.terminal.history_file,
             self.problem.as_ref().map(|problem| format!("  problem: {problem}\n")).unwrap_or_default(),
             self.agent_note.as_ref().map(|note| format!("  palette note: {note}\n")).unwrap_or_default(),
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
@@ -714,7 +733,8 @@ impl SettingsView {
         let in_machine = self.machine_name.read(cx).focus.is_focused(window);
         let in_host = self.machine_host.read(cx).focus.is_focused(window);
         let in_search = self.search.read(cx).focus.is_focused(window);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search;
+        let in_history = self.history_file.read(cx).focus.is_focused(window);
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history;
         let held = &event.keystroke.modifiers;
         let bare = !held.control && !held.alt && !held.shift && !held.platform;
         match event.keystroke.key.as_str() {
@@ -746,6 +766,10 @@ impl SettingsView {
             }
             "enter" if in_program => {
                 self.add_program(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_history => {
+                self.use_history_file(window, cx);
                 cx.stop_propagation();
             }
             // From the name to what starts it, and from there it is done.
@@ -851,48 +875,15 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded(px(widgets::RADIUS))
-            .bg(theme.chip)
-            .children(options.into_iter().enumerate().map(|(ix, (label, value))| {
-                let active = value == current;
-                let slug = probe::slug(&label, || ix.to_string());
-                named(
-                    div()
-                        .id((id, ix))
-                        .h(px(26.0))
-                        .px(px(12.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(widgets::RADIUS - 2.0))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .when(active, |segment| {
-                            segment
-                                .bg(theme.pill_active)
-                                .border_1()
-                                .border_color(theme.pill_active_border)
-                                .text_color(theme.text)
-                                .shadow(soft_shadow(theme.card_shadow, 4.0))
-                        })
-                        .when(!active, |segment| {
-                            segment
-                                .border_1()
-                                .border_color(gpui_kit::transparent_black())
-                                .text_color(theme.text_dim)
-                                .hover(|style| style.bg(theme.pill_hover))
-                        })
-                        .child(label)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(value.clone()), cx))),
-                    move || format!("{id}-{slug}"),
-                )
-            }))
+        widgets::segments().bg(theme.chip).children(options.into_iter().enumerate().map(|(ix, (label, value))| {
+            let active = value == current;
+            let slug = probe::slug(&label, || ix.to_string());
+            named(
+                widgets::segment((id, ix), label, active, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(value.clone()), cx))),
+                move || format!("{id}-{slug}"),
+            )
+        }))
     }
 
     /// A number that goes up and down by a step.
@@ -1753,7 +1744,7 @@ impl SettingsView {
     fn items(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         match page {
             Page::Appearance => self.appearance_items(cx),
-            Page::Terminal => self.terminal_items(cx),
+            Page::Terminal => self.terminal_items(window, cx),
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
@@ -1795,16 +1786,101 @@ impl SettingsView {
         ]
     }
 
-    fn terminal_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
         let meta = self.switch("option-as-meta", config.terminal.option_as_meta, Pick::OptionAsMeta, cx);
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
+        let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
+        let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         vec![
             self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
             self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
             self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
+            Item::Heading("Commands"),
+            self.row(
+                "Show the rest of a command",
+                "Grey text after what you type, from the commands you ran before. \u{2192} takes it, \u{2325}\u{2192} one word",
+                "suggest autosuggest complete history inline grey continue warp fish",
+                suggest,
+            ),
+            self.row(
+                "Save each command at once",
+                "zsh writes a command to its history file when it is run, not when the shell ends. For panes started from now on",
+                "history zsh inc_append_history write save file",
+                at_once,
+            ),
+            Item::Block {
+                words: "history file histfile path commands where zsh bash fish",
+                body: self.history_file_block(window, cx).into_any_element(),
+            },
         ]
+    }
+
+    /// Where the commands that were run are read from, and a way to say so
+    /// when it is not where the shell keeps them.
+    fn history_file_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let env = crate::history::Env::current();
+        let kind = crate::history::Kind::of(&crate::pty::shell_name()).unwrap_or(crate::history::Kind::Zsh);
+        let reading = match crate::history::locate(kind, &env, &self.config.terminal.history_file) {
+            Some((path, crate::history::Origin::Named)) => {
+                format!("Reading {}, as you said.", crate::history::shown(&path, &env))
+            }
+            Some((path, crate::history::Origin::Startup(from))) => format!(
+                "Reading {}, which {} says.",
+                crate::history::shown(&path, &env),
+                crate::history::shown(&from, &env)
+            ),
+            Some((path, crate::history::Origin::Usual)) => {
+                format!("Reading {}, where {} keeps it.", crate::history::shown(&path, &env), kind.name())
+            }
+            None => "There is no home folder to look in.".to_string(),
+        };
+        let field = self.text_box("history-file-field", &self.history_file, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .py(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Where the commands are read from",
+                "Command History (\u{2318}R) and the grey rest of a command come from the history of your shell. \
+                 Cursio finds the file by itself; if yours is somewhere it cannot tell, say where.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(field)
+                    .child(named(
+                        widgets::button("history-file-use", "Use", Kind::Primary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_history_file(window, cx))),
+                        || "history-file-use".to_string(),
+                    ))
+                    .child(named(
+                        widgets::button("history-file-clear", "Reset", Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_history_file(window, cx))),
+                        || "history-file-clear".to_string(),
+                    )),
+            )
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(reading)))
+    }
+
+    /// The file that was typed is the one the commands are read from.
+    fn use_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.history_file.read(cx).text().trim().to_string();
+        window.focus(&self.focus, cx);
+        self.pick(Pick::HistoryFile(typed), cx);
+    }
+
+    /// Back to where the shell keeps it.
+    fn clear_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.history_file.update(cx, |field, cx| field.clear(cx));
+        window.focus(&self.focus, cx);
+        self.pick(Pick::HistoryFile(String::new()), cx);
     }
 
     fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -1973,7 +2049,7 @@ impl SettingsView {
         let undo = config.rail.undo;
         let show = self.segments(
             "rail-show",
-            &[("Auto", RailShow::Auto), ("Always", RailShow::Always), ("Never", RailShow::Never)],
+            &[("Smart", RailShow::Auto), ("Always", RailShow::Always), ("Off", RailShow::Never)],
             config.rail.show,
             Pick::RailShow,
             cx,
@@ -1992,6 +2068,11 @@ impl SettingsView {
             (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
             cx,
         );
+        let middle = named(
+            widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
+            || "rail-position-middle".to_string(),
+        );
         let welcome = named(
             widgets::button("open-welcome", "Open", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Welcome))),
@@ -1999,8 +2080,14 @@ impl SettingsView {
         );
         vec![
             Item::Heading("The rail"),
-            self.row("Rail", "A thin strip at the edge; a pill when you are needed", "edge pill strip notch", show),
-            self.row("Rail side", "Which edge of the screen it is at", "left right edge", side),
+            self.row(
+                "Rail",
+                "A notch at the edge with a mark for each agent. Smart shows it while Cursio is not in front",
+                "edge pill strip notch smart auto always never off",
+                show,
+            ),
+            self.row("Rail side", "Which edge of the screen it is at. Drag it to move it along the edge or across", "left right edge drag move", side),
+            self.row("Rail position", "Where along the edge it is. Put it back in the middle", "middle center drag move reset", middle),
             self.row(
                 "Take an answer back for",
                 "An answer picked on the card waits, and Esc takes it back",
@@ -2268,7 +2355,7 @@ impl Render for SettingsView {
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SettingsEvent::Close)),
             )
-            .child(
+            .child(widgets::arrive(
                 widgets::card(theme)
                     .flex_row()
                     .w(px(WIDTH))
@@ -2346,7 +2433,8 @@ impl Render for SettingsView {
                                 )
                             }),
                     ),
-            )
+                "settings-card",
+            ))
     }
 }
 

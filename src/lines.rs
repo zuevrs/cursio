@@ -71,7 +71,7 @@ pub fn read_line<T: EventListener>(term: &Term<T>, first: Line, out: &mut Logica
                 first
             };
             out.glyphs.push(Glyph {
-                ch: if cell.c == '\0' { ' ' } else { cell.c },
+                ch: if cell.c.is_control() { ' ' } else { cell.c },
                 first,
                 last,
             });
@@ -155,6 +155,19 @@ mod tests {
         // From the second row, the start is the first one.
         assert_eq!(line_start(&term, Line(1)), Line(0));
         assert_eq!(line_start(&term, Line(2)), Line(2));
+    }
+
+    #[test]
+    fn the_mark_a_tab_leaves_reads_as_a_blank_and_the_columns_keep_their_cells() {
+        // `ls` pads its columns with tabs: the terminal keeps a tab in the
+        // first cell it moved over, and leaves the others empty.
+        let mut term = terminal(40, 2);
+        feed(&mut term, "ab\tcd\tef\r\n");
+        let mut logical = Logical::default();
+        read_line(&term, Line(0), &mut logical);
+        assert!(logical.chars().iter().all(|ch| !ch.is_control()), "{:?}", logical.chars());
+        let at = |ch: char| logical.glyphs.iter().find(|glyph| glyph.ch == ch).map(|glyph| glyph.first.column.0);
+        assert_eq!((at('a'), at('c'), at('e')), (Some(0), Some(8), Some(16)));
     }
 
     #[test]

@@ -149,6 +149,48 @@ pub fn looks_like_agent(screen: &str) -> bool {
     points >= 3
 }
 
+// ---- how an agent that is known by name is, from its screen -----------------
+
+/// What a screen shows of how an agent is, when it shows anything. It is what
+/// Cursio goes by for an agent that does not say how it is (its hooks are not
+/// there, or it began before they were).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// The line that says how to stop it: it is at work.
+    Working,
+    /// A permission, or a choice, is on the screen: it waits for the user.
+    Asking,
+}
+
+/// More of what agents ask with. Of a program that is known to be an agent
+/// one sign is enough, where for a program that is not known it is not.
+const ASKED: &[&str] = &[
+    "would you like to proceed",
+    "would you like to run",
+    "yes, proceed",
+    "allow for this session",
+    "enter to select",
+    "ready to code?",
+];
+
+/// How many of the last lines of the screen are what the agent's own bar and
+/// dialogs are: what is said above them is the conversation, which may well
+/// say "esc to interrupt" without being at work.
+const BOTTOM: usize = 14;
+
+/// What the screen of an agent that is known to be one shows of how it is.
+/// A question comes before work: while it waits, the line that says it works
+/// can still be on the screen.
+pub fn seen(screen: &str) -> Option<Seen> {
+    let lines: Vec<&str> = screen.lines().filter(|line| !line.trim().is_empty()).collect();
+    let start = lines.len().saturating_sub(BOTTOM);
+    let text = lines[start..].join("\n").to_lowercase();
+    if ASK.iter().chain(ASKED).any(|phrase| text.contains(phrase)) {
+        return Some(Seen::Asking);
+    }
+    INTERRUPT.iter().any(|phrase| text.contains(phrase)).then_some(Seen::Working)
+}
+
 /// How many times in a row a program has to look like an agent for Cursio to
 /// say so, and the most it keeps: a program that stops looking like one is
 /// forgotten after a few looks.
@@ -265,6 +307,51 @@ mod tests {
         assert!(looks_like_agent(&format!("{ASKING}\n 3.4k tokens · 41% context left\n")));
         // And with more of the words of a permission, it is.
         assert!(looks_like_agent(&format!("{ASKING}\n Allow once   Allow always   Reject\n")));
+    }
+
+    #[test]
+    fn an_agent_that_is_known_is_seen_at_work_or_asking_from_one_sign() {
+        assert_eq!(seen(CLAUDE_WORKING), Some(Seen::Working));
+        assert_eq!(seen(CODEX_WORKING), Some(Seen::Working));
+        assert_eq!(seen(GEMINI_WORKING), Some(Seen::Working));
+        assert_eq!(seen(OPENCODE_WORKING), Some(Seen::Working));
+        assert_eq!(seen(ASKING), Some(Seen::Asking));
+        // Codex asks in its own words, and OpenCode with its own buttons.
+        assert_eq!(
+            seen("  Would you like to run the following command?\n\n  $ cargo test\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)"),
+            Some(Seen::Asking)
+        );
+        assert_eq!(seen("  Permission required\n  Allow once   Allow always   Reject"), Some(Seen::Asking));
+        // A question comes before work: both are on the screen for a moment.
+        assert_eq!(seen(&format!("{CLAUDE_WORKING}\n{ASKING}")), Some(Seen::Asking));
+    }
+
+    #[test]
+    fn an_agent_that_is_at_rest_shows_nothing() {
+        let resting = "\
+● Done. The tests pass.
+
+────────────────────────────────────────────────
+> 
+────────────────────────────────────────────────
+  ? for shortcuts
+";
+        assert_eq!(seen(resting), None);
+        assert_eq!(seen(""), None);
+        assert_eq!(seen("$ ls\nREADME.md\n$ "), None);
+    }
+
+    #[test]
+    fn only_the_bottom_of_the_screen_is_the_agents_own() {
+        // What was said earlier in the conversation is not what it does now.
+        let mut said = String::from("The line that reads (esc to interrupt) is what Claude shows.\nDo you want to proceed? is its question.\n");
+        for line in 0..BOTTOM + 2 {
+            said.push_str(&format!("line {line} of the answer\n"));
+        }
+        said.push_str("> \n  ? for shortcuts\n");
+        assert_eq!(seen(&said), None);
+        // The same lines at the bottom are.
+        assert_eq!(seen("some text\n(esc to interrupt)\n> \n"), Some(Seen::Working));
     }
 
     #[test]

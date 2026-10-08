@@ -378,6 +378,12 @@ pub fn pointer() -> Option<(f64, f64)> {
     Some((at.x, at.y))
 }
 
+/// Whether the left button of the mouse is held down. Any program may ask,
+/// as of where the pointer is.
+pub fn left_button_down() -> bool {
+    NSEvent::pressedMouseButtons() & 1 != 0
+}
+
 /// The part of the screen with the pointer that windows may take: not under
 /// the menu bar, and not under the Dock; and where that screen ends at the
 /// top, which a window that is out of sight has to be above.

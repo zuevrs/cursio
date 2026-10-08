@@ -232,6 +232,15 @@ pub struct Spawn {
     /// Typed into the shell as soon as it is up: how an agent is started.
     pub input: Option<String>,
     pub scrollback: usize,
+    /// Whether zsh is told to write each command to its history file as it is
+    /// run. A window from before there was a choice does not say, and zsh was
+    /// always told.
+    #[serde(default = "always")]
+    pub history_at_once: bool,
+}
+
+fn always() -> bool {
+    true
 }
 
 /// Panes that no window asked for are numbered from here, far above the
@@ -507,6 +516,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_window_from_before_there_was_a_choice_of_history_still_has_zsh_write_it_at_once() {
+        let spawn = Spawn {
+            pane: 1,
+            cols: 80,
+            rows: 24,
+            cell_w: 8,
+            cell_h: 16,
+            cwd: None,
+            input: None,
+            scrollback: 100,
+            history_at_once: false,
+        };
+        let mut value = serde_json::to_value(&spawn).unwrap();
+        assert_eq!(value["history_at_once"], false);
+        value.as_object_mut().unwrap().remove("history_at_once");
+        let old: Spawn = serde_json::from_value(value).unwrap();
+        assert!(old.history_at_once, "it was always told, before");
+    }
+
+    #[test]
     fn control_messages_round_trip() {
         let request = Request::Spawn(Spawn {
             pane: 4,
@@ -517,6 +546,7 @@ mod tests {
             cwd: Some("/tmp".into()),
             input: Some("claude\r".into()),
             scrollback: 10_000,
+            history_at_once: false,
         });
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap()

@@ -25,6 +25,11 @@ pub enum Agent {
 impl Agent {
     pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Pi, Agent::OpenCode, Agent::Omp];
 
+    /// The agent that a program is, by what it is called on the command line.
+    pub fn of_program(program: &str) -> Option<Agent> {
+        Agent::ALL.into_iter().find(|agent| agent.word() == program)
+    }
+
     /// What it is called on the command line.
     pub fn word(self) -> &'static str {
         match self {
@@ -107,6 +112,26 @@ pub fn standing_of(hooked: &Hooked, program_here: bool) -> Standing {
     }
 }
 
+/// What an agent's folder says of Cursio, and the file that says it.
+fn hooked_of(agent: Agent) -> (Hooked, String) {
+    match agent {
+        Agent::Claude => install::hooked("claude"),
+        Agent::Codex => install::hooked("codex"),
+        Agent::Pi => plugins::hooked(plugins::Which::Pi),
+        Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
+        Agent::Omp => (Hooked::NotHere, String::new()),
+    }
+}
+
+/// How an agent that is running stands: its program is here, so only its
+/// folder is looked at. Changes nothing.
+pub fn standing_running(agent: Agent) -> Standing {
+    match agent {
+        Agent::Omp => Standing::Itself,
+        _ => standing_of(&hooked_of(agent).0, true),
+    }
+}
+
 /// How each of the agents stands on this Mac now. Changes nothing.
 pub fn look() -> Vec<Entry> {
     let programs = agents::installed(&["claude", "codex", "pi", "opencode", "omp"], &agents::search_dirs());
@@ -114,13 +139,7 @@ pub fn look() -> Vec<Entry> {
         .into_iter()
         .map(|agent| {
             let here = programs.contains(agent.word());
-            let (hooked, place) = match agent {
-                Agent::Claude => install::hooked("claude"),
-                Agent::Codex => install::hooked("codex"),
-                Agent::Pi => plugins::hooked(plugins::Which::Pi),
-                Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
-                Agent::Omp => (Hooked::NotHere, String::new()),
-            };
+            let (hooked, place) = hooked_of(agent);
             let standing = if agent == Agent::Omp {
                 // It has a folder of its own where it has been used.
                 let used = crate::procinfo::home().is_some_and(|home| home.join(".omp").exists());

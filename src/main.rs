@@ -40,6 +40,7 @@ mod server;
 mod sha256;
 mod snapshot;
 mod stdio;
+mod suggest;
 mod ttyio;
 mod welcome;
 mod wire;

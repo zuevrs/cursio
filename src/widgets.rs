@@ -4,7 +4,12 @@
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Div, ElementId, FontWeight, InteractiveElement, ParentElement, Stateful, Styled, div, px};
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, Stateful, Styled, div, px,
+};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 /// The corners of what is clicked or typed in.
 pub const RADIUS: f32 = 8.0;
@@ -47,6 +52,48 @@ pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: 
         .child(label)
 }
 
+/// Whether what comes up on the screen moves as it does. A scripted run takes
+/// its pictures a moment after, and wants them of how things end up, so there
+/// it does not, unless `CURSIO_MOTION` is set to see the motion itself.
+pub fn moves() -> bool {
+    static MOVES: OnceLock<bool> = OnceLock::new();
+    *MOVES.get_or_init(|| {
+        std::env::var_os("CURSIO_SCRIPT").is_none() || std::env::var_os("CURSIO_MOTION").is_some_and(|value| !value.is_empty())
+    })
+}
+
+/// How far into its way something is, from how far into its time: quick at
+/// first, and settling.
+fn settle(time: f32) -> f32 {
+    1.0 - (1.0 - time.clamp(0.0, 1.0)).powi(3)
+}
+
+/// How long what comes up takes to arrive.
+pub const ARRIVAL: Duration = Duration::from_millis(150);
+
+/// How far below its place it starts.
+const RISE: f32 = 8.0;
+
+/// Where something is, and how clear, when `done` of its arrival is done.
+pub fn arriving(done: f32) -> (f32, f32) {
+    let way = settle(done);
+    (way, (1.0 - way) * RISE)
+}
+
+/// What comes up (a list, a dialog, a menu) arrives rather than appears: it
+/// fades in and rises a few points, in a moment. `id` tells it from the other
+/// things that arrive, and it starts again when it is brought up again.
+pub fn arrive(card: Div, id: &'static str) -> AnyElement {
+    if !moves() {
+        return card.into_any_element();
+    }
+    card.with_animation(id, Animation::new(ARRIVAL), |card, done| {
+        let (clear, below) = arriving(done);
+        card.opacity(clear).mt(px(below))
+    })
+    .into_any_element()
+}
+
 /// A card that floats above the window: the settings, the welcome. It is
 /// opaque, and the caller says how big it is.
 pub fn card(theme: Theme) -> Div {
@@ -61,7 +108,68 @@ pub fn card(theme: Theme) -> Div {
         .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0))
 }
 
+/// The pill that holds a row of choices (see `segment`).
+pub fn segments() -> Div {
+    div().flex_none().flex().items_center().gap(px(2.0)).p(px(2.0)).rounded(px(RADIUS))
+}
+
+/// One choice in the row: the one that is chosen is raised. Colours are the
+/// theme's, and what a click does is for the caller to add.
+pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(26.0))
+        .px(px(12.0))
+        .flex()
+        .items_center()
+        .rounded(px(RADIUS - 2.0))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::MEDIUM)
+        .when(active, |segment| {
+            segment
+                .bg(theme.pill_active)
+                .border_1()
+                .border_color(theme.pill_active_border)
+                .text_color(theme.text)
+                .shadow(soft_shadow(theme.card_shadow, 4.0))
+        })
+        .when(!active, |segment| {
+            segment
+                .border_1()
+                .border_color(gpui_kit::transparent_black())
+                .text_color(theme.text_dim)
+                .hover(|style| style.bg(theme.pill_hover))
+        })
+        .child(label.into())
+}
+
 /// A dot of a colour: how something stands.
 pub fn dot(color: gpui_kit::Hsla, size: f32) -> Div {
     div().size(px(size)).flex_none().rounded_full().bg(color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_arrives_starts_clear_of_nothing_and_ends_in_its_place() {
+        assert_eq!(arriving(0.0), (0.0, RISE));
+        assert_eq!(arriving(1.0), (1.0, 0.0));
+        // Past the end it stays where it ended, and before the start where it began.
+        assert_eq!(arriving(2.0), (1.0, 0.0));
+        assert_eq!(arriving(-1.0), (0.0, RISE));
+        // It settles: more of the way is done in the first half than in the second.
+        let (half, _) = arriving(0.5);
+        assert!(half > 0.5 && half < 1.0);
+        // And it never goes back; how clear it is and how far below are one way, seen twice.
+        let mut last = 0.0;
+        for step in 0..=20 {
+            let (way, below) = arriving(step as f32 / 20.0);
+            assert!(way >= last);
+            assert!((way * RISE + below - RISE).abs() < 1e-4);
+            last = way;
+        }
+    }
 }

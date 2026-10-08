@@ -336,7 +336,7 @@ impl Server {
             extra.push(("CURSIO_PANE", spec.pane.to_string()));
             extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
         }
-        let spawned = pty::spawn(cwd.as_deref(), size, &extra).map_err(|error| error.to_string())?;
+        let spawned = pty::spawn(cwd.as_deref(), size, &extra, spec.history_at_once).map_err(|error| error.to_string())?;
         let pid = spawned.child.id();
 
         let events = Events::default();
@@ -735,6 +735,7 @@ impl Server {
             cwd: launch.cwd.map(|cwd| crate::rigs::expand(&cwd, procinfo::home().as_deref())),
             input: launch.input,
             scrollback: 10_000,
+            history_at_once: true,
         };
         self.start(None, &spec, name)?;
         if let Some(pane) = self.pane(id) {
@@ -1745,6 +1746,7 @@ mod tests {
             cwd: Some("/tmp".into()),
             input: input.map(str::to_string),
             scrollback: 100,
+            history_at_once: true,
         })
     }
 

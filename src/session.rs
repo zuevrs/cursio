@@ -901,6 +901,7 @@ mod tests {
             cwd: None,
             input: None,
             scrollback: 100,
+            history_at_once: true,
         }
     }
 

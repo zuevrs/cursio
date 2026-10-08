@@ -24,6 +24,15 @@ use gpui_kit::{
 /// Line height as a multiple of the font size.
 const LINE_HEIGHT: f32 = 1.32;
 
+/// What a cell is drawn as. A tab that was moved over is kept in the first cell
+/// of its gap, to be copied as a tab; it has no glyph, and a line shaped with
+/// it in has every character after it one cell too far to the left (`ls`
+/// columns, one step less for each tab before them). Like the empty cell, a
+/// control character is a blank.
+fn drawn(ch: char) -> char {
+    if ch.is_control() { ' ' } else { ch }
+}
+
 pub struct TerminalElement {
     view: Entity<TerminalView>,
     focus: FocusHandle,
@@ -66,6 +75,9 @@ pub struct Layout {
     lines: Vec<(Point<Pixels>, ShapedLine)>,
     blocks: Vec<(Bounds<Pixels>, char, Hsla)>,
     cursor: Option<CursorPaint>,
+    /// The rest of a command that could follow what is typed, in pieces that
+    /// are put where they go.
+    hint: Vec<(Point<Pixels>, ShapedLine)>,
     marked: Option<(Bounds<Pixels>, ShapedLine)>,
     scrollbar: Option<(Bounds<Pixels>, Hsla)>,
 }
@@ -211,6 +223,7 @@ impl Element for TerminalElement {
         let mut builds: Vec<RowBuild> = (0..rows).map(|_| RowBuild::new(cols)).collect();
         let mut blocks_out = Vec::new();
         let mut cursor_info = None;
+        let suggestion;
         let mut scrollbar_info = None;
         let mode;
         let shown_offset;
@@ -258,11 +271,10 @@ impl Element for TerminalElement {
                     build.selected[col] = true;
                 }
 
-                let mut ch = cell.c;
+                let mut ch = drawn(cell.c);
                 if flags.intersects(
                     Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN,
-                ) || ch == '\0'
-                {
+                ) {
                     ch = ' ';
                 }
                 if blocks::handles(ch) {
@@ -324,7 +336,7 @@ impl Element for TerminalElement {
                         row as usize,
                         cursor.point.column.0,
                         cursor.shape,
-                        cell.c,
+                        drawn(cell.c),
                         wide,
                         cell.flags.contains(Flags::BOLD),
                     ));
@@ -335,6 +347,9 @@ impl Element for TerminalElement {
             if display_offset > 0 && history > 0 {
                 scrollbar_info = Some((history, display_offset as usize));
             }
+
+            // What could follow what is typed at a prompt.
+            suggestion = self.view.read(cx).suggestion_for(&term, cx);
         }
 
         // Rectangles.
@@ -464,6 +479,41 @@ impl Element for TerminalElement {
             }
         });
 
+        // The rest of a command, in grey, from the cursor on. Under a block
+        // cursor its first letter is in the colour of the text of the cursor,
+        // which is what can be read there.
+        let mut hint = Vec::new();
+        if let Some(found) = suggestion {
+            let row = (found.at.line.0 + shown_offset).max(0) as usize;
+            let col = found.at.column.0;
+            let under_block = cursor.as_ref().is_some_and(|cursor| cursor.shape == CursorShape::Block);
+            let mut piece = |text: &str, color: Hsla, at: usize| {
+                if text.is_empty() {
+                    return;
+                }
+                let run = TextRun {
+                    len: text.len(),
+                    font: regular.clone(),
+                    color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line =
+                    text_system.shape_line(SharedString::from(text.to_string()), font_size, &[run], Some(px(cell_w)));
+                hint.push((cell_at(row, at), line));
+            };
+            let grey = to_hsla(palette.fg).opacity(0.42);
+            match found.text.chars().next() {
+                Some(first) if under_block => {
+                    let (head, rest) = found.text.split_at(first.len_utf8());
+                    piece(head, to_hsla(palette.cursor_text), col);
+                    piece(rest, grey, col + crate::suggest::width(first));
+                }
+                _ => piece(&found.text, grey, col),
+            }
+        }
+
         // Text being composed by an input method, drawn at the cursor.
         let marked = marked_text.filter(|text| !text.is_empty()).and_then(|text| {
             let (row, col) = cursor_info.map(|(row, col, ..)| (row, col))?;
@@ -522,6 +572,7 @@ impl Element for TerminalElement {
             lines,
             blocks: blocks_out,
             cursor,
+            hint,
             marked,
             scrollbar,
         }
@@ -600,6 +651,9 @@ impl Element for TerminalElement {
             for (cell, ch, color) in &layout.blocks {
                 blocks::paint(window, *cell, *ch, *color);
             }
+            for (origin, line) in &layout.hint {
+                let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+            }
 
             if let Some(cursor) = &layout.cursor {
                 let b = cursor.bounds;
@@ -654,3 +708,18 @@ impl Element for TerminalElement {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::drawn;
+
+    #[test]
+    fn a_tab_that_was_moved_over_is_drawn_as_a_blank_and_the_rest_as_it_is() {
+        assert_eq!(drawn('\t'), ' ');
+        assert_eq!(drawn('\0'), ' ');
+        assert_eq!(drawn('\u{7f}'), ' ');
+        assert_eq!(drawn('a'), 'a');
+        assert_eq!(drawn(' '), ' ');
+        assert_eq!(drawn('世'), '世');
+        assert_eq!(drawn('\u{2500}'), '\u{2500}');
+    }
+}

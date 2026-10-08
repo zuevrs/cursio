@@ -109,15 +109,56 @@ pub fn screen(scripted: bool) -> (Frame, f64) {
     (Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, 900.0)
 }
 
+/// The pointer and the button of a mouse that a test says there are: where it
+/// is, and whether the button is down. Nobody has a real one in a scripted run.
+#[cfg(feature = "offscreen")]
+static PRETENDED: std::sync::Mutex<Option<((f64, f64), bool)>> = std::sync::Mutex::new(None);
+
+/// A test puts the pointer somewhere (`None` takes it away again).
+#[cfg(feature = "offscreen")]
+pub fn pretend_pointer(at: Option<((f64, f64), bool)>) {
+    *PRETENDED.lock().unwrap() = at;
+}
+
+/// Whether a test has put a pointer somewhere.
+pub fn pretending() -> bool {
+    #[cfg(feature = "offscreen")]
+    {
+        PRETENDED.lock().unwrap().is_some()
+    }
+    #[cfg(not(feature = "offscreen"))]
+    {
+        false
+    }
+}
+
 /// Where the pointer is, in the same coordinates as the panels' frames (a test
 /// has no pointer to ask).
 pub fn pointer(scripted: bool) -> Option<(f64, f64)> {
+    #[cfg(feature = "offscreen")]
+    if let Some((at, _)) = *PRETENDED.lock().unwrap() {
+        return Some(at);
+    }
     #[cfg(target_os = "macos")]
     if !scripted {
         return crate::macos::pointer();
     }
     let _ = scripted;
     None
+}
+
+/// Whether the left button of the mouse is held down (a test has no mouse).
+pub fn button_down(scripted: bool) -> bool {
+    #[cfg(feature = "offscreen")]
+    if let Some((_, down)) = *PRETENDED.lock().unwrap() {
+        return down;
+    }
+    #[cfg(target_os = "macos")]
+    if !scripted {
+        return crate::macos::left_button_down();
+    }
+    let _ = scripted;
+    false
 }
 
 /// Options for a borderless, transparent window that floats above other apps
