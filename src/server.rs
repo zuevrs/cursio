@@ -2037,8 +2037,10 @@ sleep 6
 
         // Escape (and the Return the fake needs to go on): the screen says it.
         window.stream.write_all(&wire::input(7, b"\x1b\r")).unwrap();
+        // (The screen is looked at every so often, and a machine that is busy with
+        // other tests is slow to; the fake lives for 20 s.)
         let (_, status) = window
-            .hear(Duration::from_secs(6), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Done))
+            .hear(Duration::from_secs(15), |_, status| status.as_ref().is_some_and(|s| s.state == AgentState::Done))
             .expect("done, though nothing was said");
         assert_eq!(status.unwrap().message.as_deref(), Some("Interrupted"));
 

@@ -602,6 +602,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: no settings to type in");
                     }
                 }
+                "settingsroot" => {
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        cx.update(|cx| view.update(cx, |view, cx| view.type_root(&text, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
                 "settingsmachine" => {
                     // `settingsmachine name TEXT` or `settingsmachine host TEXT`.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
