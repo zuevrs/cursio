@@ -9,10 +9,17 @@
 //! the words the completions have for each. So it knows as much as zsh does,
 //! and has nothing of its own to keep up with the commands.
 //!
+//! The shell that is asked has no startup files, so it knows none of the
+//! aliases that the user's own zsh has (`gco` for `git checkout`). They are
+//! asked of the user's zsh once, when Cursio starts, and kept in a file that the
+//! other shell reads before it completes: `gco <Tab>` then offers branches.
+//!
 //! zsh only. Another shell, or a pane on another computer, keeps its own Tab.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -321,12 +328,13 @@ fn path() -> String {
 pub fn candidates(dir: &Path, line: &str) -> Result<Vec<Candidate>, String> {
     let data = crate::config::data_dir();
     let _ = std::fs::create_dir_all(&data);
-    ask(dir, line, &data.join("zcompdump"), None)
+    ask(dir, line, &data.join("zcompdump"), Some(&aliases_path()), None)
 }
 
-/// The same, with the file zsh keeps what it knows of the completions in, and a
-/// home for it (`None`: the user's).
-fn ask(dir: &Path, line: &str, cache: &Path, home: Option<&Path>) -> Result<Vec<Candidate>, String> {
+/// The same, with the file zsh keeps what it knows of the completions in, the
+/// file the aliases of the user are kept in (if there is one), and a home for
+/// the shell (`None`: the user's).
+fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Option<&Path>) -> Result<Vec<Candidate>, String> {
     if line.chars().any(char::is_control) {
         return Ok(Vec::new());
     }
@@ -337,6 +345,7 @@ fn ask(dir: &Path, line: &str, cache: &Path, home: Option<&Path>) -> Result<Vec<
         .arg(dir)
         .arg(cache)
         .arg(line)
+        .arg(aliases.filter(|path| path.is_file()).unwrap_or(Path::new("")))
         .env("PATH", path())
         .env("TERM", "dumb")
         .stdin(Stdio::null())
@@ -371,7 +380,161 @@ fn ask(dir: &Path, line: &str, cache: &Path, home: Option<&Path>) -> Result<Vec<
     let mut found = arrange(parse(&String::from_utf8_lossy(&bytes)));
     let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     mark_folders(dir, home.unwrap_or(&own_home), line, &mut found);
+    if let Some(path) = aliases {
+        say_what_aliases_are(&read_aliases(path), line, &mut found);
+    }
     Ok(found)
+}
+
+// ---- the aliases ------------------------------------------------------------
+
+/// Where the aliases of the user's zsh are kept for the shell that completes.
+pub fn aliases_path() -> PathBuf {
+    crate::config::data_dir().join("aliases.zsh")
+}
+
+/// What marks the end of whatever the startup files of the user's shell print.
+const ALIASES_MARK: &str = "CURSIO-ALIASES";
+
+/// The aliases in what the user's zsh said: its name, a NUL, the mark, a NUL,
+/// then each alias as its name, a NUL, its words, a NUL. Whether the mark was
+/// there is whether the shell got as far as saying them. What would not be
+/// safe to have in a file of commands, or is of no use, is left out.
+fn parse_aliases(said: &[u8]) -> Option<Vec<(String, String)>> {
+    let parts: Vec<&[u8]> = said.split(|byte| *byte == 0).collect();
+    let at = parts.iter().position(|part| *part == ALIASES_MARK.as_bytes())?;
+    let mut list: Vec<(String, String)> = parts[at + 1..]
+        .chunks_exact(2)
+        .filter_map(|pair| {
+            let name = std::str::from_utf8(pair[0]).ok()?;
+            let words = std::str::from_utf8(pair[1]).ok()?;
+            let plain = |text: &str| !text.chars().any(char::is_control);
+            let fine = !name.is_empty()
+                && name.len() <= 64
+                && !name.starts_with('-')
+                && !name.chars().any(|ch| ch.is_whitespace() || matches!(ch, '\'' | '\\'))
+                && plain(name)
+                && !words.trim().is_empty()
+                && words.len() <= 1000
+                && plain(words);
+            fine.then(|| (name.to_string(), words.to_string()))
+        })
+        .collect();
+    list.sort();
+    list.dedup_by(|a, b| a.0 == b.0);
+    list.truncate(3000);
+    Some(list)
+}
+
+/// The aliases as lines for zsh to read: each says itself, with its words in
+/// quotes that nothing in them can get out of.
+fn aliases_text(list: &[(String, String)]) -> String {
+    let mut text = String::from("# The aliases of your zsh, as it had them when Cursio started.\n");
+    for (name, words) in list {
+        text.push_str(&format!("alias -- '{name}'='{}'\n", words.replace('\'', "'\\''")));
+    }
+    text
+}
+
+/// The aliases that are kept, name to words.
+fn read_aliases(path: &Path) -> HashMap<String, String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("alias -- '")?;
+            let (name, words) = rest.split_once("'='")?;
+            Some((name.to_string(), words.strip_suffix('\'')?.replace("'\\''", "'")))
+        })
+        .collect()
+}
+
+/// A name at the start of the line that is an alias says what for, where the
+/// completion said nothing: `gco`, `git checkout`.
+fn say_what_aliases_are(aliases: &HashMap<String, String>, line: &str, found: &mut [Candidate]) {
+    if aliases.is_empty() || word_start(line) != 0 {
+        return;
+    }
+    for candidate in found.iter_mut().filter(|candidate| candidate.note.is_empty()) {
+        if let Some(words) = aliases.get(&candidate.word) {
+            candidate.note = words.clone();
+        }
+    }
+}
+
+/// The aliases of the user's own zsh, as it has them once its startup files
+/// have run. Those can take their time, or do what they like with a terminal
+/// that is not there, so the shell has no input and is not waited for long.
+fn ask_for_aliases(shell: &Path, home: Option<&Path>) -> Option<Vec<(String, String)>> {
+    let mut command = Command::new(shell);
+    command
+        .args(["-i", "-c", &format!(r#"print -rN -- '' {ALIASES_MARK} "${{(@kv)aliases}}""#)])
+        .env("PATH", path())
+        .env("TERM", "dumb")
+        // So that the startup files can tell, if they have to: it is not a shell to work in.
+        .env("CURSIO_COMPLETING", "1")
+        .env("ZSH_TMUX_AUTOSTART", "false")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let Some(home) = home {
+        command.env("HOME", home).env_remove("ZDOTDIR");
+    }
+    let mut child = command.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = out.read_to_end(&mut bytes);
+        bytes
+    });
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    parse_aliases(&reader.join().unwrap_or_default())
+}
+
+/// Asks the user's zsh for its aliases and keeps them in `path`. A shell that
+/// did not get as far as saying them leaves what was kept as it was.
+fn keep_aliases(path: &Path, home: Option<&Path>) -> bool {
+    let Some(shell) = zsh() else {
+        return false;
+    };
+    let Some(list) = ask_for_aliases(&shell, home) else {
+        return false;
+    };
+    let text = aliases_text(&list);
+    if std::fs::read_to_string(path).is_ok_and(|kept| kept == text) {
+        return true;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    // Written beside it and moved into place, so that a shell that is reading
+    // it never reads half of it.
+    let beside = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&beside, text).is_ok() && std::fs::rename(&beside, path).is_ok()
+}
+
+/// Has the aliases of the user's zsh read, once, out of the way of everything
+/// else. What Tab offers is better for them from the next time it is asked.
+pub fn refresh_aliases() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) || !available() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("cursio-aliases".into()).spawn(|| {
+        keep_aliases(&aliases_path(), None);
+    });
 }
 
 /// A path zsh offers without saying it is a folder (`cd ../` does that) is one
@@ -570,7 +733,7 @@ mod tests {
         std::fs::write(work.join("album one.txt"), "").unwrap();
         // A home of its own, so that nothing of the user's is read or written.
         let cache = home.join("zcompdump");
-        let ask = |line: &str| ask(&work, line, &cache, Some(&home)).unwrap();
+        let ask = |line: &str| ask(&work, line, &cache, None, Some(&home)).unwrap();
 
         let files = ask("ls al");
         let files = words(&files);
@@ -581,6 +744,89 @@ mod tests {
         assert!(folders[0].dir);
         assert!(words(&ask("echo $HO")).contains(&"$HOME"));
         assert!(ask("ls \u{1}").is_empty(), "a line with a control character is not asked");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_zsh_says_of_its_aliases_is_read_after_the_mark_and_what_is_not_safe_is_left_out() {
+        // What the startup files printed comes first, and is not an alias.
+        let said = b"hello\n\0CURSIO-ALIASES\0gco\0git checkout\0ll\0ls -l\0has space\0x\0odd\0a\nb\0-\0cd -\0q'uote\0y\0empty\0 \0back\\slash\0z\0it\0echo 'it'\0";
+        let list = parse_aliases(said).unwrap();
+        assert_eq!(
+            list,
+            [("gco".to_string(), "git checkout".to_string()), ("it".to_string(), "echo 'it'".to_string()), ("ll".to_string(), "ls -l".to_string())]
+        );
+        // A shell that never got to the mark said nothing that can be believed.
+        assert_eq!(parse_aliases(b"gco\0git checkout\0"), None);
+        // No aliases is an answer too.
+        assert_eq!(parse_aliases(b"\0CURSIO-ALIASES\0"), Some(Vec::new()));
+    }
+
+    #[test]
+    fn aliases_are_kept_as_lines_zsh_reads_and_read_back_whole() {
+        let list = vec![
+            ("gco".to_string(), "git checkout".to_string()),
+            ("it".to_string(), "echo 'it' && echo \"$HOME\" $(rm -rf x) `y`".to_string()),
+        ];
+        let text = aliases_text(&list);
+        assert!(text.contains("alias -- 'gco'='git checkout'\n"));
+        assert!(text.contains(r"alias -- 'it'='echo '\''it'\'' && echo "), "a quote in the words is closed and opened again: {text}");
+        let place = std::env::temp_dir().join(format!("cursio-aliases-text-{}", std::process::id()));
+        std::fs::write(&place, &text).unwrap();
+        let back = read_aliases(&place);
+        let _ = std::fs::remove_file(&place);
+        assert_eq!(back.len(), 2);
+        assert_eq!(back["gco"], "git checkout");
+        assert_eq!(back["it"], list[1].1);
+    }
+
+    #[test]
+    fn a_name_at_the_start_of_the_line_that_is_an_alias_says_what_it_is_for() {
+        let aliases: HashMap<String, String> =
+            [("gco".to_string(), "git checkout".to_string()), ("ls".to_string(), "ls -G".to_string())].into();
+        let mut found = vec![Candidate::new("gco", ""), Candidate::new("gcc", ""), Candidate::new("ls", "list files")];
+        say_what_aliases_are(&aliases, "gc", &mut found);
+        assert_eq!(found[0].note, "git checkout");
+        assert_eq!(found[1].note, "", "not an alias");
+        assert_eq!(found[2].note, "list files", "what the completion said stays");
+        // After the first word it is not a command name.
+        let mut later = vec![Candidate::new("gco", "")];
+        say_what_aliases_are(&aliases, "echo gc", &mut later);
+        assert_eq!(later[0].note, "");
+    }
+
+    /// The aliases that a user's own zsh has are known to the shell that is asked, so that
+    /// `go ` is completed as `cd ` is. It runs zsh, in a home of its own with a `.zshrc`
+    /// that is only for this: nothing of the user's is read or written.
+    #[test]
+    fn the_aliases_of_a_zshrc_are_what_completes_a_line() {
+        if !available() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("cursio-aliases-test-{}", std::process::id()));
+        let work = home.join("work");
+        std::fs::create_dir_all(work.join("beta")).unwrap();
+        std::fs::write(work.join("alpha.txt"), "").unwrap();
+        std::fs::write(home.join(".zshrc"), "alias go='cd'\nalias gone='cd -'\nalias q=\"echo 'it'\"\necho the startup files talk\n").unwrap();
+        let kept = home.join("aliases.zsh");
+        assert!(keep_aliases(&kept, Some(&home)));
+        let aliases = read_aliases(&kept);
+        assert_eq!(aliases.get("go").map(String::as_str), Some("cd"));
+        assert_eq!(aliases.get("q").map(String::as_str), Some("echo 'it'"));
+
+        let cache = home.join("zcompdump");
+        let with = ask(&work, "go ", &cache, Some(&kept), Some(&home)).unwrap();
+        assert_eq!(words(&with), ["beta/"], "the alias is cd, which offers folders");
+        let without = ask(&work, "go ", &cache, None, Some(&home)).unwrap();
+        assert!(words(&without).contains(&"alpha.txt"), "without it `go` is no command, and files are offered: {:?}", words(&without));
+        // At the start of the line the alias itself is offered, and says what it is.
+        let names = ask(&work, "gon", &cache, Some(&kept), Some(&home)).unwrap();
+        let gone = names.iter().find(|candidate| candidate.word == "gone").expect("the alias is offered");
+        assert_eq!(gone.note, "cd -");
+        // Asked again, what the shell says now is what is kept.
+        std::fs::write(home.join(".zshrc"), "alias fresh='ls'\n").unwrap();
+        assert!(keep_aliases(&kept, Some(&home)));
+        assert!(read_aliases(&kept).contains_key("fresh") && !read_aliases(&kept).contains_key("go"));
         let _ = std::fs::remove_dir_all(&home);
     }
 

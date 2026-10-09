@@ -53,10 +53,14 @@ pub enum Command {
     /// The commands that were run in the shell before, to put one on the line
     /// again.
     History,
+    /// The files of the project, beside the panes.
+    Files,
     OpenSettings,
     OpenWelcome,
     /// The settings, at the other computers, with the name to be typed.
     AddComputer,
+    /// The settings, at what an agent can be given to use: Cursio's tools.
+    ToolsForAgents,
     Quit,
     QuitAndEnd,
 }
@@ -82,6 +86,7 @@ impl Command {
         Command::FindNext,
         Command::FindPrevious,
         Command::History,
+        Command::Files,
         Command::ClearScreen,
         Command::ToggleAppearance,
         Command::Bigger,
@@ -90,6 +95,7 @@ impl Command {
         Command::OpenSettings,
         Command::OpenWelcome,
         Command::AddComputer,
+        Command::ToolsForAgents,
         Command::Quit,
         Command::QuitAndEnd,
     ];
@@ -120,9 +126,11 @@ impl Command {
             Command::FindNext => "Find Next",
             Command::FindPrevious => "Find Previous",
             Command::History => "Command History",
+            Command::Files => "Show or Hide Files",
             Command::OpenSettings => "Open Settings",
             Command::OpenWelcome => "Welcome and Setup",
             Command::AddComputer => "Add Another Computer",
+            Command::ToolsForAgents => "Tools for Agents",
             Command::Quit => "Quit Cursio",
             Command::QuitAndEnd => "Quit and End All Sessions",
         }
@@ -150,11 +158,13 @@ impl Command {
             Command::FindNext => "⌘G",
             Command::FindPrevious => "⇧⌘G",
             Command::History => "⌘R",
+            Command::Files => "⌘B",
             Command::RenameTab
             | Command::MarkAgent
             | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
+            | Command::ToolsForAgents
             | Command::AnswerAgents
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
@@ -189,9 +199,13 @@ impl Command {
             Command::FindNext => "search older match",
             Command::FindPrevious => "search newer match",
             Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
+            Command::Files => "tree folder folders project explorer sidebar browse directory navigator mention file agent git",
             Command::OpenSettings => "config preferences configuration toml agents font",
             Command::OpenWelcome => "welcome first run setup set up hooks install agents onboarding intro",
             Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
+            Command::ToolsForAgents => {
+                "mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode"
+            }
             Command::Quit => "exit close window detach keep running",
             Command::QuitAndEnd => "exit kill sessions stop everything shutdown",
         }
@@ -781,7 +795,8 @@ fn keycap(text: impl Into<SharedString>, theme: Theme) -> impl IntoElement {
 
 fn icon_for(choice: &Choice) -> &'static str {
     match choice {
-        Choice::Agent(_) => assets::BOT,
+        // An agent that is known has its own logo.
+        Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) => assets::PROMPT,
         Choice::Machine(_) => assets::SERVER,

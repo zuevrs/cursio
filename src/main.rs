@@ -62,6 +62,8 @@ mod element;
 #[cfg(feature = "gui")]
 mod field;
 #[cfg(feature = "gui")]
+mod files;
+#[cfg(feature = "gui")]
 mod findbar;
 #[cfg(feature = "gui")]
 mod harness;

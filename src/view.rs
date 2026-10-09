@@ -1134,7 +1134,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
 }
 
 /// Quotes text for a POSIX shell; plain paths stay as they are.
-fn shell_quote(text: &str) -> String {
+pub(crate) fn shell_quote(text: &str) -> String {
     let plain = !text.is_empty()
         && text
             .chars()

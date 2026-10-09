@@ -70,6 +70,15 @@ pub fn forget() {
     SEEN.lock().unwrap().clear();
 }
 
+/// The same for the controls whose names start with this: they are about to
+/// be drawn again, or not at all.
+pub fn forget_named(prefix: &str) {
+    #[cfg(feature = "offscreen")]
+    SEEN.lock().unwrap().retain(|name, _| !name.starts_with(prefix));
+    #[cfg(not(feature = "offscreen"))]
+    let _ = prefix;
+}
+
 /// The middle of the control of this name, in points.
 #[cfg(feature = "offscreen")]
 pub fn centre(name: &str) -> Option<(f32, f32)> {

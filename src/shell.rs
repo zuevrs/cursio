@@ -228,6 +228,10 @@ impl Shell {
         let window_number = None;
 
         let config_over_fullscreen = config.hotkey.over_fullscreen;
+        // What Tab offers learns the aliases of the user's own zsh, out of the way.
+        if config.terminal.tab_menu && !scripted {
+            crate::complete::refresh_aliases();
+        }
         let (voice, heard) = Voice::new(config.voice.clone(), Senses::system(), scripted);
         let this_mac = machines::this_mac();
         let known: Vec<Known> = config
@@ -673,6 +677,12 @@ impl Shell {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.show_machines(window, cx));
+                }
+            }
+            WorkspaceEvent::Tools => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_tools(cx));
                 }
             }
             // A machine changed the file (it was told to follow a program):

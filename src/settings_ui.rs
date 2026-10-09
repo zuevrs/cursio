@@ -9,6 +9,7 @@ use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice
 use crate::config_edit::{Pick, Shortcut};
 use crate::field::{Field, FieldEvent};
 use crate::hotkey;
+use crate::mcp_setup;
 use crate::probe::{self, named};
 use crate::remote;
 use crate::speech::{self, Access};
@@ -74,17 +75,19 @@ pub enum Page {
     Dictation,
     Notifications,
     Agents,
+    Tools,
     Computers,
 }
 
 impl Page {
-    const ALL: [Page; 7] = [
+    const ALL: [Page; 8] = [
         Page::Appearance,
         Page::Terminal,
         Page::Shortcuts,
         Page::Dictation,
         Page::Notifications,
         Page::Agents,
+        Page::Tools,
         Page::Computers,
     ];
 
@@ -96,6 +99,7 @@ impl Page {
             Page::Dictation => "Dictation",
             Page::Notifications => "Notifications",
             Page::Agents => "Agents",
+            Page::Tools => "Tools",
             Page::Computers => "Computers",
         }
     }
@@ -109,6 +113,7 @@ impl Page {
             Page::Dictation => "Talk, and the words are typed where you are.",
             Page::Notifications => "When Cursio tells you something while you are elsewhere.",
             Page::Agents => "The coding agents Cursio follows, and the rail that shows them.",
+            Page::Tools => "What you can show an agent, and what Cursio lets an agent do.",
             Page::Computers => "Other computers, whose terminals open as tabs here: over ssh, with your own keys.",
         }
     }
@@ -143,6 +148,38 @@ struct Row {
     /// More words that find it, which it does not say.
     words: &'static str,
     control: AnyElement,
+}
+
+/// What one agent has of Cursio's tools: whether it is on this Mac, and what
+/// its own list says.
+struct ToolEntry {
+    agent: mcp_setup::Agent,
+    here: bool,
+    standing: mcp_setup::Standing,
+}
+
+/// What every agent that can have the tools has of them, as it is now.
+fn read_tools() -> Vec<ToolEntry> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    mcp_setup::Agent::ALL
+        .into_iter()
+        .map(|agent| ToolEntry {
+            agent,
+            here: mcp_setup::installed(agent),
+            standing: mcp_setup::standing(mcp_setup::listed(agent), &exe),
+        })
+        .collect()
+}
+
+/// What an agent that is given the tools can do with them, in a sentence.
+fn tools_about(set: config::ToolsSet) -> &'static str {
+    match set {
+        config::ToolsSet::Panes => "Run agents in Cursio's panes, and use a browser of Cursio's own, which has nothing of yours in it",
+        config::ToolsSet::Look => "The same, to look at only: nothing is typed, nothing is clicked",
+        config::ToolsSet::Screen => {
+            "The two, and the screen: pictures of windows, the mouse, the keyboard. macOS asks you to allow it the first time"
+        }
+    }
 }
 
 /// How far the steps of reaching a computer have come: a mark and a few words
@@ -223,6 +260,13 @@ pub struct SettingsView {
     trouble: Vec<String>,
     /// Whether macOS lets Cursio listen.
     access: Access,
+    /// What each agent has of Cursio's tools.
+    tools: Vec<ToolEntry>,
+    /// The agent whose tools are being put on its list, or taken off it.
+    tools_busy: Option<mcp_setup::Agent>,
+    /// What was done for an agent, in a few words, and whether it went wrong:
+    /// until the page is left.
+    tools_said: Vec<(mcp_setup::Agent, String, bool)>,
 }
 
 impl SettingsView {
@@ -265,6 +309,9 @@ impl SettingsView {
             refused: None,
             trouble: Vec::new(),
             access: speech::access(),
+            tools: read_tools(),
+            tools_busy: None,
+            tools_said: Vec::new(),
         };
         window.focus(&view.focus, cx);
         view
@@ -289,12 +336,23 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The page of the tools that agents are given.
+    pub fn show_tools(&mut self, cx: &mut Context<Self>) {
+        self.go(Page::Tools, cx);
+        cx.notify();
+    }
+
     /// Opens a page, and puts what was searched for away.
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
         self.page = page;
+        if page == Page::Tools && self.tools_busy.is_none() {
+            // What an agent has of the tools may have been changed from outside.
+            self.tools = read_tools();
+            self.tools_said.clear();
+        }
         self.search.update(cx, |field, cx| field.clear(cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
@@ -722,6 +780,42 @@ impl SettingsView {
         .detach();
     }
 
+    /// Gives an agent Cursio's tools, as they are chosen above, or takes them
+    /// away. The agent's own command may take a while: the window does not wait.
+    fn change_tools(&mut self, agent: mcp_setup::Agent, remove: bool, cx: &mut Context<Self>) {
+        if self.tools_busy.is_some() {
+            return;
+        }
+        self.tools_busy = Some(agent);
+        self.tools_said.retain(|(said_of, ..)| *said_of != agent);
+        cx.notify();
+        let serve = self.config.tools.set.options().words();
+        cx.spawn(async move |this, cx| {
+            let lines = cx
+                .background_executor()
+                .spawn(async move {
+                    match std::env::current_exe() {
+                        Ok(exe) => mcp_setup::change_one(agent, remove, false, false, &serve, &exe),
+                        Err(error) => vec![mcp_setup::Line::failed(format!("where is cursio? {error}"))],
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.tools = read_tools();
+                this.tools_busy = None;
+                // What went wrong is told as it was; what went right in a few words.
+                let said = match lines.iter().find(|line| line.bad) {
+                    Some(line) => (line.text.clone(), true),
+                    None if remove => ("Taken away".to_string(), false),
+                    None => ("Given: it takes them up the next time it starts".to_string(), false),
+                };
+                this.tools_said.push((agent, said.0, said.1));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(which) = self.recording {
             self.record_key(which, event, cx);
@@ -1127,6 +1221,106 @@ impl SettingsView {
                     .text_color(self.theme.text_dim)
                     .child(about),
             )
+    }
+
+    /// The agents that can be given Cursio's tools: which have them, and a
+    /// button for what can be done about it.
+    fn tools_agents(&self, cx: &mut Context<Self>) -> Div {
+        use mcp_setup::Standing as Has;
+        let theme = self.theme;
+        let wanted = self.config.tools.set.options();
+        let words = wanted.words();
+        let rows = self.tools.iter().enumerate().map(|(ix, entry)| {
+            let agent = entry.agent;
+            let slug = probe::slug(agent.title(), String::new);
+            let busy = self.tools_busy == Some(agent);
+            // What it says, in what colour; the button that gives or updates, and whether there is one that takes away.
+            let (detail, color, give, take) = if busy {
+                ("Working on it\u{2026}".to_string(), theme.text_dim, None, false)
+            } else if !entry.here {
+                ("Not found on this Mac".to_string(), theme.text_faint, None, false)
+            } else {
+                match &entry.standing {
+                    Has::Absent => ("Has none of them".to_string(), theme.text_dim, Some("Give"), false),
+                    Has::Current(serve) if *serve == words => {
+                        (format!("Has them: it can {}", wanted.can()), theme.accent, None, true)
+                    }
+                    Has::Current(serve) => {
+                        let can = crate::mcp::Options::parse(serve).map(|options| options.can()).unwrap_or_default();
+                        (format!("Has another set: it can {can}. Update gives it the one chosen above"), theme.text_dim, Some("Update"), true)
+                    }
+                    Has::Elsewhere { command, gone: true } => {
+                        (format!("Starts {command} for them, which is not there any more"), theme.text_dim, Some("Update"), true)
+                    }
+                    Has::Elsewhere { command, gone: false } => {
+                        (format!("Starts {command} for them, which is not this Cursio"), theme.text_dim, Some("Update"), true)
+                    }
+                    Has::Broken(why) => (why.clone(), theme.danger, None, false),
+                }
+            };
+            let said = self.tools_said.iter().find(|(said_of, ..)| *said_of == agent);
+            let give = give.map(|label| {
+                let slug = slug.clone();
+                named(
+                    widgets::button(("tools-give", ix), label, Kind::Primary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, false, cx))),
+                    move || format!("tools-give-{slug}"),
+                )
+            });
+            let take = take.then(|| {
+                let slug = slug.clone();
+                named(
+                    widgets::button(("tools-take", ix), "Take away", Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_tools(agent, true, cx))),
+                    move || format!("tools-take-{slug}"),
+                )
+            });
+            let dim = !entry.here;
+            let face = match crate::mark::auto_logo(agent.title()) {
+                Some(path) => widgets::Face::Logo(path),
+                None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
+            };
+            div()
+                .flex_none()
+                .min_h(px(46.0))
+                .py(px(7.0))
+                .flex()
+                .items_start()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .pt(px(1.0))
+                        .when(dim, |this| this.opacity(0.5))
+                        .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(if dim { theme.text_faint } else { theme.text })
+                                .child(agent.title()),
+                        )
+                        .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                        .when_some(said, |column, (_, text, bad)| {
+                            column.child(
+                                div()
+                                    .pt(px(2.0))
+                                    .text_size(px(11.0))
+                                    .text_color(if *bad { theme.danger } else { theme.text_dim })
+                                    .child(SharedString::from(text.clone())),
+                            )
+                        }),
+                )
+                .child(div().flex_none().pt(px(1.0)).flex().gap(px(6.0)).children(take).children(give))
+        });
+        div().flex_none().flex().flex_col().children(rows)
     }
 
     fn programs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1750,6 +1944,7 @@ impl SettingsView {
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
             Page::Agents => self.agent_items(window, cx),
+            Page::Tools => self.tool_items(cx),
             Page::Computers => vec![Item::Block {
                 words: "computers machines ssh remote server host install connect add mac mini",
                 body: self.machines(window, cx).into_any_element(),
@@ -1891,8 +2086,73 @@ impl SettingsView {
         self.pick(Pick::HistoryFile(String::new()), cx);
     }
 
-    fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// The rows of pointing at the screen: the key, and talking after it.
+    fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items = vec![self.row_told(
+            "Point at the screen",
+            Some(self.shortcut_detail(
+                Shortcut::Region,
+                "Draw a frame round something on the screen: its picture goes on the line, for the agent to see",
+            )),
+            "hotkey global region screenshot picture capture frame",
+            self.shortcut(Shortcut::Region, cx),
+        )];
+        if self.config.region.enabled {
+            items.push(self.row(
+                "Talk after the frame",
+                "Dictation starts once the frame is drawn, to say what to look at",
+                "voice microphone region screenshot",
+                self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
+            ));
+        }
+        items
+    }
+
+    /// The page of tools: what the user shows an agent, and what Cursio lets
+    /// an agent do.
+    fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
+        let tools_set = self.segments(
+            "tools-set",
+            &[
+                ("Panes and browser", config::ToolsSet::Panes),
+                ("Look only", config::ToolsSet::Look),
+                ("Also the screen", config::ToolsSet::Screen),
+            ],
+            config.tools.set,
+            Pick::Tools,
+            cx,
+        );
+        let mut items = vec![Item::Heading("Show an agent something")];
+        items.extend(self.region_items(cx));
+        items.extend(vec![
+            Item::Heading("Give agents tools"),
+            Item::Block {
+                words: "mcp tools give agents panes browser screen computer use pictures mouse keyboard",
+                body: self
+                    .block_title(
+                        "Cursio's tools, for an agent to use",
+                        "An agent that has them can run other agents in Cursio's panes and read what they answer, use \
+                         a browser of Cursio's own, and, if you allow it, see the screen and work the mouse and the \
+                         keyboard. It starts them itself, when it needs them: here you give them to it, once.",
+                    )
+                    .into_any_element(),
+            },
+            self.row_told(
+                "What they can do",
+                Some((SharedString::from(tools_about(config.tools.set)), self.theme.text_dim)),
+                "mcp tools panes browser screen look read only computer use mouse keyboard",
+                tools_set,
+            ),
+            Item::Block {
+                words: "mcp tools claude codex cursor omp pi opencode give update take away",
+                body: self.tools_agents(cx).into_any_element(),
+            },
+        ]);
+        items
+    }
+
+    fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![
             self.row_told(
                 "Show Cursio",
@@ -1912,24 +2172,8 @@ impl SettingsView {
                 "hotkey global rail inbox card waiting",
                 self.shortcut(Shortcut::Agents, cx),
             ),
-            self.row_told(
-                "Point at the screen",
-                Some(self.shortcut_detail(
-                    Shortcut::Region,
-                    "Draw a frame round something on the screen: its picture goes on the line, for the agent to see",
-                )),
-                "hotkey global region screenshot picture capture frame",
-                self.shortcut(Shortcut::Region, cx),
-            ),
         ];
-        if config.region.enabled {
-            items.push(self.row(
-                "Talk after the frame",
-                "Dictation starts once the frame is drawn, to say what to look at",
-                "voice microphone region screenshot",
-                self.switch("region-talk", config.region.talk, Pick::RegionTalk, cx),
-            ));
-        }
+        items.extend(self.region_items(cx));
         items.push(self.row_told(
             "Dictation key",
             Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),

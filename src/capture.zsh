@@ -1,7 +1,10 @@
 #!/bin/zsh -f
 # What the shell would offer for a command line, one candidate to a line.
 #
-#   zsh -f -c "$(cat capture.zsh)" cursio DIRECTORY CACHE LINE
+#   zsh -f -c "$(cat capture.zsh)" cursio DIRECTORY CACHE LINE [ALIASES]
+#
+# ALIASES is a file of `alias` lines (those of the user's own zsh, which this one,
+# with no startup files, does not know), or empty.
 #
 # The completion system of zsh does the work, in a shell of its own that runs in
 # a pty (it can only run where a line is edited). The one thing changed there is
@@ -15,7 +18,7 @@
 
 zmodload zsh/zpty || exit 3
 
-local dir=$1 cache=$2 text=$3
+local dir=$1 cache=$2 text=$3 alias_file=$4
 local work out init
 work=$(mktemp -d "${TMPDIR:-/tmp}/cursio-complete.XXXXXX") || exit 4
 out=$work/out
@@ -26,6 +29,7 @@ cat > $init <<'INIT'
 PROMPT=
 RPROMPT=
 setopt no_beep
+[[ -n $CURSIO_ALIASES && -r $CURSIO_ALIASES ]] && source $CURSIO_ALIASES
 # Where completions are kept that a shell with no startup files would not look in.
 () {
   local dir
@@ -155,7 +159,7 @@ INIT
 
 # The shell for the completion gets its work in its environment, which is
 # what a line of text typed into a pty could not carry safely.
-export CURSIO_OUT=$out CURSIO_LINE=$text CURSIO_ZCOMPDUMP=$cache
+export CURSIO_OUT=$out CURSIO_LINE=$text CURSIO_ZCOMPDUMP=$cache CURSIO_ALIASES=$alias_file
 cd -- "$dir" 2>/dev/null
 zpty cz zsh -f -i
 zpty -w cz "source ${(q)init}"

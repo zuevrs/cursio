@@ -128,6 +128,7 @@ pub struct TerminalConfig {
     pub suggest: bool,
     /// Whether Tab at a zsh prompt opens a list of what the line can be
     /// completed with (flags, subcommands, folders), with what each is for.
+    /// The aliases of the user's zsh are known to it.
     pub tab_menu: bool,
 }
 
@@ -374,6 +375,39 @@ impl Default for RegionConfig {
     }
 }
 
+/// What Cursio's tools may do for an agent that has them on its list (the
+/// settings' Agents page, or `cursio mcp install`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolsSet {
+    /// Run agents in Cursio's panes, and use a browser of Cursio's own.
+    #[default]
+    Panes,
+    /// The same, to look at only: nothing is typed, nothing is clicked.
+    Look,
+    /// The two, and the screen: pictures of windows, the mouse, the keyboard.
+    Screen,
+}
+
+impl ToolsSet {
+    /// How `cursio mcp` is started for an agent that is given them.
+    pub fn options(self) -> crate::mcp::Options {
+        let options = crate::mcp::Options::default();
+        match self {
+            ToolsSet::Panes => options,
+            ToolsSet::Look => crate::mcp::Options { read_only: true, ..options },
+            ToolsSet::Screen => crate::mcp::Options { groups: crate::mcp::Group::ALL.to_vec(), ..options },
+        }
+    }
+}
+
+/// Cursio's tools, for the agents that are given them.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ToolsConfig {
+    pub set: ToolsSet,
+}
+
 /// Another computer whose shells Cursio shows, over ssh.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct MachineConfig {
@@ -461,6 +495,7 @@ pub struct Config {
     pub voice: VoiceConfig,
     pub rail: RailConfig,
     pub region: RegionConfig,
+    pub tools: ToolsConfig,
     /// Added to the agents Cursio knows about.
     pub agents: Vec<AgentConfig>,
     /// Hide the built-in list and show only `agents`.
@@ -624,7 +659,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # with (the subcommands of git, the flags of cargo, folders for cd), with what
 # each is for: the same words zsh's own completion has, in a list you can move
 # in with the arrow keys. Enter takes the one you are on, Esc closes it. When
-# zsh has one word or none, Tab is zsh's own.
+# zsh has one word or none, Tab is zsh's own. Your aliases are known to it: zsh
+# is asked for them once when Cursio starts (a startup file can tell by
+# CURSIO_COMPLETING being set), so that `gco ` is completed as `git checkout `.
 # tab_menu = true
 
 # [window]
@@ -722,6 +759,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # enabled = true
 # key = "ctrl-alt-p"
 # talk = true
+
+# What Cursio's tools may do for an agent that is given them (Settings, Agents,
+# or `cursio mcp install AGENT`). "panes": run agents in Cursio's panes, and
+# use a browser of Cursio's own, which has nothing of yours in it. "look": the
+# same, to look at only; nothing is typed or clicked. "screen": the two, and the
+# screen as well: pictures of windows, the mouse, the keyboard (macOS asks to
+# allow it the first time). An agent has what it was given until it is given
+# them again (Update, in the settings).
+# [tools]
+# set = "panes"
 
 # Programs that are agents though Cursio does not know them by name: the rail
 # follows them, and tells when they want you, as it does the ones it knows.
@@ -917,6 +964,9 @@ pub struct State {
     /// the top of the free part of the screen, 1 at the bottom. The middle is
     /// where it is when this is not here.
     pub rail_at: Option<f64>,
+    /// Whether the files of the project were shown beside the panes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
 }
 
 impl State {
@@ -983,6 +1033,16 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_an_agent_is_given_are_what_is_chosen_and_say_how_they_are_started() {
+        let words = |text: &str| Config::parse(text).unwrap().tools.set.options().words();
+        assert_eq!(Config::default().tools.set, ToolsSet::Panes);
+        assert!(words("").is_empty(), "the panes and the browser are what `cursio mcp` does with no word");
+        assert_eq!(words("[tools]\nset = \"look\""), ["--read-only"]);
+        assert_eq!(words("[tools]\nset = \"screen\""), ["--panes", "--browser", "--screen"]);
+        assert!(Config::parse("[tools]\nset = \"everything\"").is_err());
+    }
+
+    #[test]
     fn the_template_is_a_valid_config_that_changes_nothing() {
         let config = Config::parse(TEMPLATE).unwrap();
         let defaults = Config::default();
@@ -1023,6 +1083,8 @@ mod tests {
         assert_eq!(config.voice.on_device, defaults.voice.on_device);
         // And pointing at the screen.
         assert_eq!(config.region, defaults.region);
+        // And the tools of Cursio that an agent is given.
+        assert_eq!(config.tools, defaults.tools);
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
@@ -1258,6 +1320,7 @@ mod tests {
             fullscreen: Some(true),
             rail_side: Some(RailSide::Left),
             rail_at: Some(0.25),
+            files: true,
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -1272,6 +1335,9 @@ mod tests {
         assert!(text.contains(r#""fullscreen":true"#));
         assert!(text.contains(r#""rail_side":"left""#));
         assert!(text.contains(r#""rail_at":0.25"#));
+        assert!(text.contains(r#""files":true"#));
+        // Not shown is not written, and a layout without the field is read as that.
+        assert!(!serde_json::to_string(&State { files: false, ..state.clone() }).unwrap().contains("files"));
     }
 
     #[test]
@@ -1309,6 +1375,7 @@ mod tests {
         assert_eq!(state.fullscreen, None);
         assert_eq!(state.rail_side, None);
         assert_eq!(state.rail_at, None);
+        assert!(!state.files);
     }
 
     #[test]
