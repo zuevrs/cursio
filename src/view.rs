@@ -358,6 +358,7 @@ impl TerminalView {
             };
             if let Some(found) = found {
                 let text = if by_word { suggest::first_word(&found.text) } else { found.text.as_str() };
+                suggest::learn();
                 self.terminal.read(cx).input(text.as_bytes().to_vec());
                 cx.emit(TerminalViewEvent::Typed);
                 cx.stop_propagation();

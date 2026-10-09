@@ -61,6 +61,7 @@ pub const FOLDER: &str = "cursio/folder.svg";
 pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
 pub const FILE: &str = "cursio/file.svg";
 pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
+pub const SETTINGS: &str = "cursio/settings.svg";
 
 const ICONS: &[(&str, &str)] = &[
     // A window with the rail at its edge: a short bar, apart from the border.
@@ -85,6 +86,11 @@ const ICONS: &[(&str, &str)] = &[
         r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>"#
     ),
     icon!("chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#),
+    // A gear: the settings.
+    icon!(
+        "settings",
+        r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
+    ),
     icon!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     icon!("close", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#),
     icon!(
