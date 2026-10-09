@@ -190,6 +190,19 @@ impl Render for Tip {
     }
 }
 
+/// The same for a label that is not known beforehand: the words of a row that was cut short to fit.
+pub fn tip_of(
+    label: String,
+    hint: Option<&'static str>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let label = SharedString::from(label);
+    move |_, cx| {
+        let label = label.clone();
+        cx.new(|_| Tip { label, hint: hint.map(SharedString::from), key: None, theme }).into()
+    }
+}
+
 /// The tooltip of a control (`.tooltip(tip(..))`): what it is, a line more
 /// about it when that helps, and its key when it has one.
 pub fn tip(

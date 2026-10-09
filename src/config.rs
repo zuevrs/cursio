@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 /// How many folders may be named to look for projects in.
 const MOST_ROOTS: usize = 16;
+const MOST_ACP: usize = 64;
 
 // ---- paths ---------------------------------------------------------------
 
@@ -508,6 +509,11 @@ pub struct Config {
     /// asked to (Track as an Agent, in the palette, or the chip in a pane's
     /// header), or in the settings.
     pub agent_programs: Vec<String>,
+    /// The agents that are started over ACP (`cursio acp`), by their names
+    /// (`Cursor Agent`): Cursio then knows exactly how they stand, and the
+    /// screen is its own. The others are started as they are, with their own
+    /// screen. The settings turn one on or off, in Agents.
+    pub acp_agents: Vec<String>,
     /// Folders whose folders that have a git repository in them are the
     /// projects Cursio knows before they were worked in (`~` is the home
     /// folder). The settings add and take out one at a time.
@@ -590,6 +596,13 @@ impl Config {
                 && !program.contains(|c: char| c.is_whitespace() || c == '/' || c.is_control())
                 && programs.insert(program.clone())
         });
+        // An agent is named as the palette shows it, once.
+        let mut acp = std::collections::HashSet::new();
+        config.acp_agents.retain_mut(|name| {
+            *name = name.trim().to_string();
+            !name.is_empty() && !name.contains(char::is_control) && acp.insert(name.to_lowercase())
+        });
+        config.acp_agents.truncate(MOST_ACP);
         // A folder to look for projects in is a path from the home folder or the root of the disk.
         let mut roots = std::collections::HashSet::new();
         config.project_roots.retain_mut(|root| {
@@ -792,6 +805,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the settings.)
 # agent_programs = ["my-agent"]
 
+# The agents that are started over ACP, so that Cursio knows exactly how they
+# stand (what they ask, what they do), in a screen of its own. The others are
+# started as they are, in their own screen. (The settings, Agents, turn them on.)
+# acp_agents = ["Cursor Agent", "Gemini CLI"]
+
 # Folders whose folders that have a git repository in them are your projects
 # before you have worked in them: they are listed in the projects (the chip in
 # the bar), together with the ones you did work in. `~` is the home folder.
@@ -991,6 +1009,9 @@ pub struct State {
     /// How wide they were made, once they were taken by their edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_width: Option<f32>,
+    /// What the card showed when it was not the files: "sessions" or "changes".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files_view: Option<String>,
     /// The projects that were worked in lately, the latest first: the folders
     /// of the computer this layout is of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1350,6 +1371,7 @@ mod tests {
             rail_at: Some(0.25),
             files: true,
             files_width: Some(310.0),
+            files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
         };
         let text = serde_json::to_string(&state).unwrap();
@@ -1367,11 +1389,13 @@ mod tests {
         assert!(text.contains(r#""rail_at":0.25"#));
         assert!(text.contains(r#""files":true"#));
         assert!(text.contains(r#""files_width":310.0"#));
+        assert!(text.contains(r#""files_view":"changes""#));
         assert!(text.contains(r#""projects":["/Users/me/code/app","/Users/me/code/other"]"#));
         // Not shown is not written, and a layout without the field is read as that.
-        assert!(!serde_json::to_string(&State { files: false, files_width: None, ..state.clone() }).unwrap().contains("files"));
-        // A width that was never chosen is not written.
+        assert!(!serde_json::to_string(&State { files: false, files_width: None, files_view: None, ..state.clone() }).unwrap().contains("files"));
+        // A width that was never chosen is not written, and nor is a view that was not.
         assert!(!serde_json::to_string(&State { files_width: None, ..state.clone() }).unwrap().contains("files_width"));
+        assert!(!serde_json::to_string(&State { files_view: None, ..state.clone() }).unwrap().contains("files_view"));
         // No projects, none written.
         assert!(!serde_json::to_string(&State { projects: Vec::new(), ..state.clone() }).unwrap().contains("projects"));
     }
@@ -1413,6 +1437,7 @@ mod tests {
         assert_eq!(state.rail_at, None);
         assert!(!state.files);
         assert_eq!(state.files_width, None);
+        assert_eq!(state.files_view, None);
         assert!(state.projects.is_empty());
     }
 

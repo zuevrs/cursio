@@ -46,6 +46,10 @@ pub enum Change {
     AddRoot(String),
     /// Takes it out of `project_roots` again.
     RemoveRoot(String),
+    /// Adds an agent to `acp_agents` (the ones that are started over ACP), unless it is there.
+    AddAcp(String),
+    /// Takes it out of `acp_agents` again, however its name is written there.
+    RemoveAcp(String),
     /// Adds one `[[array]]` entry with these keys, as the last of them.
     AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
     /// Takes out the `[[array]]` entries whose `key` is `value`.
@@ -91,6 +95,9 @@ pub enum Pick {
     /// A folder to look for projects in.
     AddProjectRoot(String),
     ForgetProjectRoot(String),
+    /// Whether an agent that can be started in its own screen or over ACP is
+    /// started over ACP.
+    AcpAgent(String, bool),
     Notifications(bool),
     RailShow(config::RailShow),
     RailSide(config::RailSide),
@@ -162,6 +169,8 @@ impl Pick {
             Pick::Scrollback(lines) => one("terminal", "scrollback", Setting::Int(*lines as i64)),
             Pick::AddProjectRoot(folder) => vec![Change::AddRoot(folder.clone())],
             Pick::ForgetProjectRoot(folder) => vec![Change::RemoveRoot(folder.clone())],
+            Pick::AcpAgent(name, true) => vec![Change::AddAcp(name.clone())],
+            Pick::AcpAgent(name, false) => vec![Change::RemoveAcp(name.clone())],
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
                 "rail",
@@ -384,6 +393,20 @@ fn add_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<
     Ok(())
 }
 
+/// How a name is written in the list under `key`, each time: the words of the
+/// list that are the name, whatever their letters are cased.
+fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>, String> {
+    Ok(match list(doc, key, "an agent", false)? {
+        Some(list) => list
+            .iter()
+            .filter_map(|one| one.as_str())
+            .filter(|one| one.eq_ignore_ascii_case(name.trim()))
+            .map(str::to_string)
+            .collect(),
+        None => Vec::new(),
+    })
+}
+
 /// Takes a word out of the list under `key`. A list with none left is taken
 /// out too, as if none had ever been.
 fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
@@ -442,6 +465,18 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::AddProgram(program) => add_word(&mut doc, "agent_programs", "a program", program)?,
             Change::AddRoot(folder) => add_word(&mut doc, "project_roots", "a folder", folder)?,
             Change::RemoveRoot(folder) => remove_word(&mut doc, "project_roots", "a folder", folder)?,
+            Change::AddAcp(name) => {
+                // An agent is named as it is shown, however its letters are cased there.
+                let said = names_in(&mut doc, "acp_agents", name)?;
+                if said.is_empty() {
+                    add_word(&mut doc, "acp_agents", "an agent", name)?;
+                }
+            }
+            Change::RemoveAcp(name) => {
+                for spelling in names_in(&mut doc, "acp_agents", name)? {
+                    remove_word(&mut doc, "acp_agents", "an agent", &spelling)?;
+                }
+            }
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
             Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
             Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", "a program", program)?,
@@ -697,6 +732,9 @@ mod tests {
             Pick::Scrollback(5000),
             Pick::AddProjectRoot("~/Projects".to_string()),
             Pick::AddProjectRoot("~/code".to_string()),
+            Pick::AcpAgent("Cursor Agent".to_string(), true),
+            Pick::AcpAgent("cursor agent".to_string(), true),
+            Pick::AcpAgent("Gemini CLI".to_string(), true),
         ];
         // One after the other, as a window does it, on the template and on a file.
         for start in [config::TEMPLATE, SAMPLE] {
@@ -717,6 +755,7 @@ mod tests {
             assert_eq!(config.tools.set, config::ToolsSet::Screen);
             assert_eq!(config.terminal.scrollback, 5000);
             assert_eq!(config.project_roots, vec!["~/Projects", "~/code"]);
+            assert_eq!(config.acp_agents, vec!["Cursor Agent", "Gemini CLI"], "an agent is in the list once");
             // And taken back, to what they were, and what is set stays one key.
             for pick in [
                 Pick::Theme(ThemeChoice::Auto),
@@ -724,12 +763,17 @@ mod tests {
                 Pick::Forget("my-agent".to_string()),
                 Pick::HistoryFile(String::new()),
                 Pick::ForgetProjectRoot("~/Projects".to_string()),
+                // However it is cased in the file.
+                Pick::AcpAgent("cursor AGENT".to_string(), false),
             ] {
                 text = apply(&text, &pick.changes()).unwrap();
             }
             let config = Config::parse(&text).unwrap();
             assert_eq!((config.theme, config.rail.undo, config.agent_programs.len()), (ThemeChoice::Auto, 0.0, 0));
             assert_eq!(config.project_roots, vec!["~/code"], "a folder that is taken back is the only one that goes");
+            assert_eq!(config.acp_agents, vec!["Gemini CLI"]);
+            let none = apply(&text, &Pick::AcpAgent("Gemini CLI".to_string(), false).changes()).unwrap();
+            assert!(none.lines().all(|line| !line.starts_with("acp_agents")), "none left, none written: {none}");
             let without = apply(&text, &Pick::ForgetProjectRoot("~/code".to_string()).changes()).unwrap();
             assert!(without.lines().all(|line| !line.starts_with("project_roots")), "none left, none written: {without}");
             assert_eq!(config.terminal.history_file, "", "a path that is taken back is none");

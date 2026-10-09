@@ -331,28 +331,18 @@ pub fn git() -> Option<PathBuf> {
     })
 }
 
-/// What has changed in a project: what `git status` says, asked so that it
-/// takes no lock (a commit that an agent makes at the same time is not made to
-/// fail by it), starts no daemon, and does not wait for a password. A folder
-/// that is no clone has none. Where git is not, or is too slow, the problem.
-pub fn status(root: &Path) -> Result<Vec<Change>, String> {
-    if !root.join(".git").exists() {
-        return Ok(Vec::new());
-    }
+/// The most that is taken of what git says at once; what is more is read and let go.
+const GIT_MOST: u64 = 4 * 1024 * 1024;
+
+/// Asks git something in a project, so that it takes no lock (a commit that an
+/// agent makes at the same time is not made to fail by it), starts no daemon,
+/// and does not wait for a password. What it wrote, when it said it in time.
+fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let program = git().ok_or("git is not here")?;
     let mut command = Command::new(program);
     command
-        .args([
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.quotepath=off",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=normal",
-        ])
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        .args(args)
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -364,7 +354,9 @@ pub fn status(root: &Path) -> Result<Vec<Change>, String> {
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = out.read_to_end(&mut bytes);
+        let _ = (&mut out).take(GIT_MOST).read_to_end(&mut bytes);
+        // What is more is read and let go, so that git is not left waiting to say it.
+        let _ = std::io::copy(&mut out, &mut std::io::sink());
         bytes
     });
     let deadline = Instant::now() + PATIENCE;
@@ -383,7 +375,70 @@ pub fn status(root: &Path) -> Result<Vec<Change>, String> {
     if !finished {
         return Err("git did not say".to_string());
     }
-    Ok(parse_status(&bytes))
+    Ok(bytes)
+}
+
+/// What has changed in a project: what `git status` says. A folder that is no
+/// clone has none. Where git is not, or is too slow, the problem.
+pub fn status(root: &Path) -> Result<Vec<Change>, String> {
+    if !root.join(".git").exists() {
+        return Ok(Vec::new());
+    }
+    ask_git(root, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]).map(|bytes| parse_status(&bytes))
+}
+
+/// How many lines were put in and taken out of each file that git knows, since
+/// the last commit, by its path from the root. A file that is new to git has no
+/// count here (it is not a change to anything).
+pub fn numstat(root: &Path) -> Result<HashMap<String, crate::diff::Count>, String> {
+    if !root.join(".git").exists() {
+        return Ok(HashMap::new());
+    }
+    ask_git(root, &["diff", "HEAD", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"])
+        .map(|bytes| crate::diff::parse_numstat(&bytes))
+}
+
+/// A path that is inside the project, as it is told to git: from the root, and
+/// not out of it.
+fn inside(path: &str) -> bool {
+    use std::path::Component;
+    let path = Path::new(path);
+    !path.as_os_str().is_empty()
+        && path.components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+/// What changed in a file since the last commit, as git writes it.
+pub fn diff_of(root: &Path, path: &str) -> Result<String, String> {
+    if !inside(path) {
+        return Err("That is not a file of the project.".to_string());
+    }
+    let said = ask_git(
+        root,
+        &["diff", "HEAD", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3", "--", path],
+    )?;
+    Ok(String::from_utf8_lossy(&said).into_owned())
+}
+
+/// A file that git does not know yet, as text: the first `most` bytes of it, and
+/// how many lines they have. Nothing for a file that is not text, or is not
+/// one.
+pub fn new_file(root: &Path, path: &str, most: u64) -> Option<(String, usize)> {
+    if !inside(path) {
+        return None;
+    }
+    let file = std::fs::File::open(root.join(path)).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(most).read_to_end(&mut bytes).ok()?;
+    // A zero byte in the first part is what makes a file not text.
+    if bytes.iter().take(8000).any(|byte| *byte == 0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let lines = text.lines().count();
+    Some((text, lines))
 }
 
 #[cfg(test)]
@@ -648,6 +703,61 @@ mod tests {
         // A folder that is no clone has nothing to say.
         let plain = folder("status-plain");
         assert_eq!(status(&plain), Ok(Vec::new()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&plain);
+    }
+
+    #[test]
+    fn what_changed_in_a_file_is_said_in_lines_and_as_a_diff() {
+        use crate::diff::{self, Count};
+        if git().is_none() {
+            return;
+        }
+        let dir = folder("diff");
+        assert!(git_in(&dir, &["init", "-q", "-b", "main"]));
+        fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        fs::write(dir.join("logo.bin"), [0u8, 1, 2, 3]).unwrap();
+        fs::write(dir.join("with space.txt"), "x\n").unwrap();
+        assert!(git_in(&dir, &["add", "."]) && git_in(&dir, &["commit", "-q", "-m", "first"]));
+        assert_eq!(numstat(&dir), Ok(HashMap::new()), "a clean clone has changed nothing");
+
+        fs::write(dir.join("a.txt"), "one\nTWO\nthree\nfour\n").unwrap();
+        fs::write(dir.join("logo.bin"), [0u8, 9, 9, 9, 9]).unwrap();
+        fs::write(dir.join("with space.txt"), "y\n").unwrap();
+        fs::write(dir.join("new.txt"), "n1\nn2\n").unwrap();
+        assert!(git_in(&dir, &["add", "new.txt"]));
+        fs::write(dir.join("fresh.txt"), "f1\nf2\nf3\n").unwrap();
+        let counts = numstat(&dir).unwrap();
+        assert_eq!(counts["a.txt"], Count { added: 2, removed: 1, binary: false });
+        assert!(counts["logo.bin"].binary);
+        assert_eq!(counts["with space.txt"].added, 1);
+        assert_eq!(counts["new.txt"].added, 2, "a file that was added is new against the last commit");
+        assert!(!counts.contains_key("fresh.txt"), "what git does not know has no count");
+
+        let parsed = diff::parse(&diff_of(&dir, "a.txt").unwrap());
+        assert_eq!(parsed.counts(), (2, 1));
+        assert!(parsed.hunks[0].head.starts_with("@@ -1,3 +1,4 @@"), "{:?}", parsed.hunks[0].head);
+        assert!(diff::parse(&diff_of(&dir, "logo.bin").unwrap()).binary);
+        assert_eq!(diff::parse(&diff_of(&dir, "new.txt").unwrap()).counts(), (2, 0));
+        assert_eq!(diff::parse(&diff_of(&dir, "with space.txt").unwrap()).counts(), (1, 1));
+        assert_eq!(diff_of(&dir, "fresh.txt").unwrap(), "", "git has nothing to compare a file it does not know to");
+
+        // A file that is new to git is read as it is.
+        assert_eq!(new_file(&dir, "fresh.txt", 1000), Some(("f1\nf2\nf3\n".to_string(), 3)));
+        assert_eq!(new_file(&dir, "fresh.txt", 5), Some(("f1\nf2".to_string(), 2)), "not more than was asked for");
+        assert_eq!(new_file(&dir, "logo.bin", 1000), None, "a file that is not text is not read as one");
+        assert_eq!(new_file(&dir, "missing.txt", 1000), None);
+        assert_eq!(new_file(&dir, "..", 1000), None);
+
+        // Only what is in the project is asked for.
+        for out in ["../a.txt", "/etc/hosts", "", "a/../../b"] {
+            assert!(diff_of(&dir, out).is_err(), "{out}");
+            assert_eq!(new_file(&dir, out, 10), None, "{out}");
+        }
+        assert!(inside("src/a.rs") && inside("./a") && inside("-x") && !inside("a/../b") && !inside("/a"));
+
+        let plain = folder("diff-plain");
+        assert_eq!(numstat(&plain), Ok(HashMap::new()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&plain);
     }

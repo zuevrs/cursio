@@ -164,6 +164,11 @@ impl Tree {
         true
     }
 
+    /// The files that have changed, as git said, in the order of the paths.
+    pub fn changes(&self) -> &[Change] {
+        self.changes.list()
+    }
+
     /// How many files have changed.
     pub fn changed(&self) -> usize {
         self.changes.len()
