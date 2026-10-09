@@ -6,6 +6,7 @@
 //! wrote about the lines of a change: a comment, with where it is and what is
 //! there, so that an agent can find the place again.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// The most lines of a hunk that are handed to an agent; what is past them is said as a number.
@@ -58,11 +59,12 @@ pub struct Diff {
 }
 
 /// How many lines were put in and taken out of a file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Count {
     pub added: usize,
     pub removed: usize,
     /// Not text, so there are no lines to count.
+    #[serde(default)]
     pub binary: bool,
 }
 

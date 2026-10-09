@@ -24,11 +24,6 @@ const PEEK_EVERY: Duration = Duration::from_secs(2);
 const UPDATED_FOR: Duration = Duration::from_millis(2500);
 /// How far from the left the words of a comment begin: under the text of the lines.
 const UNDER_TEXT: f32 = 110.0;
-/// How many bytes of a file that is new are read to show it.
-const NEW_FILE: u64 = 400 * 1024;
-/// How many files that are new have their lines counted, and how much of each is read for it.
-const MOST_NEW_COUNTED: usize = 200;
-const NEW_COUNTED: u64 = 256 * 1024;
 /// The most files of the changes that are listed.
 const MOST_LISTED: usize = 500;
 /// The most lines of a change that are drawn.
@@ -135,6 +130,8 @@ impl Card {
 struct Earlier {
     root: PathBuf,
     list: Vec<sessions::Past>,
+    /// Why they could not be read, when they could not.
+    trouble: Option<String>,
     at: Instant,
 }
 
@@ -201,20 +198,21 @@ impl Target {
     }
 }
 
-/// Reads what changed in a file: what git says of it, and for a file that git
-/// does not know yet, the file as all put in.
+/// Reads what changed in a file, on this computer: what git says of it, and for a
+/// file that git does not know yet, the file as all put in.
 fn look(root: &Path, path: &str, mark: files::Mark) -> Looked {
-    if mark == files::Mark::Untracked {
-        return match crate::disk::new_file(root, path, NEW_FILE) {
-            Some((text, _)) => {
-                let all = diff::all_added(&text, diff::MOST_NEW);
-                if all.is_empty() { Looked::Said("The file is empty.".to_string()) } else { Looked::Shown(all) }
-            }
-            None => Looked::Said("It is not text, or it cannot be read: there is nothing to show.".to_string()),
-        };
-    }
-    match crate::disk::diff_of(root, path) {
-        Ok(text) => {
+    looked_of(crate::disk::seen(root, path, mark))
+}
+
+/// What was read of a change, as it is shown.
+fn looked_of(seen: crate::disk::Seen) -> Looked {
+    use crate::disk::Seen;
+    match seen {
+        Seen::New { text } => {
+            let all = diff::all_added(&text, diff::MOST_NEW);
+            if all.is_empty() { Looked::Said("The file is empty.".to_string()) } else { Looked::Shown(all) }
+        }
+        Seen::Diff { text } => {
             let parsed = diff::parse(&text);
             if parsed.binary {
                 Looked::Said("It is not text: git says only that it differs.".to_string())
@@ -224,21 +222,50 @@ fn look(root: &Path, path: &str, mark: files::Mark) -> Looked {
                 Looked::Shown(parsed)
             }
         }
-        Err(why) => Looked::Said(why),
+        Seen::Said { text } => Looked::Said(text),
     }
 }
 
-/// How many lines the changes put in and took out: what git counts for the
-/// files it knows, and the lines of the files it does not know yet.
-fn count(root: &Path, changes: &[crate::disk::Change]) -> HashMap<String, diff::Count> {
-    let mut counts = crate::disk::numstat(root).unwrap_or_default();
-    let new = changes.iter().filter(|change| change.mark == files::Mark::Untracked && !change.path.ends_with('/'));
-    for change in new.take(MOST_NEW_COUNTED) {
-        if let Some((_, lines)) = crate::disk::new_file(root, &change.path, NEW_COUNTED) {
-            counts.insert(change.path.clone(), diff::Count { added: lines, removed: 0, binary: false });
+/// Reads what changed in a file where the project is: here, or on the computer
+/// that `far` is the way to.
+fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -> Looked {
+    let Some(far) = far else { return look(root, path, mark) };
+    match far.ask(Question::Look { root: far::text_of(root), path: path.to_string(), mark }) {
+        Ok(told) => match told.seen {
+            Some(seen) => looked_of(seen),
+            None => Looked::Said(format!("{} did not say.", far.host())),
+        },
+        Err(why) => Looked::Said(far::explained(&why, far.host())),
+    }
+}
+
+/// How many lines the changes put in and took out, where the project is.
+fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]) -> HashMap<String, diff::Count> {
+    match far {
+        None => crate::disk::counts(root, changes),
+        Some(far) => far
+            .ask(Question::Counts { root: far::text_of(root) })
+            .map(|told| told.counts)
+            .unwrap_or_default(),
+    }
+}
+
+/// The sessions of a project that are over, where the project is: on this
+/// computer, or on the one that `far` is the way to (and why not, when not).
+fn earlier_in(far: Option<&Arc<Far>>, root: &Path) -> Result<Vec<sessions::Past>, String> {
+    match far {
+        None => Ok(match sessions::Homes::here() {
+            Some(homes) => sessions::earlier(root, &homes, MOST_EARLIER, SystemTime::now()),
+            None => Vec::new(),
+        }),
+        Some(far) => {
+            let told = far
+                .ask(Question::Earlier { root: far::text_of(root), most: MOST_EARLIER })
+                .map_err(|why| far::explained(&why, far.host()))?;
+            let now = SystemTime::now();
+            Ok(told.earlier.iter().map(|session| session.past(now)).collect())
         }
     }
-    counts
 }
 
 /// `9s`, `3m`, `2h`: how long, in two letters.
@@ -446,10 +473,14 @@ impl Workspace {
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
         self.card_refresh_peek(cx);
         let Some(root) = root else { return };
+        // What is on another computer is asked of it, when it can be.
+        if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
         match self.files.card.view {
-            View::Sessions if self.machine.is_none() => self.card_read_earlier(&root, cx),
-            View::Changes if self.machine.is_none() => self.card_count_changes(&root, cx),
-            _ => {}
+            View::Sessions => self.card_read_earlier(&root, cx),
+            View::Changes => self.card_count_changes(&root, cx),
+            View::Files => {}
         }
     }
 
@@ -466,27 +497,30 @@ impl Workspace {
             return;
         }
         let root = root.to_path_buf();
-        let homes = sessions::Homes::here();
+        let far = self.far.clone();
         self.files.card.reading = Some(cx.spawn(async move |this, cx| {
             let asked = root.clone();
-            let list = cx
-                .background_executor()
-                .spawn(async move {
-                    match homes {
-                        Some(homes) => sessions::earlier(&asked, &homes, MOST_EARLIER, SystemTime::now()),
-                        None => Vec::new(),
-                    }
-                })
-                .await;
+            let read = cx.background_executor().spawn(async move { earlier_in(far.as_ref(), &asked) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
-                let same = this
-                    .files
-                    .card
-                    .earlier
-                    .as_ref()
-                    .is_some_and(|earlier| earlier.root == root && earlier.list == list);
-                this.files.card.earlier = Some(Earlier { root, list, at: Instant::now() });
+                let (list, trouble) = match read {
+                    Ok(list) => (list, None),
+                    Err(why) => (Vec::new(), Some(why)),
+                };
+                // Another computer's clock is not ours: what was told is how long ago, so a
+                // session is the same one when it is the same to the minute.
+                let key = |list: &[sessions::Past]| -> Vec<(String, String, PathBuf, u64)> {
+                    list.iter()
+                        .map(|past| {
+                            let at = past.at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
+                            (past.id.clone(), past.title.clone(), past.cwd.clone(), at)
+                        })
+                        .collect()
+                };
+                let same = this.files.card.earlier.as_ref().is_some_and(|earlier| {
+                    earlier.root == root && earlier.trouble == trouble && key(&earlier.list) == key(&list)
+                });
+                this.files.card.earlier = Some(Earlier { root, list, trouble, at: Instant::now() });
                 if !same {
                     cx.notify();
                 }
@@ -498,10 +532,11 @@ impl Workspace {
     /// in, which says to the agent to carry on from it.
     fn resume_session(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
         let Some(command) = past.product.resume(&past.id) else { return };
-        if self.machine.is_some() {
+        // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
+        if self.machine.is_some() && self.far.is_none() {
             return;
         }
-        if !past.cwd.is_dir() {
+        if self.machine.is_none() && !past.cwd.is_dir() {
             let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
             cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
             return;
@@ -510,6 +545,12 @@ impl Workspace {
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((past.id.clone(), pane));
         }
+    }
+
+    /// Why the sessions of the project could not be read, when they could not.
+    fn earlier_trouble(&self, root: &Path) -> Option<String> {
+        let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root)?;
+        earlier.trouble.clone()
     }
 
     /// The sessions of the project that are over: what was read of them, less the ones that were gone back
@@ -564,12 +605,14 @@ impl Workspace {
             list = list.child(self.running_row(ix, agent, cx));
         }
         list = list.child(heading("Earlier", theme));
-        if self.machine.is_some() {
-            list = list.child(said("Earlier sessions are read on this Mac only.", theme));
+        if self.machine.is_some() && self.far.is_none() {
+            list = list.child(said("This computer is not in the config any more, so its sessions cannot be read.", theme));
         } else {
             match self.earlier_now(&root, cx) {
                 Some(earlier) => {
-                    if earlier.is_empty() {
+                    if let Some(trouble) = self.earlier_trouble(&root) {
+                        list = list.child(said(trouble, theme));
+                    } else if earlier.is_empty() {
                         list = list.child(said("No earlier session of Claude Code, Codex or omp in this project.", theme));
                     }
                     let now = SystemTime::now();
@@ -703,9 +746,10 @@ impl Workspace {
         }
         let list = changes.to_vec();
         let root = root.to_path_buf();
+        let far = self.far.clone();
         self.files.card.counting = Some(cx.spawn(async move |this, cx| {
             let (asked, of) = (root.clone(), list.clone());
-            let counts = cx.background_executor().spawn(async move { count(&asked, &of) }).await;
+            let counts = cx.background_executor().spawn(async move { count_in(far.as_ref(), &asked, &of) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.counting = None;
                 let same = this.files.card.counted.as_ref().is_some_and(|counted| {
@@ -872,16 +916,18 @@ impl Workspace {
 
     // ---- looking at a change ----------------------------------------------
 
-    /// Opens a change over the panes. On another computer the change is not
-    /// read here: it is a tab that runs `git diff`, as it was.
+    /// Opens a change over the panes. It is read where the project is: on another
+    /// computer, by the Cursio there. A computer that cannot be asked (it is not
+    /// in the config) gets a tab that runs `git diff`, as it did.
     fn card_peek(&mut self, change: crate::disk::Change, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let root = tree.root().to_path_buf();
-        if self.machine.is_some() {
+        if self.machine.is_some() && self.far.is_none() {
             let path = root.join(change.path.trim_end_matches('/'));
             self.show_changes(&path, window, cx);
             return;
         }
+        let far = self.far.clone();
         let (path, mark) = (change.path, change.mark);
         let (state, reading) = if path.ends_with('/') {
             (
@@ -892,7 +938,10 @@ impl Workspace {
             let (asked_root, asked_path) = (root.clone(), path.clone());
             let (kept_root, kept_path) = (root.clone(), path.clone());
             let task = cx.spawn(async move |this, cx| {
-                let looked = cx.background_executor().spawn(async move { look(&asked_root, &asked_path, mark) }).await;
+                let looked = cx
+                    .background_executor()
+                    .spawn(async move { look_in(far.as_ref(), &asked_root, &asked_path, mark) })
+                    .await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(peek) = this.files.card.peek.as_mut()
                         && peek.root == kept_root
@@ -933,9 +982,10 @@ impl Workspace {
     /// A change that is looked at is read again now and then: what an agent writes while it is looked at is
     /// in it. Called with every frame; it does something only when it is time.
     fn card_refresh_peek(&mut self, cx: &mut Context<Self>) {
-        if self.machine.is_some() {
+        if self.machine.is_some() && self.far.is_none() {
             return;
         }
+        let far = self.far.clone();
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         if peek.again.is_some()
             || matches!(peek.state, Looked::Reading)
@@ -954,7 +1004,7 @@ impl Workspace {
         let (root, path) = (peek.root.clone(), peek.path.clone());
         let (kept_root, kept_path) = (root.clone(), path.clone());
         let task = cx.spawn(async move |this, cx| {
-            let looked = cx.background_executor().spawn(async move { look(&root, &path, mark) }).await;
+            let looked = cx.background_executor().spawn(async move { look_in(far.as_ref(), &root, &path, mark) }).await;
             let _ = this.update(cx, |this, cx| this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx));
         });
         if let Some(peek) = self.files.card.peek.as_mut() {
@@ -1765,17 +1815,19 @@ impl Workspace {
                         running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
                 }
-                if self.machine.is_some() {
+                if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
                     let earlier = self.files.tree.as_ref().and_then(|tree| self.earlier_now(tree.root(), cx));
-                    match earlier {
-                        Some(earlier) => {
+                    let trouble = self.files.tree.as_ref().and_then(|tree| self.earlier_trouble(tree.root()));
+                    match (earlier, trouble) {
+                        (Some(_), Some(why)) => out.push_str(&format!("sessions earlier: trouble: {why}\n")),
+                        (Some(earlier), None) => {
                             let told: Vec<String> =
                                 earlier.iter().map(|past| format!("[{}] {}", past.product.name(), past.title)).collect();
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));
                         }
-                        None => out.push_str("sessions earlier: reading\n"),
+                        (None, _) => out.push_str("sessions earlier: reading\n"),
                     }
                 }
             }

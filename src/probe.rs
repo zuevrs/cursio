@@ -79,6 +79,16 @@ pub fn forget_named(prefix: &str) {
     let _ = prefix;
 }
 
+/// The controls of the tabs (`tab-3`, `tab-disc-3-0`): a tab that is gone must not be
+/// found where it was. Other names that begin with `tab-` are not theirs.
+pub fn forget_tabs() {
+    #[cfg(feature = "offscreen")]
+    SEEN.lock().unwrap().retain(|name, _| {
+        let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
+        !(numbered || name.starts_with("tab-disc-"))
+    });
+}
+
 /// The middle of the control of this name, in points.
 #[cfg(feature = "offscreen")]
 pub fn centre(name: &str) -> Option<(f32, f32)> {

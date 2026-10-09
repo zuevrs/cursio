@@ -164,6 +164,8 @@ struct Badge {
     face: widgets::Face,
     tint: u32,
     look: rail::Look,
+    /// What it is and how it is, in a line, for the tooltip.
+    said: String,
 }
 
 /// The menu to mark a pane with, open under the bar.
@@ -1946,6 +1948,17 @@ impl Workspace {
                             rail::Look::Error if !pane.attention => rail::Look::Idle,
                             look => look,
                         },
+                        said: {
+                            let mut said = format!("{} \u{b7} {}", agent.title(), agent.look.word());
+                            // What it asks, or what failed, is what the tab has to say.
+                            if matches!(agent.look, rail::Look::Waiting | rail::Look::Error)
+                                && let Some(message) = agent.message.as_deref().map(str::trim).filter(|message| !message.is_empty())
+                            {
+                                let cut: String = message.chars().take(90).collect();
+                                said.push_str(&format!(": {cut}{}", if message.chars().count() > 90 { "\u{2026}" } else { "" }));
+                            }
+                            said
+                        },
                     }),
                     // A pane that has no agent in it: a shell, in a grey that is nobody's colour
                     // until it is marked. What wants the user is a ring, as with an agent.
@@ -1954,6 +1967,7 @@ impl Workspace {
                         face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
                         tint: pane.mark.tint_rgb().unwrap_or(SHELL_GREY),
                         look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
+                        said: if pane.attention { "Shell \u{b7} wants you".to_string() } else { "Shell".to_string() },
                     }),
                 }
             })
@@ -3918,6 +3932,35 @@ impl Workspace {
 
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
+    /// The tabs, by the names they have, as rows to go to.
+    fn tab_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| {
+                let pane = self.panes.get(&tab.focused)?;
+                let terminal = pane.terminal.read(cx);
+                let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
+                Some(Entry::tab(index, &heading, terminal.short_dir().as_deref()))
+            })
+            .collect()
+    }
+
+    /// The list of all the tabs, for when the bar has no room to show them all.
+    fn open_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_tabs = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_tabs());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_tabs {
+            return;
+        }
+        let entries = self.tab_entries(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::tabs(entries, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
     fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
             .iter()
@@ -3956,14 +3999,7 @@ impl Workspace {
             }
         }
         if self.tabs.len() > 1 {
-            for (index, tab) in self.tabs.iter().enumerate() {
-                let Some(pane) = self.panes.get(&tab.focused) else {
-                    continue;
-                };
-                let terminal = pane.terminal.read(cx);
-                let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
-                entries.push(Entry::tab(index, &heading, terminal.short_dir().as_deref()));
-            }
+            entries.extend(self.tab_entries(cx));
         }
         // The projects, to be found by name; they are below the rest while
         // nothing is typed. One that a tab of the same name is in is that tab.
@@ -4132,6 +4168,18 @@ fn own_face(agent: Option<&rail::Agent>, one_letter: bool) -> widgets::Face {
     }
 }
 
+/// The shadow of a disc of a tab on the disc that is behind it, to the right.
+fn deck_shadow(theme: Theme) -> Vec<BoxShadow> {
+    let dark = theme.appearance == Appearance::Dark;
+    vec![BoxShadow {
+        color: gpui_kit::black().opacity(if dark { 0.55 } else { 0.28 }),
+        offset: point(px(1.5), px(0.0)),
+        blur_radius: px(3.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
 pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color,
@@ -4178,8 +4226,11 @@ impl Workspace {
                 label: SharedString::from(name.clone()),
             };
             let leaves = tab.root.leaves();
-            // Each pane has a disc, which says what it is and how it is.
-            let badges = self.badges(&leaves, &agents);
+            // Each pane has a disc, which says what it is and how it is. The pane
+            // that is in front of the tab has the one in front, and the others lie
+            // behind it, a little of each showing, as cards in a hand do.
+            let mut badges = self.badges(&leaves, &agents);
+            badges.sort_by_key(|badge| badge.pane != tab.focused);
             // An agent that says nothing is as its screen shows it.
             let seen_of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.seen);
             let wants = |id: &PaneId| {
@@ -4189,60 +4240,73 @@ impl Workspace {
             let asking = leaves.iter().filter(|id| wants(id)).count();
             let group = SharedString::from(format!("tab-{}", tab.id));
             let discs = !badges.is_empty();
-            // The discs of the panes, one over the next; with more than three, how many more.
+            // The discs of the panes, the first in front of the rest; with more than
+            // three, how many more there are.
             let stack = discs.then(|| {
                 const DISC: f32 = 20.0;
-                const STEP: f32 = 14.0;
-                let more = badges.len().saturating_sub(3);
-                let count = badges.len().min(3) + usize::from(more > 0);
+                // How much of a disc shows from behind the one in front of it.
+                const PEEK: f32 = 8.0;
+                let shown = badges.len().min(3);
+                let more = badges.len() - shown;
                 div()
-                    .relative()
                     .flex_none()
-                    .w(px(DISC + STEP * (count - 1) as f32))
-                    .h(px(DISC))
-                    .children(badges.into_iter().take(3).enumerate().map(|(n, badge)| {
-                        let pane = badge.pane;
-                        let ring = match badge.look {
-                            rail::Look::Working => Some(theme.accent),
-                            rail::Look::Waiting => Some(theme.waiting),
-                            rail::Look::Error => Some(theme.danger),
-                            _ => None,
-                        };
-                        probe::named(
-                            div()
-                                .id(("tab-disc", tab.id * 4 + n as u64))
-                                .absolute()
-                                .top_0()
-                                .left(px(STEP * n as f32))
-                                .flex()
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
-                                    }),
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .w(px(DISC + PEEK * (shown - 1) as f32))
+                            .h(px(DISC))
+                            // The one at the back is painted first.
+                            .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
+                                let pane = badge.pane;
+                                let said = badge.said.clone();
+                                let ring = match badge.look {
+                                    rail::Look::Working => Some(theme.accent),
+                                    rail::Look::Waiting => Some(theme.waiting),
+                                    rail::Look::Error => Some(theme.danger),
+                                    _ => None,
+                                };
+                                probe::named(
+                                    div()
+                                        .id(("tab-disc", tab.id * 4 + n as u64))
+                                        .absolute()
+                                        .top_0()
+                                        .left(px(PEEK * n as f32))
+                                        .flex()
+                                        .cursor_pointer()
+                                        .tooltip(widgets::tip_of(said, Some("Click to go to it, right click to mark it"), theme))
+                                        // A click on a disc is a click on that pane: it comes to the front.
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.select_tab_at(ix, window, cx);
+                                            this.focus_pane(pane, window, cx);
+                                        }))
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
+                                            }),
+                                        )
+                                        .child(
+                                            widgets::disc(DISC, badge.tint, badge.face, ring, theme)
+                                                // What is in front throws a little shadow on what is behind it.
+                                                .when(n + 1 < shown, |disc| disc.shadow(deck_shadow(theme))),
+                                        ),
+                                    move || format!("tab-disc-{ix}-{n}"),
                                 )
-                                .child(widgets::disc(DISC, badge.tint, badge.face, ring, theme)),
-                            move || format!("tab-disc-{ix}-{n}"),
-                        )
-                    }))
+                            })),
+                    )
                     .when(more > 0, |this| {
                         this.child(
                             div()
-                                .absolute()
-                                .top_0()
-                                .left(px(STEP * (count - 1) as f32))
-                                .size(px(DISC))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .bg(crate::theme::mix(theme.overlay, theme.text, 0.12))
-                                .border_1()
-                                .border_color(crate::theme::mix(theme.overlay, theme.text, 0.3))
-                                .text_size(px(9.5))
+                                .flex_none()
+                                .text_size(px(10.5))
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(theme.text_dim)
+                                .text_color(theme.text_faint)
                                 .child(SharedString::from(format!("+{more}"))),
                         )
                     })
@@ -4253,9 +4317,11 @@ impl Workspace {
                 .h(px(28.0))
                 .pl(px(if discs { 6.0 } else { 11.0 }))
                 .pr(px(5.0))
-                .min_w(px(if renaming { 200.0 } else { 116.0 }))
-                .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 244.0 } else { 200.0 }))
-                .flex_none()
+                // When there are more tabs than fit, they all give way a little, down
+                // to a width at which a name can still be read; past that the strip scrolls.
+                .min_w(px(if renaming { 200.0 } else { 92.0 }))
+                .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
+                .flex_shrink(1.0)
                 .flex()
                 .items_center()
                 .gap(px(7.0))
@@ -4396,10 +4462,9 @@ impl Workspace {
             probe::named(chip, move || format!("tab-{ix}"))
         });
 
-        let appearance_icon = match theme.appearance {
-            Appearance::Light => assets::MOON,
-            Appearance::Dark => assets::SUN,
-        };
+        // More tabs than the strip shows: a way to all of them, by name.
+        let hidden = self.tab_scroll.max_offset().x > px(2.0);
+        let count = self.tabs.len();
 
         div()
             .absolute()
@@ -4436,7 +4501,33 @@ impl Workspace {
                     .track_scroll(&self.tab_scroll)
                     .children(tabs),
             )
-            .child(
+            .when(hidden, |this| {
+                this.child(probe::named(
+                    div()
+                        .id("tabs-all")
+                        .h(px(28.0))
+                        .px(px(8.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(count.to_string())),
+                        )
+                        .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint)),
+                    || "tabs-all".to_string(),
+                ))
+            })
+            .child(probe::named(
                 round_button("new-tab", assets::PLUS, theme, 28.0)
                     .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -4451,14 +4542,16 @@ impl Workspace {
                         let last = this.tabs.len().saturating_sub(1);
                         this.move_tab(carried.id, last, cx);
                     })),
-            )
+                || "new-tab".to_string(),
+            ))
             .child(
                 div()
                     .flex_1()
                     .h_full()
                     .on_mouse_down(MouseButton::Left, drag_window),
             )
-            .child(self.render_project_chip(cx))
+            // With the files beside the panes, the project is told there, in the card.
+            .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
             .child(probe::named(
                 round_button("files", assets::FILES, theme, 28.0)
                     .when(self.files.open, |this| this.bg(theme.pill_active))
@@ -4471,7 +4564,7 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                 || "files".to_string(),
             ))
-            .child(
+            .child(probe::named(
                 round_button("palette", assets::COMMAND, theme, 28.0)
                     .tooltip(widgets::tip(
                         "Commands",
@@ -4482,7 +4575,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.toggle_palette(window, cx);
                     })),
-            )
+                || "palette".to_string(),
+            ))
             .child(probe::named(
                 round_button("point-screen", assets::SCAN, theme, 28.0)
                     // On another computer the picture could not be read there.
@@ -4504,20 +4598,6 @@ impl Workspace {
                 || "point-screen".to_string(),
             ))
             .child(
-                round_button("split-right", assets::SPLIT_RIGHT, theme, 28.0)
-                    .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.split(Axis::Columns, window, cx);
-                    })),
-            )
-            .child(
-                round_button("split-down", assets::SPLIT_DOWN, theme, 28.0)
-                    .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.split(Axis::Rows, window, cx);
-                    })),
-            )
-            .child(
                 probe::named(
                     round_button("rail-menu", assets::RAIL, theme, 28.0)
                         .when(self.rail_menu, |this| this.bg(theme.pill_active))
@@ -4530,14 +4610,6 @@ impl Workspace {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
                     || "rail-menu".to_string(),
                 ),
-            )
-            .child(
-                round_button("appearance", appearance_icon, theme, 28.0)
-                    .tooltip(widgets::tip("Light or dark", None, Some("\u{21e7}\u{2318}L".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        let appearance = this.theme.appearance.toggled();
-                        this.apply_theme(appearance, window, cx);
-                    })),
             )
     }
 
@@ -4566,9 +4638,8 @@ impl Workspace {
                 .h(px(28.0))
                 .pl(px(9.0))
                 .pr(px(10.0))
-                .max_w(px(260.0))
-                .min_w_0()
-                .flex_shrink(1.0)
+                .max_w(px(240.0))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -4997,23 +5068,26 @@ impl Workspace {
             .gap(px(2.0))
             .opacity(0.0)
             .group_hover(group.clone(), |style| style.opacity(1.0))
-            .child(
+            .child(probe::named(
                 round_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme, 22.0)
+                    .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.focus_pane(id, window, cx);
                         this.split(Axis::Columns, window, cx);
                     })),
-            )
-            .child(
-                round_button(("pane-split-down", id), assets::SPLIT_DOWN, theme, 22.0).on_click(
-                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                move || format!("pane-split-right-{id}"),
+            ))
+            .child(probe::named(
+                round_button(("pane-split-down", id), assets::SPLIT_DOWN, theme, 22.0)
+                    .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.focus_pane(id, window, cx);
                         this.split(Axis::Rows, window, cx);
-                    }),
-                ),
-            )
+                    })),
+                move || format!("pane-split-down-{id}"),
+            ))
             .child(
                 round_button(("pane-close", id), assets::CLOSE, theme, 22.0).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
@@ -6003,6 +6077,10 @@ impl Render for Workspace {
         probe::forget_named("peek-");
         probe::forget_named("review-");
         probe::forget_named("pane-branch-");
+        probe::forget_named("pane-split-");
+        probe::forget_named("projects-");
+        probe::forget_named("tabs-");
+        probe::forget_tabs();
         self.follow_files(cx);
         self.follow_projects(cx);
         // The files take the left of the window, and the panes what is left of it.

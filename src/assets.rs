@@ -36,8 +36,6 @@ pub const PLUS: &str = "cursio/plus.svg";
 pub const CLOSE: &str = "cursio/close.svg";
 pub const SPLIT_RIGHT: &str = "cursio/split-right.svg";
 pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
-pub const SUN: &str = "cursio/sun.svg";
-pub const MOON: &str = "cursio/moon.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
 pub const SEARCH: &str = "cursio/search.svg";
@@ -97,11 +95,6 @@ const ICONS: &[(&str, &str)] = &[
         "split-down",
         r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M3 12h18"/>"#
     ),
-    icon!(
-        "sun",
-        r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>"#
-    ),
-    icon!("moon", r#"<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>"#),
     icon!(
         "laptop",
         r#"<rect width="14" height="10" x="5" y="5" rx="2"/><path d="M2.5 19h19"/>"#
