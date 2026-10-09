@@ -9,6 +9,7 @@
 //! picked from the list. What a file has in it is not understood any further, and
 //! what is not as expected is skipped: the formats are the agents' to change.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs::File;
@@ -30,7 +31,8 @@ const TITLE: usize = 90;
 const LIVE: Duration = Duration::from_secs(30);
 
 /// The agents that keep sessions that can be gone back to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Product {
     Claude,
     Codex,
@@ -72,6 +74,53 @@ pub struct Past {
     pub cwd: PathBuf,
     /// When it was last written to.
     pub at: SystemTime,
+}
+
+/// A session as one computer tells it to a window on another: how long ago it
+/// was last written to, and not when, for two computers do not keep one time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    pub product: Product,
+    pub id: String,
+    pub title: String,
+    pub cwd: String,
+    pub secs_ago: u64,
+}
+
+impl Past {
+    /// What a computer says of it, at `now` by its own clock.
+    pub fn told(&self, now: SystemTime) -> Told {
+        Told {
+            product: self.product,
+            id: self.id.clone(),
+            title: self.title.clone(),
+            cwd: self.cwd.to_string_lossy().into_owned(),
+            secs_ago: now.duration_since(self.at).unwrap_or_default().as_secs(),
+        }
+    }
+}
+
+impl Told {
+    /// The session, as it is when it is heard at `now` by the clock of the one that hears it.
+    pub fn past(&self, now: SystemTime) -> Past {
+        Past {
+            product: self.product,
+            id: self.id.clone(),
+            title: self.title.clone(),
+            cwd: PathBuf::from(&self.cwd),
+            at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(SystemTime::UNIX_EPOCH),
+        }
+    }
+}
+
+/// The sessions of a project on this computer that are over, as they are told
+/// to a window on another one.
+pub fn earlier_here(root: &Path, most: usize) -> Vec<Told> {
+    let now = SystemTime::now();
+    match Homes::here() {
+        Some(homes) => earlier(root, &homes, most, now).iter().map(|past| past.told(now)).collect(),
+        None => Vec::new(),
+    }
 }
 
 /// Where the agents keep what they remember.
@@ -878,6 +927,30 @@ mod tests {
         assert_eq!(head_lines(&path).unwrap(), ["{\"a\":1}\n"]);
         assert!(head_lines(&dir.join("none.jsonl")).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_is_told_by_how_long_ago_and_heard_by_the_clock_of_the_one_who_hears() {
+        let now = SystemTime::now();
+        let past = Past {
+            product: Product::Claude,
+            id: "a1-b2".into(),
+            title: "fix the build".into(),
+            cwd: PathBuf::from("/work/app"),
+            at: now - Duration::from_secs(90),
+        };
+        let told = past.told(now);
+        assert_eq!(told.secs_ago, 90);
+        let line = serde_json::to_string(&told).unwrap();
+        assert_eq!(line, r#"{"product":"claude","id":"a1-b2","title":"fix the build","cwd":"/work/app","secs_ago":90}"#);
+        // Heard by a computer whose clock is far from the other's, it is still 90 seconds ago.
+        let there = now + Duration::from_secs(3600);
+        let heard = serde_json::from_str::<Told>(&line).unwrap().past(there);
+        assert_eq!(heard.at, there - Duration::from_secs(90));
+        assert_eq!((heard.product, heard.id.as_str(), heard.cwd.as_path()), (Product::Claude, "a1-b2", Path::new("/work/app")));
+        // One that was written to after what the clock says is now is not before the epoch.
+        let ahead = Past { at: now + Duration::from_secs(10), ..past };
+        assert_eq!(ahead.told(now).secs_ago, 0);
     }
 
     #[test]

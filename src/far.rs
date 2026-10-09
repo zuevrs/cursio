@@ -62,6 +62,15 @@ pub enum Question {
     },
     /// What has changed in a project, as `git status` says it: `changes`.
     Status { root: String },
+    /// What changed in a file of a project, as it is to be shown (`seen`): what
+    /// git says of it, or the file itself when git does not know it yet.
+    Look { root: String, path: String, mark: disk::Mark },
+    /// How many lines each file that has changed in a project put in and took
+    /// out: `counts`, by the path of the file.
+    Counts { root: String },
+    /// The sessions that agents had in a project and that are over, the
+    /// newest first: `earlier`.
+    Earlier { root: String, most: usize },
     /// Where home is: `home`.
     Home,
 }
@@ -109,6 +118,12 @@ pub struct Told {
     pub words: Vec<complete::Candidate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<disk::Change>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<disk::Seen>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub counts: HashMap<String, crate::diff::Count>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<crate::sessions::Told>,
 }
 
 impl Told {
@@ -160,6 +175,12 @@ pub fn answer(question: &Question) -> Told {
             Ok(changes) => told.changes = changes,
             Err(problem) => told.error = Some(problem),
         },
+        Question::Look { root, path, mark } => told.seen = Some(disk::seen(Path::new(root), path, *mark)),
+        Question::Counts { root } => {
+            let root = Path::new(root);
+            told.counts = disk::counts(root, &disk::status(root).unwrap_or_default());
+        }
+        Question::Earlier { root, most } => told.earlier = crate::sessions::earlier_here(Path::new(root), (*most).min(MOST_EARLIER)),
         Question::Complete { dir, line, shell } => {
             let kind = shell.as_deref().and_then(crate::history::Kind::of).unwrap_or(crate::history::Kind::Zsh);
             // The aliases of the user's own zsh are asked for once, as they are
@@ -178,6 +199,9 @@ pub fn answer(question: &Question) -> Told {
 
 /// How many questions are answered at once; another waits for one of them.
 const AT_ONCE: usize = 8;
+
+/// The most sessions that are told of at once.
+const MOST_EARLIER: usize = 40;
 
 /// Answers the questions that come, a line each, in lines of its own: not in
 /// the order they were asked, for a long one (every file of a project) should
@@ -344,6 +368,11 @@ impl Far {
             state: Mutex::new(State::Idle),
             next: AtomicU64::new(1),
         })
+    }
+
+    /// The computer it asks, as the config calls its host.
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -616,6 +645,18 @@ fn connect_to(dial: &Dial, host: &str) -> Result<Connected, String> {
     }
 }
 
+/// What an answer that is an error says, in words for a person: a Cursio that
+/// does not know the question is an older one.
+pub fn explained(error: &str, host: &str) -> String {
+    if error.contains("does not know that question") {
+        return format!(
+            "Cursio on {host} is older than this one, and cannot tell that yet. \
+             Put this one there (Settings, Computers)."
+        );
+    }
+    error.to_string()
+}
+
 /// What went wrong, in words: an older Cursio there does not know the word,
 /// and the rest is what ssh says.
 pub fn trouble_of(said: &str, host: &str) -> String {
@@ -767,6 +808,89 @@ mod tests {
         let told = answer(&Question::Status { root: text_of(&dir) });
         assert!(told.error.is_none(), "{:?}", told.error);
         assert_eq!(told.changes, [disk::Change { path: "new.txt".into(), mark: disk::Mark::Untracked }]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_asked_of_a_change_and_of_the_sessions_goes_as_lines_too() {
+        let look: Asked =
+            serde_json::from_str(r#"{"id":5,"op":"look","root":"/work/app","path":"src/a.rs","mark":"untracked"}"#).unwrap();
+        assert_eq!(
+            look.question,
+            Question::Look { root: "/work/app".into(), path: "src/a.rs".into(), mark: disk::Mark::Untracked }
+        );
+        let counts: Asked = serde_json::from_str(r#"{"id":6,"op":"counts","root":"/work/app"}"#).unwrap();
+        assert_eq!(counts.question, Question::Counts { root: "/work/app".into() });
+        let earlier = Asked { id: 8, question: Question::Earlier { root: "/work/app".into(), most: 12 } };
+        assert_eq!(serde_json::to_string(&earlier).unwrap(), r#"{"id":8,"op":"earlier","root":"/work/app","most":12}"#);
+        // What comes back: a change as it was read, how much each file changed, the sessions by how long ago.
+        let told = Told {
+            id: 5,
+            seen: Some(disk::Seen::Diff { text: "@@".into() }),
+            counts: HashMap::from([("a.rs".to_string(), crate::diff::Count { added: 3, removed: 1, binary: false })]),
+            earlier: vec![crate::sessions::Told {
+                product: crate::sessions::Product::Omp,
+                id: "ab-1".into(),
+                title: "fix it".into(),
+                cwd: "/work/app".into(),
+                secs_ago: 90,
+            }],
+            ..Told::default()
+        };
+        let line = serde_json::to_string(&told).unwrap();
+        assert!(line.contains(r#""seen":{"how":"diff","text":"@@"}"#), "{line}");
+        assert!(line.contains(r#""counts":{"a.rs":{"added":3,"removed":1,"binary":false}}"#), "{line}");
+        assert!(line.contains(r#""product":"omp""#) && line.contains(r#""secs_ago":90"#), "{line}");
+        assert_eq!(serde_json::from_str::<Told>(&line).unwrap(), told);
+        // A program that is older than this does not know the words, and says so: it is told in words.
+        let older = explained("this program does not know that question", "work-box");
+        assert!(older.contains("work-box") && older.contains("older"), "{older}");
+        assert_eq!(explained("git did not say", "work-box"), "git did not say");
+    }
+
+    #[test]
+    fn the_far_end_reads_a_change_and_counts_it() {
+        let dir = folder("look");
+        let Some(git) = disk::git() else {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        };
+        let run = |args: &[&str]| {
+            let said = std::process::Command::new(&git)
+                .args(["-c", "user.name=far", "-c", "user.email=far@example.com", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&dir)
+                .env("HOME", &dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            assert!(said.is_ok_and(|status| status.success()), "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+        run(&["add", "a.txt"]);
+        run(&["commit", "-q", "-m", "first"]);
+        fs::write(dir.join("a.txt"), "one\n2\nthree\n").unwrap();
+        fs::write(dir.join("new.txt"), "x\ny\n").unwrap();
+        let root = text_of(&dir);
+        // A file that git knows: what git says of it.
+        let told = answer(&Question::Look { root: root.clone(), path: "a.txt".into(), mark: disk::Mark::Modified });
+        match told.seen {
+            Some(disk::Seen::Diff { text }) => assert!(text.contains("-two") && text.contains("+2") && text.contains("+three"), "{text}"),
+            other => panic!("a file that git knows is read as git says it: {other:?}"),
+        }
+        // A file that it does not: the file.
+        let told = answer(&Question::Look { root: root.clone(), path: "new.txt".into(), mark: disk::Mark::Untracked });
+        assert_eq!(told.seen, Some(disk::Seen::New { text: "x\ny\n".into() }));
+        // What is not a file of the project is not read.
+        let told = answer(&Question::Look { root: root.clone(), path: "../a.txt".into(), mark: disk::Mark::Modified });
+        assert!(matches!(told.seen, Some(disk::Seen::Said { .. })), "{:?}", told.seen);
+        // How much each changed: lines put in and taken out, and the lines of the one that is new.
+        let told = answer(&Question::Counts { root });
+        assert_eq!(told.counts.get("a.txt"), Some(&crate::diff::Count { added: 2, removed: 1, binary: false }));
+        assert_eq!(told.counts.get("new.txt"), Some(&crate::diff::Count { added: 2, removed: 0, binary: false }));
         let _ = fs::remove_dir_all(&dir);
     }
 

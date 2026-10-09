@@ -419,6 +419,55 @@ pub fn diff_of(root: &Path, path: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&said).into_owned())
 }
 
+/// How many bytes of a file that is new are read to show it.
+pub const NEW_FILE: u64 = 400 * 1024;
+/// How many files that are new have their lines counted, and how much of each is read for it.
+const MOST_NEW_COUNTED: usize = 200;
+const NEW_COUNTED: u64 = 256 * 1024;
+
+/// What looking at a change shows, as it was read: what git says of a file it
+/// knows, a file that is new as it is, or why there is nothing to show. It is
+/// what a window asks of the computer a project is on (see `far`), and reads
+/// from its own disk the same way.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "how", rename_all = "snake_case")]
+pub enum Seen {
+    /// What `git diff` writes of a file that git knows.
+    Diff { text: String },
+    /// A file that git does not know yet.
+    New { text: String },
+    /// There is nothing to show, and why.
+    Said { text: String },
+}
+
+/// Reads what changed in a file: what git says of it, and for a file that git
+/// does not know yet, the file itself.
+pub fn seen(root: &Path, path: &str, mark: Mark) -> Seen {
+    if mark == Mark::Untracked {
+        return match new_file(root, path, NEW_FILE) {
+            Some((text, _)) => Seen::New { text },
+            None => Seen::Said { text: "It is not text, or it cannot be read: there is nothing to show.".to_string() },
+        };
+    }
+    match diff_of(root, path) {
+        Ok(text) => Seen::Diff { text },
+        Err(why) => Seen::Said { text: why },
+    }
+}
+
+/// How many lines the changes put in and took out: what git counts for the
+/// files it knows, and the lines of the files it does not know yet.
+pub fn counts(root: &Path, changes: &[Change]) -> HashMap<String, crate::diff::Count> {
+    let mut counts = numstat(root).unwrap_or_default();
+    let new = changes.iter().filter(|change| change.mark == Mark::Untracked && !change.path.ends_with('/'));
+    for change in new.take(MOST_NEW_COUNTED) {
+        if let Some((_, lines)) = new_file(root, &change.path, NEW_COUNTED) {
+            counts.insert(change.path.clone(), crate::diff::Count { added: lines, removed: 0, binary: false });
+        }
+    }
+    counts
+}
+
 /// A file that git does not know yet, as text: the first `most` bytes of it, and
 /// how many lines they have. Nothing for a file that is not text, or is not
 /// one.

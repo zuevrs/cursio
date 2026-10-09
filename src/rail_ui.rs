@@ -1511,6 +1511,14 @@ impl Host {
         rail::on_the_rail(panel.target.frame, self.tucked, self.side, at)
     }
 
+    /// Whether the pointer, at `at`, is near enough the rail to be on its way to it.
+    pub fn pointer_near(&self, at: (f64, f64)) -> bool {
+        let Some(panel) = &self.pill else {
+            return false;
+        };
+        rail::near_the_rail(panel.target.frame, at, rail::FAR_FROM_RAIL)
+    }
+
     pub fn visible(&self) -> bool {
         self.pill.is_some()
     }

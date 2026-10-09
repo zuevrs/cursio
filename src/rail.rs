@@ -709,8 +709,32 @@ pub fn side_near(area: Frame, pointer_x: f64) -> Side {
     if pointer_x < area.x + area.w / 2.0 { Side::Left } else { Side::Right }
 }
 
+/// Whether the pointer, at `at`, is within `margin` of the rail whose window is
+/// `frame`: close enough that it may be on its way to it.
+pub fn near_the_rail(frame: Frame, at: (f64, f64), margin: f64) -> bool {
+    at.0 >= frame.x - margin
+        && at.0 <= frame.x + frame.w + margin
+        && at.1 >= frame.y - margin
+        && at.1 <= frame.y + frame.h + margin
+}
+
 /// How often the pointer is looked for, in milliseconds.
 pub const LOOK_EVERY: u64 = 90;
+/// How often it is looked for when it is at rest far from the rail: a hand that
+/// does not move is not going anywhere, and a computer that wakes eleven times
+/// a second to see that is a computer that is not at rest.
+pub const LOOK_AT_REST: u64 = 250;
+/// How far from the rail the pointer is not on its way to it, in points.
+pub const FAR_FROM_RAIL: f64 = 220.0;
+/// How many looks in a row the pointer has to be where it was for it to be at rest.
+const AT_REST: u32 = 8;
+
+/// When to look for the pointer again, in milliseconds: soon while it is on the
+/// rail, near it, or has just moved; later when it has been still for a while,
+/// far from the rail.
+pub fn look_again_in(on_the_rail: bool, near: bool, still: u32) -> u64 {
+    if on_the_rail || near || still < AT_REST { LOOK_EVERY } else { LOOK_AT_REST }
+}
 /// How many looks in a row the pointer has to be on the rail for it to be
 /// taken to have come: a hand that crosses the edge on its way somewhere
 /// else does not open it.
@@ -1361,5 +1385,23 @@ mod tests {
         let mut longer = short.clone();
         longer.agent.message = Some("x".repeat(1200));
         assert_eq!(card_height(&longer), card_height(&long));
+    }
+
+    #[test]
+    fn the_pointer_is_looked_for_often_when_it_may_be_going_to_the_rail_and_seldom_when_it_is_not() {
+        // On the rail, near it, or just moved: as often as ever.
+        assert_eq!(look_again_in(true, false, 100), LOOK_EVERY);
+        assert_eq!(look_again_in(false, true, 100), LOOK_EVERY);
+        assert_eq!(look_again_in(false, false, 0), LOOK_EVERY);
+        assert_eq!(look_again_in(false, false, 7), LOOK_EVERY);
+        // At rest, far from it: seldom.
+        assert_eq!(look_again_in(false, false, 8), LOOK_AT_REST);
+        const { assert!(LOOK_AT_REST > 2 * LOOK_EVERY) };
+        // What is near is the window and a margin of its own all round, and no more.
+        let frame = Frame { x: 1000.0, y: 300.0, w: 60.0, h: 200.0 };
+        assert!(near_the_rail(frame, (1030.0, 400.0), FAR_FROM_RAIL));
+        assert!(near_the_rail(frame, (1000.0 - FAR_FROM_RAIL + 1.0, 400.0), FAR_FROM_RAIL));
+        assert!(!near_the_rail(frame, (1000.0 - FAR_FROM_RAIL - 1.0, 400.0), FAR_FROM_RAIL));
+        assert!(!near_the_rail(frame, (1030.0, 300.0 + 200.0 + FAR_FROM_RAIL + 1.0), FAR_FROM_RAIL));
     }
 }

@@ -444,6 +444,8 @@ pub struct Palette {
     past: Option<Past>,
     /// Set when the entries are the projects: what is said when there are none.
     note: Option<String>,
+    /// Set when the entries are the tabs, and nothing else.
+    tabs: bool,
     _subscription: Subscription,
 }
 
@@ -464,6 +466,13 @@ impl Palette {
     /// first. `nothing` is what is said when there are none.
     pub fn projects(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "Go to a project", None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the tabs, and nothing else: a way to go to one by its name.
+    pub fn tabs(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, "Go to a tab", None, None, theme, window, cx);
+        palette.tabs = true;
+        palette
     }
 
     /// A palette of the commands that were run before, newest first. `nothing`
@@ -502,6 +511,7 @@ impl Palette {
             theme,
             past,
             note,
+            tabs: false,
             _subscription: subscription,
         };
         palette.rank();
@@ -517,6 +527,11 @@ impl Palette {
     /// Whether this lists the projects.
     pub fn is_projects(&self) -> bool {
         self.note.is_some()
+    }
+
+    /// Whether this lists the tabs, and nothing else.
+    pub fn is_tabs(&self) -> bool {
+        self.tabs
     }
 
     /// The commands that were being fetched have come (or there are none, and
@@ -539,6 +554,8 @@ impl Palette {
                 "history"
             } else if self.note.is_some() {
                 "projects"
+            } else if self.tabs {
+                "tabs"
             } else {
                 "everything"
             },

@@ -1687,23 +1687,36 @@ impl Shell {
             return;
         }
         self.rail_watch = Some(cx.spawn_in(window, async move |this, cx| {
+            // Where the pointer was at the last look, and for how many looks in a row it was there.
+            let mut last: Option<(f64, f64)> = None;
+            let mut still = 0u32;
+            let mut wait = rail::LOOK_EVERY;
             loop {
-                cx.background_executor().timer(Duration::from_millis(rail::LOOK_EVERY)).await;
-                let go = this.update_in(cx, |this, window, cx| {
+                cx.background_executor().timer(Duration::from_millis(wait)).await;
+                let next = this.update_in(cx, |this, window, cx| {
                     if !this.rail.watches_the_pointer() {
                         this.rail_watch = None;
-                        return false;
+                        return None;
                     }
-                    let inside = crate::panel::pointer(false).is_some_and(|at| this.rail.pointer_on(at));
+                    let at = crate::panel::pointer(false);
+                    let inside = at.is_some_and(|at| this.rail.pointer_on(at));
                     let on = this.rail_pointer.seen(inside);
                     if on != this.rail.hovered() {
                         this.rail.set_hovered(on);
                         this.refresh_rail(window, cx);
                     }
-                    true
+                    let moved = match (at, last) {
+                        (Some(now), Some(before)) => (now.0 - before.0).abs() > 0.5 || (now.1 - before.1).abs() > 0.5,
+                        (now, before) => now != before,
+                    };
+                    still = if moved { 0 } else { still.saturating_add(1) };
+                    last = at;
+                    let near = at.is_none_or(|at| this.rail.pointer_near(at));
+                    Some(rail::look_again_in(on || this.rail.hovered(), near, still))
                 });
-                if !go.unwrap_or(false) {
-                    break;
+                match next {
+                    Ok(Some(ms)) => wait = ms,
+                    _ => break,
                 }
             }
         }));
