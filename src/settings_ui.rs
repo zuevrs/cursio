@@ -2584,7 +2584,7 @@ impl SettingsView {
             ),
             self.row(
                 "Menu bar icon",
-                "Cursio's icon at the top of the screen, with its menu",
+                "Cursio's icon at the top of the screen. A click opens its list; with \u{2325} held it shows or hides the window",
                 "tray status bar",
                 menu_bar,
             ),

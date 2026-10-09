@@ -3930,20 +3930,40 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What the palette lists: the agents that can be started, then what the
-    /// window can do, then the tabs, to go to one by name.
-    /// The tabs, by the names they have, as rows to go to.
+    /// The tabs, by the names they have, as rows to go to. A tab whose agent
+    /// asks something of the user, or has failed, comes first and says what it
+    /// asks: the list is the inbox too, with the tabs after it in their order.
     fn tab_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
-        self.tabs
-            .iter()
-            .enumerate()
-            .filter_map(|(index, tab)| {
-                let pane = self.panes.get(&tab.focused)?;
-                let terminal = pane.terminal.read(cx);
-                let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
-                Some(Entry::tab(index, &heading, terminal.short_dir().as_deref()))
-            })
-            .collect()
+        let agents = self.agents(cx);
+        let mut rows: Vec<(bool, Entry)> = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let Some(pane) = self.panes.get(&tab.focused) else {
+                continue;
+            };
+            let terminal = pane.terminal.read(cx);
+            let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
+            let folder = terminal.short_dir();
+            let badges = self.badges(&tab.root.leaves(), &agents);
+            // What is asked of the user, then what failed, then what is at work.
+            let wants = badges
+                .iter()
+                .find(|badge| matches!(badge.look, rail::Look::Waiting))
+                .or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Error)));
+            let working = badges.iter().find(|badge| matches!(badge.look, rail::Look::Working));
+            let detail = match (wants, working) {
+                (Some(badge), _) => Some(badge.said.clone()),
+                (None, Some(badge)) => Some(match &folder {
+                    Some(folder) => format!("{} \u{b7} {folder}", badge.said),
+                    None => badge.said.clone(),
+                }),
+                (None, None) => folder,
+            };
+            let entry = Entry::tab(index, &heading, detail.as_deref());
+            rows.push((wants.is_some(), if wants.is_some() { entry.asking() } else { entry }));
+        }
+        // A stable sort: those that ask keep their order, and so do the rest.
+        rows.sort_by_key(|(asks, _)| !asks);
+        rows.into_iter().map(|(_, entry)| entry).collect()
     }
 
     /// The list of all the tabs, for when the bar has no room to show them all.
@@ -3961,6 +3981,8 @@ impl Workspace {
         self.show_palette(palette, window, cx);
     }
 
+    /// What the palette lists: the agents that can be started, then what the
+    /// window can do, then the tabs, to go to one by name.
     fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
             .iter()
@@ -4611,6 +4633,17 @@ impl Workspace {
                     || "rail-menu".to_string(),
                 ),
             )
+            .child(probe::named(
+                round_button("settings", assets::SETTINGS, theme, 28.0)
+                    .tooltip(widgets::tip(
+                        "Settings",
+                        Some("Shortcuts, agents, computers, the look; a click on it again puts it away"),
+                        Some("\u{2318},".to_string()),
+                        theme,
+                    ))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::Settings))),
+                || "settings".to_string(),
+            ))
     }
 
     /// The project that the pane in front is in, when it is in one.
@@ -4747,7 +4780,9 @@ impl Workspace {
             .top_0()
             .left_0()
             .size_full()
-            // Anywhere else closes it.
+            // Anywhere else closes it, the button that opened it too: the
+            // click is the backdrop's, and does not go on to open it again.
+            .occlude()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -4921,6 +4956,7 @@ impl Workspace {
                 .top_0()
                 .left_0()
                 .size_full()
+                .occlude()
                 .track_focus(&self.mark_focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape" {
@@ -5793,6 +5829,7 @@ impl Workspace {
             .top_0()
             .left_0()
             .size_full()
+            .occlude()
             .track_focus(&self.files_menu_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {

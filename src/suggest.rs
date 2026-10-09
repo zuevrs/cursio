@@ -124,6 +124,42 @@ pub fn width(ch: char) -> usize {
     }
 }
 
+/// The file whose presence says that a suggestion has been taken with a key.
+fn learned_marker(folder: &std::path::Path) -> std::path::PathBuf {
+    folder.join("took-a-suggestion")
+}
+
+fn learned_in(folder: &std::path::Path) -> bool {
+    learned_marker(folder).exists()
+}
+
+fn learn_in(folder: &std::path::Path) {
+    let _ = std::fs::create_dir_all(folder);
+    let _ = std::fs::write(learned_marker(folder), "1\n");
+}
+
+fn learned_flag() -> &'static std::sync::atomic::AtomicBool {
+    static LEARNED: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+    LEARNED.get_or_init(|| std::sync::atomic::AtomicBool::new(learned_in(&crate::config::data_dir())))
+}
+
+/// Whether a suggestion was ever taken with a key. Until it was, a faint arrow
+/// after the grey text says which key takes it.
+pub fn learned() -> bool {
+    learned_flag().load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Notes that one was taken, for good.
+pub fn learn() {
+    // The tests run in the user's own folders: they leave nothing there.
+    if cfg!(test) {
+        return;
+    }
+    if !learned_flag().swap(true, std::sync::atomic::Ordering::Relaxed) {
+        learn_in(&crate::config::data_dir());
+    }
+}
+
 /// A gap that has to be left between what is typed and anything else on the
 /// line (a prompt on the right) for the rest of a command to be shown in it.
 const GAP: usize = 4;
@@ -232,6 +268,16 @@ pub fn first_word(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_that_was_taken_is_remembered() {
+        let folder = std::env::temp_dir().join(format!("cursio-learn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(!learned_in(&folder));
+        learn_in(&folder);
+        assert!(learned_in(&folder));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
     use alacritty_terminal::event::{Event, EventListener};
     use alacritty_terminal::term::Config;
     use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};

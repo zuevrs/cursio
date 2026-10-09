@@ -315,6 +315,8 @@ pub struct Entry {
     /// A second, quieter line.
     pub detail: Option<String>,
     pub keywords: String,
+    /// It asks something of the user: it is shown as such, and listed first.
+    pub urgent: bool,
 }
 
 impl Entry {
@@ -324,6 +326,7 @@ impl Entry {
             title: command.title().to_string(),
             detail: None,
             keywords: command.keywords().to_string(),
+            urgent: false,
         }
     }
 
@@ -333,6 +336,7 @@ impl Entry {
             title: agent.name.clone(),
             detail: Some(agent.shown()),
             keywords: format!("agent ai coding {}", agent.command),
+            urgent: false,
         }
     }
 
@@ -344,6 +348,7 @@ impl Entry {
             title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
+            urgent: false,
         }
     }
 
@@ -354,6 +359,7 @@ impl Entry {
             title: format!("Track {program} as an Agent"),
             detail: Some("show it in the rail, and tell you when it waits for you".to_string()),
             keywords: "agent track follow teach add rail unknown program treat".to_string(),
+            urgent: false,
         }
     }
 
@@ -363,6 +369,7 @@ impl Entry {
             title: setup.title().to_string(),
             detail: Some(setup.detail().to_string()),
             keywords: setup.keywords().to_string(),
+            urgent: false,
         }
     }
 
@@ -373,6 +380,7 @@ impl Entry {
             title: format!("{} rig {name}", if down { "Stop" } else { "Start" }),
             detail: Some(format!("{seats} agent{}", if seats == 1 { "" } else { "s" })),
             keywords: "rig team agents group orchestra start stop".to_string(),
+            urgent: false,
         }
     }
 
@@ -383,6 +391,7 @@ impl Entry {
             title: command.to_string(),
             detail: None,
             keywords: String::new(),
+            urgent: false,
         }
     }
 
@@ -402,7 +411,14 @@ impl Entry {
             title: crate::projects::name_of(root),
             detail: Some(detail),
             keywords: "project folder repo repository git switch go to open recent".to_string(),
+            urgent: false,
         }
+    }
+
+    /// It asks something of the user.
+    pub fn asking(mut self) -> Entry {
+        self.urgent = true;
+        self
     }
 
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
@@ -411,6 +427,7 @@ impl Entry {
             title: heading.to_string(),
             detail: folder.map(str::to_string),
             keywords: format!("go to switch tab {}", index + 1),
+            urgent: false,
         }
     }
 }
@@ -571,7 +588,7 @@ impl Palette {
             let entry = &self.entries[hit.entry];
             // What starts an agent is told too: it is the way it is started that is looked at.
             let how = match (&entry.choice, &entry.detail) {
-                (Choice::Agent(_), Some(detail)) => format!("  [{detail}]"),
+                (Choice::Agent(_) | Choice::Tab(_), Some(detail)) => format!("  [{detail}]"),
                 _ => String::new(),
             };
             out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
@@ -1025,13 +1042,15 @@ impl Render for Palette {
                         .items_center()
                         .justify_center()
                         .rounded(px(8.0))
-                        .bg(theme.chip)
+                        .bg(if entry.urgent { theme.waiting.opacity(0.16) } else { theme.chip })
                         .child(
                             svg()
                                 .path(icon_for(&entry.choice))
                                 .size(px(15.0))
                                 .flex_none()
-                                .text_color(if matches!(entry.choice, Choice::Agent(_)) {
+                                .text_color(if entry.urgent {
+                                    theme.waiting
+                                } else if matches!(entry.choice, Choice::Agent(_)) {
                                     theme.accent
                                 } else {
                                     theme.text_dim

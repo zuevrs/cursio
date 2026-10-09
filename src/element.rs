@@ -512,6 +512,13 @@ impl Element for TerminalElement {
                 }
                 _ => piece(&found.text, grey, col),
             }
+            // Until one was taken with a key, a faint arrow says which key does it.
+            if !crate::suggest::learned() {
+                let end = col + found.text.chars().map(crate::suggest::width).sum::<usize>();
+                if end + 3 <= cols {
+                    piece("\u{2192}", to_hsla(palette.fg).opacity(0.24), end + 2);
+                }
+            }
         }
 
         // Text being composed by an input method, drawn at the cursor.

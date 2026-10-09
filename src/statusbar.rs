@@ -1,5 +1,6 @@
-//! The icon in the menu bar. A click shows or hides the window; a right click
-//! (or a click with control held) opens a small menu.
+//! The icon in the menu bar. A click opens a short list (the window, a new tab,
+//! the agents that ask, the settings, and under "More" what is rarely wanted);
+//! a click with option held shows or hides the window at once.
 
 use crate::hotkey::{self, Hotkey};
 use crate::summon::{self, Command};
@@ -9,7 +10,7 @@ use objc2::runtime::{AnyObject, Bool};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSControlStateValueOff,
-    NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSGraphicsContext,
+    NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSGraphicsContext,
     NSImage, NSLineCapStyle, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -37,20 +38,15 @@ define_class!(
                 return;
             };
             let event = NSApplication::sharedApplication(mtm).currentEvent();
-            let secondary = event.is_some_and(|event| {
-                matches!(
-                    event.r#type(),
-                    NSEventType::RightMouseDown | NSEventType::RightMouseUp
-                ) || event.modifierFlags().contains(NSEventModifierFlags::Control)
-            });
-            if !secondary {
+            let quick = event.is_some_and(|event| event.modifierFlags().contains(NSEventModifierFlags::Option));
+            if quick {
                 summon::send(Command::Toggle);
                 return;
             }
             let ivars = self.ivars();
             if let (Some(item), Some(menu)) = (ivars.item.get(), ivars.menu.get()) {
                 // A menu on the item opens on a click; it is taken off again
-                // so that the next plain click only toggles.
+                // so that the next click is told of again.
                 item.setMenu(Some(menu));
                 if let Some(button) = item.button(mtm) {
                     // SAFETY: the button is live, and this runs on the main
@@ -157,6 +153,44 @@ fn text(string: &str) -> Retained<NSString> {
     NSString::from_str(string)
 }
 
+/// What the menu is made of, apart from how it is drawn.
+#[derive(Debug, PartialEq)]
+enum Row {
+    Item { title: &'static str, command: Command },
+    Submenu { title: &'static str, rows: Vec<Row> },
+    Separator,
+}
+
+/// The list a click on the icon opens. What is wanted every day is in it; what
+/// is wanted now and then (voice, the screen, the rail, where the window comes
+/// from) is behind "More", and what is only a setting is in the settings.
+/// `dictation` and `region` say whether those are on.
+fn plan(dictation: bool, region: bool) -> Vec<Row> {
+    let mut more = Vec::new();
+    if dictation {
+        more.push(Row::Item { title: "Dictate", command: Command::Dictate });
+    }
+    if region {
+        more.push(Row::Item { title: "Point at the Screen", command: Command::PointAtScreen });
+    }
+    if !more.is_empty() {
+        more.push(Row::Separator);
+    }
+    more.push(Row::Item { title: "Agent Rail", command: Command::ToggleRail });
+    more.push(Row::Item { title: "Drop Down From the Top", command: Command::ToggleDropdown });
+    more.push(Row::Item { title: "Over Full-Screen Apps", command: Command::ToggleFullscreen });
+    vec![
+        Row::Item { title: "Show Cursio", command: Command::Toggle },
+        Row::Item { title: "New Tab", command: Command::NewTab },
+        Row::Item { title: "Answer Agents", command: Command::Inbox },
+        Row::Separator,
+        Row::Submenu { title: "More", rows: more },
+        Row::Item { title: "Settings\u{2026}", command: Command::Settings },
+        Row::Separator,
+        Row::Item { title: "Quit Cursio", command: Command::Quit },
+    ]
+}
+
 /// How a menu shows a shortcut next to an item, as the system shows one when
 /// it is a letter; otherwise it is part of the title.
 fn with_shortcut(title: &str, hotkey: Option<Hotkey>) -> (String, String, NSEventModifierFlags) {
@@ -219,25 +253,6 @@ impl StatusItem {
 
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
-        let add = |title: &str, command: Command, key: &str, mask: NSEventModifierFlags| {
-            // SAFETY: `pick:` is a method of `Target`.
-            let entry = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    mtm.alloc(),
-                    &text(title),
-                    Some(sel!(pick:)),
-                    &text(key),
-                )
-            };
-            entry.setKeyEquivalentModifierMask(mask);
-            entry.setTag(command.tag());
-            // SAFETY: the target outlives the menu: both live as long as the
-            // status item.
-            unsafe { entry.setTarget(Some(&target)) };
-            menu.addItem(&entry);
-            entry
-        };
-        let none = NSEventModifierFlags::empty();
 
         for problem in problems {
             // No action: the system shows it dimmed.
@@ -252,26 +267,78 @@ impl StatusItem {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
 
-        let (title, key, mask) = with_shortcut("Show Cursio", hotkey);
-        let toggle = add(&title, Command::Toggle, &key, mask);
-        add("New Tab", Command::NewTab, "", none);
-        let dictate = dictation.map(|shortcut| {
-            let (title, key, mask) = with_shortcut("Dictate", shortcut);
-            add(&title, Command::Dictate, &key, mask)
-        });
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let dropdown = add("Drop Down From the Top", Command::ToggleDropdown, "", none);
-        let fullscreen = add("Over Full-Screen Apps", Command::ToggleFullscreen, "", none);
-        let (title, key, mask) = with_shortcut("Answer Agents", inbox);
-        add(&title, Command::Inbox, &key, mask);
-        if let Some(shortcut) = region {
-            let (title, key, mask) = with_shortcut("Point at the Screen", shortcut);
-            add(&title, Command::PointAtScreen, &key, mask);
+        // The shortcut that goes with an entry, when it has one.
+        let shortcut = |command: Command| -> (Option<Hotkey>, bool) {
+            match command {
+                Command::Toggle => (hotkey, true),
+                Command::Dictate => (dictation.flatten(), true),
+                Command::Inbox => (inbox, true),
+                Command::PointAtScreen => (region.flatten(), true),
+                Command::Quit => (None, false),
+                _ => (None, true),
+            }
+        };
+        let mut made: Vec<(Command, Retained<NSMenuItem>)> = Vec::new();
+        fn fill(
+            into: &NSMenu,
+            rows: &[Row],
+            mtm: MainThreadMarker,
+            target: &Retained<Target>,
+            shortcut: &dyn Fn(Command) -> (Option<Hotkey>, bool),
+            made: &mut Vec<(Command, Retained<NSMenuItem>)>,
+        ) {
+            for row in rows {
+                match row {
+                    Row::Separator => into.addItem(&NSMenuItem::separatorItem(mtm)),
+                    Row::Submenu { title, rows } => {
+                        // SAFETY: an item that only holds a menu needs no action.
+                        let holder = unsafe {
+                            NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &text(title), None, &text(""))
+                        };
+                        let inner = NSMenu::new(mtm);
+                        inner.setAutoenablesItems(false);
+                        fill(&inner, rows, mtm, target, shortcut, made);
+                        holder.setSubmenu(Some(&inner));
+                        into.addItem(&holder);
+                    }
+                    Row::Item { title, command } => {
+                        let (hotkey, listed) = shortcut(*command);
+                        let (title, key, mask) = if *command == Command::Quit {
+                            (title.to_string(), "q".to_string(), NSEventModifierFlags::Command)
+                        } else if listed {
+                            with_shortcut(title, hotkey)
+                        } else {
+                            (title.to_string(), String::new(), NSEventModifierFlags::empty())
+                        };
+                        // SAFETY: `pick:` is a method of `Target`.
+                        let entry = unsafe {
+                            NSMenuItem::initWithTitle_action_keyEquivalent(
+                                mtm.alloc(),
+                                &text(&title),
+                                Some(sel!(pick:)),
+                                &text(&key),
+                            )
+                        };
+                        entry.setKeyEquivalentModifierMask(mask);
+                        entry.setTag(command.tag());
+                        // SAFETY: the target outlives the menu: both live as long as the
+                        // status item.
+                        unsafe { entry.setTarget(Some(target)) };
+                        into.addItem(&entry);
+                        made.push((*command, entry));
+                    }
+                }
+            }
         }
-        let rail = add("Agent Rail", Command::ToggleRail, "", none);
-        add("Settings…", Command::Settings, "", none);
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add("Quit Cursio", Command::Quit, "q", NSEventModifierFlags::Command);
+        fill(&menu, &plan(dictation.is_some(), region.is_some()), mtm, &target, &shortcut, &mut made);
+        let entry = |command: Command| -> Option<Retained<NSMenuItem>> {
+            made.iter().find(|(made, _)| *made == command).map(|(_, item)| item.clone())
+        };
+        let toggle = entry(Command::Toggle).expect("the plan has the window");
+        let dropdown = entry(Command::ToggleDropdown).expect("the plan has the drop down");
+        let fullscreen = entry(Command::ToggleFullscreen).expect("the plan has full screen");
+        let rail = entry(Command::ToggleRail).expect("the plan has the rail");
+        let dictate = entry(Command::Dictate);
 
         let plain = mark_image(false);
         let marked = mark_image(true);
@@ -345,5 +412,58 @@ impl StatusItem {
 impl Drop for StatusItem {
     fn drop(&mut self) {
         NSStatusBar::systemStatusBar().removeStatusItem(&self.item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn titles(rows: &[Row]) -> Vec<&'static str> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Item { title, .. } | Row::Submenu { title, .. } => Some(*title),
+                Row::Separator => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_list_has_what_is_wanted_every_day_and_the_rest_is_behind_more() {
+        let all = plan(true, true);
+        assert_eq!(titles(&all), ["Show Cursio", "New Tab", "Answer Agents", "More", "Settings\u{2026}", "Quit Cursio"]);
+        let Some(Row::Submenu { rows, .. }) = all.iter().find(|row| matches!(row, Row::Submenu { .. })) else {
+            panic!("no More");
+        };
+        assert_eq!(
+            titles(rows),
+            ["Dictate", "Point at the Screen", "Agent Rail", "Drop Down From the Top", "Over Full-Screen Apps"]
+        );
+        // What is not on is not there.
+        let some = plan(false, false);
+        let Some(Row::Submenu { rows, .. }) = some.iter().find(|row| matches!(row, Row::Submenu { .. })) else {
+            panic!("no More");
+        };
+        assert_eq!(titles(rows), ["Agent Rail", "Drop Down From the Top", "Over Full-Screen Apps"]);
+        assert!(!matches!(rows.first(), Some(Row::Separator)), "no line at the top of More");
+    }
+
+    #[test]
+    fn nothing_is_in_the_list_twice() {
+        fn commands(rows: &[Row], into: &mut Vec<isize>) {
+            for row in rows {
+                match row {
+                    Row::Item { command, .. } => into.push(command.tag()),
+                    Row::Submenu { rows, .. } => commands(rows, into),
+                    Row::Separator => {}
+                }
+            }
+        }
+        let mut seen = Vec::new();
+        commands(&plan(true, true), &mut seen);
+        let mut sorted = seen.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), seen.len());
     }
 }
