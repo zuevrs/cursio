@@ -42,6 +42,7 @@ actions!(
         ToggleFiles,
         FindFile,
         OpenProjects,
+        AskAgent,
         // The application.
         Minimize,
         Zoom,

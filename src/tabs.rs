@@ -5,6 +5,8 @@ use crate::theme::Theme;
 use gpui_kit::{
     Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
 };
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 /// The longest name a tab is given; a tab shows far less, but the name is
 /// the user's.
@@ -33,6 +35,119 @@ pub fn follow(ix: usize, from: usize, to: usize) -> usize {
     } else {
         ix
     }
+}
+
+/// The colour (an index into `mark::TINTS`) of each project that has a tab
+/// open. A project has the colour its folder hashes to, so it looks the same
+/// from one day to the next; two open projects never share one while there
+/// are colours enough, the later of them (in the order of their names) going
+/// to the next one that is free.
+pub fn project_tints(roots: &[&Path]) -> HashMap<PathBuf, usize> {
+    let colours = crate::mark::TINTS.len();
+    let mut roots: Vec<&Path> = roots.to_vec();
+    roots.sort();
+    roots.dedup();
+    let mut taken = vec![false; colours];
+    let mut tints = HashMap::new();
+    for root in roots {
+        if taken.iter().all(|used| *used) {
+            // More projects than colours: the colours are shared.
+            taken.fill(false);
+        }
+        let mut ix = fnv(&root.to_string_lossy()) as usize % colours;
+        while taken[ix] {
+            ix = (ix + 1) % colours;
+        }
+        taken[ix] = true;
+        tints.insert(root.to_path_buf(), ix);
+    }
+    tints
+}
+
+/// FNV-1a: small, and the same everywhere, which is what a colour that must
+/// not change needs.
+fn fnv(text: &str) -> u32 {
+    text.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+}
+
+/// Where a new tab of `project` goes among the tabs of these projects: after
+/// the last tab of the same project, so that they stand together; at the end
+/// when there is none, or when the project is not known.
+pub fn place_for(projects: &[Option<&Path>], project: Option<&Path>) -> usize {
+    let Some(project) = project else {
+        return projects.len();
+    };
+    projects.iter().rposition(|other| *other == Some(project)).map_or(projects.len(), |last| last + 1)
+}
+
+/// The order the tabs of these projects would have with the tabs of each
+/// project together: the projects in the order their first tab is in, the
+/// tabs of one in the order they were in; a tab without a project stays
+/// where it was among them. The old position of each, in the new order.
+pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
+    let mut order = Vec::with_capacity(projects.len());
+    for (ix, project) in projects.iter().enumerate() {
+        match project {
+            None => order.push(ix),
+            Some(project) => {
+                // Only the first tab of a project brings the others along.
+                if projects[..ix].contains(&Some(*project)) {
+                    continue;
+                }
+                order.extend(
+                    projects.iter().enumerate().filter(|(_, other)| **other == Some(*project)).map(|(at, _)| at),
+                );
+            }
+        }
+    }
+    order
+}
+
+/// The least a tab is wide, while there are more of them than fit; and the
+/// gap between two.
+pub const MIN_WIDTH: f32 = 92.0;
+pub const GAP: f32 = 4.0;
+
+/// How wide each tab is when there are more of them than the row shows, so
+/// that the row shows whole tabs and not a piece of one at its edge: as many
+/// as fit, each of the same width, which is at least `MIN_WIDTH`. A row that
+/// is moved a tab at a time (by going to a tab) then stands at a place
+/// between two. `None` while they all fit, or when the room is not known yet.
+pub fn cell_width(room: f32, count: usize) -> Option<f32> {
+    if count < 2 || room < MIN_WIDTH {
+        return None;
+    }
+    let needed = count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP;
+    if needed <= room {
+        return None;
+    }
+    let shown = ((room + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0);
+    Some((room + GAP) / shown - GAP)
+}
+
+/// The name of a project as the label of its tabs is, and how wide that is.
+pub fn label_of(name: &str) -> (String, f32) {
+    const MOST: usize = 14;
+    let shown: String = if name.chars().count() > MOST {
+        name.chars().take(MOST - 1).chain(std::iter::once('\u{2026}')).collect()
+    } else {
+        name.to_string()
+    };
+    // The dot, the room round the word, and a letter being about so wide.
+    let width = 24.0 + shown.chars().count() as f32 * 6.6;
+    (shown, width)
+}
+
+/// Which tabs begin a run of two or more of one project (a tab with a label),
+/// given the project of each, and what the labels need in all.
+pub fn label_starts(projects: &[Option<&Path>]) -> Vec<bool> {
+    (0..projects.len())
+        .map(|ix| {
+            projects[ix].is_some()
+                && (ix == 0 || projects[ix - 1] != projects[ix])
+                && projects.get(ix + 1).is_some_and(|next| *next == projects[ix])
+        })
+        .collect()
 }
 
 /// What was typed as the name of a tab, tidied: one line, no run of blanks,
@@ -128,6 +243,107 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn paths<'a>(names: &'a [&'a str]) -> Vec<Option<&'a Path>> {
+        names.iter().map(|name| (!name.is_empty()).then(|| Path::new(*name))).collect()
+    }
+
+    #[test]
+    fn a_project_keeps_its_colour_and_open_projects_do_not_share_one() {
+        let roots = ["/w/cursio", "/w/side-dock", "/w/site", "/w/notes", "/w/api"];
+        let all: Vec<&Path> = roots.iter().map(Path::new).collect();
+        let tints = project_tints(&all);
+        // The same colour again, whatever order they are named in.
+        let mut backwards = all.clone();
+        backwards.reverse();
+        assert_eq!(tints, project_tints(&backwards));
+        // And twice over, as the same project in two tabs.
+        let mut twice = all.clone();
+        twice.extend(all.iter().copied());
+        assert_eq!(tints, project_tints(&twice));
+        // Each of the five has its own.
+        let mut used: Vec<usize> = tints.values().copied().collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(used.len(), roots.len());
+        assert!(used.iter().all(|ix| *ix < crate::mark::TINTS.len()));
+        // Past the colours there are, they are shared, and every project has one.
+        let many: Vec<PathBuf> = (0..crate::mark::TINTS.len() + 3).map(|n| PathBuf::from(format!("/w/p{n}"))).collect();
+        let refs: Vec<&Path> = many.iter().map(PathBuf::as_path).collect();
+        assert_eq!(project_tints(&refs).len(), many.len());
+        // A project alone has the colour its folder hashes to.
+        let alone = project_tints(&[Path::new("/w/cursio")]);
+        assert_eq!(alone[Path::new("/w/cursio")], fnv("/w/cursio") as usize % crate::mark::TINTS.len());
+        assert!(project_tints(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_new_tab_stands_with_its_project() {
+        let tabs = paths(&["/a", "/a", "/b", "", "/b"]);
+        assert_eq!(place_for(&tabs, Some(Path::new("/a"))), 2);
+        assert_eq!(place_for(&tabs, Some(Path::new("/b"))), 5);
+        // A project with no tab yet, and no project: the end.
+        assert_eq!(place_for(&tabs, Some(Path::new("/c"))), 5);
+        assert_eq!(place_for(&tabs, None), 5);
+        assert_eq!(place_for(&[], Some(Path::new("/a"))), 0);
+    }
+
+    #[test]
+    fn grouping_brings_a_projects_tabs_together_and_changes_nothing_else() {
+        let tabs = paths(&["/a", "/b", "/a", "", "/c", "/b", "/a"]);
+        let order = grouped_order(&tabs);
+        assert_eq!(order, [0, 2, 6, 1, 5, 3, 4]);
+        // Every tab once.
+        let mut seen = order.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..tabs.len()).collect::<Vec<_>>());
+        // Done again, nothing moves.
+        let now: Vec<Option<&Path>> = order.iter().map(|ix| tabs[*ix]).collect();
+        assert_eq!(grouped_order(&now), (0..tabs.len()).collect::<Vec<_>>());
+        assert!(grouped_order(&[]).is_empty());
+        // Already together: as it was.
+        let together = paths(&["/a", "/a", "", "/b"]);
+        assert_eq!(grouped_order(&together), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn tabs_that_do_not_all_fit_are_whole_ones_of_one_width() {
+        // They fit: nothing to do. Nor when the room is not known.
+        assert_eq!(cell_width(900.0, 3), None);
+        assert_eq!(cell_width(0.0, 30), None);
+        assert_eq!(cell_width(50.0, 30), None);
+        assert_eq!(cell_width(900.0, 1), None);
+        for room in [300.0_f32, 517.0, 640.0, 901.0, 1180.0, 2000.0] {
+            for count in 2..60 {
+                let Some(width) = cell_width(room, count) else {
+                    assert!(count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP <= room, "{count} in {room}");
+                    continue;
+                };
+                assert!(width >= MIN_WIDTH - 0.001, "{width} in {room}");
+                // A whole number of them fill the row, to the pixel.
+                let shown = ((room + GAP) / (width + GAP)).round();
+                assert!(shown >= 1.0);
+                assert!((shown * width + (shown - 1.0) * GAP - room).abs() < 0.01, "{shown} of {width} in {room}");
+                // And there are more than that, or it would not have come to this.
+                assert!(count as f32 > shown, "{count} tabs, {shown} shown in {room}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_of_tabs_of_one_project_has_a_label_at_its_start() {
+        let tabs = paths(&["/a", "/a", "/b", "", "/c", "/c", "/c", "/a"]);
+        assert_eq!(label_starts(&tabs), [true, false, false, false, true, false, false, false]);
+        assert!(label_starts(&[]).is_empty());
+        assert_eq!(label_starts(&paths(&["/a"])), [false]);
+        let (short, wide) = label_of("cursio");
+        assert_eq!(short, "cursio");
+        assert!(wide > 40.0 && wide < 80.0, "{wide}");
+        let (cut, wider) = label_of("a-project-with-a-very-long-name");
+        assert_eq!(cut.chars().count(), 14);
+        assert!(cut.ends_with('\u{2026}'));
+        assert!(wider > wide);
     }
 
     #[test]

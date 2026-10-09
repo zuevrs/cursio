@@ -11,10 +11,11 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 /// The most of a file that is read to find what was asked first in it.
@@ -74,6 +75,9 @@ pub struct Past {
     pub cwd: PathBuf,
     /// When it was last written to.
     pub at: SystemTime,
+    /// The file the agent keeps it in, when it is on this computer: what it used
+    /// and how it ended are read from there (see `digest`).
+    pub file: Option<PathBuf>,
 }
 
 /// A session as one computer tells it to a window on another: how long ago it
@@ -109,6 +113,7 @@ impl Told {
             title: self.title.clone(),
             cwd: PathBuf::from(&self.cwd),
             at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(SystemTime::UNIX_EPOCH),
+            file: None,
         }
     }
 }
@@ -249,7 +254,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path) -> Vec<Past> {
             // The folder that a session says it was in is the project's, or in it.
             let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
             let Some(title) = head.title else { continue };
-            found.push(Past { product: Product::Claude, id, title, cwd, at });
+            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path) });
         }
     }
     found
@@ -332,7 +337,7 @@ fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> 
         }
         let title = lines.find_map(|line| codex_asked(&serde_json::from_str::<Value>(&line).ok()?));
         let Some(title) = title else { continue };
-        found.push(Past { product: Product::Codex, id: id.to_string(), title, cwd, at });
+        found.push(Past { product: Product::Codex, id: id.to_string(), title, cwd, at, file: Some(path) });
     }
     found
 }
@@ -420,7 +425,7 @@ fn omp_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
             if !within(roots, &cwd) {
                 continue;
             }
-            found.push(Past { product: Product::Omp, id, title, cwd, at });
+            found.push(Past { product: Product::Omp, id, title, cwd, at, file: Some(path) });
         }
     }
     found
@@ -463,6 +468,321 @@ fn omp_head(path: &Path) -> Option<OmpHead> {
         head.title = asked_first;
     }
     Some(head)
+}
+
+// ---- what a session used, and how it ended -----------------------------------
+
+/// The tokens a session used, in three kinds. What a model is given that it has
+/// not read before (`fresh`, with what is put in its cache) and what it wrote
+/// (`out`) are what a session is said to cost; what it read again from its
+/// cache (`cached`) is a much larger number, and is told apart so that it does
+/// not make the other look small.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub fresh: u64,
+    pub out: u64,
+    pub cached: u64,
+}
+
+impl Usage {
+    /// What a session cost, in tokens.
+    pub fn total(self) -> u64 {
+        self.fresh.saturating_add(self.out)
+    }
+
+    fn add(&mut self, other: Usage) {
+        self.fresh = self.fresh.saturating_add(other.fresh);
+        self.out = self.out.saturating_add(other.out);
+        self.cached = self.cached.saturating_add(other.cached);
+    }
+}
+
+/// A count of tokens, in as few letters as there can be: `812`, `9.9k`, `123k`, `1.3M`.
+pub fn tokens_said(count: u64) -> String {
+    match count {
+        0..1000 => count.to_string(),
+        1000..10_000 => format!("{:.1}k", count as f64 / 1000.0),
+        10_000..1_000_000 => format!("{}k", count / 1000),
+        1_000_000..10_000_000 => format!("{:.1}M", count as f64 / 1_000_000.0),
+        _ => format!("{}M", count / 1_000_000),
+    }
+}
+
+/// What reading a session's file gave: what it used, and the last thing the
+/// agent said (its first sentence).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Digest {
+    pub usage: Option<Usage>,
+    pub recap: Option<String>,
+}
+
+/// The longest a file is that is read through for its digest: past that it is
+/// not worth the wait.
+const MOST_DIGESTED: u64 = 256 * 1024 * 1024;
+
+/// How long a recap is, in characters.
+const RECAP: usize = 110;
+
+/// What a file was like when it was read (its time and its length), and what
+/// was read of it.
+type Known = (SystemTime, u64, Digest);
+
+/// What was read of the files already, and what they were like then: a file
+/// that has not changed is not read again.
+fn digests() -> &'static Mutex<HashMap<PathBuf, Known>> {
+    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Known>>> = OnceLock::new();
+    KNOWN.get_or_init(Mutex::default)
+}
+
+/// What a session used and how it ended, from its file. A file is read through
+/// (a long one takes a moment: this is for a thread that is not the window's),
+/// once for as long as it is the same.
+pub fn digest(past: &Past) -> Option<Digest> {
+    let path = past.file.as_ref()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let (at, len) = (meta.modified().ok()?, meta.len());
+    if len > MOST_DIGESTED {
+        return None;
+    }
+    if let Ok(known) = digests().lock()
+        && let Some((seen_at, seen_len, digest)) = known.get(path)
+        && *seen_at == at
+        && *seen_len == len
+    {
+        return Some(digest.clone());
+    }
+    let digest = digest_file(past.product, path)?;
+    if let Ok(mut known) = digests().lock() {
+        if known.len() >= 256 {
+            known.clear();
+        }
+        known.insert(path.clone(), (at, len, digest.clone()));
+    }
+    Some(digest)
+}
+
+/// A file read a line at a time, each handed to what makes a digest of the lines of an agent.
+fn digest_file(product: Product, path: &Path) -> Option<Digest> {
+    let mut reader = BufReader::with_capacity(256 * 1024, File::open(path).ok()?);
+    let mut fold = Fold::of(product);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line).ok()? == 0 {
+            break;
+        }
+        // A line that is cut off by the end of the file is one that is being written.
+        if line.last() != Some(&b'\n') {
+            break;
+        }
+        fold.line(&String::from_utf8_lossy(&line));
+    }
+    Some(fold.done())
+}
+
+/// What each agent's lines add up to.
+enum Fold {
+    Claude(ClaudeFold),
+    Codex(CodexFold),
+    Omp(OmpFold),
+}
+
+impl Fold {
+    fn of(product: Product) -> Fold {
+        match product {
+            Product::Claude => Fold::Claude(ClaudeFold::default()),
+            Product::Codex => Fold::Codex(CodexFold::default()),
+            Product::Omp => Fold::Omp(OmpFold::default()),
+        }
+    }
+
+    fn line(&mut self, text: &str) {
+        match self {
+            Fold::Claude(fold) => fold.line(text),
+            Fold::Codex(fold) => fold.line(text),
+            Fold::Omp(fold) => fold.line(text),
+        }
+    }
+
+    fn done(self) -> Digest {
+        let (usage, recap) = match self {
+            Fold::Claude(fold) => fold.done(),
+            Fold::Codex(fold) => fold.done(),
+            Fold::Omp(fold) => fold.done(),
+        };
+        Digest { usage: usage.filter(|usage| usage.total() > 0 || usage.cached > 0), recap: recap.and_then(|said| recap_of(&said)) }
+    }
+}
+
+/// The number that a key of an object holds.
+fn count(object: &Value, key: &str) -> u64 {
+    object.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// The words in the parts of a message that are words, the last of them: the
+/// parts are `{"type": "text", "text": …}`, or `output_text` in Codex.
+fn last_words(content: &Value) -> Option<String> {
+    match content {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(parts) => parts
+            .iter()
+            .filter(|part| matches!(part.get("type").and_then(Value::as_str), Some("text" | "output_text")))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .rfind(|text| !text.trim().is_empty())
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Claude Code writes a message as one line for each of its parts, each with
+/// what the message used so far: the last of a message is what it used, and
+/// a message is counted once.
+#[derive(Default)]
+struct ClaudeFold {
+    by_message: HashMap<String, Usage>,
+    said: Option<String>,
+}
+
+impl ClaudeFold {
+    fn line(&mut self, text: &str) {
+        // Most lines are not its own, and some are very long: only what can be one is read.
+        if !text.contains("\"usage\"") {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        if line.get("type").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some(message) = line.get("message") else { return };
+        let Some(usage) = message.get("usage") else { return };
+        let key = [message.get("id"), line.get("requestId"), line.get("uuid")]
+            .into_iter()
+            .flatten()
+            .find_map(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let used = Usage {
+            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
+            out: count(usage, "output_tokens"),
+            cached: count(usage, "cache_read_input_tokens"),
+        };
+        if key.is_empty() {
+            // Nothing to tell it from another by: it stands for itself.
+            self.by_message.insert(format!("line-{}", self.by_message.len()), used);
+        } else {
+            self.by_message.insert(key, used);
+        }
+        // What a helper said is not how the session ended.
+        if line.get("isSidechain").and_then(Value::as_bool) != Some(true)
+            && let Some(words) = message.get("content").and_then(last_words)
+        {
+            self.said = Some(words);
+        }
+    }
+
+    fn done(self) -> (Option<Usage>, Option<String>) {
+        let mut all = Usage::default();
+        for used in self.by_message.values() {
+            all.add(*used);
+        }
+        (Some(all), self.said)
+    }
+}
+
+/// Codex says how much it used so far, again and again: the last is all of it.
+#[derive(Default)]
+struct CodexFold {
+    last_total: Option<String>,
+    said: Option<String>,
+}
+
+impl CodexFold {
+    fn line(&mut self, text: &str) {
+        if text.contains("\"total_token_usage\"") {
+            self.last_total = Some(text.to_string());
+        } else if text.contains("\"agent_message\"")
+            && let Ok(line) = serde_json::from_str::<Value>(text)
+            && let Some(payload) = line.get("payload")
+            && payload.get("type").and_then(Value::as_str) == Some("agent_message")
+            && let Some(words) = payload.get("message").and_then(Value::as_str).filter(|words| !words.trim().is_empty())
+        {
+            self.said = Some(words.to_string());
+        }
+    }
+
+    fn done(self) -> (Option<Usage>, Option<String>) {
+        let usage = self
+            .last_total
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|line| line.get("payload")?.get("info")?.get("total_token_usage").cloned())
+            .map(|total| {
+                let cached = count(&total, "cached_input_tokens");
+                Usage { fresh: count(&total, "input_tokens").saturating_sub(cached), out: count(&total, "output_tokens"), cached }
+            });
+        (usage, self.said)
+    }
+}
+
+/// omp says what each of its messages used.
+#[derive(Default)]
+struct OmpFold {
+    all: Usage,
+    any: bool,
+    said: Option<String>,
+}
+
+impl OmpFold {
+    fn line(&mut self, text: &str) {
+        if !text.contains("\"usage\"") {
+            return;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(text) else { return };
+        let Some(message) = line.get("message").filter(|_| line.get("type").and_then(Value::as_str) == Some("message")) else {
+            return;
+        };
+        if message.get("role").and_then(Value::as_str) != Some("assistant") {
+            return;
+        }
+        let Some(usage) = message.get("usage") else { return };
+        self.any = true;
+        self.all.add(Usage {
+            fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
+            out: count(usage, "output"),
+            cached: count(usage, "cacheRead"),
+        });
+        if let Some(words) = message.get("content").and_then(last_words) {
+            self.said = Some(words);
+        }
+    }
+
+    fn done(self) -> (Option<Usage>, Option<String>) {
+        (self.any.then_some(self.all), self.said)
+    }
+}
+
+/// A line to tell how a session ended by, out of the last thing the agent said:
+/// its first sentence. A heading or a bullet or a fence is not words.
+pub fn recap_of(said: &str) -> Option<String> {
+    let words = |line: &str| line.trim().trim_start_matches(['#', '*', '-', '>', '`', ' ']).trim().to_string();
+    let has_words = |line: &String| line.chars().any(char::is_alphanumeric);
+    // A heading says what the words under it are about, not what was done: the first words that are not one, if there are any.
+    let line = said
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .map(words)
+        .find(has_words)
+        .or_else(|| said.lines().map(words).find(has_words))?;
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    // To the end of the first sentence, when it is not too short to be one.
+    let mut end = line.len();
+    for (at, ch) in line.char_indices() {
+        if matches!(ch, '.' | '!' | '?') && at >= 12 && line[at + ch.len_utf8()..].starts_with(' ') {
+            end = at + ch.len_utf8();
+            break;
+        }
+    }
+    let sentence = line[..end].trim_end_matches([':', ' ']);
+    Some(shorten(sentence, RECAP))
 }
 
 // ---- what they do alike ----------------------------------------------------
@@ -938,6 +1258,7 @@ mod tests {
             title: "fix the build".into(),
             cwd: PathBuf::from("/work/app"),
             at: now - Duration::from_secs(90),
+            file: None,
         };
         let told = past.told(now);
         assert_eq!(told.secs_ago, 90);
@@ -951,6 +1272,163 @@ mod tests {
         // One that was written to after what the clock says is now is not before the epoch.
         let ahead = Past { at: now + Duration::from_secs(10), ..past };
         assert_eq!(ahead.told(now).secs_ago, 0);
+    }
+
+    #[test]
+    fn tokens_are_counted_in_a_few_letters() {
+        for (count, said) in [
+            (0, "0"),
+            (812, "812"),
+            (999, "999"),
+            (1000, "1.0k"),
+            (9_940, "9.9k"),
+            (12_345, "12k"),
+            (999_999, "999k"),
+            (1_000_000, "1.0M"),
+            (1_340_000, "1.3M"),
+            (48_000_000, "48M"),
+        ] {
+            assert_eq!(tokens_said(count), said, "{count}");
+        }
+    }
+
+    #[test]
+    fn a_recap_is_the_first_sentence_of_the_last_thing_said_and_not_the_markup_round_it() {
+        assert_eq!(
+            recap_of("I fixed the failing test in the parser. It now passes, and so does the rest."),
+            Some("I fixed the failing test in the parser.".to_string())
+        );
+        // A short start is not a sentence; "e.g." and numbers are not ends of one.
+        assert_eq!(recap_of("All set. The tests pass now."), Some("All set. The tests pass now.".to_string()));
+        assert_eq!(recap_of("Version 1.2 is out for review"), Some("Version 1.2 is out for review".to_string()));
+        // Headings, bullets, fences and blank lines are skipped for the first words.
+        assert_eq!(
+            recap_of("\n\n## Summary\n- Renamed the module and updated its callers.\n- More"),
+            Some("Renamed the module and updated its callers.".to_string())
+        );
+        // Only a heading: that is what there is.
+        assert_eq!(recap_of("## Summary"), Some("Summary".to_string()));
+        assert_eq!(recap_of("```\n```\n* Renamed the module and updated its callers. More."), Some("Renamed the module and updated its callers.".to_string()));
+        assert_eq!(recap_of(""), None);
+        assert_eq!(recap_of("  \n ``` \n--"), None);
+        let long = "word ".repeat(80);
+        let recap = recap_of(&long).unwrap();
+        assert_eq!(recap.chars().count(), RECAP);
+        assert!(recap.ends_with('\u{2026}'));
+        // A line that asks, and a colon that leads to a list.
+        assert_eq!(recap_of("Which of the two do you want to keep? The old one stays."), Some("Which of the two do you want to keep?".to_string()));
+        assert_eq!(recap_of("Here is what changed in the build:\n- a\n- b"), Some("Here is what changed in the build".to_string()));
+    }
+
+    #[test]
+    fn what_a_claude_session_used_is_counted_once_for_each_message_and_it_ended_with_the_last_words() {
+        let dir = folder("digest-claude");
+        let now = SystemTime::now();
+        let assistant = |id: &str, request: &str, tokens: [u64; 4], content: &str, extra: &str| {
+            format!(
+                r#"{{"type":"assistant","requestId":"{request}"{extra},"message":{{"id":"{id}","role":"assistant","content":{content},"usage":{{"input_tokens":{},"output_tokens":{},"cache_creation_input_tokens":{},"cache_read_input_tokens":{}}}}}}}"#,
+                tokens[0], tokens[1], tokens[2], tokens[3]
+            )
+        };
+        let path = dir.join("one.jsonl");
+        write(
+            &path,
+            &[
+                r#"{"type":"user","cwd":"/w/app","message":{"role":"user","content":"the word \"usage\" is not a message"}}"#,
+                // The first message is written twice: as it began, and as it ended.
+                &assistant("m1", "r1", [10, 1, 100, 1000], r#"[{"type":"text","text":"Looking at it."}]"#, ""),
+                &assistant("m1", "r1", [10, 120, 100, 1000], r#"[{"type":"tool_use","name":"Read"}]"#, ""),
+                &assistant("m2", "r2", [5, 30, 0, 2000], r#"[{"type":"thinking","thinking":"hm"},{"type":"text","text":"I fixed the failing test in the parser. More on that below."}]"#, ""),
+                // A helper's message counts for what it used, and is not how it ended.
+                &assistant("m3", "r3", [7, 70, 0, 500], r#"[{"type":"text","text":"Helper says something else entirely."}]"#, r#","isSidechain":true"#),
+                r#"{"type":"system","note":"no usage here"}"#,
+            ],
+            3600,
+            now,
+        );
+        let past = Past {
+            product: Product::Claude,
+            id: "one".into(),
+            title: "t".into(),
+            cwd: PathBuf::from("/w/app"),
+            at: now,
+            file: Some(path.clone()),
+        };
+        let digest = digest(&past).unwrap();
+        // fresh: (10 + 100) + (5 + 0) + (7 + 0); out: 120 + 30 + 70; cached: 1000 + 2000 + 500.
+        assert_eq!(digest.usage, Some(Usage { fresh: 122, out: 220, cached: 3500 }));
+        assert_eq!(digest.usage.unwrap().total(), 342);
+        assert_eq!(digest.recap.as_deref(), Some("I fixed the failing test in the parser."));
+        // The same file is not read again, and one that grew is.
+        let again = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{again}{}\n", assistant("m4", "r4", [1, 2, 0, 0], r#"[{"type":"text","text":"Done for now."}]"#, ""))).unwrap();
+        let grown = self::digest(&past).unwrap();
+        assert_eq!(grown.usage, Some(Usage { fresh: 123, out: 222, cached: 3500 }));
+        assert_eq!(grown.recap.as_deref(), Some("Done for now."));
+        // A session that is not on this computer, or is gone, has none.
+        assert_eq!(self::digest(&Past { file: None, ..past.clone() }), None);
+        assert_eq!(self::digest(&Past { file: Some(dir.join("none.jsonl")), ..past }), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_codex_session_used_is_the_last_total_it_gave_and_it_ended_with_its_last_message() {
+        let dir = folder("digest-codex");
+        let now = SystemTime::now();
+        let total = |input: u64, cached: u64, out: u64| {
+            format!(
+                r#"{{"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{input},"cached_input_tokens":{cached},"cache_write_input_tokens":0,"output_tokens":{out},"reasoning_output_tokens":9,"total_tokens":{}}},"last_token_usage":{{"input_tokens":1}}}}}}}}"#,
+                input + out
+            )
+        };
+        let said = |words: &str| format!(r#"{{"type":"event_msg","payload":{{"type":"agent_message","message":"{words}"}}}}"#);
+        let path = dir.join("rollout-1.jsonl");
+        write(
+            &path,
+            &[
+                r#"{"type":"session_meta","payload":{"id":"c1","cwd":"/w/app"}}"#,
+                &said("Looking into it."),
+                &total(1000, 400, 50),
+                &said("Renamed the helper and updated the two callers. Tests pass."),
+                r#"{"type":"event_msg","payload":{"type":"token_count","info":null}}"#,
+                &total(5000, 3000, 300),
+            ],
+            3600,
+            now,
+        );
+        let past = Past { product: Product::Codex, id: "c1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let digest = digest(&past).unwrap();
+        assert_eq!(digest.usage, Some(Usage { fresh: 2000, out: 300, cached: 3000 }));
+        assert_eq!(digest.recap.as_deref(), Some("Renamed the helper and updated the two callers."));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_an_omp_session_used_is_what_its_messages_added_up_to() {
+        let dir = folder("digest-omp");
+        let now = SystemTime::now();
+        let path = dir.join("1_o1.jsonl");
+        write(
+            &path,
+            &[
+                r#"{"type":"session","id":"o1","cwd":"/w/app"}"#,
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"do it"}]}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Started."}],"usage":{"input":100,"output":10,"cacheRead":500,"cacheWrite":20,"totalTokens":630}}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Finished the rename in all the files."}],"usage":{"input":200,"output":40,"cacheRead":700,"cacheWrite":0,"totalTokens":940}}}"#,
+            ],
+            3600,
+            now,
+        );
+        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let digest = digest(&past).unwrap();
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
+        assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
+        // A session that said nothing that counts has no usage, and a recap only if it was said.
+        let empty = dir.join("2_o2.jsonl");
+        write(&empty, &[r#"{"type":"session","id":"o2","cwd":"/w/app"}"#], 3600, now);
+        let nothing = self::digest(&Past { file: Some(empty), ..past }).unwrap();
+        assert_eq!(nothing, Digest::default());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -21,12 +21,14 @@ use crate::widgets::{self, Kind};
 use crate::workspace::{glyph, round_button, soft_shadow};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point,
-    px, white,
+    Animation, AnimationExt as _, AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
+    FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
+    Window, div, point, px, white,
 };
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -356,6 +358,9 @@ pub struct SettingsView {
     /// Whether the user's shell was asked for them, which it is once.
     acp_asked: bool,
     _acp_look: Option<Task<()>>,
+    /// For each switch: which way it was last drawn, and how many times it was
+    /// flipped since the page came up (a switch that is flipped glides).
+    knobs: RefCell<HashMap<String, (bool, u32)>>,
 }
 
 impl SettingsView {
@@ -386,6 +391,7 @@ impl SettingsView {
             root_note: None,
             roots_found: None,
             roots_looking: None,
+            knobs: RefCell::default(),
             agent_name,
             agent_command,
             agent_note: None,
@@ -1231,26 +1237,49 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = self.theme;
+        // A switch that was flipped glides to its other end; one that is shown for the
+        // first time is where it is.
+        let flips = {
+            let mut knobs = self.knobs.borrow_mut();
+            let seen = knobs.entry(name.clone()).or_insert((on, 0));
+            if seen.0 != on {
+                *seen = (on, seen.1 + 1);
+            }
+            seen.1
+        };
+        const NEAR: f32 = 2.0;
+        const FAR: f32 = 18.0;
+        let knob = div()
+            .absolute()
+            .top(px(2.0))
+            .size(px(18.0))
+            .rounded_full()
+            .bg(white())
+            .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0));
+        let knob = if flips > 0 && widgets::moves() {
+            knob.with_animation(
+                SharedString::from(format!("knob-{name}-{flips}")),
+                Animation::new(Duration::from_millis(150)),
+                move |knob, done| {
+                    let way = widgets::settle(done);
+                    knob.left(px(if on { NEAR + (FAR - NEAR) * way } else { FAR - (FAR - NEAR) * way }))
+                },
+            )
+            .into_any_element()
+        } else {
+            knob.left(px(if on { FAR } else { NEAR })).into_any_element()
+        };
         named(
             div()
                 .id(id)
+                .relative()
                 .w(px(38.0))
                 .h(px(22.0))
                 .flex_none()
-                .flex()
-                .items_center()
-                .px(px(2.0))
                 .rounded_full()
                 .cursor_pointer()
                 .bg(if on { theme.accent } else { theme.text_faint })
-                .when(on, |track| track.justify_end())
-                .child(
-                    div()
-                        .size(px(18.0))
-                        .rounded_full()
-                        .bg(white())
-                        .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0)),
-                )
+                .child(knob)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(!on), cx))),
             move || name.clone(),
         )

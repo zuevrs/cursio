@@ -29,11 +29,17 @@ pub enum Command {
     ClosePane,
     CloseTab,
     RenameTab,
+    /// The tabs of one project side by side, each project with its colour.
+    GroupTabs,
     /// A colour and a picture for the agent in the pane in front, to tell it
     /// by in the tabs and the rail.
     MarkAgent,
     NextTab,
     PreviousTab,
+    /// The tabs, to go to one by name: those that ask something of the user first.
+    GoToTab,
+    /// What is selected, put on the line of an agent, to ask about it.
+    AskAgent,
     NextPane,
     PreviousPane,
     NextAttention,
@@ -84,9 +90,12 @@ impl Command {
         Command::ClosePane,
         Command::CloseTab,
         Command::RenameTab,
+        Command::GroupTabs,
         Command::MarkAgent,
         Command::NextTab,
         Command::PreviousTab,
+        Command::GoToTab,
+        Command::AskAgent,
         Command::NextPane,
         Command::PreviousPane,
         Command::NextAttention,
@@ -123,9 +132,12 @@ impl Command {
             Command::ClosePane => "Close Pane",
             Command::CloseTab => "Close Tab",
             Command::RenameTab => "Rename Tab",
+            Command::GroupTabs => "Group Tabs by Project",
             Command::MarkAgent => "Mark This Agent",
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
+            Command::GoToTab => "Go to a Tab",
+            Command::AskAgent => "Ask an Agent About the Selection",
             Command::NextPane => "Next Pane",
             Command::PreviousPane => "Previous Pane",
             Command::NextAttention => "Next Pane That Needs You",
@@ -176,6 +188,7 @@ impl Command {
             Command::Find => "⌘F",
             Command::FindNext => "⌘G",
             Command::FindPrevious => "⇧⌘G",
+            Command::AskAgent => "⇧⌘A",
             Command::History => "⌘R",
             Command::Files => "⌘B",
             Command::FindFile => "⇧⌘B",
@@ -183,6 +196,8 @@ impl Command {
             Command::Sessions
             | Command::Changes
             | Command::RenameTab
+            | Command::GroupTabs
+            | Command::GoToTab
             | Command::MarkAgent
             | Command::OpenSettings
             | Command::OpenWelcome
@@ -204,9 +219,12 @@ impl Command {
             Command::ClosePane => "kill remove end",
             Command::CloseTab => "kill remove end",
             Command::RenameTab => "name title label call tab",
+            Command::GroupTabs => "tabs projects together order sort arrange organise organize colour color workspace group side by side",
             Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",
+            Command::GoToTab => "list tabs switch find open jump inbox needs you asks waiting projects",
+            Command::AskAgent => "selected selection text paste send explain error output question ask agent claude codex line prompt highlight",
             Command::NextPane => "focus switch forward",
             Command::PreviousPane => "focus switch back",
             Command::NextAttention => "jump agent waiting asking done failed attention inbox needs",
@@ -317,6 +335,8 @@ pub struct Entry {
     pub keywords: String,
     /// It asks something of the user: it is shown as such, and listed first.
     pub urgent: bool,
+    /// A colour it has (a project's), as `0xRRGGBB`.
+    pub tint: Option<u32>,
 }
 
 impl Entry {
@@ -327,6 +347,7 @@ impl Entry {
             detail: None,
             keywords: command.keywords().to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -337,6 +358,7 @@ impl Entry {
             detail: Some(agent.shown()),
             keywords: format!("agent ai coding {}", agent.command),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -349,6 +371,7 @@ impl Entry {
             detail: Some(host.unwrap_or("this Mac").to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -360,6 +383,7 @@ impl Entry {
             detail: Some("show it in the rail, and tell you when it waits for you".to_string()),
             keywords: "agent track follow teach add rail unknown program treat".to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -370,6 +394,7 @@ impl Entry {
             detail: Some(setup.detail().to_string()),
             keywords: setup.keywords().to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -381,6 +406,7 @@ impl Entry {
             detail: Some(format!("{seats} agent{}", if seats == 1 { "" } else { "s" })),
             keywords: "rig team agents group orchestra start stop".to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -392,6 +418,7 @@ impl Entry {
             detail: None,
             keywords: String::new(),
             urgent: false,
+            tint: None,
         }
     }
 
@@ -412,12 +439,19 @@ impl Entry {
             detail: Some(detail),
             keywords: "project folder repo repository git switch go to open recent".to_string(),
             urgent: false,
+            tint: None,
         }
     }
 
     /// It asks something of the user.
     pub fn asking(mut self) -> Entry {
         self.urgent = true;
+        self
+    }
+
+    /// It has a colour: the one of the project it belongs to.
+    pub fn tinted(mut self, rgb: u32) -> Entry {
+        self.tint = Some(rgb);
         self
     }
 
@@ -428,6 +462,7 @@ impl Entry {
             detail: folder.map(str::to_string),
             keywords: format!("go to switch tab {}", index + 1),
             urgent: false,
+            tint: None,
         }
     }
 }
@@ -1014,6 +1049,13 @@ impl Render for Palette {
                 _ => None,
             };
 
+            // What it asks of the user, or the colour of its project, tints its icon.
+            let hue: Option<gpui_kit::Hsla> = if entry.urgent {
+                Some(theme.waiting)
+            } else {
+                entry.tint.map(|rgb| gpui_kit::rgb(rgb).into())
+            };
+
             div()
                 .id(("palette-row", ix))
                 .h(px(ROW_HEIGHT))
@@ -1042,19 +1084,17 @@ impl Render for Palette {
                         .items_center()
                         .justify_center()
                         .rounded(px(8.0))
-                        .bg(if entry.urgent { theme.waiting.opacity(0.16) } else { theme.chip })
+                        .bg(hue.map_or(theme.chip, |hue| hue.opacity(0.16)))
                         .child(
                             svg()
                                 .path(icon_for(&entry.choice))
                                 .size(px(15.0))
                                 .flex_none()
-                                .text_color(if entry.urgent {
-                                    theme.waiting
-                                } else if matches!(entry.choice, Choice::Agent(_)) {
+                                .text_color(hue.unwrap_or(if matches!(entry.choice, Choice::Agent(_)) {
                                     theme.accent
                                 } else {
                                     theme.text_dim
-                                }),
+                                })),
                         ),
                 )
                 .child(
