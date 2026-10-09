@@ -17,13 +17,25 @@ use std::path::{Path, PathBuf};
 pub enum Agent {
     Claude,
     Codex,
+    Gemini,
+    Cursor,
+    Grok,
     Pi,
     OpenCode,
     Omp,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Pi, Agent::OpenCode, Agent::Omp];
+    pub const ALL: [Agent; 8] = [
+        Agent::Claude,
+        Agent::Codex,
+        Agent::Gemini,
+        Agent::Cursor,
+        Agent::Grok,
+        Agent::Pi,
+        Agent::OpenCode,
+        Agent::Omp,
+    ];
 
     /// The agent that a program is, by what it is called on the command line.
     pub fn of_program(program: &str) -> Option<Agent> {
@@ -35,6 +47,9 @@ impl Agent {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            Agent::Gemini => "gemini",
+            Agent::Cursor => "cursor-agent",
+            Agent::Grok => "grok",
             Agent::Pi => "pi",
             Agent::OpenCode => "opencode",
             Agent::Omp => "omp",
@@ -45,6 +60,9 @@ impl Agent {
         match self {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
+            Agent::Gemini => "Gemini CLI",
+            Agent::Cursor => "Cursor Agent",
+            Agent::Grok => "Grok",
             Agent::Pi => "pi",
             Agent::OpenCode => "OpenCode",
             Agent::Omp => "omp",
@@ -56,9 +74,25 @@ impl Agent {
         match self {
             Agent::Claude => "Shows when it works, waits for you or asks, and its subagents",
             Agent::Codex => "Shows when it works, waits for you or asks, and its subagents. It is told to trust the hooks too",
+            Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered: hooks in its settings",
+            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen",
+            Agent::Grok => "Shows when it works, waits for you or asks, and its subagents: a file of its own in Grok's hooks folder",
             Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
         }
+    }
+
+    /// Whether what it tells says when it asks the user. Cursor has no event
+    /// for that, so what its screen shows of a question is believed over what
+    /// it says of working.
+    pub fn tells_when_it_asks(self) -> bool {
+        self != Agent::Cursor
+    }
+
+    /// Whether its folder is not enough to say it is here: Cursor's is the
+    /// editor's, which people have without the agent.
+    fn needs_its_program(self) -> bool {
+        self == Agent::Cursor
     }
 }
 
@@ -117,6 +151,9 @@ fn hooked_of(agent: Agent) -> (Hooked, String) {
     match agent {
         Agent::Claude => install::hooked("claude"),
         Agent::Codex => install::hooked("codex"),
+        Agent::Gemini => install::hooked("gemini"),
+        Agent::Cursor => install::hooked("cursor"),
+        Agent::Grok => install::hooked("grok"),
         Agent::Pi => plugins::hooked(plugins::Which::Pi),
         Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
         Agent::Omp => (Hooked::NotHere, String::new()),
@@ -134,7 +171,8 @@ pub fn standing_running(agent: Agent) -> Standing {
 
 /// How each of the agents stands on this Mac now. Changes nothing.
 pub fn look() -> Vec<Entry> {
-    let programs = agents::installed(&["claude", "codex", "pi", "opencode", "omp"], &agents::search_dirs());
+    let words = Agent::ALL.map(Agent::word);
+    let programs = agents::installed(&words, &agents::search_dirs());
     Agent::ALL
         .into_iter()
         .map(|agent| {
@@ -144,6 +182,8 @@ pub fn look() -> Vec<Entry> {
                 // It has a folder of its own where it has been used.
                 let used = crate::procinfo::home().is_some_and(|home| home.join(".omp").exists());
                 if here || used { Standing::Itself } else { Standing::Absent }
+            } else if agent.needs_its_program() && !here {
+                Standing::Absent
             } else {
                 standing_of(&hooked, here)
             };
@@ -228,7 +268,21 @@ mod tests {
             assert!(!agent.title().is_empty() && !agent.gives().is_empty());
         }
         // The words are what `cursio hooks install` is given.
-        assert_eq!(Agent::ALL.map(Agent::word), ["claude", "codex", "pi", "opencode", "omp"]);
+        assert_eq!(
+            Agent::ALL.map(Agent::word),
+            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp"]
+        );
+        for agent in Agent::ALL {
+            assert_eq!(Agent::of_program(agent.word()), Some(agent));
+        }
+    }
+
+    #[test]
+    fn only_cursor_has_no_word_for_when_it_asks_and_needs_its_program_to_be_here() {
+        for agent in Agent::ALL {
+            assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor, "{agent:?}");
+            assert_eq!(agent.needs_its_program(), agent == Agent::Cursor, "{agent:?}");
+        }
     }
 
     #[test]

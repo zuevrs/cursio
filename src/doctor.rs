@@ -73,6 +73,10 @@ pub struct Facts {
     pub found: Vec<String>,
     pub claude: (Hooked, String),
     pub codex: (Hooked, String),
+    /// Gemini CLI, Cursor Agent and Grok, whichever of them were found: what they
+    /// are called, their program, the word `cursio hooks install` knows them by,
+    /// and how they stand.
+    pub others: Vec<(&'static str, &'static str, &'static str, (Hooked, String))>,
     /// pi and OpenCode, which have extensions of Cursio's rather than hooks.
     pub extensions: Vec<(plugins::Which, (Hooked, String))>,
     /// The browser that `cursio browser` would run.
@@ -149,6 +153,9 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         ("Claude Code", "claude", "cursio hooks install claude".to_string(), &facts.claude),
         ("Codex", "codex", "cursio hooks install codex".to_string(), &facts.codex),
     ];
+    for (name, program, word, hooked) in &facts.others {
+        hooked_agents.push((name, program, format!("cursio hooks install {word}"), hooked));
+    }
     for (which, hooked) in &facts.extensions {
         hooked_agents.push((which.title(), which.word(), format!("cursio hooks install {}", which.word()), hooked));
     }
@@ -164,10 +171,12 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
                     "in {place}: Cursio hears when {name} works, waits and is done{}",
                     // Codex keeps its sessions in one shared server, which runs a hook
                     // as the first terminal that started it was, not as the pane is.
-                    if program == "codex" {
-                        " (Cursio starts it with --no-daemon so that its hooks find their pane; by hand, say so too)"
-                    } else {
-                        ""
+                    match program {
+                        "codex" => {
+                            " (Cursio starts it with --no-daemon so that its hooks find their pane; by hand, say so too)"
+                        }
+                        "cursor-agent" => " (it has no hook for asking you: Cursio reads that off its screen)",
+                        _ => "",
                     }
                 ),
                 None,
@@ -410,6 +419,11 @@ pub fn gather(try_machines: bool) -> Facts {
             reached,
         })
         .collect();
+    let others = [("Gemini CLI", "gemini", "gemini"), ("Cursor Agent", "cursor-agent", "cursor"), ("Grok", "grok", "grok")]
+        .into_iter()
+        .filter(|(_, program, _)| found.iter().any(|found| found == program))
+        .map(|(name, program, word)| (name, program, word, install::hooked(word)))
+        .collect();
     Facts {
         server,
         config_path: tilde(&path),
@@ -417,6 +431,7 @@ pub fn gather(try_machines: bool) -> Facts {
         found,
         claude: install::hooked("claude"),
         codex: install::hooked("codex"),
+        others,
         extensions: plugins::Which::ALL.into_iter().map(|which| (which, plugins::hooked(which))).collect(),
         browser: browser::find_browser().map(|path| tilde(&path)),
         tools: {
@@ -467,6 +482,7 @@ mod tests {
             found: vec!["claude".into(), "codex".into()],
             claude: (Hooked::Yes, "~/.claude/settings.json".into()),
             codex: (Hooked::Yes, "~/.codex/hooks.json".into()),
+            others: Vec::new(),
             extensions: Vec::new(),
             browser: Some("/Applications/Google Chrome.app".into()),
             tools: vec![(Agent::Claude, Standing::Current(Vec::new())), (Agent::Codex, Standing::Current(Vec::new()))],
@@ -686,5 +702,23 @@ mod tests {
         assert!(!fine, "{text}");
         assert!(text.contains("me@devbox: reached"), "{text}");
         assert!(text.contains("Permission denied (publickey). / Cursio logs in without asking"), "{text}");
+    }
+
+    #[test]
+    fn gemini_cursor_and_grok_are_told_like_the_hooks_of_the_others() {
+        let mut facts = facts();
+        facts.found = vec!["gemini".into(), "cursor-agent".into(), "grok".into()];
+        facts.others = vec![
+            ("Gemini CLI", "gemini", "gemini", (Hooked::Yes, "~/.gemini/settings.json".into())),
+            ("Cursor Agent", "cursor-agent", "cursor", (Hooked::Yes, "~/.cursor/hooks.json".into())),
+            ("Grok", "grok", "grok", (Hooked::No, "~/.grok/hooks/cursio.json".into())),
+        ];
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("Cursio hears when Gemini CLI works, waits and is done"), "{text}");
+        assert!(text.contains("cursor-agent hooks") && text.contains("Cursio reads that off its screen"), "{text}");
+        assert!(text.contains("Cursio cannot tell what Grok is doing"), "{text}");
+        assert!(text.contains("-> cursio hooks install grok"), "{text}");
+        assert!(!text.contains("-> cursio hooks install gemini"), "{text}");
     }
 }

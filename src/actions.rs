@@ -40,6 +40,8 @@ actions!(
         FindPrevious,
         OpenHistory,
         ToggleFiles,
+        FindFile,
+        OpenProjects,
         // The application.
         Minimize,
         Zoom,

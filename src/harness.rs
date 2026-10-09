@@ -17,6 +17,7 @@
 //!                     `controls /tmp/c.txt` lists them, with where they are)
 //! ctlr tab-disc-0-0   the same with the right button
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
+//! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 //! dump /tmp/s.txt     the visible screen as text
 //! selection /tmp/s.txt   the selected text
 //! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
@@ -310,6 +311,11 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 #[cfg(feature = "offscreen")]
                 "controls" => {
                     let _ = std::fs::write(rest.trim(), crate::probe::all());
+                }
+                // What `open` was asked to do, a line each: a build that is looked at opens nothing.
+                #[cfg(feature = "offscreen")]
+                "opened" => {
+                    let _ = std::fs::write(rest.trim(), crate::files::opened().join("\n"));
                 }
                 "dump" => {
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {

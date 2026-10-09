@@ -23,7 +23,9 @@ mod complete;
 mod config;
 mod config_edit;
 mod control;
+mod disk;
 mod doctor;
+mod far;
 mod history;
 mod hooks;
 mod install;
@@ -96,6 +98,8 @@ mod panel;
 #[cfg(feature = "gui")]
 mod probe;
 #[cfg(feature = "gui")]
+mod projects;
+#[cfg(feature = "gui")]
 mod rail;
 #[cfg(feature = "gui")]
 mod rail_ui;
@@ -148,16 +152,20 @@ usage: cursio                 open the window
        cursio --stdio         join this computer's session server to standard input
                               and output (what a window on another computer runs
                               over ssh to show the shells here)
+       cursio --far           answer a window on another computer about this one's
+                              disk (the files of a project, its branch, what Tab
+                              offers), over ssh, a question a line
        cursio --version
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
-       cursio hooks [install|uninstall|status] [claude|codex|pi|opencode]
+       cursio hooks [install|uninstall|status] [claude|codex|gemini|cursor|grok|pi|opencode]
                     [--dry-run] [--no-trust] [--machine NAME]
-                              how to have Claude Code, Codex, pi or OpenCode say it
-                              by themselves (install does it, keeping the settings
-                              as they were, and for Codex tells it to trust them,
-                              unless --no-trust; with --machine, on another
-                              computer). omp needs nothing: it says it itself
+                              how to have Claude Code, Codex, Gemini CLI, Cursor
+                              Agent, Grok, pi or OpenCode say it by themselves
+                              (install does it, keeping the settings as they were,
+                              and for Codex tells it to trust them, unless
+                              --no-trust; with --machine, on another computer).
+                              omp needs nothing: it says it itself
        cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] -- AGENT...
                               talk with an agent that speaks the Agent Client
                               Protocol (Gemini CLI, ...) in this pane; it is on
@@ -199,6 +207,12 @@ fn main() {
         }
         Some("--stdio") => {
             if let Err(error) = stdio::run() {
+                eprintln!("cursio: {error}");
+                std::process::exit(1);
+            }
+        }
+        Some("--far") => {
+            if let Err(error) = far::run() {
                 eprintln!("cursio: {error}");
                 std::process::exit(1);
             }

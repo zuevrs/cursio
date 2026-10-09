@@ -24,7 +24,8 @@ gpui-kit = { version = "0.7", optional = true }
 futures = { version = "0.3", optional = true }
 log = { version = "0.4", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
-ignore = { version = "0.4", optional = true }
+# A computer with no window needs it too: it tells the files of its projects to a window on another.
+ignore = "0.4"
 # Only for `--features offscreen`, below.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
@@ -37,7 +38,6 @@ gui = [
     "dep:gpui-kit",
     "dep:futures",
     "dep:log",
-    "dep:ignore",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",

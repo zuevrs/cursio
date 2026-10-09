@@ -1,0 +1,946 @@
+//! What a computer tells a window on another one about its disk.
+//!
+//! A window shows the shells of another computer (see `remote`), and beside
+//! them the files of the project a pane is in, which project that is, which
+//! branch it is on, and what Tab offers at a prompt. None of that is on the
+//! disk of the computer the window is on. ssh is asked to run `cursio --far`
+//! over there, which reads a question a line and answers a line, until it is
+//! hung up on.
+//!
+//! It is a connection of its own, and has nothing to do with the session
+//! server that keeps the shells. So it works as soon as the program there is
+//! this version, with no need for the session server (and the shells it runs)
+//! to end and begin again, and a program that is older says so by not knowing
+//! the word.
+
+use crate::complete;
+use crate::config::MachineConfig;
+use crate::disk;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{self, BufRead as _, BufReader, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// What the far end says once it is there. Anything before it on the way (a
+/// banner, a message of the day) is not part of the conversation.
+pub const READY: &str = "cursio-far-ready";
+
+/// What this is called, to be told by the far end: a program that speaks it
+/// differently says another number.
+pub const VERSION: u32 = 1;
+
+/// A question to the far end.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Question {
+    /// The project a folder is in, as the files show it: the nearest folder
+    /// up from it that has a `.git`, or the folder itself. Answered with
+    /// `root`, `branch` and `home`.
+    Root { dir: String },
+    /// The project a folder is in, for a pane's header: none for home itself,
+    /// or the root of the disk, or a folder that is in no repository.
+    /// Answered with `root` (not there when there is none), `branch`, `home`.
+    Project { dir: String },
+    /// What a folder has: `items`, and `more` for what is not listed.
+    List { dir: String },
+    /// Every file of a project, by its path from the root: `files`.
+    Index { root: String },
+    /// The branch a project is on: `branch`.
+    Branch { root: String },
+    /// What the line could be completed with, in a folder: `words`.
+    Complete { dir: String, line: String },
+    /// Where home is: `home`.
+    Home,
+}
+
+/// A question and what it is to be answered by.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub id: u64,
+    #[serde(flatten)]
+    pub question: Question,
+}
+
+/// A file or a folder, in a list of what a folder has.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    #[serde(default)]
+    pub dir: bool,
+}
+
+fn nothing(count: &usize) -> bool {
+    *count == 0
+}
+
+/// What the far end says to a question: only what the question was for.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct Told {
+    pub id: u64,
+    /// Why there is no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub more: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<complete::Candidate>,
+}
+
+impl Told {
+    /// What a folder has, as the tree of the files takes it: the paths are the
+    /// folder's with the name.
+    pub fn listing(&self, dir: &Path) -> disk::Listing {
+        disk::Listing {
+            entries: self
+                .items
+                .iter()
+                .map(|item| disk::Entry { path: dir.join(&item.name), name: item.name.clone(), dir: item.dir })
+                .collect(),
+            more: self.more,
+        }
+    }
+}
+
+fn home() -> Option<String> {
+    crate::procinfo::home().map(|home| home.to_string_lossy().into_owned())
+}
+
+/// What the far end answers to a question, from what is on this computer.
+pub fn answer(question: &Question) -> Told {
+    let mut told = Told::default();
+    match question {
+        Question::Root { dir } => {
+            let root = disk::root_of(Path::new(dir));
+            told.branch = disk::branch_of(&root);
+            told.root = Some(root.to_string_lossy().into_owned());
+            told.home = home();
+        }
+        Question::Project { dir } => {
+            let home_dir = crate::procinfo::home();
+            if let Some((root, branch)) = disk::project_of(Path::new(dir), home_dir.as_deref()) {
+                told.root = Some(root.to_string_lossy().into_owned());
+                told.branch = branch;
+            }
+            told.home = home();
+        }
+        Question::List { dir } => {
+            let listing = disk::list(Path::new(dir));
+            told.items = listing.entries.into_iter().map(|entry| Item { name: entry.name, dir: entry.dir }).collect();
+            told.more = listing.more;
+        }
+        Question::Index { root } => told.files = disk::index(Path::new(root)),
+        Question::Branch { root } => told.branch = disk::branch_of(Path::new(root)),
+        Question::Home => told.home = home(),
+        Question::Complete { dir, line } => {
+            // The aliases of the user's own zsh are asked for once, as they are
+            // where the window is: `gco <Tab>` offers branches.
+            complete::refresh_aliases();
+            match complete::candidates(Path::new(dir), line) {
+                Ok(words) => told.words = words,
+                Err(problem) => told.error = Some(problem),
+            }
+        }
+    }
+    told
+}
+
+/// How many questions are answered at once; another waits for one of them.
+const AT_ONCE: usize = 8;
+
+/// Answers the questions that come, a line each, in lines of its own: not in
+/// the order they were asked, for a long one (every file of a project) should
+/// not keep a short one waiting.
+pub fn serve(input: impl Read, output: impl Write + Send + 'static) -> io::Result<()> {
+    let output = Arc::new(Mutex::new(output));
+    let say = {
+        let output = output.clone();
+        move |told: &Told| {
+            let Ok(mut line) = serde_json::to_vec(told) else { return };
+            line.push(b'\n');
+            if let Ok(mut output) = output.lock() {
+                let _ = output.write_all(&line).and_then(|()| output.flush());
+            }
+        }
+    };
+    {
+        let mut output = output.lock().map_err(|_| io::Error::other("the output is gone"))?;
+        output.write_all(format!("{READY} {VERSION}\n").as_bytes())?;
+        output.flush()?;
+    }
+    let busy = Arc::new(AtomicUsize::new(0));
+    for line in BufReader::new(input).lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let value: serde_json::Value = match serde_json::from_str(&line) {
+            Ok(value) => value,
+            Err(_) => {
+                say(&Told { error: Some("that is not a question".to_string()), ..Told::default() });
+                continue;
+            }
+        };
+        let id = value.get("id").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let Ok(asked) = serde_json::from_value::<Asked>(value) else {
+            // A newer window asks what this program does not know.
+            say(&Told { id, error: Some("this program does not know that question".to_string()), ..Told::default() });
+            continue;
+        };
+        let reply = {
+            let say = say.clone();
+            move || {
+                let mut told = answer(&asked.question);
+                told.id = asked.id;
+                say(&told);
+            }
+        };
+        if busy.load(Ordering::SeqCst) >= AT_ONCE {
+            reply();
+            continue;
+        }
+        busy.fetch_add(1, Ordering::SeqCst);
+        let counted = busy.clone();
+        let spawned = std::thread::Builder::new().name("far answer".into()).spawn(move || {
+            reply();
+            counted.fetch_sub(1, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            busy.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    Ok(())
+}
+
+/// `cursio --far`: the far end, on standard input and output.
+pub fn run() -> io::Result<()> {
+    use std::fs::File;
+    use std::os::fd::{AsRawFd as _, FromRawFd as _};
+    // Standard output is only ever protocol from here on: it is written to as
+    // a file, without the buffering of `println!`.
+    // SAFETY: descriptor 1 is open and ours; the original `Stdout` is not
+    // used again, so the two never write at once.
+    let out = unsafe { File::from_raw_fd(libc::dup(io::stdout().as_raw_fd())) };
+    serve(io::stdin(), out)
+}
+
+// ---- the window's side ---------------------------------------------------------------
+
+/// How long one question may take, with the connection it needs.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// How long after a connection failed it is not tried again: what is asked in
+/// the meantime is told it failed. A connection that fails again and again is
+/// tried less often, up to `LONGEST`: a computer that refuses is not knocked at
+/// every few seconds.
+const RETRY: Duration = Duration::from_secs(5);
+const LONGEST: Duration = Duration::from_secs(60);
+
+/// How much of what ssh complained about is kept.
+const KEEP: usize = 4000;
+
+/// How long a connection has to say it is there.
+const CONNECT: Duration = Duration::from_secs(25);
+
+/// What is done with an answer, when it comes: on a thread of the connection,
+/// so it must not wait for anything.
+pub type Done = Box<dyn FnOnce(Result<Told, String>) + Send>;
+
+/// A connection to the far end: what is said to it, what it says, what it
+/// complained about, and how to hang up.
+pub struct Line {
+    pub input: Box<dyn Write + Send>,
+    pub output: Box<dyn Read + Send>,
+    pub said: Arc<Mutex<String>>,
+    pub hang_up: Box<dyn FnMut() + Send>,
+}
+
+/// How a connection is made, as many times as it takes.
+pub type Dial = Arc<dyn Fn() -> io::Result<Line> + Send + Sync>;
+
+struct Waiting {
+    id: u64,
+    line: String,
+    done: Done,
+}
+
+type Answers = Arc<Mutex<HashMap<u64, Done>>>;
+
+enum State {
+    /// Not tried yet.
+    Idle,
+    /// Being made, after so many tries that failed in a row: what is asked
+    /// meanwhile waits.
+    Connecting(Vec<Waiting>, u32),
+    Up(Up),
+    /// It did not work, when, why, and how many times in a row. Asked again
+    /// after a while, a longer while each time.
+    Down(Instant, String, u32),
+}
+
+struct Up {
+    to: mpsc::Sender<String>,
+    answers: Answers,
+    hang_up: Box<dyn FnMut() + Send>,
+}
+
+/// The far end of a computer, as the window asks it. Connected when the first
+/// question comes, and again when the connection broke and it is a while ago.
+pub struct Far {
+    host: String,
+    dial: Dial,
+    retry: Duration,
+    me: Weak<Far>,
+    state: Mutex<State>,
+    next: AtomicU64,
+}
+
+impl Far {
+    /// The far end of a machine of the config.
+    pub fn new(machine: &MachineConfig) -> Arc<Far> {
+        let machine = machine.clone();
+        let host = machine.host.clone();
+        Far::over(host, RETRY, Arc::new(move || crate::remote::dial_far(&machine)))
+    }
+
+    /// The far end over a connection that is made some other way.
+    pub fn over(host: String, retry: Duration, dial: Dial) -> Arc<Far> {
+        Arc::new_cyclic(|me| Far {
+            host,
+            dial,
+            retry,
+            me: me.clone(),
+            state: Mutex::new(State::Idle),
+            next: AtomicU64::new(1),
+        })
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// How long it is not tried again, after it failed so many times in a row.
+    fn pause(&self, failures: u32) -> Duration {
+        self.retry.saturating_mul(1 << failures.saturating_sub(1).min(10)).min(LONGEST.max(self.retry))
+    }
+
+    /// Asks a question; `done` is called with the answer, or with why there is
+    /// none. It does not wait: the connection is made, if it is not there, on
+    /// a thread of its own.
+    pub fn send(&self, question: Question, done: impl FnOnce(Result<Told, String>) + Send + 'static) {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let Ok(mut line) = serde_json::to_string(&Asked { id, question }) else {
+            done(Err("that cannot be asked".to_string()));
+            return;
+        };
+        line.push('\n');
+        let done: Done = Box::new(done);
+        let mut state = self.state();
+        match &mut *state {
+            State::Up(up) => {
+                up.answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, done);
+                if up.to.send(line).is_err() {
+                    // The writing end is gone: the reading end will say so.
+                    let answers = up.answers.clone();
+                    drop(state);
+                    self.broke(&answers, "the connection was lost".to_string());
+                }
+            }
+            State::Connecting(waiting, _) => waiting.push(Waiting { id, line, done }),
+            State::Down(at, why, failures) if at.elapsed() < self.pause(*failures) => {
+                let why = why.clone();
+                drop(state);
+                done(Err(why));
+            }
+            State::Idle | State::Down(..) => {
+                let failures = match &*state {
+                    State::Down(_, _, failures) => *failures,
+                    _ => 0,
+                };
+                *state = State::Connecting(vec![Waiting { id, line, done }], failures);
+                drop(state);
+                self.connect();
+            }
+        }
+    }
+
+    /// Asks, and waits for the answer. Not for the thread of the window.
+    pub fn ask(&self, question: Question) -> Result<Told, String> {
+        let (tx, rx) = mpsc::channel();
+        self.send(question, move |told| {
+            let _ = tx.send(told);
+        });
+        match rx.recv_timeout(PATIENCE) {
+            Ok(told) => told,
+            Err(RecvTimeoutError::Timeout) => Err(format!("{} did not answer", self.host)),
+            Err(RecvTimeoutError::Disconnected) => Err("the connection was lost".to_string()),
+        }
+    }
+
+    /// Asks many questions at once, and waits for all the answers, in the
+    /// order of the questions. Not for the thread of the window.
+    pub fn ask_all(&self, questions: Vec<Question>) -> Vec<Result<Told, String>> {
+        let (tx, rx) = mpsc::channel();
+        let count = questions.len();
+        for (at, question) in questions.into_iter().enumerate() {
+            let tx = tx.clone();
+            self.send(question, move |told| {
+                let _ = tx.send((at, told));
+            });
+        }
+        drop(tx);
+        let mut answers: Vec<Option<Result<Told, String>>> = (0..count).map(|_| None).collect();
+        let until = Instant::now() + PATIENCE;
+        for _ in 0..count {
+            let left = until.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok((at, told)) => answers[at] = Some(told),
+                Err(_) => break,
+            }
+        }
+        answers
+            .into_iter()
+            .map(|answer| answer.unwrap_or_else(|| Err(format!("{} did not answer", self.host))))
+            .collect()
+    }
+
+    /// Makes the connection, on a thread of its own, and puts what waited on it.
+    fn connect(&self) {
+        let me = self.me.clone();
+        let dial = self.dial.clone();
+        let host = self.host.clone();
+        let spawned = std::thread::Builder::new().name("far connect".into()).spawn(move || {
+            let outcome = connect_to(&dial, &host);
+            let Some(far) = me.upgrade() else { return };
+            far.connected(outcome, me);
+        });
+        if spawned.is_err() {
+            self.failed("a thread could not be made".to_string());
+        }
+    }
+
+    fn connected(&self, outcome: Result<Connected, String>, me: Weak<Far>) {
+        let connected = match outcome {
+            Ok(connected) => connected,
+            Err(why) => {
+                self.failed(why);
+                return;
+            }
+        };
+        let Connected { line, mut lines } = connected;
+        let answers: Answers = Arc::new(Mutex::new(HashMap::new()));
+        let (to, written) = mpsc::channel::<String>();
+        // What is said goes out in order, on a thread, so that a connection that is
+        // stuck stops that thread and not the window.
+        let mut input = line.input;
+        let _ = std::thread::Builder::new().name("far writer".into()).spawn(move || {
+            while let Ok(text) = written.recv() {
+                if input.write_all(text.as_bytes()).and_then(|()| input.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let waiting = {
+            let mut state = self.state();
+            let waiting = match std::mem::replace(&mut *state, State::Idle) {
+                State::Connecting(waiting, _) => waiting,
+                _ => Vec::new(),
+            };
+            *state = State::Up(Up { to: to.clone(), answers: answers.clone(), hang_up: line.hang_up });
+            waiting
+        };
+        for Waiting { id, line: text, done } in waiting {
+            answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, done);
+            let _ = to.send(text);
+        }
+        // What it says is given to those who asked, as it comes.
+        let said = line.said.clone();
+        let host = self.host.clone();
+        let reading = answers.clone();
+        let _ = std::thread::Builder::new().name("far reader".into()).spawn(move || {
+            let mut text = String::new();
+            loop {
+                text.clear();
+                match lines.read_line(&mut text) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let Ok(told) = serde_json::from_str::<Told>(text.trim_end()) else { continue };
+                let done = reading.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&told.id);
+                if let Some(done) = done {
+                    done(match told.error.clone() {
+                        Some(problem) => Err(problem),
+                        None => Ok(told),
+                    });
+                }
+            }
+            // The end: what was not answered never will be.
+            std::thread::sleep(Duration::from_millis(100));
+            let why = trouble_of(&said.lock().map(|text| text.clone()).unwrap_or_default(), &host);
+            if let Some(far) = me.upgrade() {
+                far.broke(&reading, why);
+            } else {
+                fail_all(&reading, &why);
+            }
+        });
+    }
+
+    /// The connection could not be made: what waited is told, and the next
+    /// question after a while tries again.
+    fn failed(&self, why: String) {
+        let waiting = {
+            let mut state = self.state();
+            let (waiting, failures) = match std::mem::replace(&mut *state, State::Idle) {
+                State::Connecting(waiting, failures) => (waiting, failures),
+                _ => (Vec::new(), 0),
+            };
+            *state = State::Down(Instant::now(), why.clone(), failures.saturating_add(1));
+            waiting
+        };
+        for Waiting { done, .. } in waiting {
+            done(Err(why.clone()));
+        }
+    }
+
+    /// The connection ended: everything that was asked of it and not answered
+    /// is told why.
+    fn broke(&self, answers: &Answers, why: String) {
+        {
+            let mut state = self.state();
+            if let State::Up(up) = &mut *state
+                && Arc::ptr_eq(&up.answers, answers)
+            {
+                (up.hang_up)();
+                // It was there, and is gone: that is one failure, not the one more of a run of them.
+                *state = State::Down(Instant::now(), why.clone(), 1);
+            }
+        }
+        fail_all(answers, &why);
+    }
+}
+
+impl Drop for Far {
+    fn drop(&mut self) {
+        let state = self.state.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let State::Up(up) = state {
+            (up.hang_up)();
+        }
+    }
+}
+
+fn fail_all(answers: &Answers, why: &str) {
+    let all: Vec<Done> = answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain().map(|(_, done)| done).collect();
+    for done in all {
+        done(Err(why.to_string()));
+    }
+}
+
+struct Connected {
+    line: Line,
+    lines: BufReader<Box<dyn Read + Send>>,
+}
+
+/// Dials, and waits for the far end to say it is ready.
+fn connect_to(dial: &Dial, host: &str) -> Result<Connected, String> {
+    let mut line = dial().map_err(|error| error.to_string())?;
+    let output = std::mem::replace(&mut line.output, Box::new(io::empty()));
+    let (found, ready) = mpsc::channel();
+    let said = line.said.clone();
+    // What comes before the line that says it is ready is the login's own talk.
+    let reader = std::thread::Builder::new().name("far ready".into()).spawn(move || {
+        let mut lines = BufReader::new(output);
+        let mut text = String::new();
+        loop {
+            text.clear();
+            match lines.read_line(&mut text) {
+                Ok(0) | Err(_) => {
+                    let _ = found.send(None);
+                    return;
+                }
+                Ok(_) => {}
+            }
+            if text.trim_end().strip_prefix(READY).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')) {
+                let _ = found.send(Some(lines));
+                return;
+            }
+        }
+    });
+    if reader.is_err() {
+        (line.hang_up)();
+        return Err("a thread could not be made".to_string());
+    }
+    match ready.recv_timeout(CONNECT) {
+        Ok(Some(lines)) => Ok(Connected { line, lines }),
+        Ok(None) => {
+            // It ended without being ready: what it complained about says why.
+            std::thread::sleep(Duration::from_millis(200));
+            let text = said.lock().map(|text| text.clone()).unwrap_or_default();
+            (line.hang_up)();
+            Err(trouble_of(&text, host))
+        }
+        Err(_) => {
+            (line.hang_up)();
+            Err(format!("{host} did not answer in time"))
+        }
+    }
+}
+
+/// What went wrong, in words: an older Cursio there does not know the word,
+/// and the rest is what ssh says.
+pub fn trouble_of(said: &str, host: &str) -> String {
+    if said.contains("unknown option") && said.contains("--far") {
+        return format!(
+            "Cursio on {host} is older than this one, and cannot show its files yet. \
+             Put this one there (Settings, Computers)."
+        );
+    }
+    crate::remote::explain(said, host)
+}
+
+/// A connection to the far end by ssh, for a machine of the config.
+pub fn dial_ssh(mut child: std::process::Child) -> io::Result<Line> {
+    let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        let _ = child.kill();
+        return Err(io::Error::other("ssh gave no way to talk to it"));
+    };
+    let said = Arc::new(Mutex::new(String::new()));
+    {
+        let said = said.clone();
+        let _ = std::thread::Builder::new().name("far errors".into()).spawn(move || {
+            let mut stderr = stderr;
+            let mut chunk = [0_u8; 1024];
+            while let Ok(read) = stderr.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                let mut said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if said.len() < KEEP {
+                    said.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                }
+            }
+        });
+    }
+    let mut child = Some(child);
+    Ok(Line {
+        input: Box::new(stdin),
+        output: Box::new(stdout),
+        said,
+        hang_up: Box::new(move || {
+            if let Some(mut child) = child.take() {
+                let _ = child.kill();
+                // Not left as a zombie.
+                let _ = std::thread::Builder::new().name("far reaper".into()).spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+        }),
+    })
+}
+
+/// A path as the far end is asked of it.
+pub fn text_of(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-far-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn project(dir: &Path) {
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::write(dir.join(".git/HEAD"), "ref: refs/heads/far-branch\n").unwrap();
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/main.rs"), "").unwrap();
+        fs::write(dir.join("Cargo.toml"), "").unwrap();
+    }
+
+    /// A far end in this process, joined to the window's side by sockets, with
+    /// `banner` said first as a login would. `dials` counts the connections.
+    fn there(banner: &'static str, dials: Arc<AtomicUsize>) -> Dial {
+        Arc::new(move || {
+            dials.fetch_add(1, Ordering::SeqCst);
+            let (window_in, far_in) = UnixStream::pair()?;
+            let (far_out, window_out) = UnixStream::pair()?;
+            let mut talk = far_out.try_clone()?;
+            std::thread::spawn(move || {
+                let _ = talk.write_all(banner.as_bytes());
+                let _ = serve(far_in, far_out);
+            });
+            let hangs = window_in.try_clone()?;
+            let hangs_too = window_out.try_clone()?;
+            Ok(Line {
+                input: Box::new(window_in),
+                output: Box::new(window_out),
+                said: Arc::new(Mutex::new(String::new())),
+                hang_up: Box::new(move || {
+                    let _ = hangs.shutdown(std::net::Shutdown::Both);
+                    let _ = hangs_too.shutdown(std::net::Shutdown::Both);
+                }),
+            })
+        })
+    }
+
+    #[test]
+    fn a_question_is_a_line_of_json_with_the_word_for_it() {
+        let asked = Asked { id: 7, question: Question::List { dir: "/work/app".into() } };
+        assert_eq!(serde_json::to_string(&asked).unwrap(), r#"{"id":7,"op":"list","dir":"/work/app"}"#);
+        let back: Asked = serde_json::from_str(r#"{"id":3,"op":"complete","dir":"/x","line":"git ch"}"#).unwrap();
+        assert_eq!(back, Asked { id: 3, question: Question::Complete { dir: "/x".into(), line: "git ch".into() } });
+        let home: Asked = serde_json::from_str(r#"{"id":1,"op":"home"}"#).unwrap();
+        assert_eq!(home.question, Question::Home);
+        // An answer says only what the question was for, and what is not said is nothing.
+        let told = Told { id: 2, branch: Some("main".into()), ..Told::default() };
+        assert_eq!(serde_json::to_string(&told).unwrap(), r#"{"id":2,"branch":"main"}"#);
+        let said: Told = serde_json::from_str(r#"{"id":9,"files":["a"],"something":"from a newer one"}"#).unwrap();
+        assert_eq!(said.files, ["a"]);
+    }
+
+    #[test]
+    fn the_far_end_answers_from_its_disk() {
+        let dir = folder("answers");
+        project(&dir.join("app"));
+        let app = text_of(&dir.join("app"));
+        let src = text_of(&dir.join("app/src"));
+        // The project of a folder inside it.
+        let told = answer(&Question::Root { dir: src.clone() });
+        assert_eq!(told.root.as_deref(), Some(app.as_str()));
+        assert_eq!(told.branch.as_deref(), Some("far-branch"));
+        assert!(told.home.is_some());
+        let told = answer(&Question::Project { dir: src });
+        assert_eq!(told.root.as_deref(), Some(app.as_str()));
+        // A folder in no project has none, for the header; for the files it is the root itself.
+        fs::create_dir_all(dir.join("plain")).unwrap();
+        let plain = text_of(&dir.join("plain"));
+        assert_eq!(answer(&Question::Project { dir: plain.clone() }).root, None);
+        assert_eq!(answer(&Question::Root { dir: plain.clone() }).root.as_deref(), Some(plain.as_str()));
+        // What is in a folder.
+        let told = answer(&Question::List { dir: app.clone() });
+        assert_eq!(
+            told.items,
+            [
+                Item { name: "src".into(), dir: true },
+                Item { name: "Cargo.toml".into(), dir: false },
+            ]
+        );
+        let listing = told.listing(&dir.join("app"));
+        assert_eq!(listing.entries[0].path, dir.join("app/src"));
+        assert!(listing.entries[0].dir);
+        // Every file, and the branch.
+        assert_eq!(answer(&Question::Index { root: app.clone() }).files, ["Cargo.toml", "src/main.rs"]);
+        assert_eq!(answer(&Question::Branch { root: app }).branch.as_deref(), Some("far-branch"));
+        assert!(answer(&Question::Home).home.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_tab_offers_comes_from_the_zsh_there() {
+        if !complete::available() {
+            return;
+        }
+        let dir = folder("complete");
+        fs::create_dir_all(dir.join("alpha-folder")).unwrap();
+        fs::create_dir_all(dir.join("alpine-folder")).unwrap();
+        let told = answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into() });
+        assert!(told.error.is_none(), "{:?}", told.error);
+        let words: Vec<&str> = told.words.iter().map(|word| word.word.as_str()).collect();
+        assert!(words.iter().any(|word| word.contains("alpha-folder")), "{words:?}");
+        assert!(words.iter().any(|word| word.contains("alpine-folder")), "{words:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_asks_and_is_answered_through_a_connection_that_began_with_a_banner() {
+        let dir = folder("window");
+        project(&dir.join("app"));
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over(
+            "devbox".into(),
+            Duration::from_millis(50),
+            there("Welcome to devbox\nLast login: never\n", dials.clone()),
+        );
+        // One at a time.
+        let told = far.ask(Question::Root { dir: text_of(&dir.join("app/src")) }).unwrap();
+        assert_eq!(told.root, Some(text_of(&dir.join("app"))));
+        assert_eq!(told.branch.as_deref(), Some("far-branch"));
+        // Many at once, answered in the order they were asked.
+        let answers = far.ask_all(vec![
+            Question::List { dir: text_of(&dir.join("app")) },
+            Question::Branch { root: text_of(&dir.join("app")) },
+            Question::Index { root: text_of(&dir.join("app")) },
+            Question::Home,
+        ]);
+        assert_eq!(answers.len(), 4);
+        assert_eq!(answers[0].as_ref().unwrap().items.len(), 2);
+        assert_eq!(answers[1].as_ref().unwrap().branch.as_deref(), Some("far-branch"));
+        assert_eq!(answers[2].as_ref().unwrap().files, ["Cargo.toml", "src/main.rs"]);
+        assert!(answers[3].as_ref().unwrap().home.is_some());
+        assert_eq!(dials.load(Ordering::SeqCst), 1, "one connection did it all");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn many_questions_asked_before_the_connection_is_there_all_wait_for_it() {
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over("devbox".into(), Duration::from_millis(50), there("", dials.clone()));
+        let (tx, rx) = mpsc::channel();
+        for _ in 0..20 {
+            let tx = tx.clone();
+            far.send(Question::Home, move |told| {
+                let _ = tx.send(told);
+            });
+        }
+        drop(tx);
+        let all: Vec<_> = rx.iter().collect();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|told| told.as_ref().is_ok_and(|told| told.home.is_some())));
+        assert_eq!(dials.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_connection_that_broke_is_told_to_those_who_wait_and_is_made_again_after_a_while() {
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over("devbox".into(), Duration::from_millis(80), there("", dials.clone()));
+        assert!(far.ask(Question::Home).is_ok());
+        // The line goes down under it.
+        {
+            let state = far.state();
+            if let State::Up(up) = &*state {
+                // What the far end sees: nothing more is coming.
+                drop(up.to.clone());
+            }
+        }
+        {
+            let mut state = far.state();
+            if let State::Up(up) = &mut *state {
+                (up.hang_up)();
+            }
+        }
+        // It is noticed, and the next question is told why; after the while, it is a new connection.
+        let mut went_down = false;
+        for _ in 0..40 {
+            if matches!(&*far.state(), State::Down(..)) {
+                went_down = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(went_down, "the break was noticed");
+        assert!(far.ask(Question::Home).is_err(), "told at once, not tried again yet");
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(far.ask(Question::Home).is_ok(), "tried again");
+        assert_eq!(dials.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_connection_that_is_refused_again_and_again_is_tried_less_and_less_often() {
+        let dials = Arc::new(AtomicUsize::new(0));
+        let counted = dials.clone();
+        let far = Far::over(
+            "devbox".into(),
+            Duration::from_millis(200),
+            Arc::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Err(io::Error::other("refused"))
+            }),
+        );
+        let tried = || dials.load(Ordering::SeqCst);
+        assert!(far.ask(Question::Home).is_err());
+        assert_eq!(tried(), 1);
+        assert!(far.ask(Question::Home).is_err());
+        assert_eq!(tried(), 1, "not tried again at once");
+        // After the first while it is tried again; the next while is twice as long.
+        std::thread::sleep(Duration::from_millis(230));
+        assert!(far.ask(Question::Home).is_err());
+        assert_eq!(tried(), 2);
+        std::thread::sleep(Duration::from_millis(230));
+        assert!(far.ask(Question::Home).is_err());
+        assert_eq!(tried(), 2, "the while is longer the second time");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(far.ask(Question::Home).is_err());
+        assert_eq!(tried(), 3);
+        // However many times it failed, the while has an end.
+        assert_eq!(far.pause(1), Duration::from_millis(200));
+        assert_eq!(far.pause(3), Duration::from_millis(800));
+        assert_eq!(far.pause(40), LONGEST);
+        let patient = Far::over("devbox".into(), Duration::from_secs(90), Arc::new(|| Err(io::Error::other("x"))));
+        assert_eq!(patient.pause(5), Duration::from_secs(90), "never shorter than what was asked for");
+    }
+
+    #[test]
+    fn a_connection_that_cannot_be_made_says_why_to_every_question() {
+        let far = Far::over(
+            "devbox".into(),
+            Duration::from_secs(60),
+            Arc::new(|| Err(io::Error::other("cannot run ssh: not here"))),
+        );
+        let first = far.ask(Question::Home).unwrap_err();
+        assert!(first.contains("cannot run ssh"), "{first}");
+        let second = far.ask(Question::Home).unwrap_err();
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn a_program_that_is_older_does_not_know_the_word_and_that_is_said_in_words() {
+        let said = "cursio: unknown option --far\n\nusage: cursio ...";
+        let text = trouble_of(said, "me@devbox");
+        assert!(text.contains("older than this one") && text.contains("me@devbox"), "{text}");
+        // What else ssh says is explained as it is for the other connections.
+        let denied = trouble_of("me@devbox: Permission denied (publickey).", "me@devbox");
+        assert!(denied.contains("Permission denied") && denied.contains("ssh-copy-id"), "{denied}");
+        let missing = trouble_of("sh: 1: exec: cursio: not found", "me@devbox");
+        assert!(crate::remote::is_missing(&missing), "{missing}");
+    }
+
+    #[test]
+    fn what_is_not_a_question_or_not_known_is_answered_with_why_and_the_far_end_goes_on() {
+        let (window, far) = UnixStream::pair().unwrap();
+        let (far_out, window_out) = UnixStream::pair().unwrap();
+        let mut ask = window.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = serve(far, far_out);
+        });
+        ask.write_all(b"this is not json\n").unwrap();
+        ask.write_all(br#"{"id":5,"op":"a_question_from_the_future"}"#).unwrap();
+        ask.write_all(b"\n").unwrap();
+        ask.write_all(br#"{"id":6,"op":"home"}"#).unwrap();
+        ask.write_all(b"\n").unwrap();
+        let mut lines = BufReader::new(window_out);
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        assert!(line.starts_with(READY), "{line}");
+        let mut told = Vec::new();
+        for _ in 0..3 {
+            line.clear();
+            lines.read_line(&mut line).unwrap();
+            told.push(serde_json::from_str::<Told>(line.trim_end()).unwrap());
+        }
+        assert!(told.iter().any(|told| told.id == 0 && told.error.as_deref() == Some("that is not a question")));
+        assert!(told.iter().any(|told| told.id == 5 && told.error.as_deref().is_some_and(|error| error.contains("does not know"))));
+        assert!(told.iter().any(|told| told.id == 6 && told.home.is_some()));
+        drop(window);
+    }
+}
