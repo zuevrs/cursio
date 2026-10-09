@@ -56,6 +56,11 @@ pub enum Command {
     History,
     /// The files of the project, beside the panes.
     Files,
+    /// The card beside the panes, at the sessions of the project: the agents
+    /// at work in it, and the ones it had before, to go back to.
+    Sessions,
+    /// The card beside the panes, at what has changed in the project.
+    Changes,
     /// A file of the project by a few letters of its name, to put its name
     /// on the line of the pane.
     FindFile,
@@ -93,6 +98,8 @@ impl Command {
         Command::FindPrevious,
         Command::History,
         Command::Files,
+        Command::Sessions,
+        Command::Changes,
         Command::FindFile,
         Command::Projects,
         Command::ClearScreen,
@@ -135,6 +142,8 @@ impl Command {
             Command::FindPrevious => "Find Previous",
             Command::History => "Command History",
             Command::Files => "Show or Hide Files",
+            Command::Sessions => "Show the Sessions of the Project",
+            Command::Changes => "Show What Changed",
             Command::FindFile => "Find a File",
             Command::Projects => "Go to a Project",
             Command::OpenSettings => "Open Settings",
@@ -171,7 +180,9 @@ impl Command {
             Command::Files => "⌘B",
             Command::FindFile => "⇧⌘B",
             Command::Projects => "⌘O",
-            Command::RenameTab
+            Command::Sessions
+            | Command::Changes
+            | Command::RenameTab
             | Command::MarkAgent
             | Command::OpenSettings
             | Command::OpenWelcome
@@ -212,6 +223,8 @@ impl Command {
             Command::FindPrevious => "search newer match",
             Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
             Command::Files => "tree folder folders project explorer sidebar browse directory navigator mention file agent git",
+            Command::Sessions => "agents running earlier past previous resume continue go back session history project card sidebar",
+            Command::Changes => "changes changed diff git modified files review since commit patch lines hunk send agent sidebar card",
             Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
             Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
             Command::OpenSettings => "config preferences configuration toml agents font",
@@ -538,11 +551,13 @@ impl Palette {
             out.push_str(&format!("  nothing: {nothing}\n"));
         }
         for (ix, hit) in self.hits.iter().enumerate().take(ROWS) {
-            out.push_str(&format!(
-                "  {} {}\n",
-                if ix == self.selected { ">" } else { " " },
-                self.entries[hit.entry].title
-            ));
+            let entry = &self.entries[hit.entry];
+            // What starts an agent is told too: it is the way it is started that is looked at.
+            let how = match (&entry.choice, &entry.detail) {
+                (Choice::Agent(_), Some(detail)) => format!("  [{detail}]"),
+                _ => String::new(),
+            };
+            out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
         }
         out
     }

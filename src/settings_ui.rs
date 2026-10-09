@@ -4,6 +4,7 @@
 //! in the file, which is one click away.
 
 use crate::agent_sense;
+use crate::agents;
 use crate::assets;
 use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
@@ -20,12 +21,12 @@ use crate::widgets::{self, Kind};
 use crate::workspace::{glyph, round_button, soft_shadow};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
     ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point,
     px, white,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -201,6 +202,11 @@ struct Row {
     control: AnyElement,
 }
 
+/// The programs that the agents that can be run over ACP are run by.
+fn acp_programs() -> Vec<&'static str> {
+    agents::both_ways().into_iter().filter_map(agents::needs_over_acp).collect()
+}
+
 /// What one agent has of Cursio's tools: whether it is on this Mac, and what
 /// its own list says.
 struct ToolEntry {
@@ -345,6 +351,11 @@ pub struct SettingsView {
     /// What was done for an agent, in a few words, and whether it went wrong:
     /// until the page is left.
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
+    /// Which of the programs that agents are run over ACP by are on this computer.
+    acp_found: HashSet<String>,
+    /// Whether the user's shell was asked for them, which it is once.
+    acp_asked: bool,
+    _acp_look: Option<Task<()>>,
 }
 
 impl SettingsView {
@@ -400,6 +411,9 @@ impl SettingsView {
             tools: read_tools(),
             tools_busy: None,
             tools_said: Vec::new(),
+            acp_found: agents::installed(&acp_programs(), &agents::search_dirs()),
+            acp_asked: false,
+            _acp_look: None,
         };
         window.focus(&view.focus, cx);
         view
@@ -443,6 +457,9 @@ impl SettingsView {
         if page == Page::Projects {
             self.root_note = None;
             self.look_in_roots(cx);
+        }
+        if page == Page::Agents {
+            self.look_for_acp_agents(cx);
         }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
@@ -1201,6 +1218,18 @@ impl SettingsView {
     // ---- the controls ------------------------------------------------------
 
     fn switch(&self, id: &'static str, on: bool, pick: fn(bool) -> Pick, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.switch_for(id, id.to_string(), on, pick, cx)
+    }
+
+    /// A switch among many of its kind: what is named in the harness is `name`.
+    fn switch_for(
+        &self,
+        id: impl Into<ElementId>,
+        name: String,
+        on: bool,
+        pick: impl Fn(bool) -> Pick + 'static,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let theme = self.theme;
         named(
             div()
@@ -1223,7 +1252,7 @@ impl SettingsView {
                         .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0)),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(!on), cx))),
-            || id.to_string(),
+            move || name.clone(),
         )
     }
 
@@ -1653,6 +1682,91 @@ impl SettingsView {
             .child(self.note_under_field(self.bad_name.then(|| {
                 SharedString::from("That is not the name of a program: letters, digits and - _ . + only.")
             })))
+    }
+
+    /// The agents that can be run in their own screen or over ACP, each with
+    /// a switch: the ones that are on this computer, and the ones that were
+    /// switched on.
+    fn over_acp(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let shown: Vec<&'static str> = agents::both_ways()
+            .into_iter()
+            .filter(|name| {
+                agents::asked_over_acp(&self.config, name)
+                    || agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program))
+            })
+            .collect();
+        let none = shown.is_empty();
+        let rows: Vec<Div> = shown
+            .into_iter()
+            .enumerate()
+            .map(|(ix, name)| {
+                let on = agents::asked_over_acp(&self.config, name);
+                let here = agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program));
+                let slug = probe::slug(name, || ix.to_string());
+                let face = match crate::mark::auto_logo(name) {
+                    Some(path) => widgets::Face::Logo(path),
+                    None => widgets::Face::Initials(crate::rail::monogram(name)),
+                };
+                let (said, color) = match (on, here) {
+                    (true, false) => ("Switched on, but it is not found on this computer", theme.warn),
+                    (true, true) => ("Over ACP: Cursio is told what it asks and what it does", theme.text_dim),
+                    (false, _) => ("In its own screen", theme.text_dim),
+                };
+                div()
+                    .flex_none()
+                    .h(px(44.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(widgets::disc(26.0, crate::mark::auto_rgb(name), face, None, theme))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(name),
+                            )
+                            .child(div().text_size(px(12.0)).text_color(color).child(said)),
+                    )
+                    .child(self.switch_for(
+                        ("acp-agent", ix),
+                        format!("acp-{slug}"),
+                        on,
+                        move |on| Pick::AcpAgent(name.to_string(), on),
+                        cx,
+                    ))
+            })
+            .collect();
+        div()
+            .flex_none()
+            .py(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.block_title(
+                "Started over ACP",
+                "ACP is a protocol that many agents speak. Started over it, an agent tells Cursio exactly what it \
+                 does and what it asks, and Cursio draws the screen for it. Off, it runs in its own screen, as \
+                 in any terminal. Only agents found on this computer are listed.",
+            ))
+            .when(none, |column| {
+                column.child(
+                    div()
+                        .py(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(theme.text_dim)
+                        .child("None of the agents that can be started over ACP was found here."),
+                )
+            })
+            .child(div().flex().flex_col().children(rows))
     }
 
     /// The programs that the palette starts, which the user named.
@@ -2599,6 +2713,27 @@ impl SettingsView {
 
     /// Looks for the projects that are in the folders the config names, out of
     /// the way of the window, to say how many there are, and which.
+    /// Asks the user's shell which of the programs agents are run over ACP by
+    /// are installed, once: the files in the usual places were looked at when
+    /// the window opened, and this catches what only a login shell knows about.
+    fn look_for_acp_agents(&mut self, cx: &mut Context<Self>) {
+        if self.acp_asked {
+            return;
+        }
+        self.acp_asked = true;
+        let programs: Vec<String> = acp_programs().into_iter().map(str::to_string).collect();
+        self._acp_look = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { agents::ask_login_shell(&programs) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let before = this.acp_found.len();
+                this.acp_found.extend(found);
+                if this.acp_found.len() != before {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     fn look_in_roots(&mut self, cx: &mut Context<Self>) {
         let home = crate::procinfo::home();
         let roots: Vec<std::path::PathBuf> =
@@ -3113,6 +3248,11 @@ impl SettingsView {
                 "welcome hooks claude codex pi opencode",
                 welcome,
             ),
+            Item::Heading("How they are started"),
+            Item::Block {
+                words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
+                body: self.over_acp(cx).into_any_element(),
+            },
             Item::Heading("Programs"),
             Item::Block {
                 words: "programs agents follow track names custom",

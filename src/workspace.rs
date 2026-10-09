@@ -1,6 +1,8 @@
 //! The window's content: a bar of tabs along the top and, under it, the
 //! panes of the current tab as cards on the glass.
 
+mod card;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent};
@@ -357,6 +359,8 @@ struct FilesPanel {
     changes_took: Duration,
     /// Only the files that have changed are listed.
     changed_only: bool,
+    /// What else the card shows: the sessions and the changes.
+    card: card::Card,
 }
 
 /// The files of a project, by their paths from its root.
@@ -429,6 +433,8 @@ pub struct Workspace {
     files_menu: Option<FilesMenu>,
     /// Where the keyboard is while that menu is open, so that Esc closes it.
     files_menu_focus: FocusHandle,
+    /// Where the keyboard is while a change is looked at.
+    peek_focus: FocusHandle,
 
     /// Whether the arrangement of the window is kept for next time.
     persist: bool,
@@ -569,10 +575,16 @@ impl Workspace {
             layout: Layout::default(),
             drag: None,
             tab_scroll: ScrollHandle::new(),
-            files: FilesPanel { open: state.files, width: state.files_width, ..FilesPanel::default() },
+            files: FilesPanel {
+                open: state.files,
+                width: state.files_width,
+                card: card::Card::saved(state.files_view.as_deref()),
+                ..FilesPanel::default()
+            },
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
             files_menu: None,
             files_menu_focus: cx.focus_handle(),
+            peek_focus: cx.focus_handle(),
             persist,
             appearance_chosen,
             save_task: None,
@@ -917,6 +929,7 @@ impl Workspace {
         if !self.files.open {
             self.files.watch = None;
             self.files_menu = None;
+            self.files.card.put_away();
             // The keyboard does not stay in a place that is not there.
             if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
                 self.focus_current(window, cx);
@@ -943,6 +956,13 @@ impl Workspace {
     /// them read again now and then. Called with every frame; it does
     /// something only when something is different.
     fn follow_files(&mut self, cx: &mut Context<Self>) {
+        self.follow_files_tree(cx);
+        if self.files.open {
+            self.card_follow(cx);
+        }
+    }
+
+    fn follow_files_tree(&mut self, cx: &mut Context<Self>) {
         if !self.files.open {
             return;
         }
@@ -1007,6 +1027,7 @@ impl Workspace {
     /// What is done every little while for the files that are shown: the open
     /// folders are read again, here or over there.
     fn files_tick(&mut self, cx: &mut Context<Self>) {
+        self.card_follow(cx);
         if self.machine.is_some() {
             // What could not be asked is asked again, a little later.
             if self.files.trouble.is_some() && self.files.finding.is_none() {
@@ -3042,6 +3063,7 @@ impl Workspace {
             rail_at: self.extras.rail_at,
             files: self.files.open,
             files_width: self.files.width.filter(|width| (width - FILES_WIDTH).abs() > 0.5),
+            files_view: self.files.card.view.saved(),
             projects: self.projects.recents.list().to_vec(),
         }
     }
@@ -3205,6 +3227,7 @@ impl Workspace {
         }
         if new.agents != old.agents
             || new.agent_programs != old.agent_programs
+            || new.acp_agents != old.acp_agents
             || new.builtin_agents != old.builtin_agents
         {
             self.candidates = agents::candidates(new);
@@ -3479,6 +3502,7 @@ impl Workspace {
             if let Some(trouble) = &self.files.trouble {
                 out.push_str(&format!("files trouble: {}\n", trouble.lines().next().unwrap_or_default()));
             }
+            self.card_describe(&mut out, cx);
         }
         if self.rail_menu {
             out.push_str("rail menu: open\n");
@@ -3548,6 +3572,8 @@ impl Workspace {
             Command::FindPrevious => self.find_step(false, window, cx),
             Command::History => self.open_history(window, cx),
             Command::Files => self.toggle_files(window, cx),
+            Command::Sessions => self.card_open(card::View::Sessions, window, cx),
+            Command::Changes => self.card_open(card::View::Changes, window, cx),
             Command::FindFile => self.find_file(window, cx),
             Command::Projects => self.open_projects(window, cx),
             Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
@@ -5267,7 +5293,7 @@ impl Workspace {
         // What has changed in the project: a count that is clicked to see only those.
         let changed = tree.map_or(0, |tree| tree.changed());
         let only = self.files.changed_only && changed > 0;
-        let changes_chip = (changed > 0).then(|| {
+        let changes_chip = (changed > 0 && self.files.card.view == card::View::Files).then(|| {
             probe::named(
                 div()
                     .id("files-changes")
@@ -5371,7 +5397,7 @@ impl Workspace {
                 .into_any_element()
         };
         // Where a file is looked for by a few letters of its name.
-        let search = tree.is_some().then(|| {
+        let search = (tree.is_some() && self.files.card.view == card::View::Files).then(|| {
             let field = self.files.search.clone();
             let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
             probe::named(
@@ -5459,6 +5485,8 @@ impl Workspace {
                 .child(SharedString::from(head))
         });
         let body = match tree {
+            _ if self.files.card.view == card::View::Sessions => self.card_sessions(cx),
+            _ if self.files.card.view == card::View::Changes => self.card_changes(cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => said(format!("Looking at {machine}\u{2026}")),
                 (Some(machine), None) => said(format!("{machine} is not in the config any more.")),
@@ -5546,6 +5574,7 @@ impl Workspace {
             .border_color(theme.card_border)
             .shadow(soft_shadow(theme.card_shadow, 18.0))
             .child(header)
+            .child(self.card_switch(cx))
             .children(search)
             .child(body)
     }
@@ -5952,10 +5981,17 @@ impl Render for Workspace {
         if self.files_menu.is_none() && self.files_menu_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
+        if !self.card_peeking() && self.peek_focus.is_focused(window) {
+            self.focus_current(window, cx);
+        }
         let viewport = window.viewport_size();
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
         probe::forget_named("files-");
+        probe::forget_named("card-");
+        probe::forget_named("session-");
+        probe::forget_named("change-");
+        probe::forget_named("peek-");
         probe::forget_named("pane-branch-");
         self.follow_files(cx);
         self.follow_projects(cx);
@@ -6054,6 +6090,10 @@ impl Render for Workspace {
         }
         for (index, divider) in layout.dividers.iter().enumerate() {
             root = root.child(self.render_divider(index, divider, cx));
+        }
+        // A change that is looked at is over the panes.
+        if self.card_peeking() {
+            root = root.child(self.render_peek(area, cx));
         }
         if self.rail_menu {
             root = root.child(self.render_rail_menu(cx));

@@ -33,6 +33,10 @@ macro_rules! acp {
 /// registry, https://agentclientprotocol.com/get-started/registry): they are
 /// followed exactly as well, in a screen that is Cursio's own.
 ///
+/// An agent that has both forms is one entry, started in its own screen unless
+/// the config asks for ACP (`acp_agents`, which the settings turn on and off);
+/// the entry that is marked ACP is the other form of the one before it.
+///
 /// What is not installed is not offered.
 const KNOWN: &[(&str, &str)] = &[
     ("Claude Code", "claude"),
@@ -179,12 +183,45 @@ pub fn needs_of(command: &str) -> Option<&str> {
     Some(program)
 }
 
+/// What an agent that is started over ACP is called in the list of the known
+/// ones: `Cursor Agent (ACP)` is the other form of `Cursor Agent`.
+fn own_screen_of(name: &str) -> Option<&str> {
+    name.strip_suffix(" (ACP)").filter(|own| KNOWN.iter().any(|(known, _)| known == own))
+}
+
+/// The agents that can be started in their own screen or over ACP, as they are
+/// named: the ones the settings offer a choice for.
+pub fn both_ways() -> Vec<&'static str> {
+    KNOWN.iter().filter_map(|(name, _)| own_screen_of(name)).collect()
+}
+
+/// The program that has to be installed for an agent to be started over ACP:
+/// mostly the one of its own screen, and not always (`vibe-acp`).
+pub fn needs_over_acp(name: &str) -> Option<&'static str> {
+    let twin = format!("{name} (ACP)");
+    KNOWN.iter().find(|(known, _)| *known == twin).and_then(|(_, command)| needs_of(command))
+}
+
+/// Whether the config asks for an agent to be started over ACP.
+pub fn asked_over_acp(config: &Config, name: &str) -> bool {
+    config.acp_agents.iter().any(|asked| asked.eq_ignore_ascii_case(name))
+}
+
 /// Every agent that could be offered: the known ones, then the user's. A
 /// listed agent replaces a known one with the same name or command.
 pub fn candidates(config: &Config) -> Vec<Agent> {
     let mut agents: Vec<Agent> = Vec::new();
     if config.builtin_agents != Some(false) {
         for (name, command) in KNOWN {
+            // One entry for an agent that has two forms: the form that is asked for.
+            if let Some(own) = own_screen_of(name) {
+                if asked_over_acp(config, own)
+                    && let Some(entry) = agents.iter_mut().find(|entry| entry.name == own)
+                {
+                    entry.command = (*command).to_string();
+                }
+                continue;
+            }
             agents.push(Agent {
                 name: (*name).to_string(),
                 command: (*command).to_string(),
@@ -636,9 +673,13 @@ mod tests {
         assert_eq!(title_of("--"), "");
     }
 
+    fn over_acp_config() -> Config {
+        Config { acp_agents: both_ways().into_iter().map(str::to_string).collect(), ..Config::default() }
+    }
+
     #[test]
     fn an_agent_that_is_talked_with_over_acp_is_run_by_cursio_and_said_so() {
-        let agents = candidates(&Config::default());
+        let agents = candidates(&over_acp_config());
         let over_acp: Vec<&Agent> = agents.iter().filter(|agent| acp_command_of(&agent.command).is_some()).collect();
         // dsh, and the other ones, by the commands of the ACP registry.
         assert!(over_acp.len() >= 15, "{}", over_acp.len());
@@ -650,7 +691,7 @@ mod tests {
             assert_eq!(agent.needs(), binary_of(own), "{}", agent.name);
             assert!(agent.shown().ends_with("ACP") && agent.shown().starts_with(own), "{}", agent.shown());
         }
-        let gemini = over_acp.iter().find(|agent| agent.name == "Gemini CLI (ACP)").unwrap();
+        let gemini = over_acp.iter().find(|agent| agent.name == "Gemini CLI").unwrap();
         assert_eq!(acp_command_of(&gemini.command), Some("gemini --acp"));
         assert_eq!(gemini.needs(), Some("gemini"));
         // The ones that are not are shown as they are.
@@ -663,11 +704,55 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_that_is_installed_is_offered_in_the_ways_it_can_be_run() {
+    fn an_agent_that_has_two_ways_to_be_run_is_one_entry_that_is_run_the_way_that_was_asked_for() {
+        let found: HashSet<String> = ["gemini".to_string(), "goose".to_string(), "cursor-agent".to_string()].into();
+        // As it is: its own screen, and one entry, whatever else can be done.
         let agents = candidates(&Config::default());
-        let found: HashSet<String> = ["gemini".to_string(), "goose".to_string()].into();
-        let shown: Vec<String> = available(&agents, &found).into_iter().map(|agent| agent.name).collect();
-        assert_eq!(shown, ["Gemini CLI", "Goose", "Gemini CLI (ACP)", "Goose (ACP)"]);
+        let shown: Vec<(String, String)> =
+            available(&agents, &found).into_iter().map(|agent| (agent.name, agent.command)).collect();
+        assert_eq!(
+            shown,
+            [
+                ("Gemini CLI".to_string(), "gemini".to_string()),
+                ("Cursor Agent".to_string(), "cursor-agent".to_string()),
+                ("Goose".to_string(), "goose".to_string()),
+            ]
+        );
+        assert!(agents.iter().all(|agent| !agent.name.ends_with("(ACP)")));
+        // Asked for over ACP (however it is written): the same entry, run by Cursio.
+        let config = Config::parse("acp_agents = [\"cursor agent\", \"Goose\", \"  \", \"goose\"]").unwrap();
+        assert_eq!(config.acp_agents, ["cursor agent", "Goose"]);
+        let agents = candidates(&config);
+        let shown: Vec<Agent> = available(&agents, &found);
+        assert_eq!(shown.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), ["Gemini CLI", "Cursor Agent", "Goose"]);
+        assert_eq!(shown[0].shown(), "gemini");
+        assert_eq!(shown[1].shown(), "cursor-agent acp  \u{b7}  ACP");
+        assert_eq!(shown[2].shown(), "goose acp  \u{b7}  ACP");
+        assert_eq!(shown[1].needs(), Some("cursor-agent"));
+        // An agent that is only ever run over ACP is that, as it was.
+        assert!(agents.iter().any(|agent| agent.name == "dsh" && acp_command_of(&agent.command).is_some()));
+    }
+
+    #[test]
+    fn the_agents_that_can_be_run_either_way_are_the_ones_that_have_both() {
+        let both = both_ways();
+        assert!(both.len() >= 15, "{}", both.len());
+        for name in &both {
+            assert!(KNOWN.iter().any(|(known, command)| known == name && acp_command_of(command).is_none()), "{name}");
+            let twin = format!("{name} (ACP)");
+            assert!(KNOWN.iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
+        }
+        // dsh has no screen of its own to be run in; Claude Code and Codex have no ACP here.
+        for not in ["dsh", "Claude Code", "Codex"] {
+            assert!(!both.contains(&not), "{not}");
+        }
+        // What has to be installed is what the ACP form runs.
+        assert_eq!(needs_over_acp("Gemini CLI"), Some("gemini"));
+        assert_eq!(needs_over_acp("Mistral Vibe"), Some("vibe-acp"));
+        assert_eq!(needs_over_acp("Claude Code"), None);
+        assert!(both_ways().iter().all(|name| needs_over_acp(name).is_some()));
+        assert!(asked_over_acp(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));
+        assert!(!asked_over_acp(&Config::default(), "Gemini CLI"));
     }
 
     #[test]

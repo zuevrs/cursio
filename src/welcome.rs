@@ -75,7 +75,7 @@ impl Agent {
             Agent::Claude => "Shows when it works, waits for you or asks, and its subagents",
             Agent::Codex => "Shows when it works, waits for you or asks, and its subagents. It is told to trust the hooks too",
             Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered: hooks in its settings",
-            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen; \u{201c}Cursor Agent (ACP)\u{201d} in the palette asks exactly",
+            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen; started over ACP (Settings, Agents) it asks exactly",
             Agent::Grok => "Shows when it works, waits for you or asks, and its subagents: a file of its own in Grok's hooks folder",
             Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
