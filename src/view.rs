@@ -370,11 +370,11 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
-        // Tab at a zsh prompt asks what the line can be completed with.
-        if key == "tab" && plain && let Some((line, dir)) = self.line_for_tab(cx) {
-            // A second Tab while zsh is asked is not another question.
+        // Tab at a zsh or fish prompt asks what the line can be completed with.
+        if key == "tab" && plain && let Some((line, dir, shell)) = self.line_for_tab(cx) {
+            // A second Tab while the shell is asked is not another question.
             if self.asking.is_none() {
-                self.ask_for_the_list(line, dir, cx);
+                self.ask_for_the_list(line, dir, shell, cx);
             }
             cx.stop_propagation();
             return;
@@ -452,16 +452,22 @@ impl TerminalView {
 
     // ---- what Tab offers -----------------------------------------------------
 
-    /// The line before the cursor and the folder the shell is in, when Tab is
-    /// to ask what it can be completed with: a zsh at a prompt, on this Mac or
-    /// on a computer that tells of its own, with something typed and nothing
-    /// after the cursor.
-    fn line_for_tab(&self, cx: &App) -> Option<(String, PathBuf)> {
-        if !self.tab_menu || (self.far.is_none() && !complete::available()) {
+    /// The line before the cursor and the folder the shell is in, and which
+    /// shell it is, when Tab is to ask what it can be completed with: a zsh or
+    /// a fish at a prompt, on this Mac or on a computer that tells of its own,
+    /// with something typed and nothing after the cursor. (fish draws what it
+    /// suggests after the cursor, and that is not in the way.)
+    fn line_for_tab(&self, cx: &App) -> Option<(String, PathBuf, history::Kind)> {
+        if !self.tab_menu {
             return None;
         }
         let terminal = self.terminal.read(cx);
-        if terminal.process.as_deref().map(|name| name.trim_start_matches('-')) != Some("zsh") {
+        let shell = terminal
+            .process
+            .as_deref()
+            .and_then(history::Kind::of)
+            .filter(|kind| matches!(kind, history::Kind::Zsh | history::Kind::Fish))?;
+        if self.far.is_none() && !complete::available_for(shell) {
             return None;
         }
         let (typed, ok) = {
@@ -470,7 +476,7 @@ impl TerminalView {
                 return None;
             }
             let (cursor, typed) = suggest::typed_at(&term, self.typing)?;
-            (typed, suggest::room_after(&term, cursor).is_some())
+            (typed, shell == history::Kind::Fish || suggest::room_after(&term, cursor).is_some())
         };
         if !ok || typed.trim().is_empty() {
             return None;
@@ -480,12 +486,12 @@ impl TerminalView {
             Some(_) => terminal.cwd.clone()?,
             None => terminal.cwd.clone().or_else(crate::procinfo::home)?,
         };
-        Some((typed, dir))
+        Some((typed, dir, shell))
     }
 
-    /// zsh is asked, out of the way of the window, what `line` can be
+    /// The shell is asked, out of the way of the window, what `line` can be
     /// completed with.
-    fn ask_for_the_list(&mut self, line: String, dir: PathBuf, cx: &mut Context<Self>) {
+    fn ask_for_the_list(&mut self, line: String, dir: PathBuf, shell: history::Kind, cx: &mut Context<Self>) {
         self.asked += 1;
         let turn = self.asked;
         let question = line.clone();
@@ -496,9 +502,14 @@ impl TerminalView {
                 .spawn(async move {
                     match far {
                         Some(far) => far
-                            .ask(crate::far::Question::Complete { dir: crate::far::text_of(&dir), line: question })
+                            .ask(crate::far::Question::Complete {
+                                dir: crate::far::text_of(&dir),
+                                line: question,
+                                // zsh is what a computer that is not told otherwise asks.
+                                shell: (shell != history::Kind::Zsh).then(|| shell.name().to_string()),
+                            })
                             .map(|told| told.words),
-                        None => complete::candidates(&dir, &question),
+                        None => complete::candidates_in(shell, &dir, &question),
                     }
                 })
                 .await;
@@ -506,7 +517,7 @@ impl TerminalView {
         }));
     }
 
-    /// zsh has answered. Two words or more are a list to choose from; one or
+    /// The shell has answered. Two words or more are a list to choose from; one or
     /// none, or no answer, and Tab goes to the shell, which does what it
     /// always did.
     fn listed(&mut self, turn: u64, line: String, answer: Result<Vec<Candidate>, String>, cx: &mut Context<Self>) {

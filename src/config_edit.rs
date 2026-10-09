@@ -68,6 +68,8 @@ pub enum Pick {
     Theme(config::ThemeChoice),
     /// The size of the text a window opens with.
     FontSize(f32),
+    /// The font the panes are drawn in, from the next time Cursio opens.
+    FontFamily(String),
     CopyOnSelect(bool),
     OptionAsMeta(bool),
     VisualBell(bool),
@@ -140,6 +142,7 @@ impl Pick {
             // A whole number is written as one, as a person would.
             Pick::FontSize(size) if size.fract() == 0.0 => one("font", "size", Setting::Int(*size as i64)),
             Pick::FontSize(size) => one("font", "size", Setting::Float(tidy(*size))),
+            Pick::FontFamily(name) => one("font", "family", Setting::Text(name.clone())),
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
@@ -651,6 +654,7 @@ mod tests {
         let picks = [
             Pick::Theme(ThemeChoice::Dark),
             Pick::FontSize(15.0),
+            Pick::FontFamily("Monaco".to_string()),
             Pick::CopyOnSelect(false),
             Pick::OptionAsMeta(false),
             Pick::VisualBell(false),
@@ -674,6 +678,7 @@ mod tests {
             let config = Config::parse(&text).unwrap();
             assert_eq!(config.theme, ThemeChoice::Dark);
             assert_eq!(config.font.size, 15.0);
+            assert_eq!(config.font.family, "Monaco");
             assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
             assert!(!config.terminal.suggest && !config.terminal.history_at_once && !config.terminal.tab_menu);
             assert_eq!(config.terminal.history_file, "~/.cache/zsh/history");

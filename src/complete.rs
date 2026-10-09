@@ -14,8 +14,11 @@
 //! asked of the user's zsh once, when Cursio starts, and kept in a file that the
 //! other shell reads before it completes: `gco <Tab>` then offers branches.
 //!
-//! zsh only. Another shell, or a pane on another computer, keeps its own Tab.
+//! fish is asked the same way (`capture.fish`: `complete -C`, in a shell without
+//! startup files, with what has to be quoted quoted as fish would quote it).
+//! bash, or a pane that is not at a shell, keeps its own Tab.
 
+use crate::history::Kind;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -26,6 +29,10 @@ use std::time::{Duration, Instant};
 /// The script that asks zsh. It is given the folder, the file zsh keeps what
 /// it knows of the completions in, and the line.
 const CAPTURE: &str = include_str!("capture.zsh");
+
+/// The script that asks fish. It is given the folder, the line, and whether
+/// the word that is typed begins with a tilde.
+const CAPTURE_FISH: &str = include_str!("capture.fish");
 
 /// How many words are kept of what zsh offers: a list longer than this is not
 /// one to choose from by looking.
@@ -300,6 +307,26 @@ pub fn available() -> bool {
     zsh().is_some()
 }
 
+/// The fish to ask: the user's, when it is that, else one that is on the path
+/// (a window that was started from the Dock has a short one, `path` adds to it).
+fn fish() -> Option<PathBuf> {
+    let theirs = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.file_name().is_some_and(|name| name == "fish"));
+    theirs
+        .into_iter()
+        .chain(path().split(':').map(|dir| Path::new(dir).join("fish")))
+        .find(|path| path.is_file())
+}
+
+/// Whether there is a shell of this kind to ask what it would offer: zsh and
+/// fish are asked, and bash is not.
+pub fn available_for(kind: Kind) -> bool {
+    match kind {
+        Kind::Zsh => zsh().is_some(),
+        Kind::Fish => fish().is_some(),
+        Kind::Bash => false,
+    }
+}
+
 /// Where the programs are that the completions run (`git` for the branches, `brew`):
 /// a window that was started from the Dock has a short path, and the shell
 /// the pane runs adds what the user keeps theirs in.
@@ -322,6 +349,15 @@ fn path() -> String {
         }
     }
     dirs.join(":")
+}
+
+/// What the shell of this kind would complete `line` with, typed at a prompt in `dir`.
+pub fn candidates_in(kind: Kind, dir: &Path, line: &str) -> Result<Vec<Candidate>, String> {
+    match kind {
+        Kind::Zsh => candidates(dir, line),
+        Kind::Fish => ask_fish(&fish().ok_or("fish is not here")?, dir, line, None),
+        Kind::Bash => Err("bash is not asked".to_string()),
+    }
 }
 
 /// What zsh would complete `line` with, typed at a prompt in `dir`.
@@ -357,6 +393,18 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
     if std::env::var_os("LC_ALL").is_none() && std::env::var_os("LANG").is_none() {
         command.env("LC_CTYPE", if cfg!(target_os = "macos") { "UTF-8" } else { "C.UTF-8" });
     }
+    let bytes = output_of(command)?;
+    let mut found = arrange(parse(&String::from_utf8_lossy(&bytes)));
+    let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    mark_folders(dir, home.unwrap_or(&own_home), line, &mut found);
+    if let Some(path) = aliases {
+        say_what_aliases_are(&read_aliases(path), line, &mut found);
+    }
+    Ok(found)
+}
+
+/// What the command says, when it has said it or the time to answer is up.
+fn output_of(mut command: Command) -> Result<Vec<u8>, String> {
     let mut child = command.spawn().map_err(|problem| problem.to_string())?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
@@ -376,13 +424,42 @@ fn ask(dir: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: Optio
             }
         }
     }
-    let bytes = reader.join().unwrap_or_default();
-    let mut found = arrange(parse(&String::from_utf8_lossy(&bytes)));
-    let own_home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    mark_folders(dir, home.unwrap_or(&own_home), line, &mut found);
-    if let Some(path) = aliases {
-        say_what_aliases_are(&read_aliases(path), line, &mut found);
+    Ok(reader.join().unwrap_or_default())
+}
+
+/// What fish would complete `line` with, in `dir`, by the fish at `shell` and a
+/// home for it (`None`: the user's). A word that is in quotes is for the
+/// shell itself: what fish offers for it is not quoted as it is typed.
+fn ask_fish(shell: &Path, dir: &Path, line: &str, home: Option<&Path>) -> Result<Vec<Candidate>, String> {
+    if line.chars().any(char::is_control) {
+        return Ok(Vec::new());
     }
+    let word = &line[word_start(line)..];
+    if word.starts_with(['\'', '"']) {
+        return Ok(Vec::new());
+    }
+    let mut command = Command::new(shell);
+    command
+        .args(["--no-config", "-c", CAPTURE_FISH])
+        .arg(dir)
+        .arg(line)
+        .arg(if word.starts_with('~') { "1" } else { "0" })
+        .env("PATH", path())
+        .env("TERM", "dumb")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    if std::env::var_os("LC_ALL").is_none() && std::env::var_os("LANG").is_none() {
+        command.env("LC_CTYPE", if cfg!(target_os = "macos") { "UTF-8" } else { "C.UTF-8" });
+    }
+    let bytes = output_of(command)?;
+    let mut found = arrange(parse(&String::from_utf8_lossy(&bytes)));
+    // fish also offers what the word only resembles (`prj` for `proj/`): the
+    // list narrows by what is typed, and these are not for it.
+    found.retain(|candidate| candidate.word.starts_with(word));
     Ok(found)
 }
 
@@ -744,6 +821,59 @@ mod tests {
         assert!(folders[0].dir);
         assert!(words(&ask("echo $HO")).contains(&"$HOME"));
         assert!(ask("ls \u{1}").is_empty(), "a line with a control character is not asked");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_fish_says_is_read_the_way_what_zsh_says_is() {
+        let found = parse("my\\ dir/\t\td\ncheckout\tCheckout and switch to a branch\t\n$HOME/\tVariable: /Users/me\td\n");
+        assert_eq!(words(&found), ["my\\ dir/", "checkout", "$HOME/"]);
+        assert!(found[0].dir && found[0].note.is_empty());
+        assert!(!found[1].dir && found[1].note == "Checkout and switch to a branch");
+        assert!(found[2].dir && found[2].note.starts_with("Variable"));
+        // bash is not asked, and says so.
+        assert!(!available_for(Kind::Bash));
+        assert!(candidates_in(Kind::Bash, Path::new("/"), "ls ").is_err());
+    }
+
+    /// What fish offers in a folder with a few things in it: it needs a fish,
+    /// and is left out where there is none (`CURSIO_TEST_FISH` says which one).
+    #[test]
+    fn fish_is_asked_what_it_would_offer() {
+        let Some(shell) = std::env::var_os("CURSIO_TEST_FISH").map(PathBuf::from).filter(|path| path.is_file()).or_else(fish) else {
+            return;
+        };
+        let home = std::env::temp_dir().join(format!("cursio-fish-test-{}", std::process::id()));
+        let work = home.join("work");
+        std::fs::create_dir_all(work.join("beta")).unwrap();
+        std::fs::create_dir_all(home.join("Docs")).unwrap();
+        std::fs::write(work.join("alpha.txt"), "").unwrap();
+        std::fs::write(work.join("album one.txt"), "").unwrap();
+        std::fs::write(work.join("it's.txt"), "").unwrap();
+        // A home of its own, so that nothing of the user's is read or written.
+        let ask = |line: &str| ask_fish(&shell, &work, line, Some(&home)).unwrap();
+
+        let files = ask("ls al");
+        let files = words(&files);
+        assert!(files.contains(&"alpha.txt"), "{files:?}");
+        assert!(files.contains(&"album\\ one.txt"), "a name with a space comes quoted for the line: {files:?}");
+        assert_eq!(words(&ask("cat it")), ["it\\'s.txt"], "and so does a quote");
+        let folders = ask("cd ");
+        assert_eq!(words(&folders), ["beta/"], "cd offers folders only");
+        assert!(folders[0].dir);
+        // What is typed with a tilde keeps it.
+        assert_eq!(words(&ask("cd ~/")), ["~/Docs/", "~/work/"]);
+        assert!(words(&ask("echo $HO")).iter().any(|word| word.starts_with("$HOME")));
+        // The subcommands come with what each is for, which fish knows of git.
+        let git = ask("git ch");
+        let checkout = git.iter().find(|candidate| candidate.word == "checkout");
+        if let Some(checkout) = checkout {
+            assert!(!checkout.note.is_empty(), "{git:?}");
+        }
+        // What the word only resembles is not offered: the list narrows by what is typed.
+        assert!(ask("cd bta").is_empty());
+        assert!(ask("ls \u{1}").is_empty(), "a line with a control character is not asked");
+        assert!(ask("ls 'al").is_empty(), "a word in quotes is the shell's");
         let _ = std::fs::remove_dir_all(&home);
     }
 

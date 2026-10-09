@@ -58,6 +58,7 @@ pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
 pub const RAIL: &str = "cursio/rail.svg";
 pub const FILES: &str = "cursio/files.svg";
+pub const SCAN: &str = "cursio/scan.svg";
 pub const FOLDER: &str = "cursio/folder.svg";
 pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
 pub const FILE: &str = "cursio/file.svg";
@@ -66,6 +67,11 @@ pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
 const ICONS: &[(&str, &str)] = &[
     // A window with the rail at its edge: a short bar, apart from the border.
     icon!("rail", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M16.5 9.5v5"/>"#),
+    // Four corners: a frame to be drawn round part of the screen.
+    icon!(
+        "scan",
+        r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="2.5"/>"#
+    ),
     // A window with a column down its left side: the files beside the panes.
     icon!("files", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
     icon!(

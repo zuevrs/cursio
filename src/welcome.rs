@@ -75,7 +75,7 @@ impl Agent {
             Agent::Claude => "Shows when it works, waits for you or asks, and its subagents",
             Agent::Codex => "Shows when it works, waits for you or asks, and its subagents. It is told to trust the hooks too",
             Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered: hooks in its settings",
-            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen",
+            Agent::Cursor => "Shows when it works and when it is done: hooks in its folder. When it asks you, Cursio reads that off its screen; \u{201c}Cursor Agent (ACP)\u{201d} in the palette asks exactly",
             Agent::Grok => "Shows when it works, waits for you or asks, and its subagents: a file of its own in Grok's hooks folder",
             Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
@@ -192,6 +192,59 @@ pub fn look() -> Vec<Entry> {
         .collect()
 }
 
+/// How the agents stand, as lines for a window on another computer to read
+/// (`cursio hooks look`): the program of the agent, how it stands in a word
+/// (`open`, `some 2 7`, `done`), and the file that is changed, with a tab
+/// between them. What is not a thing a line can hold is left out of a problem.
+pub fn look_lines(entries: &[Entry]) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        let standing = match &entry.standing {
+            Standing::Absent => "absent".to_string(),
+            Standing::Open => "open".to_string(),
+            Standing::Some(have, all) => format!("some {have} {all}"),
+            Standing::Untrusted => "untrusted".to_string(),
+            Standing::Old => "old".to_string(),
+            Standing::Done => "done".to_string(),
+            Standing::Itself => "itself".to_string(),
+            Standing::Trouble(problem) => format!("trouble {}", one_line(problem)),
+        };
+        text.push_str(&format!("{}\t{standing}\t{}\n", entry.agent.word(), one_line(&entry.place)));
+    }
+    text
+}
+
+fn one_line(text: &str) -> String {
+    text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect::<String>().trim().to_string()
+}
+
+/// The agents as a computer said how they stand there (see `look_lines`).
+/// A line that is not understood is left out, so that a newer one that says
+/// more does not spoil what an older window reads.
+pub fn parse_lines(text: &str) -> Vec<Entry> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let agent = Agent::of_program(fields.next()?)?;
+            let standing = fields.next()?;
+            let place = fields.next().unwrap_or("").to_string();
+            let mut words = standing.split(' ');
+            let standing = match words.next()? {
+                "absent" => Standing::Absent,
+                "open" => Standing::Open,
+                "some" => Standing::Some(words.next()?.parse().ok()?, words.next()?.parse().ok()?),
+                "untrusted" => Standing::Untrusted,
+                "old" => Standing::Old,
+                "done" => Standing::Done,
+                "itself" => Standing::Itself,
+                "trouble" => Standing::Trouble(words.collect::<Vec<_>>().join(" ")),
+                _ => return None,
+            };
+            Some(Entry { agent, standing, place })
+        })
+        .collect()
+}
+
 /// Sets the agent up, as a click asks: what was said of it, and what went
 /// wrong if something did.
 pub fn set_up(agent: Agent) -> (Vec<String>, Option<String>) {
@@ -304,5 +357,35 @@ mod tests {
         mark_seen_in(&dir);
         assert!(seen_in(&dir));
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn how_the_agents_stand_is_told_to_a_window_on_another_computer_and_read_back() {
+        let entries = vec![
+            Entry { agent: Agent::Claude, standing: Standing::Done, place: "~/.claude/settings.json".into() },
+            Entry { agent: Agent::Codex, standing: Standing::Some(2, 7), place: "~/.codex/hooks.json".into() },
+            Entry { agent: Agent::Gemini, standing: Standing::Open, place: "~/.gemini/settings.json".into() },
+            Entry { agent: Agent::Cursor, standing: Standing::Absent, place: String::new() },
+            Entry { agent: Agent::Grok, standing: Standing::Trouble("not json:\nline 2\tcolumn 3".into()), place: "~/.grok/hooks/cursio.json".into() },
+            Entry { agent: Agent::Pi, standing: Standing::Old, place: "~/.pi/agent/extensions/cursio.ts".into() },
+            Entry { agent: Agent::OpenCode, standing: Standing::Untrusted, place: "x".into() },
+            Entry { agent: Agent::Omp, standing: Standing::Itself, place: String::new() },
+        ];
+        let text = look_lines(&entries);
+        assert_eq!(text.lines().count(), 8, "a line each: {text}");
+        assert!(text.contains("codex\tsome 2 7\t~/.codex/hooks.json\n"), "{text}");
+        let back = parse_lines(&text);
+        assert_eq!(back.len(), 8);
+        for (said, read) in entries.iter().zip(&back) {
+            assert_eq!((said.agent, said.place.as_str()), (read.agent, read.place.as_str()));
+        }
+        assert_eq!(back[1].standing, Standing::Some(2, 7));
+        assert_eq!(back[4].standing, Standing::Trouble("not json: line 2 column 3".into()), "what is not for a line is a space");
+        // What is not understood is left out, and what a newer one says more of does not matter.
+        let odd = "claude\tdone\tp\nmystery\tdone\tp\ncodex\tsome x y\tp\ngemini\tnewstate 1\tp\npi\topen\n";
+        let got = parse_lines(odd);
+        assert_eq!(got.iter().map(|entry| entry.agent).collect::<Vec<_>>(), [Agent::Claude, Agent::Pi]);
+        assert_eq!(got[1].place, "");
+        assert!(parse_lines("usage: cursio hooks [claude]\n").is_empty());
     }
 }

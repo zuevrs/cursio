@@ -323,6 +323,8 @@ pub struct Transcript {
 }
 
 const MOST_DETAIL: usize = 8;
+/// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
+const MOST_PLAN: usize = 40;
 const MOST_LINE: usize = 160;
 
 /// A block of content as text.
@@ -748,6 +750,82 @@ struct Pending {
     id: Value,
     ask: Ask,
     choice: Choice,
+    what: What,
+}
+
+/// What an answer of the user is for.
+enum What {
+    /// A permission: the answer is one of the agent's offers.
+    Permission,
+    /// Questions of Cursor's (`cursor/ask_question`), put one after the
+    /// other: the one that is asked, and what was answered to those before.
+    Questions { queries: Vec<Query>, at: usize, answers: Vec<Value> },
+    /// A plan of Cursor's (`cursor/create_plan`) to be accepted or not.
+    Plan,
+}
+
+/// One of the questions that Cursor's agent asks: what it asks, and the
+/// answers that it gives to choose from (their ids, and their words).
+#[derive(Debug, Clone, PartialEq)]
+struct Query {
+    id: String,
+    prompt: String,
+    options: Vec<(String, String)>,
+}
+
+/// The questions that a `cursor/ask_question` asks. One that has nothing to
+/// choose from is no question; the answers to one that may have more than one
+/// are one here, which is what the list can do.
+fn queries_of(params: &Value) -> Vec<Query> {
+    let Some(list) = params.get("questions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|question| {
+            let options: Vec<(String, String)> = question
+                .get("options")?
+                .as_array()?
+                .iter()
+                .filter_map(|option| {
+                    let id = text(option, "id")?;
+                    Some((id.to_string(), text(option, "label").unwrap_or(id).to_string()))
+                })
+                .collect();
+            (!options.is_empty()).then(|| Query {
+                id: text(question, "id").unwrap_or_default().to_string(),
+                prompt: text(question, "prompt").unwrap_or("?").to_string(),
+                options,
+            })
+        })
+        .collect()
+}
+
+/// What stands in for a permission, for what is asked by other means: the
+/// pane is told of it as of one.
+fn standing_in(call: &str, title: &str) -> Ask {
+    Ask { call: call.to_string(), title: title.to_string(), kind: "other".to_string(), details: Vec::new(), offers: Vec::new() }
+}
+
+/// The steps that Cursor's todos are: what is cancelled is done with.
+fn steps_of(params: &Value) -> Vec<Step> {
+    params
+        .get("todos")
+        .and_then(Value::as_array)
+        .map(|todos| {
+            todos
+                .iter()
+                .filter_map(|todo| {
+                    let what = text(todo, "content")?;
+                    Some(match text(todo, "status") {
+                        Some("completed") => Step { what: what.to_string(), status: StepStatus::Done },
+                        Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
+                        Some("in_progress") => Step { what: what.to_string(), status: StepStatus::Doing },
+                        _ => Step { what: what.to_string(), status: StepStatus::Pending },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 struct Look {
@@ -1102,13 +1180,36 @@ impl Engine {
     fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
         match message {
             Message::Response { id, result } => self.answered(&id, result, out),
-            Message::Notice { method, params } => {
-                if method == "session/update" {
-                    self.updated(&params, out);
-                }
-            }
+            Message::Notice { method, params } => match method.as_str() {
+                "session/update" => self.updated(&params, out),
+                // What Cursor's agent adds, that is told and needs no answer.
+                "cursor/update_todos" => self.todos(&params, out),
+                "cursor/task" => self.helper(&params, out),
+                "cursor/generate_image" => self.image(&params, out),
+                _ => {}
+            },
             Message::Request { id, method, params } => match method.as_str() {
                 "session/request_permission" => self.permission(id, &params, out),
+                // What Cursor's agent asks of the user besides: the agent waits
+                // for each, and the pane says it does.
+                "cursor/ask_question" => self.questions(id, &params, out),
+                "cursor/create_plan" => self.plan(id, &params, out),
+                // The same that are told, when they come as requests: answered
+                // as it takes them.
+                "cursor/update_todos" => {
+                    self.todos(&params, out);
+                    let todos = params.get("todos").cloned().unwrap_or_else(|| json!([]));
+                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "accepted", "todos": todos}}))));
+                }
+                "cursor/task" => {
+                    self.helper(&params, out);
+                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "completed"}}))));
+                }
+                "cursor/generate_image" => {
+                    self.image(&params, out);
+                    let no = json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}});
+                    out.push(Out::Agent(reply(&id, no)));
+                }
                 other => out.push(Out::Agent(refuse(
                     &id,
                     NO_SUCH_METHOD,
@@ -1259,10 +1360,120 @@ impl Engine {
         }
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
         let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
-        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names) });
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
+    }
+
+    // ---- what Cursor's agent adds to the protocol
+
+    /// `cursor/ask_question`: questions with answers to choose from, put one
+    /// after the other, and what was chosen is sent when they are all
+    /// answered. Where nobody is, they are skipped, and it is told so.
+    fn questions(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let queries = queries_of(params);
+        let Some(first) = queries.first() else {
+            let none = json!({"outcome": {"outcome": "skipped", "reason": "there was nothing to choose from"}});
+            out.push(Out::Agent(reply(&id, none)));
+            return;
+        };
+        if !self.opts.interactive {
+            let nobody = json!({"outcome": {"outcome": "skipped", "reason": "nobody is there to ask"}});
+            out.push(Out::Agent(reply(&id, nobody)));
+            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&first.prompt, self.room()))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let call = text(params, "toolCallId").unwrap_or_default();
+        let ask = standing_in(call, &first.prompt);
+        let choice = Choice::new(first.prompt.clone(), first.options.iter().map(|(_, words)| words.clone()).collect());
+        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() } });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// `cursor/create_plan`: the plan is shown, and it is asked whether it is
+    /// accepted. The agent does not go on before it is.
+    fn plan(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let name = text(params, "name").unwrap_or("The plan").to_string();
+        self.begin(out, Block::Plan, true);
+        let heading = self.look.bold(&format!("Plan: {}", cut(&name, self.room())));
+        self.put(out, &format!("{heading}\n"));
+        if let Some(overview) = text(params, "overview").filter(|overview| !overview.trim().is_empty()) {
+            let shown = self.look.dim(&cut(overview, self.room()));
+            self.put(out, &format!("{shown}\n"));
+        }
+        let room = self.room();
+        let lines: Vec<&str> = text(params, "plan").unwrap_or_default().lines().collect();
+        for line in lines.iter().take(MOST_PLAN) {
+            self.put(out, &format!("  {}\n", cut(line, room)));
+        }
+        if lines.len() > MOST_PLAN {
+            let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
+            self.put(out, &format!("{more}\n"));
+        }
+        let steps = steps_of(params);
+        if !steps.is_empty() {
+            self.show(Draw::Plan(steps), out);
+        }
+        if !self.opts.interactive {
+            let nobody = json!({"outcome": {"outcome": "rejected", "reason": "nobody is there to accept it"}});
+            out.push(Out::Agent(reply(&id, nobody)));
+            return;
+        }
+        let ask = standing_in(text(params, "toolCallId").unwrap_or_default(), &name);
+        let choice = Choice::new(
+            format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
+            vec!["Accept the plan".to_string(), "Not this plan".to_string()],
+        );
+        self.asks.push_back(Pending { id, ask, choice, what: What::Plan });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// `cursor/update_todos`: what it means to do, as it is now.
+    fn todos(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let steps = steps_of(params);
+        if !steps.is_empty() {
+            self.show(Draw::Plan(steps), out);
+        }
+    }
+
+    /// `cursor/task`: a helper of the agent did something.
+    fn helper(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let what = text(params, "description").unwrap_or("a task");
+        let kind = match params.get("subagentType") {
+            Some(Value::String(kind)) => kind.replace('_', " "),
+            Some(other) => text(other, "custom").unwrap_or("helper").to_string(),
+            None => "helper".to_string(),
+        };
+        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("{kind}: {what}"), self.room()));
+        let took = params.get("durationMs").and_then(Value::as_u64);
+        if let Some(took) = took {
+            shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
+        }
+        self.line(out, Block::Tool, &shown);
+        let note = crate::wire::SubagentNote {
+            id: text(params, "toolCallId").unwrap_or(what).to_string(),
+            name: Some(kind),
+            task: Some(what.to_string()),
+            activity: None,
+            done: took.is_some(),
+        };
+        self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+    }
+
+    /// `cursor/generate_image`: a picture was made.
+    fn image(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let what = text(params, "description").unwrap_or("a picture");
+        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("picture: {what}"), self.room()));
+        if let Some(path) = text(params, "filePath") {
+            shown.push_str(&self.look.dim(&format!("  {path}")));
+        }
+        self.line(out, Block::Tool, &shown);
     }
 
     /// Shows the permission that is asked first, and says the agent waits.
@@ -1289,7 +1500,11 @@ impl Engine {
             };
             self.put(out, &format!("{shown}\n"));
         }
-        let message = format!("Permission: {title}");
+        let message = match self.asks.front().map(|pending| &pending.what) {
+            Some(What::Questions { .. }) => format!("Question: {title}"),
+            Some(What::Plan) => format!("Plan: {title}"),
+            _ => format!("Permission: {title}"),
+        };
         self.tell(Told { state: Some(AgentState::Waiting), message: Some(message), ..Told::default() }, out);
     }
 
@@ -1325,22 +1540,63 @@ impl Engine {
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
-        let (answer, shown) = match picked {
-            Picked::Option(at) => {
-                let offer = &pending.ask.offers[at];
-                let allowed = matches!(offer.way, Way::AllowOnce | Way::AllowAlways);
-                let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
-                (selected(&pending.ask, at), format!("  {mark} {}", offer.name))
-            }
-            Picked::Dismissed => match pending.ask.rejecting() {
-                Some(at) => (
-                    selected(&pending.ask, at),
-                    format!("  {} {}", self.look.red("\u{2717}"), pending.ask.offers[at].name),
+        let Pending { id, ask, choice, what } = pending;
+        let (answer, shown) = match what {
+            What::Permission => match picked {
+                Picked::Option(at) => {
+                    let offer = &ask.offers[at];
+                    let allowed = matches!(offer.way, Way::AllowOnce | Way::AllowAlways);
+                    let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
+                    (selected(&ask, at), format!("  {mark} {}", offer.name))
+                }
+                Picked::Dismissed => match ask.rejecting() {
+                    Some(at) => (
+                        selected(&ask, at),
+                        format!("  {} {}", self.look.red("\u{2717}"), ask.offers[at].name),
+                    ),
+                    None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+                },
+            },
+            What::Questions { queries, at, mut answers } => match picked {
+                Picked::Option(chosen) => {
+                    let query = &queries[at];
+                    let (option, words) = &query.options[chosen];
+                    answers.push(json!({"questionId": query.id, "selectedOptionIds": [option]}));
+                    let shown = format!(
+                        "  {} {}",
+                        self.look.green("\u{2713}"),
+                        self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), words))
+                    );
+                    if let Some(next) = queries.get(at + 1) {
+                        // The next is asked, and the agent waits for all of them.
+                        let choice = Choice::new(next.prompt.clone(), next.options.iter().map(|(_, words)| words.clone()).collect());
+                        let ask = standing_in(&ask.call, &next.prompt);
+                        self.line(out, Block::Tool, &shown);
+                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers } });
+                        self.draw_ask(out);
+                        return;
+                    }
+                    (json!({"outcome": {"outcome": "answered", "answers": answers}}), shown)
+                }
+                Picked::Dismissed => (
+                    json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
+                    format!("  {}", self.look.dim("\u{b7} not answered")),
                 ),
-                None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+            },
+            What::Plan => match picked {
+                Picked::Option(0) => (
+                    json!({"outcome": {"outcome": "accepted"}}),
+                    format!("  {} {}", self.look.green("\u{2713}"), "Plan accepted"),
+                ),
+                Picked::Option(_) => (
+                    json!({"outcome": {"outcome": "rejected", "reason": "the user did not accept it"}}),
+                    format!("  {} {}", self.look.red("\u{2717}"), "Plan not accepted"),
+                ),
+                Picked::Dismissed => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
             },
         };
-        out.push(Out::Agent(reply(&pending.id, answer)));
+        let _ = choice;
+        out.push(Out::Agent(reply(&id, answer)));
         self.line(out, Block::Tool, &shown);
         if self.asks.is_empty() {
             let doing = self.doing.clone();
@@ -1978,6 +2234,11 @@ mod tests {
         fn plain(&self) -> String {
             strip(&self.screen)
         }
+
+        /// Whether nothing waits for the user.
+        fn asks_is_empty(&self) -> bool {
+            self.engine.asks.is_empty()
+        }
     }
 
     /// Text without what colours and moves it.
@@ -2320,6 +2581,167 @@ mod tests {
         // The turn goes on.
         talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
         assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Done));
+    }
+
+    fn cursor_asks(id: u64, questions: Value) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "cursor/ask_question", "params": {
+            "toolCallId": "q1", "title": "Need input", "questions": questions,
+        }})
+    }
+
+    fn two_questions() -> Value {
+        json!([
+            {"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]},
+            {"id": "tests", "prompt": "Run the tests?", "allowMultiple": true,
+             "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]},
+        ])
+    }
+
+    #[test]
+    fn cursors_questions_are_asked_one_after_the_other_and_answered_together() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(cursor_asks(50, two_questions()));
+        // The agent waits, and the pane says it does.
+        let told = talk.told.last().unwrap();
+        assert_eq!(told.state, Some(AgentState::Waiting));
+        assert_eq!(told.message.as_deref(), Some("Question: Which mode?"));
+        let menu = menu::find(&talk.plain()).expect("a list to choose from");
+        assert_eq!(menu.options, ["Agent", "Plan"]);
+        assert_eq!(menu.question.as_deref(), Some("Which mode?"));
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "nothing is answered yet");
+        // The rail answers it as it answers any list: the second option.
+        for press in menu::answer(&menu, 1) {
+            talk.types(&press.bytes(false));
+        }
+        // The next is asked; still nothing is answered.
+        let told = talk.told.last().unwrap();
+        assert_eq!(told.state, Some(AgentState::Waiting));
+        assert_eq!(told.message.as_deref(), Some("Question: Run the tests?"));
+        let menu = menu::find(&strip_after_erase(&talk.screen)).expect("the next list");
+        assert_eq!(menu.options, ["Yes", "No"]);
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+        talk.types(b"1");
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 50);
+        assert_eq!(
+            answer["result"],
+            json!({"outcome": {"outcome": "answered", "answers": [
+                {"questionId": "mode", "selectedOptionIds": ["plan"]},
+                {"questionId": "tests", "selectedOptionIds": ["yes"]},
+            ]}})
+        );
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+        let screen = talk.plain();
+        assert!(screen.contains("Which mode?: Plan") && screen.contains("Run the tests?: Yes"), "{screen}");
+    }
+
+    #[test]
+    fn cursors_questions_can_be_left_and_are_skipped_where_nobody_is() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(cursor_asks(51, two_questions()));
+        talk.ev(Ev::Key(Key::Esc));
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 51);
+        assert_eq!(answer["result"]["outcome"]["outcome"], "skipped");
+        assert!(talk.asks_is_empty());
+        // Where there is nobody to ask, it is said, and the agent goes on.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.hears(cursor_asks(52, two_questions()));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "skipped");
+        assert!(talk.plain().contains("not answered: Which mode? (nobody to ask)"), "{}", talk.plain());
+        // A question with nothing to choose from is no question.
+        talk.hears(cursor_asks(53, json!([{"id": "x", "prompt": "Well?", "options": []}])));
+        assert_eq!(talk.sent.last().unwrap()["id"], 53);
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "skipped");
+        assert_eq!(queries_of(&json!({})), []);
+    }
+
+    #[test]
+    fn cursors_plan_is_shown_and_accepted_or_not() {
+        let plan = |id: u64| {
+            json!({"jsonrpc": "2.0", "id": id, "method": "cursor/create_plan", "params": {
+                "toolCallId": "p1", "name": "Refactor tabs layout", "overview": "Tighten layout.",
+                "plan": "1. Inspect the sizing.\n2. Update the maths.\n3. Verify.",
+                "todos": [
+                    {"id": "1", "content": "Inspect the sizing", "status": "completed"},
+                    {"id": "2", "content": "Update the maths", "status": "in_progress"},
+                    {"id": "3", "content": "Verify", "status": "pending"},
+                ],
+            }})
+        };
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(plan(60));
+        let screen = talk.plain();
+        assert!(screen.contains("Plan: Refactor tabs layout") && screen.contains("2. Update the maths."), "{screen}");
+        assert!(screen.contains("[x] Inspect the sizing") && screen.contains("[~] Update the maths"), "{screen}");
+        let told = talk.told.last().unwrap();
+        assert_eq!((told.state, told.message.as_deref()), (Some(AgentState::Waiting), Some("Plan: Refactor tabs layout")));
+        let menu = menu::find(&talk.plain()).expect("a list to choose from");
+        assert_eq!(menu.options, ["Accept the plan", "Not this plan"]);
+        talk.types(b"1");
+        assert_eq!(talk.sent.last().unwrap()["id"], 60);
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"outcome": {"outcome": "accepted"}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+        // Not this one.
+        talk.hears(plan(61));
+        talk.types(b"2");
+        let outcome = &talk.sent.last().unwrap()["result"]["outcome"];
+        assert_eq!(outcome["outcome"], "rejected");
+        assert!(outcome["reason"].as_str().unwrap().contains("did not accept"), "{outcome}");
+        // Leaving the list answers with nothing.
+        talk.hears(plan(62));
+        talk.ev(Ev::Key(Key::Esc));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "cancelled"}));
+        // Where nobody is, it is not accepted, and it is said why.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.hears(plan(63));
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "rejected");
+    }
+
+    #[test]
+    fn cursors_todos_helpers_and_pictures_are_shown_and_answered_when_asked_for() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        let todos = json!([
+            {"id": "1", "content": "Set up", "status": "completed"},
+            {"id": "2", "content": "Add auth", "status": "in_progress"},
+            {"id": "3", "content": "Old idea", "status": "cancelled"},
+            {"id": "4", "content": "Write tests", "status": "pending"},
+        ]);
+        // As a notice: shown, not answered.
+        talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/update_todos", "params": {"toolCallId": "u1", "todos": todos, "merge": false}}));
+        let screen = talk.plain();
+        assert!(screen.contains("[x] Set up") && screen.contains("[~] Add auth"), "{screen}");
+        assert!(screen.contains("[x] Old idea (cancelled)") && screen.contains("[ ] Write tests"), "{screen}");
+        let before = talk.sent.len();
+        // As a request: answered as it was taken.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "cursor/update_todos", "params": {"toolCallId": "u2", "todos": todos, "merge": true}}));
+        assert_eq!(talk.sent.len(), before + 1);
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "accepted");
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["todos"], todos);
+        // A helper that did a task, and what it is called.
+        talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/task", "params": {
+            "toolCallId": "k1", "description": "Explore codebase", "prompt": "find auth", "subagentType": "explore", "durationMs": 3200,
+        }}));
+        assert!(talk.plain().contains("explore: Explore codebase"), "{}", talk.plain());
+        let note = talk.told.last().unwrap().subagent.clone().expect("the rail is told of the helper");
+        assert_eq!((note.name.as_deref(), note.task.as_deref(), note.done), (Some("explore"), Some("Explore codebase"), true));
+        // A kind of its own.
+        talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/task", "params": {
+            "toolCallId": "k2", "description": "Lint", "prompt": "lint", "subagentType": {"custom": "linter"},
+        }}));
+        assert!(talk.plain().contains("linter: Lint"), "{}", talk.plain());
+        // A picture it made; this client makes none, and says so when asked to.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 71, "method": "cursor/generate_image", "params": {
+            "toolCallId": "g1", "description": "An icon", "filePath": "/tmp/icon.png",
+        }}));
+        assert!(talk.plain().contains("picture: An icon"), "{}", talk.plain());
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "rejected");
     }
 
     /// The screen as it is left: what was erased is not on it.

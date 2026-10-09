@@ -158,13 +158,15 @@ usage: cursio                 open the window
        cursio --version
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
-       cursio hooks [install|uninstall|status] [claude|codex|gemini|cursor|grok|pi|opencode]
+       cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|pi|opencode]
                     [--dry-run] [--no-trust] [--machine NAME]
                               how to have Claude Code, Codex, Gemini CLI, Cursor
                               Agent, Grok, pi or OpenCode say it by themselves
                               (install does it, keeping the settings as they were,
                               and for Codex tells it to trust them, unless
-                              --no-trust; with --machine, on another computer).
+                              --no-trust; with --machine, on another computer;
+                              look says how each stands, a line each, and is what
+                              the settings read over ssh).
                               omp needs nothing: it says it itself
        cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] -- AGENT...
                               talk with an agent that speaks the Agent Client

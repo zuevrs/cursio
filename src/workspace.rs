@@ -58,6 +58,9 @@ const FILES_MOST: f32 = 0.5;
 const FILES_EVERY: Duration = Duration::from_secs(2);
 /// How often what has not come yet from another computer is looked for, until it has.
 const FILES_QUICKLY: Duration = Duration::from_millis(150);
+/// How often git is asked what has changed in the project that is shown (and
+/// not before three times as long as the last asking took).
+const CHANGES_EVERY: Duration = Duration::from_secs(4);
 /// How many files the search of the files lists.
 const FOUND_MOST: usize = 200;
 /// How often the folders of the panes are looked at for the project they are in.
@@ -337,6 +340,13 @@ struct FilesPanel {
     reading_far: Option<Task<()>>,
     /// On another computer: why it could not be asked, in words.
     trouble: Option<String>,
+    /// What git is asked of what has changed in the project, when it was last
+    /// asked, and how long that took.
+    changing: Option<Task<()>>,
+    changes_at: Option<Instant>,
+    changes_took: Duration,
+    /// Only the files that have changed are listed.
+    changed_only: bool,
 }
 
 /// The files of a project, by their paths from its root.
@@ -352,6 +362,8 @@ struct FilesMenu {
     dir: bool,
     /// It is on another computer: what is done with a file on this Mac is not for it.
     far: bool,
+    /// How git says it stands, when it is not as it was committed.
+    mark: Option<files::Mark>,
     /// Where, across the window and down it.
     at: (f32, f32),
 }
@@ -363,6 +375,8 @@ enum FilesDo {
     Mention,
     /// A tab in the folder.
     Tab,
+    /// A tab that shows what changed in the file.
+    Diff,
     Show,
     Open,
     /// With an editor: the name of the app.
@@ -721,8 +735,8 @@ impl Workspace {
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
         let suggest = self.config.terminal.suggest;
-        // The list of what Tab offers is zsh's, asked on this Mac: a pane on
-        // another computer has its own Tab.
+        // The list of what Tab offers is the shell's, asked on this Mac: a pane
+        // on another computer has its own Tab, unless that computer tells of its own.
         let tab_menu = self.config.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
         let far = self.far.clone();
         let history = self.history.clone();
@@ -967,6 +981,9 @@ impl Workspace {
             self.files.index = None;
             self.files.reading = None;
             self.search_changed(cx);
+            self.files.changes_at = None;
+            self.files.changed_only = false;
+            self.ask_changes(cx);
         }
         // Where the pane is should be in view.
         if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&cwd)) {
@@ -984,6 +1001,7 @@ impl Workspace {
                 cx.notify();
             }
             self.read_far(cx);
+            self.ask_changes(cx);
             return;
         }
         if let Some(tree) = self.files.tree.as_mut()
@@ -991,6 +1009,7 @@ impl Workspace {
         {
             cx.notify();
         }
+        self.ask_changes(cx);
     }
 
     /// Whether something that was asked of another computer has not come yet.
@@ -1087,6 +1106,9 @@ impl Workspace {
             self.files.index = None;
             self.files.reading = None;
             self.search_changed(cx);
+            self.files.changes_at = None;
+            self.files.changed_only = false;
+            self.ask_changes(cx);
         }
         self.read_far(cx);
         cx.notify();
@@ -1563,7 +1585,8 @@ impl Workspace {
     /// Opens the menu of a file or a folder where it was asked for. The
     /// keyboard goes to it, to be given back when it is closed.
     fn open_files_menu(&mut self, path: PathBuf, dir: bool, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.files_menu = Some(FilesMenu { path, dir, far: self.far.is_some(), at: (f32::from(at.x), f32::from(at.y)) });
+        let mark = self.files.tree.as_ref().and_then(|tree| tree.mark_of(&path));
+        self.files_menu = Some(FilesMenu { path, dir, far: self.far.is_some(), mark, at: (f32::from(at.x), f32::from(at.y)) });
         self.mark_menu = None;
         self.rail_menu = false;
         window.focus(&self.files_menu_focus, cx);
@@ -1582,6 +1605,9 @@ impl Workspace {
     fn files_menu_items(menu: &FilesMenu) -> Vec<(String, String, FilesDo)> {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
         let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
+        if !menu.dir && menu.mark.is_some() {
+            items.push(item("Show what changed", "diff", FilesDo::Diff));
+        }
         if menu.far {
             // What is on another computer is not for the Finder or the apps of this Mac.
             if menu.dir {
@@ -1609,6 +1635,7 @@ impl Workspace {
         match what {
             FilesDo::Mention => self.mention_path(&path, window, cx),
             FilesDo::Tab => self.open_tab(Some(path), None, window, cx),
+            FilesDo::Diff => self.show_changes(&path, window, cx),
             FilesDo::Show => files::open(&path, files::Open::Show),
             FilesDo::Open => files::open(&path, files::Open::Default),
             FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
@@ -1626,6 +1653,79 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// A tab in the project that shows what changed in a file, as git says it
+    /// (what is new to git is shown against nothing).
+    fn show_changes(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let Some(mark) = tree.mark_of(path) else { return };
+        let root = tree.root().to_path_buf();
+        let inside = crate::view::shell_quote(&path.strip_prefix(&root).unwrap_or(path).to_string_lossy());
+        let command = if mark == files::Mark::Untracked {
+            format!("git diff --no-index -- /dev/null {inside}")
+        } else {
+            format!("git diff HEAD -- {inside}")
+        };
+        self.open_tab(Some(root), Some(format!("{command}\r")), window, cx);
+    }
+
+    /// Asks git what has changed in the project that is shown, here or over
+    /// there, out of the way of the window. Not while it is being asked, and
+    /// not more often than it is worth: a big project takes git a while.
+    fn ask_changes(&mut self, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        if self.files.changing.is_some() {
+            return;
+        }
+        let far = match (&self.machine, &self.far) {
+            (Some(_), Some(far)) => Some(far.clone()),
+            (Some(_), None) => return,
+            (None, _) => None,
+        };
+        let wait = CHANGES_EVERY.max(self.files.changes_took * 3);
+        if self.files.changes_at.is_some_and(|at| at.elapsed() < wait) {
+            return;
+        }
+        self.files.changes_at = Some(Instant::now());
+        let root = tree.root().to_path_buf();
+        self.files.changing = Some(cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            let asked = root.clone();
+            let said = cx
+                .background_executor()
+                .spawn(async move {
+                    match far {
+                        Some(far) => far.ask(Question::Status { root: far::text_of(&asked) }).map(|told| told.changes),
+                        None => crate::disk::status(&asked),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.changing = None;
+                this.files.changes_took = started.elapsed();
+                this.changes_came(&root, said, cx);
+            });
+        }));
+    }
+
+    /// Git said what has changed. Where it could not say, what was known stays.
+    fn changes_came(&mut self, root: &Path, said: Result<Vec<crate::disk::Change>, String>, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_mut() else { return };
+        if tree.root() != root {
+            return;
+        }
+        let news = match said {
+            Ok(list) => tree.set_changes(list),
+            Err(_) => false,
+        };
+        // Only the changed ones were listed, and none are left: the tree is what there is to see.
+        if !tree.has_changes() {
+            self.files.changed_only = false;
+        }
+        if news {
+            cx.notify();
+        }
     }
 
     // ---- the rail ----------------------------------------------------------
@@ -3187,6 +3287,15 @@ impl Workspace {
                 ));
             }
         }
+        // What the chip in the bar says of the project the pane in front is in.
+        out.push_str(&match self.bar_project() {
+            Some(found) => format!(
+                "bar: projects chip: {}{}\n",
+                projects::name_of(&found.root),
+                found.branch.map(|branch| format!(" on {branch}")).unwrap_or_default()
+            ),
+            None => "bar: projects chip: Projects\n".to_string(),
+        });
         // What the card of the files is on, and what is wrong when it cannot be.
         if self.files.open {
             match &self.files.tree {
@@ -3197,6 +3306,26 @@ impl Workspace {
                     if tree.is_waiting() { " (reading)" } else { "" },
                 )),
                 None => out.push_str("files: no folder\n"),
+            }
+            if let Some(tree) = &self.files.tree
+                && tree.changed() > 0
+            {
+                let rows = tree.changed_rows();
+                let named: Vec<String> = rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        files::Row::Item { entry, .. } => {
+                            Some(format!("{} {}", entry.name, tree.mark_of(&entry.path).map_or("?", files::Mark::letter)))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "files changes: {}{}: {}\n",
+                    tree.changed(),
+                    if self.files.changed_only { " (only them shown)" } else { "" },
+                    named.join(", ")
+                ));
             }
             if let Some(trouble) = &self.files.trouble {
                 out.push_str(&format!("files trouble: {}\n", trouble.lines().next().unwrap_or_default()));
@@ -4126,6 +4255,7 @@ impl Workspace {
             )
             .child(
                 round_button("new-tab", assets::PLUS, theme, 28.0)
+                    .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let cwd = this.current_directory(cx);
                         this.open_tab(cwd, None, window, cx);
@@ -4145,49 +4275,153 @@ impl Workspace {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, drag_window),
             )
+            .child(self.render_project_chip(cx))
             .child(probe::named(
                 round_button("files", assets::FILES, theme, 28.0)
                     .when(self.files.open, |this| this.bg(theme.pill_active))
+                    .tooltip(widgets::tip(
+                        "Files",
+                        Some("The files of the project, beside the panes"),
+                        Some("\u{2318}B".to_string()),
+                        theme,
+                    ))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                 || "files".to_string(),
             ))
             .child(
-                round_button("palette", assets::COMMAND, theme, 28.0).on_click(cx.listener(
-                    |this, _: &ClickEvent, window, cx| {
+                round_button("palette", assets::COMMAND, theme, 28.0)
+                    .tooltip(widgets::tip(
+                        "Commands",
+                        Some("All that Cursio does, by name"),
+                        Some("\u{2318}P".to_string()),
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.toggle_palette(window, cx);
-                    },
-                )),
+                    })),
             )
+            .child(probe::named(
+                round_button("point-screen", assets::SCAN, theme, 28.0)
+                    // On another computer the picture could not be read there.
+                    .when(self.machine.is_some(), |this| this.opacity(0.45))
+                    .tooltip(widgets::tip(
+                        "Show the agent the screen",
+                        Some(if self.machine.is_some() {
+                            "Not for a computer over ssh: the picture is a file of this Mac"
+                        } else {
+                            "Frame a part of the screen: the agent in this pane gets a picture of it"
+                        }),
+                        self.config
+                            .region
+                            .enabled
+                            .then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
+                        theme,
+                    ))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::PointAtScreen))),
+                || "point-screen".to_string(),
+            ))
             .child(
-                round_button("split-right", assets::SPLIT_RIGHT, theme, 28.0).on_click(
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                round_button("split-right", assets::SPLIT_RIGHT, theme, 28.0)
+                    .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.split(Axis::Columns, window, cx);
-                    }),
-                ),
+                    })),
             )
             .child(
-                round_button("split-down", assets::SPLIT_DOWN, theme, 28.0).on_click(
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                round_button("split-down", assets::SPLIT_DOWN, theme, 28.0)
+                    .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.split(Axis::Rows, window, cx);
-                    }),
-                ),
+                    })),
             )
             .child(
                 probe::named(
                     round_button("rail-menu", assets::RAIL, theme, 28.0)
                         .when(self.rail_menu, |this| this.bg(theme.pill_active))
+                        .tooltip(widgets::tip(
+                            "Agent rail",
+                            Some("The strip at the edge of the screen that tells how the agents are"),
+                            None,
+                            theme,
+                        ))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
                     || "rail-menu".to_string(),
                 ),
             )
             .child(
-                round_button("appearance", appearance_icon, theme, 28.0).on_click(cx.listener(
-                    |this, _: &ClickEvent, window, cx| {
+                round_button("appearance", appearance_icon, theme, 28.0)
+                    .tooltip(widgets::tip("Light or dark", None, Some("\u{21e7}\u{2318}L".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let appearance = this.theme.appearance.toggled();
                         this.apply_theme(appearance, window, cx);
-                    },
-                )),
+                    })),
             )
+    }
+
+    /// The project that the pane in front is in, when it is in one.
+    fn bar_project(&self) -> Option<Found> {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| self.panes.get(&tab.focused))
+            .and_then(|pane| pane.project.clone())
+    }
+
+    /// The project the pane in front is in, in the bar: its name and its branch.
+    /// A click on it lists the projects (what ⌘O does), so that the way to
+    /// another project is on the screen, and not only under a key.
+    fn render_project_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let found = self.bar_project();
+        let known = found.is_some();
+        let (name, branch) = match found {
+            Some(found) => (projects::name_of(&found.root), found.branch),
+            None => ("Projects".to_string(), None),
+        };
+        probe::named(
+            div()
+                .id("projects-chip")
+                .h(px(28.0))
+                .pl(px(9.0))
+                .pr(px(10.0))
+                .max_w(px(260.0))
+                .min_w_0()
+                .flex_shrink(1.0)
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(widgets::RADIUS))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip(
+                    "Projects",
+                    Some("Go to another project, or open one in a new tab"),
+                    Some("\u{2318}O".to_string()),
+                    theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                .child(glyph(assets::FOLDER, 13.0, if known { theme.text_dim } else { theme.text_faint }))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if known { theme.text } else { theme.text_dim })
+                        .child(SharedString::from(name)),
+                )
+                .when_some(branch, |this, branch| {
+                    this.child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(110.0))
+                            .truncate()
+                            .text_size(px(11.0))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(branch)),
+                    )
+                }),
+            || "projects-chip".to_string(),
+        )
     }
 
     /// The menu of the rail, under its button in the bar: whether it is there,
@@ -4881,6 +5115,43 @@ impl Workspace {
         };
         let branch = tree.and_then(|tree| tree.branch()).map(str::to_string);
         let searching = !self.files_query(cx).is_empty();
+        // What has changed in the project: a count that is clicked to see only those.
+        let changed = tree.map_or(0, |tree| tree.changed());
+        let only = self.files.changed_only && changed > 0;
+        let changes_chip = (changed > 0).then(|| {
+            probe::named(
+                div()
+                    .id("files-changes")
+                    .h(px(22.0))
+                    .px(px(8.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(if only { theme.warn.opacity(0.45) } else { gpui_kit::transparent_black() })
+                    .bg(if only { theme.warn.opacity(0.16) } else { theme.chip })
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .text_size(px(11.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(if only { theme.text } else { theme.text_dim })
+                    .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
+                    .child(SharedString::from(changed.to_string()))
+                    .tooltip(widgets::tip(
+                        "Changed since the last commit",
+                        Some(if only { "Click to see all the files again" } else { "Click to see only these files" }),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.files.changed_only = !this.files.changed_only;
+                        cx.notify();
+                    })),
+                || "files-changes".to_string(),
+            )
+        });
         // The name of the project is where the others are gone to from.
         let switchable = self.machine.is_none() || self.far.is_some();
         let header = div()
@@ -4935,6 +5206,7 @@ impl Workspace {
                 || "files-project".to_string(),
             ))
             .child(div().flex_1())
+            .children(changes_chip)
             .child(probe::named(
                 round_button("files-close", assets::CLOSE, theme, 22.0)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
@@ -5080,7 +5352,7 @@ impl Workspace {
                     .into_any_element()
             }
             Some(tree) => {
-                let rows = tree.rows();
+                let rows = if only { tree.changed_rows() } else { tree.rows() };
                 if rows.is_empty() {
                     said("Nothing in this folder.".to_string())
                 } else {
@@ -5324,6 +5596,29 @@ impl Workspace {
                 // The folder the pane is in.
                 let current = dir && here == Some(entry.path.as_path());
                 let relative = entry.path.strip_prefix(root).unwrap_or(&entry.path).to_string_lossy().into_owned();
+                // How git says it stands: a letter after the name, and a dot on a folder with such files in it.
+                let (mark, below) = match self.files.tree.as_ref() {
+                    Some(tree) => (tree.mark_of(&entry.path), if dir { tree.changed_under(&entry.path) } else { 0 }),
+                    None => (None, 0),
+                };
+                let tint = mark.map(|mark| match mark {
+                    files::Mark::Modified => theme.warn,
+                    files::Mark::Added | files::Mark::Untracked => theme.ok,
+                    files::Mark::Deleted | files::Mark::Conflict => theme.danger,
+                    files::Mark::Renamed => theme.accent,
+                });
+                // The files that have changed are listed by themselves: the name, and the folders it is in after it.
+                let listed = self.files.changed_only && !dir;
+                let (folders, shown) = if listed {
+                    let plain = entry.name.trim_end_matches('/');
+                    let slash = if entry.name.ends_with('/') { "/" } else { "" };
+                    match plain.rsplit_once('/') {
+                        Some((folders, name)) => (folders.to_string(), format!("{name}{slash}")),
+                        None => (String::new(), format!("{plain}{slash}")),
+                    }
+                } else {
+                    (String::new(), entry.name.clone())
+                };
                 let line = div()
                     .id(("file", index))
                     .w_full()
@@ -5362,15 +5657,45 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .text_size(px(12.5))
-                            .text_color(if entry.name.starts_with('.') {
-                                theme.text_faint
-                            } else if dir {
-                                theme.text
-                            } else {
-                                theme.text_dim
+                            .when(listed, |this| this.flex_none().max_w(px(150.0)))
+                            .when(!listed, |this| this.flex_1())
+                            .text_color(match tint {
+                                Some(tint) => tint,
+                                None if entry.name.starts_with('.') => theme.text_faint,
+                                None if dir => theme.text,
+                                None => theme.text_dim,
                             })
-                            .child(SharedString::from(entry.name.clone())),
+                            .child(SharedString::from(shown)),
                     )
+                    .when(listed, |this| {
+                        this.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(folders)),
+                        )
+                    })
+                    .when_some(mark, |this, mark| {
+                        this.child(
+                            div()
+                                .id(("mark", index))
+                                .flex_none()
+                                .w(px(14.0))
+                                .flex()
+                                .justify_center()
+                                .text_size(px(10.5))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(tint.unwrap_or(theme.warn))
+                                .tooltip(widgets::tip(mark.title(), None, None, theme))
+                                .child(mark.letter()),
+                        )
+                    })
+                    .when(mark.is_none() && below > 0, |this| {
+                        this.child(div().flex_none().size(px(6.0)).mr(px(4.0)).rounded_full().bg(theme.warn.opacity(0.85)))
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.file_clicked(&path, dir, window, cx);
                     }))

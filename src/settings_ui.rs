@@ -14,6 +14,7 @@ use crate::probe::{self, named};
 use crate::remote;
 use crate::speech::{self, Access};
 use crate::theme::Theme;
+use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::{glyph, round_button, soft_shadow};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -43,6 +44,9 @@ pub enum SettingsEvent {
     AllowVoice,
     /// The computer of this name is to be opened, and the settings put away.
     OpenMachine(String),
+    /// The frame for pointing at the screen is to be drawn now, as the key
+    /// would, and the settings put away to let it be drawn on the window.
+    PointAtScreen,
     Close,
 }
 
@@ -65,6 +69,39 @@ const WIDTH: f32 = 820.0;
 const SIDEBAR: f32 = 196.0;
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
+
+/// The fonts that are offered for the panes: the ones of this list that are
+/// installed (a few that programmers use), at most four, and the one that is
+/// set whatever it is, so that what is in use can be seen and kept.
+fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String)> {
+    const KNOWN: [&str; 10] = [
+        "Menlo",
+        "SF Mono",
+        "Monaco",
+        "JetBrains Mono",
+        "Fira Code",
+        "Hack",
+        "Source Code Pro",
+        "IBM Plex Mono",
+        "Geist Mono",
+        "Courier New",
+    ];
+    let has = |name: &str| installed.iter().any(|font| font.eq_ignore_ascii_case(name));
+    let mut chosen: Vec<String> = Vec::new();
+    if !set.trim().is_empty() {
+        chosen.push(set.trim().to_string());
+    }
+    for name in KNOWN {
+        if chosen.len() >= 4 {
+            break;
+        }
+        if has(name) && !chosen.iter().any(|one| one.eq_ignore_ascii_case(name)) {
+            chosen.push(name.to_string());
+        }
+    }
+    chosen.sort_by_key(|name| KNOWN.iter().position(|known| known.eq_ignore_ascii_case(name)).unwrap_or(usize::MAX));
+    chosen.into_iter().map(|name| (SharedString::from(name.clone()), name)).collect()
+}
 
 /// The pages of the settings, in the order they are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +250,16 @@ enum Standing {
     Failed(String),
 }
 
+/// What is known of the agents on a computer: how each stands with Cursio
+/// there. Nothing is, until the list is opened.
+#[derive(Clone, Debug, PartialEq)]
+enum There {
+    Looking,
+    Seen(Vec<welcome::Entry>),
+    /// It could not say, and why.
+    Unsaid(String),
+}
+
 pub struct SettingsView {
     focus: FocusHandle,
     /// What the file says now: what the controls show.
@@ -244,6 +291,14 @@ pub struct SettingsView {
     connecting: Option<String>,
     /// The names that the user's ssh config gives to computers.
     ssh_hosts: Vec<String>,
+    /// The computer whose agents are listed under it, what is known of the
+    /// agents of each computer that was asked, and what was said of a click
+    /// that set one up there (which agent, the words, and whether it went wrong).
+    agents_there: Option<String>,
+    there: HashMap<String, There>,
+    there_said: HashMap<String, (welcome::Agent, Vec<String>, bool)>,
+    /// The agent that is being set up on a computer, or taken out.
+    there_busy: Option<(String, welcome::Agent)>,
     /// The page that is open.
     page: Page,
     /// What is looked for in every page, and where it is typed.
@@ -301,6 +356,10 @@ impl SettingsView {
             standing: HashMap::new(),
             connecting: None,
             ssh_hosts: remote::ssh_hosts(),
+            agents_there: None,
+            there: HashMap::new(),
+            there_said: HashMap::new(),
+            there_busy: None,
             page: Page::Appearance,
             search,
             _search_changes: search_changes,
@@ -436,11 +495,12 @@ impl SettingsView {
         let config = &self.config;
         let searched = self.search.read(cx).text().to_string();
         format!(
-            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
             config.font.size,
+            config.font.family,
             config.terminal.copy_on_select,
             config.terminal.option_as_meta,
             config.terminal.visual_bell,
@@ -502,6 +562,36 @@ impl SettingsView {
         {
             let marks: Vec<String> = steps.marks.iter().map(|mark| format!("{mark:?}").to_lowercase()).collect();
             out.push_str(&format!("  connecting: {name}, steps {}\n", marks.join(" ")));
+        }
+        if let Some(name) = self.agents_there.as_deref() {
+            match self.there.get(name) {
+                None | Some(There::Looking) => out.push_str(&format!("  agents there: {name}: looking\n")),
+                Some(There::Unsaid(why)) => out.push_str(&format!("  agents there: {name}: unsaid: {why}\n")),
+                Some(There::Seen(entries)) => {
+                    let list: Vec<String> = entries
+                        .iter()
+                        .map(|entry| {
+                            let how = match &entry.standing {
+                                welcome::Standing::Absent => "absent".to_string(),
+                                welcome::Standing::Open => "not set up".to_string(),
+                                welcome::Standing::Some(have, all) => format!("partly {have} of {all}"),
+                                welcome::Standing::Untrusted => "untrusted".to_string(),
+                                welcome::Standing::Old => "old".to_string(),
+                                welcome::Standing::Done => "set up".to_string(),
+                                welcome::Standing::Itself => "needs nothing".to_string(),
+                                welcome::Standing::Trouble(problem) => format!("trouble {problem}"),
+                            };
+                            format!("{} {how}", entry.agent.title())
+                        })
+                        .collect();
+                    out.push_str(&format!("  agents there: {name}: {}\n", list.join(", ")));
+                }
+            }
+            if let Some((agent, lines, bad)) = self.there_said.get(name) {
+                for line in lines {
+                    out.push_str(&format!("  agents there said ({}{}): {line}\n", agent.title(), if *bad { ", trouble" } else { "" }));
+                }
+            }
         }
         out
     }
@@ -703,6 +793,11 @@ impl SettingsView {
     /// The computer is taken off the list, and what was known of it goes.
     fn forget_machine(&mut self, name: String, cx: &mut Context<Self>) {
         self.standing.remove(name.trim());
+        self.there.remove(name.trim());
+        self.there_said.remove(name.trim());
+        if self.agents_there.as_deref() == Some(name.trim()) {
+            self.agents_there = None;
+        }
         if self.connecting.as_deref() == Some(name.trim()) {
             self.connecting = None;
         }
@@ -775,6 +870,102 @@ impl SettingsView {
                         cx.notify();
                     }
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// The Agents button: how the agents there stand is listed under the
+    /// computer, or put away again.
+    fn toggle_agents_there(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.agents_there.as_deref() == Some(name) {
+            self.agents_there = None;
+            cx.notify();
+            return;
+        }
+        self.agents_there = Some(name.to_string());
+        self.look_there(name, cx);
+    }
+
+    /// Asks Cursio on the computer how each agent stands there (`cursio hooks
+    /// look`, which changes nothing). An older Cursio does not know that, and
+    /// is told to be brought up to date.
+    fn look_there(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(machine) = self.machine_named(name) else { return };
+        if self.there.get(name) == Some(&There::Looking) {
+            return;
+        }
+        self.there.insert(name.to_string(), There::Looking);
+        cx.notify();
+        let name = name.to_string();
+        cx.spawn(async move |this, cx| {
+            let told = cx
+                .background_executor()
+                .spawn(async move { remote::exec(&machine, &["hooks".to_string(), "look".to_string()], false) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // It may have been taken off the list while it was asked.
+                if this.machine_named(&name).is_none() {
+                    return;
+                }
+                let now = match told {
+                    Ok(done) if done.code == 0 => {
+                        let entries = welcome::parse_lines(&done.stdout);
+                        if entries.is_empty() {
+                            There::Unsaid("Cursio there did not say how the agents are".to_string())
+                        } else {
+                            There::Seen(entries)
+                        }
+                    }
+                    Ok(_) => There::Unsaid(
+                        "Cursio there is older and cannot say what is set up: bring it up to date with Update there".to_string(),
+                    ),
+                    Err(why) => There::Unsaid(why.to_string()),
+                };
+                this.there.insert(name, now);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Sets an agent up on the computer, or takes what was set up out: Cursio
+    /// there does it to the settings of the agent, and says what it did. Only a
+    /// click gets here. The computer is looked at again after.
+    fn change_there(&mut self, name: &str, agent: welcome::Agent, take_out: bool, cx: &mut Context<Self>) {
+        if self.there_busy.is_some() {
+            return;
+        }
+        let Some(machine) = self.machine_named(name) else { return };
+        self.there_busy = Some((name.to_string(), agent));
+        self.there_said.remove(name);
+        cx.notify();
+        let name = name.to_string();
+        cx.spawn(async move |this, cx| {
+            let verb = if take_out { "uninstall" } else { "install" };
+            let told = cx
+                .background_executor()
+                .spawn(async move {
+                    remote::exec(&machine, &["hooks".to_string(), verb.to_string(), agent.word().to_string()], false)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let (lines, bad) = match told {
+                    Ok(done) => {
+                        let mut lines: Vec<String> =
+                            done.stdout.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect();
+                        if done.code != 0 {
+                            lines.extend(done.stderr.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string));
+                        }
+                        (lines, done.code != 0)
+                    }
+                    Err(why) => (vec![why.to_string()], true),
+                };
+                this.there_busy = None;
+                this.there_said.insert(name.clone(), (agent, lines, bad));
+                // How they stand now is what the computer says, not what was hoped.
+                this.there.remove(&name);
+                this.look_there(&name, cx);
             });
         })
         .detach();
@@ -1490,6 +1681,8 @@ impl SettingsView {
                 let failed = matches!(standing, Some(Standing::Failed(_)));
                 let (try_name, install_name, forget_name, open_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
+                let (agents_name, update_name) = (name.clone(), name.clone());
+                let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 div()
                     .flex_none()
                     .px(px(14.0))
@@ -1552,6 +1745,26 @@ impl SettingsView {
                                     ),
                                     move || format!("open-machine-{ix}"),
                                 ))
+                                .child(named(
+                                    widgets::button(
+                                        ("agents-machine", ix),
+                                        "Agents",
+                                        if agents_open { Kind::Primary } else { Kind::Secondary },
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        this.toggle_agents_there(&agents_name, cx)
+                                    })),
+                                    move || format!("agents-machine-{ix}"),
+                                ))
+                                .child(named(
+                                    widgets::button(("update-machine", ix), "Update there", Kind::Secondary, theme)
+                                        .when(asking, |button| button.opacity(0.5))
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            this.install_machine(&update_name, cx)
+                                        })),
+                                    move || format!("update-machine-{ix}"),
+                                ))
                             })
                             .when(missing, |row| {
                                 row.child(named(
@@ -1593,6 +1806,7 @@ impl SettingsView {
                                 .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
                         )
                     })
+                    .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
             })
             .collect();
 
@@ -1698,6 +1912,159 @@ impl SettingsView {
                     .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
                     .when_some(steps, |column, steps| column.child(steps)),
             )
+    }
+
+    /// The agents on a computer, and how each stands with Cursio there, with a
+    /// button for what a click could do: Cursio there writes into the settings
+    /// of an agent only when it is pressed, and keeps the file as it was.
+    fn agents_block(&self, name: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let said = self.there_said.get(name);
+        let busy = self.there_busy.as_ref().filter(|(machine, _)| machine == name).map(|(_, agent)| *agent);
+        let mut block = div()
+            .ml(px(18.0))
+            .mt(px(2.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(10.0))
+            .rounded(px(widgets::RADIUS))
+            .bg(theme.chip)
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!(
+                        "So that the agents on {name} tell Cursio when they work, wait or are done. Set up writes into \
+                         the agent\u{2019}s own settings there, and only when you press it: the file as it was is kept beside it."
+                    ))),
+            );
+        match self.there.get(name) {
+            None | Some(There::Looking) => {
+                block = block.child(div().pt(px(4.0)).text_size(px(12.5)).text_color(theme.text_dim).child("Looking\u{2026}"));
+            }
+            Some(There::Unsaid(why)) => {
+                block = block.child(div().pt(px(4.0)).text_size(px(12.5)).text_color(theme.warn).child(SharedString::from(why.clone())));
+            }
+            Some(There::Seen(entries)) => {
+                let mut absent: Vec<&'static str> = Vec::new();
+                for (ix, entry) in entries.iter().enumerate() {
+                    if entry.standing == welcome::Standing::Absent {
+                        absent.push(entry.agent.title());
+                        continue;
+                    }
+                    block = block.child(self.agent_there_row(name, ix, entry, said, busy, cx));
+                }
+                if !absent.is_empty() {
+                    block = block.child(
+                        div()
+                            .pt(px(4.0))
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(format!("Not found on {name}: {}", absent.join(", ")))),
+                    );
+                }
+            }
+        }
+        block
+    }
+
+    /// One agent on a computer: what it is, how it stands there, and the button.
+    fn agent_there_row(
+        &self,
+        machine: &str,
+        ix: usize,
+        entry: &welcome::Entry,
+        said: Option<&(welcome::Agent, Vec<String>, bool)>,
+        busy: Option<welcome::Agent>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use welcome::Standing as How;
+        let theme = self.theme;
+        let agent = entry.agent;
+        let (detail, color) = match &entry.standing {
+            How::Absent => (String::new(), theme.text_dim),
+            How::Open => ("Not set up".to_string(), theme.text_dim),
+            How::Some(have, all) => (format!("{have} of {all} hooks are in"), theme.warn),
+            How::Untrusted => ("The hooks are in, and Codex does not trust them yet".to_string(), theme.warn),
+            How::Old => ("An older Cursio\u{2019}s extension is there".to_string(), theme.warn),
+            How::Done => (format!("Set up in {}", entry.place), theme.ok),
+            How::Itself => ("Needs nothing: it says how it is by itself".to_string(), theme.ok),
+            How::Trouble(problem) => (problem.clone(), theme.danger),
+        };
+        let working = busy == Some(agent);
+        let (set_name, take_name) = (machine.to_string(), machine.to_string());
+        let word = probe::slug(agent.title(), String::new);
+        let button = if working {
+            Some(div().text_size(px(12.0)).text_color(theme.text_dim).child("Working\u{2026}").into_any_element())
+        } else if entry.standing.can_set_up() {
+            let slug = word.clone();
+            Some(
+                named(
+                    widgets::button(("there-setup", ix), "Set up", Kind::Primary, theme)
+                        .when(busy.is_some(), |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&set_name, agent, false, cx))),
+                    move || format!("there-setup-{slug}"),
+                )
+                .into_any_element(),
+            )
+        } else if entry.standing == welcome::Standing::Done {
+            let slug = word.clone();
+            Some(
+                named(
+                    widgets::button(("there-takeout", ix), "Take out", Kind::Quiet, theme)
+                        .when(busy.is_some(), |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&take_name, agent, true, cx))),
+                    move || format!("there-takeout-{slug}"),
+                )
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
+        let lines = said.filter(|(said_of, ..)| *said_of == agent);
+        // Which program it is, by its logo, as in the welcome.
+        let face = match crate::mark::auto_logo(agent.title()) {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
+        };
+        div()
+            .flex_none()
+            .py(px(4.0))
+            .flex()
+            .items_start()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .pt(px(1.0))
+                    .child(widgets::disc(22.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(agent.title()),
+                    )
+                    .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                    .when_some(lines, |column, (_, lines, bad)| {
+                        column.children(lines.iter().map(|line| {
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(if *bad { theme.danger } else { theme.text_dim })
+                                .child(SharedString::from(line.clone()))
+                        }))
+                    }),
+            )
+            .when_some(button, |row, button| row.child(button))
     }
 
     /// How far the steps of reaching a computer have come, in words, and what
@@ -1970,9 +2337,17 @@ impl SettingsView {
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
+        let fonts = fonts_to_choose(&config.font.family, &cx.text_system().all_font_names());
+        let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
         vec![
             self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
+            self.row(
+                "Font",
+                "What the panes are drawn in, from the next time Cursio opens. For another one: family in config.toml",
+                "font family typeface monospace menlo monaco mono jetbrains fira courier",
+                font,
+            ),
             self.row(
                 "Menu bar icon",
                 "Cursio's icon at the top of the screen, with its menu",
@@ -2003,8 +2378,8 @@ impl SettingsView {
             ),
             self.row(
                 "Tab menu",
-                "Tab at a zsh prompt lists what the line can be completed with (subcommands, flags, folders) and what each is for. \u{2191}\u{2193} choose, Enter takes, Esc closes",
-                "tab complete completion menu list flags subcommands options folders warp zsh",
+                "Tab at a zsh or fish prompt lists what the line can be completed with (subcommands, flags, folders) and what each is for. \u{2191}\u{2193} choose, Enter takes, Esc closes",
+                "tab complete completion menu list flags subcommands options folders warp zsh fish",
                 tab_menu,
             ),
             self.row(
@@ -2123,8 +2498,19 @@ impl SettingsView {
             Pick::Tools,
             cx,
         );
+        let theme = self.theme;
         let mut items = vec![Item::Heading("Show an agent something")];
         items.extend(self.region_items(cx));
+        items.push(self.row(
+            "Try it now",
+            "Draws the frame as the key does: the picture goes to the pane you were in",
+            "point screen frame picture region screenshot show agent button",
+            named(
+                widgets::button("region-now", "Point at the screen", Kind::Secondary, theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PointAtScreen))),
+                || "region-now".to_string(),
+            ),
+        ));
         items.extend(vec![
             Item::Heading("Give agents tools"),
             Item::Block {
@@ -2147,6 +2533,19 @@ impl SettingsView {
             Item::Block {
                 words: "mcp tools claude codex cursor omp pi opencode give update take away",
                 body: self.tools_agents(cx).into_any_element(),
+            },
+            Item::Block {
+                words: "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
+                body: self
+                    .block_title(
+                        "How an agent knows",
+                        "It finds them itself. When an agent starts, it asks Cursio which tools there are and what each \
+                         is for, and Cursio tells it how to use them; one that was already running has to be started \
+                         again. An agent with a browser or a screen of its own keeps it: Cursio's are named cursio, and \
+                         nothing takes the place of the others. To be sure it has them, ask it: \u{201c}What can you do \
+                         with the cursio tools?\u{201d}",
+                    )
+                    .into_any_element(),
             },
         ]);
         items
@@ -2728,6 +3127,23 @@ mod tests {
         // What can be written in the file is what the languages list holds.
         assert!(LANGUAGES.iter().all(|(label, _)| !label.is_empty()));
         assert_eq!(LANGUAGES[0].1, "", "the first is the system's");
+    }
+
+    #[test]
+    fn the_fonts_offered_are_installed_ones_and_the_one_that_is_set() {
+        let installed: Vec<String> =
+            ["Arial", "Courier New", "Menlo", "Monaco", "Hack", "JetBrains Mono", "Fira Code"].map(String::from).to_vec();
+        let names = |set: &str| -> Vec<String> {
+            fonts_to_choose(set, &installed).into_iter().map(|(_, name)| name).collect()
+        };
+        // Known programming fonts that are there, in the order of the list, four at most.
+        assert_eq!(names("Menlo"), ["Menlo", "Monaco", "JetBrains Mono", "Fira Code"]);
+        // What is set stays on offer, whatever it is, and is not offered twice.
+        assert_eq!(names("Comic Mono"), ["Menlo", "Monaco", "JetBrains Mono", "Comic Mono"]);
+        assert_eq!(names("monaco"), ["Menlo", "monaco", "JetBrains Mono", "Fira Code"]);
+        // Nothing installed that is known: only what is set.
+        assert_eq!(fonts_to_choose("Menlo", &[]).len(), 1);
+        assert!(fonts_to_choose("", &[]).is_empty());
     }
 
 }

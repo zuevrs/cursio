@@ -843,6 +843,10 @@ impl Shell {
             SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
             SettingsEvent::Welcome => self.open_welcome(window, cx),
             SettingsEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
+            SettingsEvent::PointAtScreen => {
+                self.close_settings(window, cx);
+                self.point_at_screen(window, cx);
+            }
             SettingsEvent::AllowVoice => self.allow_voice(window, cx),
             SettingsEvent::OpenMachine(name) => {
                 self.close_settings(window, cx);

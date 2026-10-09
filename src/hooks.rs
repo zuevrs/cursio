@@ -993,6 +993,12 @@ pub fn hooks_command(args: &[String]) -> i32 {
     if let Some(verb @ ("install" | "uninstall" | "status")) = args.first().map(String::as_str) {
         return crate::install::command(verb, &args[1..]);
     }
+    // How each agent stands here, a line each, for a window on another computer
+    // to read (it changes nothing).
+    if args.first().map(String::as_str) == Some("look") {
+        print!("{}", crate::welcome::look_lines(&crate::welcome::look()));
+        return 0;
+    }
     let which = args.first().map(String::as_str);
     let claude_wanted = matches!(which, None | Some("claude"));
     let codex_wanted = matches!(which, None | Some("codex"));
