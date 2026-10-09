@@ -142,6 +142,9 @@ mod statusbar;
 
 use wire::Request;
 
+/// Which build this is: the commit it was made from (see build.rs).
+pub const BUILD: &str = env!("CURSIO_BUILD");
+
 const HELP_HEAD: &str = "\
 cursio: a terminal workspace
 
@@ -156,6 +159,8 @@ usage: cursio                 open the window
                               disk (the files of a project, its branch, what Tab
                               offers), over ssh, a question a line
        cursio --version
+       cursio --build         which build this is (the commit it was made from): what
+                              tells whether the Cursio on another computer is this one
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
        cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|pi|opencode]
@@ -244,6 +249,7 @@ fn main() {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
         Some("--version" | "-V") => println!("cursio {}", env!("CARGO_PKG_VERSION")),
+        Some("--build") => println!("{BUILD}"),
         Some("--help" | "-h") => print!("{}", help()),
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());

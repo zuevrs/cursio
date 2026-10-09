@@ -42,6 +42,10 @@ pub enum Change {
     AddProgram(String),
     /// Takes it out of `agent_programs` again.
     RemoveProgram(String),
+    /// Adds a folder to `project_roots` (where projects are looked for), unless it is there.
+    AddRoot(String),
+    /// Takes it out of `project_roots` again.
+    RemoveRoot(String),
     /// Adds one `[[array]]` entry with these keys, as the last of them.
     AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
     /// Takes out the `[[array]]` entries whose `key` is `value`.
@@ -82,6 +86,11 @@ pub enum Pick {
     /// The file the commands that were run are read from; empty is where the
     /// shell keeps them.
     HistoryFile(String),
+    /// How many lines a pane keeps to scroll back through, from the next time Cursio opens.
+    Scrollback(usize),
+    /// A folder to look for projects in.
+    AddProjectRoot(String),
+    ForgetProjectRoot(String),
     Notifications(bool),
     RailShow(config::RailShow),
     RailSide(config::RailSide),
@@ -150,6 +159,9 @@ impl Pick {
             Pick::Suggest(on) => one("terminal", "suggest", Setting::Bool(*on)),
             Pick::TabMenu(on) => one("terminal", "tab_menu", Setting::Bool(*on)),
             Pick::HistoryFile(path) => one("terminal", "history_file", Setting::Text(path.clone())),
+            Pick::Scrollback(lines) => one("terminal", "scrollback", Setting::Int(*lines as i64)),
+            Pick::AddProjectRoot(folder) => vec![Change::AddRoot(folder.clone())],
+            Pick::ForgetProjectRoot(folder) => vec![Change::RemoveRoot(folder.clone())],
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
                 "rail",
@@ -346,17 +358,56 @@ fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
     }
 }
 
-fn programs(doc: &mut DocumentMut, create: bool) -> Result<Option<&mut Array>, String> {
-    if doc.as_table().get("agent_programs").is_none() {
+/// The list of words that is at the top of the file under `key`; made, when
+/// there is none and `create` says so. `what` is what it holds, for what is
+/// said when it is not a list.
+fn list<'a>(doc: &'a mut DocumentMut, key: &str, what: &str, create: bool) -> Result<Option<&'a mut Array>, String> {
+    if doc.as_table().get(key).is_none() {
         if !create {
             return Ok(None);
         }
-        doc.as_table_mut().insert("agent_programs", Item::Value(Value::Array(Array::new())));
+        doc.as_table_mut().insert(key, Item::Value(Value::Array(Array::new())));
     }
-    match doc.as_table_mut().get_mut("agent_programs").and_then(Item::as_array_mut) {
+    match doc.as_table_mut().get_mut(key).and_then(Item::as_array_mut) {
         Some(array) => Ok(Some(array)),
-        None => Err("`agent_programs` is not a list, so a program cannot be added to it".to_string()),
+        None => Err(format!("`{key}` is not a list, so {what} cannot be added to it")),
     }
+}
+
+/// Puts a word in the list under `key`, unless it is there.
+fn add_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
+    if let Some(list) = list(doc, key, what, true)?
+        && !list.iter().any(|one| one.as_str() == Some(word))
+    {
+        list.push(word);
+    }
+    Ok(())
+}
+
+/// Takes a word out of the list under `key`. A list with none left is taken
+/// out too, as if none had ever been.
+fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
+    let emptied = match list(doc, key, what, false)? {
+        Some(list) => {
+            let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
+            list.retain(|one| one.as_str() != Some(word));
+            // What followed the first is first now: on a line of
+            // its own list, it does not start with a space.
+            if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()
+                && let Some(now) = list.iter_mut().next()
+                && !now.decor().prefix().and_then(|prefix| prefix.as_str()).is_some_and(|prefix| prefix.contains('\n'))
+            {
+                now.decor_mut().set_prefix("");
+            }
+            list.is_empty()
+        }
+        None => false,
+    };
+    // None left: as if none had ever been.
+    if emptied {
+        doc.as_table_mut().remove(key);
+    }
+    Ok(())
 }
 
 /// What is said of a file that is not TOML: where, and what, in a line.
@@ -388,37 +439,12 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
     for change in changes {
         match change {
             Change::Set { table, key, value } => set(&mut doc, table, key, value.value())?,
-            Change::AddProgram(program) => {
-                if let Some(list) = programs(&mut doc, true)?
-                    && !list.iter().any(|one| one.as_str() == Some(program.as_str()))
-                {
-                    list.push(program.as_str());
-                }
-            }
+            Change::AddProgram(program) => add_word(&mut doc, "agent_programs", "a program", program)?,
+            Change::AddRoot(folder) => add_word(&mut doc, "project_roots", "a folder", folder)?,
+            Change::RemoveRoot(folder) => remove_word(&mut doc, "project_roots", "a folder", folder)?,
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
             Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
-            Change::RemoveProgram(program) => {
-                let emptied = match programs(&mut doc, false)? {
-                    Some(list) => {
-                        let first = list.iter().next().and_then(|one| one.as_str()).map(str::to_string);
-                        list.retain(|one| one.as_str() != Some(program.as_str()));
-                        // What followed the first is first now: on a line of
-                        // its own list, it does not start with a space.
-                        if list.iter().next().and_then(|one| one.as_str()) != first.as_deref()
-                            && let Some(now) = list.iter_mut().next()
-                            && !now.decor().prefix().and_then(|prefix| prefix.as_str()).is_some_and(|prefix| prefix.contains('\n'))
-                        {
-                            now.decor_mut().set_prefix("");
-                        }
-                        list.is_empty()
-                    }
-                    None => false,
-                };
-                // None left: as if none had ever been.
-                if emptied {
-                    doc.as_table_mut().remove("agent_programs");
-                }
-            }
+            Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", "a program", program)?,
         }
     }
     let mut after = doc.to_string();
@@ -668,6 +694,9 @@ mod tests {
             Pick::RailUndo(3.5),
             Pick::Tools(config::ToolsSet::Screen),
             Pick::Track("my-agent".to_string()),
+            Pick::Scrollback(5000),
+            Pick::AddProjectRoot("~/Projects".to_string()),
+            Pick::AddProjectRoot("~/code".to_string()),
         ];
         // One after the other, as a window does it, on the template and on a file.
         for start in [config::TEMPLATE, SAMPLE] {
@@ -686,17 +715,23 @@ mod tests {
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
             assert_eq!(config.agent_programs, vec!["my-agent"]);
             assert_eq!(config.tools.set, config::ToolsSet::Screen);
+            assert_eq!(config.terminal.scrollback, 5000);
+            assert_eq!(config.project_roots, vec!["~/Projects", "~/code"]);
             // And taken back, to what they were, and what is set stays one key.
             for pick in [
                 Pick::Theme(ThemeChoice::Auto),
                 Pick::RailUndo(0.0),
                 Pick::Forget("my-agent".to_string()),
                 Pick::HistoryFile(String::new()),
+                Pick::ForgetProjectRoot("~/Projects".to_string()),
             ] {
                 text = apply(&text, &pick.changes()).unwrap();
             }
             let config = Config::parse(&text).unwrap();
             assert_eq!((config.theme, config.rail.undo, config.agent_programs.len()), (ThemeChoice::Auto, 0.0, 0));
+            assert_eq!(config.project_roots, vec!["~/code"], "a folder that is taken back is the only one that goes");
+            let without = apply(&text, &Pick::ForgetProjectRoot("~/code".to_string()).changes()).unwrap();
+            assert!(without.lines().all(|line| !line.starts_with("project_roots")), "none left, none written: {without}");
             assert_eq!(config.terminal.history_file, "", "a path that is taken back is none");
             // The key is set once; in the template, its comment is the other mention.
             assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");

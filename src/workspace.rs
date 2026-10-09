@@ -65,6 +65,8 @@ const CHANGES_EVERY: Duration = Duration::from_secs(4);
 const FOUND_MOST: usize = 200;
 /// How often the folders of the panes are looked at for the project they are in.
 const PROJECTS_EVERY: Duration = Duration::from_millis(1500);
+/// How long what was found in the folders that projects are looked for in is taken to be so.
+const SCANNED_EVERY: Duration = Duration::from_secs(60);
 /// How long the files that the search looks through are taken to be what the
 /// project has, before they are read again.
 const INDEX_FRESH: Duration = Duration::from_secs(10);
@@ -191,6 +193,9 @@ const STALE_WORK: Duration = Duration::from_secs(30);
 /// before it is read again.
 const STANDING_EVERY: Duration = Duration::from_secs(4);
 
+/// The same, for another computer, which is asked over ssh.
+const STANDING_THERE_EVERY: Duration = Duration::from_secs(20);
+
 /// How long the pane flashes when the bell rings.
 const FLASH: Duration = Duration::from_millis(320);
 
@@ -306,6 +311,11 @@ struct Projects {
     /// Where home is on the other computer, as it said, for what is shown of
     /// the folders (`~/code/app`).
     far_home: Option<PathBuf>,
+    /// The projects in the folders that the config names, as they were last
+    /// looked for, and when; the look is taken out of the way of the window.
+    scanned: Vec<PathBuf>,
+    scanned_at: Option<Instant>,
+    scanning: Option<Task<()>>,
 }
 
 /// The files of the project beside the panes, when they are shown.
@@ -445,6 +455,8 @@ pub struct Workspace {
     /// How the agents that run here stand with Cursio, as their folders say:
     /// looked at now and then, and when it is when they were looked at.
     standings: HashMap<crate::welcome::Agent, (Instant, crate::welcome::Standing)>,
+    /// The look at how they stand on another computer, while it is being taken.
+    looking_there: Option<Task<()>>,
     /// Panes whose agent said it was at work, and then showed a question on its
     /// screen: to be told of to the user at the next look.
     asked: Vec<PaneId>,
@@ -575,6 +587,7 @@ impl Workspace {
             mark_menu: None,
             mark_focus: cx.focus_handle(),
             standings: HashMap::new(),
+            looking_there: None,
             asked: Vec::new(),
             last_find: String::new(),
             palette: None,
@@ -1372,6 +1385,9 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
+        if self.projects.scanned_at.is_none_or(|at| at.elapsed() >= SCANNED_EVERY) {
+            self.scan_projects(cx);
+        }
         if self.projects.watch.is_none() {
             self.projects.watch = Some(cx.spawn(async move |this, cx| {
                 loop {
@@ -1444,6 +1460,34 @@ impl Workspace {
         }));
     }
 
+    /// Looks for the projects in the folders that the config names (the
+    /// projects that are known before they were worked in), out of the way of
+    /// the window. What a computer over there has is not looked for from here.
+    fn scan_projects(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.projects.scanning.is_some() {
+            return;
+        }
+        let home = crate::procinfo::home();
+        let roots: Vec<PathBuf> =
+            self.config.project_roots.iter().filter_map(|named| projects::expand_root(named, home.as_deref())).collect();
+        self.projects.scanned_at = Some(Instant::now());
+        if roots.is_empty() {
+            self.projects.scanned.clear();
+            return;
+        }
+        self.projects.scanning = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { projects::scan(&roots, home.as_deref()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.projects.scanning = None;
+                this.projects.scanned_at = Some(Instant::now());
+                if this.projects.scanned != found {
+                    this.projects.scanned = found;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     /// The folder of the pane in front.
     fn front_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
         let tab = self.tabs.get(self.active)?;
@@ -1508,10 +1552,11 @@ impl Workspace {
                 .collect();
         }
         let home = crate::procinfo::home();
-        self.projects
-            .recents
-            .list()
+        // What was worked in lately comes first; then what was found in the folders that are named, by name.
+        let recent = self.projects.recents.list();
+        recent
             .iter()
+            .chain(self.projects.scanned.iter().filter(|root| !recent.contains(root)))
             .filter(|root| root.is_dir())
             .map(|root| {
                 let open = self.tab_in(root, cx).is_some();
@@ -1895,10 +1940,10 @@ impl Workspace {
     }
 
     /// Why the agent in a pane says nothing of how it is, when that is for the
-    /// user to put right. Only for what runs on this Mac: what Cursio sets up
-    /// is in this Mac's folders.
+    /// user to put right. What Cursio sets up is in the folders of the computer
+    /// the agent runs on: this Mac's, or what Cursio there says of its own.
     fn silence_of(&self, process: Option<&str>, speaks: bool, seen: bool) -> Option<rail::Silence> {
-        if speaks || self.machine.is_some() {
+        if speaks {
             return None;
         }
         let agent = crate::welcome::Agent::of_program(process?)?;
@@ -1948,12 +1993,16 @@ impl Workspace {
                 changed = true;
             }
             if silent
-                && self.machine.is_none()
                 && let Some(agent) = process.as_deref().and_then(crate::welcome::Agent::of_program)
                 && !kinds.contains(&agent)
             {
                 kinds.push(agent);
             }
+        }
+        // Another computer's folders are not looked at from here: Cursio there says how they stand.
+        if self.machine.is_some() {
+            self.look_over_there(kinds, cx);
+            return changed;
         }
         for agent in kinds {
             let stale = self.standings.get(&agent).is_none_or(|(at, _)| at.elapsed() >= STANDING_EVERY);
@@ -1969,6 +2018,57 @@ impl Workspace {
         changed
     }
 
+    /// How the agents that say nothing stand with Cursio on the computer this
+    /// is of: asked of Cursio there (`cursio hooks look`, which changes
+    /// nothing), as often as a thing over ssh may be, and not while it is being
+    /// asked. The agents that are running are said to be there, so that their
+    /// programs need not be found on the path of a shell that is not theirs.
+    /// An older Cursio there cannot say, and then nothing is offered.
+    fn look_over_there(&mut self, kinds: Vec<crate::welcome::Agent>, cx: &mut Context<Self>) {
+        if kinds.is_empty() || self.looking_there.is_some() {
+            return;
+        }
+        let stale = kinds
+            .iter()
+            .any(|agent| self.standings.get(agent).is_none_or(|(at, _)| at.elapsed() >= STANDING_THERE_EVERY));
+        if !stale {
+            return;
+        }
+        let Some(machine) = self
+            .machine
+            .as_deref()
+            .and_then(|name| self.config.machines.iter().find(|known| known.name == name))
+            .cloned()
+        else {
+            return;
+        };
+        let mut args = vec!["hooks".to_string(), "look".to_string()];
+        args.extend(kinds.iter().map(|agent| agent.word().to_string()));
+        self.looking_there = Some(cx.spawn(async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { crate::remote::exec(&machine, &args, false) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.looking_there = None;
+                let now = Instant::now();
+                let entries = match told {
+                    Ok(done) if done.code == 0 => crate::welcome::parse_lines(&done.stdout),
+                    _ => Vec::new(),
+                };
+                if entries.is_empty() {
+                    // It could not say (an older Cursio, or no answer): nothing is offered for what is not known, and it is asked again later.
+                    for agent in kinds {
+                        let cannot = crate::welcome::Standing::Trouble("it could not be asked".to_string());
+                        this.standings.insert(agent, (now, cannot));
+                    }
+                } else {
+                    for entry in entries {
+                        this.standings.insert(entry.agent, (now, entry.standing));
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     /// The user asked for the agent in a pane to be set up, so that it says
     /// how it is. What was done, or what went wrong, is said in the pane.
     pub fn set_up_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
@@ -1981,6 +2081,10 @@ impl Workspace {
         let Some(agent) = agent else {
             return;
         };
+        if let Some(name) = self.machine.clone() {
+            self.set_up_over_there(id, agent, name, cx);
+            return;
+        }
         let (_, problem) = crate::welcome::set_up(agent);
         // How it stands is looked at again at once.
         self.standings.remove(&agent);
@@ -1995,7 +2099,46 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Answers an agent with words. They are typed in as a paste, and sent a    /// Answers an agent with words. They are typed in as a paste, and sent a
+    /// The same for an agent on another computer: Cursio there puts its hooks
+    /// into the agent's settings there (`cursio hooks install`), and what it
+    /// says of that is said in the pane. Only a click gets here.
+    fn set_up_over_there(&mut self, id: PaneId, agent: crate::welcome::Agent, name: String, cx: &mut Context<Self>) {
+        let Some(machine) = self.config.machines.iter().find(|known| known.name == name).cloned() else {
+            let text = format!("{name} is not among the computers of the settings any more");
+            self.say_for(id, text, true, TROUBLED, cx);
+            return;
+        };
+        let args = vec!["hooks".to_string(), "install".to_string(), agent.word().to_string()];
+        cx.spawn(async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { crate::remote::exec(&machine, &args, false) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // How it stands is looked at again at once.
+                this.standings.remove(&agent);
+                match told {
+                    Ok(done) if done.code == 0 => {
+                        let text = format!("Set up on {name}. {} says how it is from its next start", agent.title());
+                        this.say_for(id, text, false, SETTLED, cx);
+                    }
+                    Ok(done) => {
+                        let said = [done.stderr.as_str(), done.stdout.as_str()]
+                            .into_iter()
+                            .flat_map(str::lines)
+                            .map(str::trim)
+                            .find(|line| !line.is_empty())
+                            .unwrap_or("it did not say why")
+                            .to_string();
+                        this.say_for(id, said, true, TROUBLED, cx);
+                    }
+                    Err(why) => this.say_for(id, why.to_string(), true, TROUBLED, cx),
+                }
+                this.look_at_silent_agents(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Answers an agent with words. They are typed in as a paste, and sent a
     /// moment later: a program that is shown a paste and a Return together
     /// takes the Return for a part of the paste.
     pub fn reply_to(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
@@ -3009,6 +3152,12 @@ impl Workspace {
                     view.copy_on_select = copy_on_select;
                 });
             }
+        }
+        if new.project_roots != old.project_roots {
+            // What is looked for in is what the config says now.
+            self.projects.scanning = None;
+            self.projects.scanned_at = None;
+            self.scan_projects(cx);
         }
         if new.terminal.suggest != old.terminal.suggest {
             let suggest = new.terminal.suggest;

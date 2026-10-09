@@ -171,12 +171,18 @@ pub fn standing_running(agent: Agent) -> Standing {
 
 /// How each of the agents stands on this Mac now. Changes nothing.
 pub fn look() -> Vec<Entry> {
+    look_with(&[])
+}
+
+/// The same, with some agents known to be here, as the ones that are running
+/// are, whether or not their programs are where programs are looked for.
+pub fn look_with(running: &[&str]) -> Vec<Entry> {
     let words = Agent::ALL.map(Agent::word);
     let programs = agents::installed(&words, &agents::search_dirs());
     Agent::ALL
         .into_iter()
         .map(|agent| {
-            let here = programs.contains(agent.word());
+            let here = programs.contains(agent.word()) || running.contains(&agent.word());
             let (hooked, place) = hooked_of(agent);
             let standing = if agent == Agent::Omp {
                 // It has a folder of its own where it has been used.

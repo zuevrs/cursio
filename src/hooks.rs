@@ -994,9 +994,11 @@ pub fn hooks_command(args: &[String]) -> i32 {
         return crate::install::command(verb, &args[1..]);
     }
     // How each agent stands here, a line each, for a window on another computer
-    // to read (it changes nothing).
+    // to read (it changes nothing). The agents that are named after it are
+    // running there, so that their programs are known to be here.
     if args.first().map(String::as_str) == Some("look") {
-        print!("{}", crate::welcome::look_lines(&crate::welcome::look()));
+        let running: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+        print!("{}", crate::welcome::look_lines(&crate::welcome::look_with(&running)));
         return 0;
     }
     let which = args.first().map(String::as_str);

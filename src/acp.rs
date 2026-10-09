@@ -854,6 +854,60 @@ impl Look {
     fn cyan(&self, text: &str) -> String {
         self.paint("36", text)
     }
+
+    /// A line of what an agent wrote in Markdown, as a terminal can say it: a
+    /// heading in bold, a bullet as a dot, `code` in colour, **bold** in bold.
+    /// Where there is no colour it is left as it was written, which is also
+    /// what reads best in a file.
+    fn markdown(&self, line: &str) -> String {
+        if !self.color {
+            return line.to_string();
+        }
+        let indent = line.len() - line.trim_start().len();
+        let (space, body) = line.split_at(indent);
+        if let Some(heading) = body.trim_start_matches('#').strip_prefix(' ').filter(|_| body.starts_with('#')) {
+            return format!("{space}{}", self.bold(&self.inline(heading)));
+        }
+        for bullet in ["- ", "* ", "+ "] {
+            if let Some(rest) = body.strip_prefix(bullet) {
+                return format!("{space}\u{2022} {}", self.inline(rest));
+            }
+        }
+        format!("{space}{}", self.inline(body))
+    }
+
+    /// `code` in colour and **bold** in bold, inside a line. A mark that is not
+    /// closed is left as it is.
+    fn inline(&self, text: &str) -> String {
+        let mut shown = String::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let code = rest.find('`');
+            let bold = rest.find("**");
+            let (at, mark) = match (code, bold) {
+                (Some(code), Some(bold)) if code < bold => (code, "`"),
+                (Some(code), None) => (code, "`"),
+                (_, Some(bold)) => (bold, "**"),
+                (None, None) => break,
+            };
+            let after = &rest[at + mark.len()..];
+            match after.find(mark) {
+                // Nothing between the marks is no mark at all.
+                Some(end) if end > 0 => {
+                    shown.push_str(&rest[..at]);
+                    let inside = &after[..end];
+                    shown.push_str(&if mark == "`" { self.cyan(inside) } else { self.bold(inside) });
+                    rest = &after[end + mark.len()..];
+                }
+                _ => {
+                    shown.push_str(&rest[..at + mark.len()]);
+                    rest = after;
+                }
+            }
+        }
+        shown.push_str(rest);
+        shown
+    }
 }
 
 const SPIN: [&str; 10] = [
@@ -1301,13 +1355,19 @@ impl Engine {
             }
             Draw::Plan(steps) => {
                 self.begin(out, Block::Plan, true);
+                // How far it has come, then each step: done, at it, and to do.
+                let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
+                let heading = self.look.dim(&format!("  Steps {done}/{}", steps.len()));
+                self.put(out, &format!("{heading}\n"));
                 for step in steps {
                     let shown = match step.status {
-                        StepStatus::Done => self.look.dim(&format!("  [x] {}", cut(&step.what, self.room()))),
-                        StepStatus::Doing => {
-                            format!("  {} {}", self.look.yellow("[~]"), cut(&step.what, self.room()))
-                        }
-                        StepStatus::Pending => format!("  [ ] {}", cut(&step.what, self.room())),
+                        StepStatus::Done => self.look.dim(&format!("  \u{2713} {}", cut(&step.what, self.room()))),
+                        StepStatus::Doing => format!(
+                            "  {} {}",
+                            self.look.yellow("\u{25b8}"),
+                            self.look.bold(&cut(&step.what, self.room()))
+                        ),
+                        StepStatus::Pending => format!("  \u{25cb} {}", cut(&step.what, self.room())),
                     };
                     self.put(out, &format!("{shown}\n"));
                 }
@@ -1407,8 +1467,18 @@ impl Engine {
         }
         let room = self.room();
         let lines: Vec<&str> = text(params, "plan").unwrap_or_default().lines().collect();
+        // A fenced piece of code is said as it is, dimmed; the rest is Markdown.
+        let mut fenced = false;
         for line in lines.iter().take(MOST_PLAN) {
-            self.put(out, &format!("  {}\n", cut(line, room)));
+            let shown = if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                self.look.dim(&cut(line, room))
+            } else if fenced {
+                self.look.dim(&cut(line, room))
+            } else {
+                self.look.markdown(&cut(line, room))
+            };
+            self.put(out, &format!("  {shown}\n"));
         }
         if lines.len() > MOST_PLAN {
             let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
@@ -2520,10 +2590,41 @@ mod tests {
         talk.update(plan("completed", "in_progress"));
         let screen = talk.plain();
         assert_eq!(screen.matches("Read the code").count(), 2, "{screen}");
-        assert!(screen.contains("[~] Read the code") && screen.contains("[ ] Fix the bug"), "{screen}");
-        assert!(screen.contains("[x] Read the code") && screen.contains("[~] Fix the bug"), "{screen}");
+        assert!(screen.contains("\u{25b8} Read the code") && screen.contains("\u{25cb} Fix the bug"), "{screen}");
+        assert!(screen.contains("\u{2713} Read the code") && screen.contains("\u{25b8} Fix the bug"), "{screen}");
+        // How far it has come is said over the steps.
+        assert!(screen.contains("Steps 0/2\n") && screen.contains("Steps 1/2\n"), "{screen}");
         // The new plan is set apart from the one it replaces.
-        assert!(screen.contains("[ ] Fix the bug\n\n  [x] Read the code"), "{screen}");
+        assert!(screen.contains("\u{25cb} Fix the bug\n\n  Steps 1/2\n  \u{2713} Read the code"), "{screen}");
+    }
+
+    #[test]
+    fn what_an_agent_writes_in_markdown_is_said_as_a_terminal_can_say_it() {
+        let look = Look { color: true };
+        assert_eq!(look.markdown("# The plan"), "\x1b[1mThe plan\x1b[0m");
+        assert_eq!(look.markdown("### With `code`"), "\x1b[1mWith \x1b[36mcode\x1b[0m\x1b[0m");
+        assert_eq!(look.markdown("- item with `code`"), "\u{2022} item with \x1b[36mcode\x1b[0m");
+        assert_eq!(look.markdown("  * nested **bold** end"), "  \u{2022} nested \x1b[1mbold\x1b[0m end");
+        // What is not Markdown is as it was, and so is a mark that is not closed or has nothing in it.
+        for plain in ["1. Inspect the sizing.", "#hashtag", "a ` b", "**", "``", "x ** y", "snake_case and *star"] {
+            assert_eq!(look.markdown(plain), plain, "{plain}");
+        }
+        // Where there is no colour it is left as it was written.
+        let plain = Look { color: false };
+        assert_eq!(plain.markdown("# The plan\n- `x` **y**"), "# The plan\n- `x` **y**");
+    }
+
+    #[test]
+    fn a_plan_is_shown_in_markdown_with_its_code_set_apart() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(json!({"jsonrpc": "2.0", "id": 80, "method": "cursor/create_plan", "params": {
+            "toolCallId": "p9", "name": "Tidy", "plan": "# Steps\n- `a` **first**\n```\n- not a bullet\n```\n- last",
+        }}));
+        // Plain, as a person would read it in a file.
+        let screen = talk.plain();
+        assert!(screen.contains("Plan: Tidy") && screen.contains("# Steps") && screen.contains("- `a` **first**"), "{screen}");
+        assert!(screen.contains("- not a bullet") && screen.contains("- last"), "{screen}");
     }
 
     #[test]
@@ -2677,7 +2778,7 @@ mod tests {
         talk.hears(plan(60));
         let screen = talk.plain();
         assert!(screen.contains("Plan: Refactor tabs layout") && screen.contains("2. Update the maths."), "{screen}");
-        assert!(screen.contains("[x] Inspect the sizing") && screen.contains("[~] Update the maths"), "{screen}");
+        assert!(screen.contains("\u{2713} Inspect the sizing") && screen.contains("\u{25b8} Update the maths"), "{screen}");
         let told = talk.told.last().unwrap();
         assert_eq!((told.state, told.message.as_deref()), (Some(AgentState::Waiting), Some("Plan: Refactor tabs layout")));
         let menu = menu::find(&talk.plain()).expect("a list to choose from");
@@ -2716,8 +2817,10 @@ mod tests {
         // As a notice: shown, not answered.
         talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/update_todos", "params": {"toolCallId": "u1", "todos": todos, "merge": false}}));
         let screen = talk.plain();
-        assert!(screen.contains("[x] Set up") && screen.contains("[~] Add auth"), "{screen}");
-        assert!(screen.contains("[x] Old idea (cancelled)") && screen.contains("[ ] Write tests"), "{screen}");
+        assert!(screen.contains("\u{2713} Set up") && screen.contains("\u{25b8} Add auth"), "{screen}");
+        assert!(screen.contains("\u{2713} Old idea (cancelled)") && screen.contains("\u{25cb} Write tests"), "{screen}");
+        // What is cancelled is done with.
+        assert!(screen.contains("Steps 2/4"), "{screen}");
         let before = talk.sent.len();
         // As a request: answered as it was taken.
         talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "cursor/update_todos", "params": {"toolCallId": "u2", "todos": todos, "merge": true}}));

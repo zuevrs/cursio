@@ -213,6 +213,44 @@ pub fn reach(machine: &MachineConfig) -> Result<(), String> {
     connect_machine(machine).map(drop).map_err(|error| error.to_string())
 }
 
+/// How the Cursio on another computer is, against this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Build {
+    /// The same build: there is nothing to bring up to date.
+    Same,
+    /// Another one: the one that it says it is.
+    Other(String),
+    /// An older Cursio, which does not know to say which build it is.
+    Older,
+}
+
+impl Build {
+    /// What `cursio --build` there ended with and said, against `ours`. A
+    /// login that prints things before the program does leaves the answer on
+    /// the last line.
+    pub fn of_answer(code: i32, said: &str, ours: &str) -> Build {
+        let id = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+        match (code, id) {
+            (0, Some(id)) if id == ours => Build::Same,
+            (0, Some(id)) => Build::Other(id.chars().take(40).collect()),
+            _ => Build::Older,
+        }
+    }
+
+    /// Whether this one needs to be put there: it is not the build that is there.
+    pub fn is_behind(&self) -> bool {
+        !matches!(self, Build::Same)
+    }
+}
+
+/// Asks the Cursio on a computer which build it is. Nothing when the computer
+/// cannot be asked (that is told by what else is asked of it).
+#[cfg(feature = "gui")]
+pub fn build_there(machine: &MachineConfig) -> Option<Build> {
+    let done = exec(machine, &["--build".to_string()], false).ok()?;
+    Some(Build::of_answer(done.code, &done.stdout, crate::BUILD))
+}
+
 /// Where Cursio is put on another computer, as the shell there says it:
 /// the first place the command that starts Cursio there looks in.
 const THERE_DIR: &str = "$HOME/.local/bin";
@@ -651,6 +689,29 @@ fn reap(child: &mut Child, grace: Duration) {
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[test]
+    fn a_computer_is_told_from_the_build_it_says_it_is() {
+        // The same build: nothing to put there.
+        assert_eq!(Build::of_answer(0, "9d8b40f12\n", "9d8b40f12"), Build::Same);
+        assert!(!Build::Same.is_behind());
+        // Another one is told by what it says; what a login printed first is not it.
+        assert_eq!(Build::of_answer(0, "Last login: Tue\nWelcome\na1b2c3d45+0f0f0f0\n", "9d8b40f12"), Build::Other("a1b2c3d45+0f0f0f0".to_string()));
+        assert!(Build::Other("x".into()).is_behind());
+        // One that does not know the question (an older Cursio ends with an error), or says nothing, is older.
+        assert_eq!(Build::of_answer(2, "", "9d8b40f12"), Build::Older);
+        assert_eq!(Build::of_answer(0, "  \n", "9d8b40f12"), Build::Older);
+        assert!(Build::Older.is_behind());
+        // What it says is not made longer than a build is.
+        assert_eq!(Build::of_answer(0, &"x".repeat(200), "9d8b40f12"), Build::Other("x".repeat(40)));
+    }
+
+    #[test]
+    fn this_build_is_known_by_what_it_was_made_from() {
+        // Made from a commit, or said to be what it is: never nothing.
+        assert!(!crate::BUILD.is_empty());
+        assert!(!crate::BUILD.contains(char::is_whitespace), "{}", crate::BUILD);
+    }
 
     #[cfg(feature = "gui")]
     #[test]

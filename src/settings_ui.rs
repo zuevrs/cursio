@@ -11,6 +11,7 @@ use crate::field::{Field, FieldEvent};
 use crate::hotkey;
 use crate::mcp_setup;
 use crate::probe::{self, named};
+use crate::projects;
 use crate::remote;
 use crate::speech::{self, Access};
 use crate::theme::Theme;
@@ -21,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div, point,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point,
     px, white,
 };
 use std::collections::HashMap;
@@ -63,6 +64,15 @@ const QUIET_SECONDS: (u64, u64) = (0, 300);
 const QUIET_STEP: u64 = 5;
 /// The languages that dictation is offered in; any other is in the file.
 const LANGUAGES: [(&str, &str); 3] = [("System", ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
+
+/// How many lines a pane may keep to scroll back through: the steps of the
+/// setting (the file may say any number up to the most).
+const SCROLLBACK_STEPS: [usize; 7] = [1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
+
+/// A number of lines, as the setting shows it: `10k`.
+fn lines_shown(lines: usize) -> String {
+    if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { lines.to_string() }
+}
 
 const WIDTH: f32 = 820.0;
 /// The side of the card that lists the pages.
@@ -108,6 +118,7 @@ fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String
 pub enum Page {
     Appearance,
     Terminal,
+    Projects,
     Shortcuts,
     Dictation,
     Notifications,
@@ -117,9 +128,10 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    const ALL: [Page; 9] = [
         Page::Appearance,
         Page::Terminal,
+        Page::Projects,
         Page::Shortcuts,
         Page::Dictation,
         Page::Notifications,
@@ -132,6 +144,7 @@ impl Page {
         match self {
             Page::Appearance => "Appearance",
             Page::Terminal => "Terminal",
+            Page::Projects => "Projects",
             Page::Shortcuts => "Shortcuts",
             Page::Dictation => "Dictation",
             Page::Notifications => "Notifications",
@@ -146,6 +159,7 @@ impl Page {
         match self {
             Page::Appearance => "How Cursio looks.",
             Page::Terminal => "How the panes behave.",
+            Page::Projects => "Where your projects live, so that they are listed before you have worked in them.",
             Page::Shortcuts => "Keys that work from anywhere, in any app.",
             Page::Dictation => "Talk, and the words are typed where you are.",
             Page::Notifications => "When Cursio tells you something while you are elsewhere.",
@@ -275,6 +289,13 @@ pub struct SettingsView {
     bad_name: bool,
     /// The file the commands that were run are read from, as it is typed.
     history_file: Entity<Field>,
+    /// The folder that is typed to look for projects in, and why it was not taken.
+    root_field: Entity<Field>,
+    root_note: Option<String>,
+    /// The projects that are in the folders that the config names, once they
+    /// were looked for (nothing while they are).
+    roots_found: Option<Vec<std::path::PathBuf>>,
+    roots_looking: Option<Task<()>>,
     /// What a program of the palette is called, and what starts it.
     agent_name: Entity<Field>,
     agent_command: Entity<Field>,
@@ -287,6 +308,8 @@ pub struct SettingsView {
     machine_note: Option<String>,
     /// How the computers that were asked stand, by name.
     standing: HashMap<String, Standing>,
+    /// Which build of Cursio is on each computer that answered, against this one.
+    builds: HashMap<String, remote::Build>,
     /// The computer that was just added: the steps of reaching it are shown.
     connecting: Option<String>,
     /// The names that the user's ssh config gives to computers.
@@ -332,6 +355,7 @@ impl SettingsView {
             field.preset(&config.terminal.history_file);
             field
         });
+        let root_field = cx.new(|cx| Field::new("A folder, like ~/code", theme, 13.0, cx));
         let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, cx));
         let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, cx));
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, cx));
@@ -347,6 +371,10 @@ impl SettingsView {
             program,
             bad_name: false,
             history_file,
+            root_field,
+            root_note: None,
+            roots_found: None,
+            roots_looking: None,
             agent_name,
             agent_command,
             agent_note: None,
@@ -354,6 +382,7 @@ impl SettingsView {
             machine_host,
             machine_note: None,
             standing: HashMap::new(),
+            builds: HashMap::new(),
             connecting: None,
             ssh_hosts: remote::ssh_hosts(),
             agents_there: None,
@@ -378,10 +407,14 @@ impl SettingsView {
 
     /// The file says this now.
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
+        let roots_changed = self.config.project_roots != config.project_roots;
         self.config = config.clone();
         self.chosen = chosen;
         self.problem = None;
         self.ssh_hosts = remote::ssh_hosts();
+        if roots_changed {
+            self.look_in_roots(cx);
+        }
         cx.notify();
     }
 
@@ -407,6 +440,10 @@ impl SettingsView {
             self.stop_recording(cx);
         }
         self.page = page;
+        if page == Page::Projects {
+            self.root_note = None;
+            self.look_in_roots(cx);
+        }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
             self.tools = read_tools();
@@ -447,6 +484,7 @@ impl SettingsView {
                 &self.machine_name,
                 &self.machine_host,
                 &self.history_file,
+                &self.root_field,
                 &self.search,
             ] {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
@@ -476,6 +514,15 @@ impl SettingsView {
     /// Types into the field of the history file.
     pub fn type_history(&mut self, text: &str, cx: &mut Context<Self>) {
         self.history_file.update(cx, |field, cx| field.type_text(text, cx));
+    }
+
+    /// Puts text in the field of the folder that projects are looked for in,
+    /// in place of what was there.
+    pub fn type_root(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.root_field.update(cx, |field, cx| {
+            field.clear(cx);
+            field.type_text(text, cx);
+        });
     }
 
     /// What the system said about the shortcuts that are set.
@@ -562,6 +609,27 @@ impl SettingsView {
         {
             let marks: Vec<String> = steps.marks.iter().map(|mark| format!("{mark:?}").to_lowercase()).collect();
             out.push_str(&format!("  connecting: {name}, steps {}\n", marks.join(" ")));
+        }
+        out.push_str(&format!("  scrollback: {}\n", self.config.terminal.scrollback));
+        if !self.config.project_roots.is_empty() {
+            out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
+        }
+        if !self.config.project_roots.is_empty()
+            && let Some(found) = &self.roots_found
+        {
+            let names: Vec<String> = found.iter().map(|project| projects::name_of(project)).collect();
+            out.push_str(&format!("  projects found: {}\n", names.join(", ")));
+        }
+        if let Some(note) = &self.root_note {
+            out.push_str(&format!("  root note: {note}\n"));
+        }
+        for machine in &self.config.machines {
+            match self.builds.get(machine.name.trim()) {
+                Some(remote::Build::Same) => out.push_str(&format!("  build there: {}: same\n", machine.name)),
+                Some(remote::Build::Other(id)) => out.push_str(&format!("  build there: {}: other {id}\n", machine.name)),
+                Some(remote::Build::Older) => out.push_str(&format!("  build there: {}: older\n", machine.name)),
+                None => {}
+            }
         }
         if let Some(name) = self.agents_there.as_deref() {
             match self.there.get(name) {
@@ -793,6 +861,7 @@ impl SettingsView {
     /// The computer is taken off the list, and what was known of it goes.
     fn forget_machine(&mut self, name: String, cx: &mut Context<Self>) {
         self.standing.remove(name.trim());
+        self.builds.remove(name.trim());
         self.there.remove(name.trim());
         self.there_said.remove(name.trim());
         if self.agents_there.as_deref() == Some(name.trim()) {
@@ -830,13 +899,25 @@ impl SettingsView {
         self.standing.insert(name.clone(), Standing::Trying);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let answer = cx.background_executor().spawn(async move { remote::reach(&machine) }).await;
+            let (answer, build) = cx
+                .background_executor()
+                .spawn(async move {
+                    let answer = remote::reach(&machine);
+                    // Which build is there is asked of a computer that answered.
+                    let build = if answer.is_ok() { remote::build_there(&machine) } else { None };
+                    (answer, build)
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 // It may have been taken off the list while it was asked.
                 if this.standing.get(&name) == Some(&Standing::Trying) {
                     let standing = match answer {
                         Ok(()) => Standing::Reached(put),
                         Err(why) => Standing::Failed(why),
+                    };
+                    match build {
+                        Some(build) => this.builds.insert(name.clone(), build),
+                        None => this.builds.remove(&name),
                     };
                     this.standing.insert(name, standing);
                     cx.notify();
@@ -1020,7 +1101,8 @@ impl SettingsView {
         let in_host = self.machine_host.read(cx).focus.is_focused(window);
         let in_search = self.search.read(cx).focus.is_focused(window);
         let in_history = self.history_file.read(cx).focus.is_focused(window);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history;
+        let in_root = self.root_field.read(cx).focus.is_focused(window);
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root;
         let held = &event.keystroke.modifiers;
         let bare = !held.control && !held.alt && !held.shift && !held.platform;
         match event.keystroke.key.as_str() {
@@ -1040,6 +1122,9 @@ impl SettingsView {
                 } else if in_host && !self.machine_host.read(cx).text().is_empty() {
                     self.machine_note = None;
                     self.machine_host.update(cx, |field, cx| field.clear(cx));
+                } else if in_root && !self.root_field.read(cx).text().is_empty() {
+                    self.root_note = None;
+                    self.root_field.update(cx, |field, cx| field.clear(cx));
                 } else if !self.search.read(cx).text().is_empty() {
                     // What was searched for goes first; the page that was
                     // open is back, and the keyboard with it.
@@ -1056,6 +1141,10 @@ impl SettingsView {
             }
             "enter" if in_history => {
                 self.use_history_file(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_root => {
+                self.add_root(window, cx);
                 cx.stop_propagation();
             }
             // From the name to what starts it, and from there it is done.
@@ -1679,6 +1768,9 @@ impl SettingsView {
                     _ => Vec::new(),
                 };
                 let failed = matches!(standing, Some(Standing::Failed(_)));
+                // Whether the Cursio there is this build, once the computer has answered.
+                let build = self.builds.get(&name).filter(|_| reached);
+                let behind = build.is_some_and(remote::Build::is_behind);
                 let (try_name, install_name, forget_name, open_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
                 let (agents_name, update_name) = (name.clone(), name.clone());
@@ -1758,7 +1850,12 @@ impl SettingsView {
                                     move || format!("agents-machine-{ix}"),
                                 ))
                                 .child(named(
-                                    widgets::button(("update-machine", ix), "Update there", Kind::Secondary, theme)
+                                    widgets::button(
+                                        ("update-machine", ix),
+                                        "Update there",
+                                        if behind { Kind::Primary } else { Kind::Secondary },
+                                        theme,
+                                    )
                                         .when(asking, |button| button.opacity(0.5))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             this.install_machine(&update_name, cx)
@@ -1804,6 +1901,25 @@ impl SettingsView {
                                 .line_height(px(17.0))
                                 .text_color(if failed && !missing { theme.danger } else { theme.text_dim })
                                 .children(told.into_iter().map(|line| div().child(SharedString::from(line)))),
+                        )
+                    })
+                    .when_some(build, |column, build| {
+                        column.child(
+                            div()
+                                .pl(px(18.0))
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(if behind { theme.warn } else { theme.text_dim })
+                                .child(SharedString::from(match build {
+                                    remote::Build::Same => format!("The Cursio there is this one (build {})", crate::BUILD),
+                                    remote::Build::Other(id) => format!(
+                                        "Another build of Cursio is there ({id}; this one is {}): Update there puts this one there",
+                                        crate::BUILD
+                                    ),
+                                    remote::Build::Older => {
+                                        "An older Cursio is there, which cannot say which build it is: Update there puts this one there".to_string()
+                                    }
+                                })),
                         )
                     })
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
@@ -2307,6 +2423,10 @@ impl SettingsView {
         match page {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
+            Page::Projects => vec![Item::Block {
+                words: "projects folders roots where code repos repositories git look find known directory list palette",
+                body: self.roots_block(window, cx).into_any_element(),
+            }],
             Page::Shortcuts => self.shortcut_items(cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
@@ -2365,10 +2485,24 @@ impl SettingsView {
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
+        let now = config.terminal.scrollback;
+        let scrollback = self.stepper(
+            "scrollback",
+            lines_shown(now),
+            SCROLLBACK_STEPS.iter().rev().find(|steps| **steps < now).map(|steps| Pick::Scrollback(*steps)),
+            SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
+            cx,
+        );
         vec![
             self.row("Copy on select", "What the mouse selects is copied as soon as you let go", "clipboard mouse", copy),
             self.row("Option as Meta", "Option sends Escape-prefixed keys, as shells expect", "alt escape keyboard", meta),
             self.row("Visual bell", "The pane flashes when a program rings the bell", "flash beep sound", bell),
+            self.row(
+                "Scrollback",
+                "How many lines each pane keeps to scroll back through, from the next time Cursio opens. The more, the more memory a long session takes",
+                "history lines buffer scroll back memory output",
+                scrollback,
+            ),
             Item::Heading("Commands"),
             self.row(
                 "Show the rest of a command",
@@ -2459,6 +2593,233 @@ impl SettingsView {
         self.history_file.update(cx, |field, cx| field.clear(cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::HistoryFile(String::new()), cx);
+    }
+
+    // ---- where projects are looked for ----------------------------------------
+
+    /// Looks for the projects that are in the folders the config names, out of
+    /// the way of the window, to say how many there are, and which.
+    fn look_in_roots(&mut self, cx: &mut Context<Self>) {
+        let home = crate::procinfo::home();
+        let roots: Vec<std::path::PathBuf> =
+            self.config.project_roots.iter().filter_map(|root| projects::expand_root(root, home.as_deref())).collect();
+        if roots.is_empty() {
+            self.roots_found = Some(Vec::new());
+            self.roots_looking = None;
+            cx.notify();
+            return;
+        }
+        self.roots_found = None;
+        self.roots_looking = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { projects::scan(&roots, home.as_deref()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.roots_found = Some(found);
+                this.roots_looking = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The folder that was typed is one to look for projects in.
+    fn add_root(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.root_field.read(cx).text().trim().to_string();
+        if typed.is_empty() {
+            self.root_note = Some("A folder, like ~/code".to_string());
+            cx.notify();
+            return;
+        }
+        self.add_root_named(typed, window, cx);
+    }
+
+    fn add_root_named(&mut self, typed: String, window: &mut Window, cx: &mut Context<Self>) {
+        let root = typed.trim().trim_end_matches('/').to_string();
+        let home = crate::procinfo::home();
+        let note = match projects::expand_root(&root, home.as_deref()) {
+            _ if root == "~" => Some("That is the whole home folder: name a folder in it, like ~/code".to_string()),
+            None => Some("Say it from the home folder (~/code) or from the root of the disk (/srv/git)".to_string()),
+            Some(folder) if !folder.is_dir() => Some(format!("{root} is not a folder here")),
+            Some(_) if self.config.project_roots.iter().any(|one| one == &root) => Some(format!("{root} is looked in already")),
+            Some(_) => None,
+        };
+        self.root_note = note;
+        if self.root_note.is_some() {
+            cx.notify();
+            return;
+        }
+        self.root_field.update(cx, |field, cx| field.clear(cx));
+        window.focus(&self.focus, cx);
+        self.pick(Pick::AddProjectRoot(root), cx);
+    }
+
+    /// A folder is not looked in any more.
+    fn forget_root(&mut self, root: String, cx: &mut Context<Self>) {
+        self.root_note = None;
+        self.pick(Pick::ForgetProjectRoot(root), cx);
+    }
+
+    /// The folders that projects are looked for in, with how many are in each,
+    /// the usual ones that could be added with a click, and a way to say another.
+    fn roots_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let home = crate::procinfo::home();
+        let folders: Vec<Option<std::path::PathBuf>> =
+            self.config.project_roots.iter().map(|root| projects::expand_root(root, home.as_deref())).collect();
+        let rows: Vec<Div> = self
+            .config
+            .project_roots
+            .iter()
+            .zip(&folders)
+            .enumerate()
+            .map(|(ix, (root, folder))| {
+                let forget = root.clone();
+                let there = folder.as_ref().is_some_and(|folder| folder.is_dir());
+                let count = folder.as_ref().and_then(|folder| {
+                    self.roots_found.as_ref().map(|found| found.iter().filter(|project| project.starts_with(folder)).count())
+                });
+                let (words, color) = match (there, count) {
+                    (false, _) => ("not a folder here".to_string(), theme.danger),
+                    (true, Some(1)) => ("1 project".to_string(), theme.text_dim),
+                    (true, Some(count)) => (format!("{count} projects"), theme.text_dim),
+                    (true, None) => ("looking\u{2026}".to_string(), theme.text_faint),
+                };
+                div()
+                    .flex_none()
+                    .h(px(36.0))
+                    .px(px(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_family(mono.clone())
+                            .text_size(px(12.5))
+                            .text_color(theme.text)
+                            .child(SharedString::from(root.clone())),
+                    )
+                    .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(words)))
+                    .child(named(
+                        round_button(("forget-root", ix), assets::CLOSE, theme, 24.0)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_root(forget.clone(), cx))),
+                        move || format!("forget-root-{ix}"),
+                    ))
+            })
+            .collect();
+
+        // The usual places for projects that are there, and not named yet.
+        let named_folders: Vec<std::path::PathBuf> = folders.iter().flatten().cloned().collect();
+        let usual: Vec<(String, std::path::PathBuf)> = home
+            .as_deref()
+            .map(|home| {
+                projects::usual_roots(home, &named_folders)
+                    .into_iter()
+                    .map(|folder| (projects::shown(&folder, Some(home)), folder))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let suggestions: Vec<AnyElement> = usual
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (shown, _))| {
+                let take = shown.clone();
+                named(
+                    div()
+                        .id(("root-suggest", ix))
+                        .h(px(26.0))
+                        .px(px(10.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .bg(theme.chip)
+                        .text_size(px(12.5))
+                        .text_color(theme.text)
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .child(SharedString::from(shown))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.add_root_named(take.clone(), window, cx)
+                        })),
+                    move || format!("root-suggest-{ix}"),
+                )
+                .into_any_element()
+            })
+            .collect();
+
+        // What was found, in a line: a few names, and how many more.
+        let found = match (&self.roots_found, self.config.project_roots.is_empty()) {
+            (_, true) => None,
+            (None, false) => Some("Looking\u{2026}".to_string()),
+            (Some(found), false) if found.is_empty() => {
+                Some("No project found: a project is a folder with a git repository in it.".to_string())
+            }
+            (Some(found), false) => {
+                let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
+                let more = found.len().saturating_sub(names.len());
+                let mut text = format!("Found {}: {}", found.len(), names.join(", "));
+                if more > 0 {
+                    text.push_str(&format!(" and {more} more"));
+                }
+                Some(text)
+            }
+        };
+        let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
+        div()
+            .flex_none()
+            .py(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(self.block_title(
+                "Folders to look in",
+                "Cursio lists the projects you have worked in. Name the folders that hold your projects, and the folders \
+                 in them that have a git repository are listed too (the project chip in the bar, \u{2318}O), before you \
+                 have worked in them.",
+            ))
+            .child(if rows.is_empty() {
+                div()
+                    .flex_none()
+                    .text_size(px(12.5))
+                    .text_color(theme.text_dim)
+                    .child("No folder named yet: only the projects you work in are listed.")
+            } else {
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(widgets::RADIUS + 2.0))
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .children(rows)
+            })
+            .when_some(found, |column, text| {
+                column.child(div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)))
+            })
+            .when(!suggestions.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("Look in"))
+                        .children(suggestions),
+                )
+            })
+            .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
+                widgets::button("add-root", "Add", Kind::Primary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
+                || "add-root".to_string(),
+            )))
+            .child(self.note_under_field(self.root_note.clone().map(SharedString::from)))
     }
 
     /// The rows of pointing at the screen: the key, and talking after it.

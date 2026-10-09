@@ -9,6 +9,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// How many folders may be named to look for projects in.
+const MOST_ROOTS: usize = 16;
+
 // ---- paths ---------------------------------------------------------------
 
 fn home() -> PathBuf {
@@ -505,6 +508,10 @@ pub struct Config {
     /// asked to (Track as an Agent, in the palette, or the chip in a pane's
     /// header), or in the settings.
     pub agent_programs: Vec<String>,
+    /// Folders whose folders that have a git repository in them are the
+    /// projects Cursio knows before they were worked in (`~` is the home
+    /// folder). The settings add and take out one at a time.
+    pub project_roots: Vec<String>,
     /// Other computers, one `[[machine]]` each. The settings add and take out
     /// the ones that are only a name and a place; the rest is for the file.
     #[serde(rename = "machine")]
@@ -583,6 +590,13 @@ impl Config {
                 && !program.contains(|c: char| c.is_whitespace() || c == '/' || c.is_control())
                 && programs.insert(program.clone())
         });
+        // A folder to look for projects in is a path from the home folder or the root of the disk.
+        let mut roots = std::collections::HashSet::new();
+        config.project_roots.retain_mut(|root| {
+            *root = root.trim().trim_end_matches('/').to_string();
+            (root.starts_with("~/") || root.starts_with('/')) && roots.insert(root.clone())
+        });
+        config.project_roots.truncate(MOST_ROOTS);
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -777,6 +791,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # here: the chip in the pane's header, Track as an Agent in the palette, or
 # the settings.)
 # agent_programs = ["my-agent"]
+
+# Folders whose folders that have a git repository in them are your projects
+# before you have worked in them: they are listed in the projects (the chip in
+# the bar), together with the ones you did work in. `~` is the home folder.
+# (The settings, Projects, add and take them out.)
+# project_roots = ["~/Projects", "~/code"]
 
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
