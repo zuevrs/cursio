@@ -1,8 +1,9 @@
 //! The sessions that agents had before, as a project can go back to them.
 //!
-//! Claude Code and Codex keep each session they had in a file of their own
-//! (`~/.claude/projects/<folder>/<id>.jsonl`, `~/.codex/sessions/<day>/rollout-*.jsonl`),
-//! and can be told to start again from one: `claude --resume <id>`, `codex resume <id>`.
+//! Claude Code, Codex and omp keep each session they had in a file of their own
+//! (`~/.claude/projects/<folder>/<id>.jsonl`, `~/.codex/sessions/<day>/rollout-*.jsonl`,
+//! `~/.omp/agent/sessions/<folder>/<time>_<id>.jsonl`), and can be told to start again
+//! from one: `claude --resume <id>`, `codex resume <id>`, `omp --resume <id>`.
 //! This reads those files, and only reads: it lists the ones of a project, the
 //! newest first, each with the first thing the user asked, so that one can be
 //! picked from the list. What a file has in it is not understood any further, and
@@ -24,8 +25,8 @@ const MOST_FILES: usize = 800;
 /// How long a title is, in characters.
 const TITLE: usize = 90;
 
-/// A file of Codex that was written to this recently belongs to a session that
-/// is going on: it is not an earlier one.
+/// A file of Codex or omp that was written to this recently belongs to a session
+/// that is going on: it is not an earlier one.
 const LIVE: Duration = Duration::from_secs(30);
 
 /// The agents that keep sessions that can be gone back to.
@@ -33,6 +34,7 @@ const LIVE: Duration = Duration::from_secs(30);
 pub enum Product {
     Claude,
     Codex,
+    Omp,
 }
 
 impl Product {
@@ -41,6 +43,7 @@ impl Product {
         match self {
             Product::Claude => "Claude Code",
             Product::Codex => "Codex",
+            Product::Omp => "omp",
         }
     }
 
@@ -53,6 +56,7 @@ impl Product {
         Some(match self {
             Product::Claude => format!("claude --resume {id}"),
             Product::Codex => format!("codex resume {id}"),
+            Product::Omp => format!("omp --resume {id}"),
         })
     }
 }
@@ -75,24 +79,25 @@ pub struct Past {
 pub struct Homes {
     pub claude: PathBuf,
     pub codex: PathBuf,
+    pub omp: PathBuf,
 }
 
 impl Homes {
     /// As the agents find theirs: the folder the environment says, else the
     /// one in the home folder.
-    pub fn of(home: &Path, claude: Option<PathBuf>, codex: Option<PathBuf>) -> Homes {
+    pub fn of(home: &Path, claude: Option<PathBuf>, codex: Option<PathBuf>, omp: Option<PathBuf>) -> Homes {
         let named = |dir: Option<PathBuf>, otherwise: &str| match dir {
             Some(dir) if dir.is_absolute() => dir,
             _ => home.join(otherwise),
         };
-        Homes { claude: named(claude, ".claude"), codex: named(codex, ".codex") }
+        Homes { claude: named(claude, ".claude"), codex: named(codex, ".codex"), omp: named(omp, ".omp/agent") }
     }
 
     /// The ones of this user, from the environment.
     pub fn here() -> Option<Homes> {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-        Some(Homes::of(&home, env("CLAUDE_CONFIG_DIR"), env("CODEX_HOME")))
+        Some(Homes::of(&home, env("CLAUDE_CONFIG_DIR"), env("CODEX_HOME"), env("PI_CODING_AGENT_DIR")))
     }
 }
 
@@ -116,6 +121,7 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     }
     let mut all = claude_sessions(&roots, &homes.claude);
     all.extend(codex_sessions(&roots, &homes.codex, now));
+    all.extend(omp_sessions(&roots, &homes.omp, now));
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
     all
@@ -192,7 +198,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path) -> Vec<Past> {
             }
             let Some(head) = claude_head(&path) else { continue };
             // The folder that a session says it was in is the project's, or in it.
-            let Some(cwd) = head.cwd.filter(|cwd| roots.iter().any(|root| cwd.starts_with(root))) else { continue };
+            let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
             let Some(title) = head.title else { continue };
             found.push(Past { product: Product::Claude, id, title, cwd, at });
         }
@@ -272,7 +278,7 @@ fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> 
         ) else {
             continue;
         };
-        if !cwd.is_absolute() || !roots.iter().any(|root| cwd.starts_with(root)) {
+        if !cwd.is_absolute() || !within(roots, &cwd) {
             continue;
         }
         let title = lines.find_map(|line| codex_asked(&serde_json::from_str::<Value>(&line).ok()?));
@@ -315,7 +321,110 @@ fn codex_asked(line: &Value) -> Option<String> {
     }
 }
 
-// ---- what both do ----------------------------------------------------------
+// ---- omp -------------------------------------------------------------------
+
+/// The name omp gives the folder that keeps the sessions of a folder: its path
+/// without the slash it begins with, the slashes (and colons) as dashes, and
+/// two dashes on each side.
+pub fn omp_folder(root: &Path) -> String {
+    let path = root.to_string_lossy();
+    let path: String =
+        path.trim_start_matches('/').chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+    format!("--{path}--")
+}
+
+/// The sessions of omp of a project that are not being written to. omp keeps
+/// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
+/// the title it gave it on the first line and where it was on the second.
+fn omp_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
+    let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
+        return Vec::new();
+    };
+    let own: Vec<String> = roots.iter().map(|root| omp_folder(root)).collect();
+    // The folder of the project itself, and the ones of the folders in it (which begin with the same words,
+    // and may be those of another project: the folder a session says it was in tells).
+    let mine: Vec<PathBuf> = folders
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            own.iter().any(|own| name == *own || name.starts_with(&format!("{}-", own.strip_suffix("--").unwrap_or(own))))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    let mut found = Vec::new();
+    for folder in mine {
+        let Ok(files) = std::fs::read_dir(&folder) else { continue };
+        let mut files: Vec<(SystemTime, PathBuf)> = files
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))
+            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+            .collect();
+        files.sort_by_key(|file| std::cmp::Reverse(file.0));
+        for (at, path) in files.into_iter().take(MOST_FILES) {
+            // Being written to: that session is going on.
+            if now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+                continue;
+            }
+            let Some(head) = omp_head(&path) else { continue };
+            let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
+            if !within(roots, &cwd) {
+                continue;
+            }
+            found.push(Past { product: Product::Omp, id, title, cwd, at });
+        }
+    }
+    found
+}
+
+/// What the first lines of a session of omp say: its id and where it was, and
+/// a title: the one omp wrote for it, else what was asked first.
+struct OmpHead {
+    id: Option<String>,
+    cwd: Option<PathBuf>,
+    title: Option<String>,
+}
+
+fn omp_head(path: &Path) -> Option<OmpHead> {
+    let mut head = OmpHead { id: None, cwd: None, title: None };
+    let mut asked_first = None;
+    for line in head_lines(path)? {
+        let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
+        match report.get("type").and_then(Value::as_str) {
+            Some("title") => {
+                head.title = report.get("title").and_then(Value::as_str).and_then(title_of);
+            }
+            Some("session") => {
+                head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
+                head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')).map(PathBuf::from);
+            }
+            Some("message") if asked_first.is_none() => {
+                let message = report.get("message");
+                if message.and_then(|message| message.get("role")).and_then(Value::as_str) == Some("user") {
+                    asked_first = message.and_then(|message| message.get("content")).and_then(asked);
+                }
+            }
+            _ => {}
+        }
+        if head.id.is_some() && head.cwd.is_some() && (head.title.is_some() || asked_first.is_some()) {
+            break;
+        }
+    }
+    if head.title.is_none() {
+        head.title = asked_first;
+    }
+    Some(head)
+}
+
+// ---- what they do alike ----------------------------------------------------
+
+/// Whether a folder that a session says it was in is the project's, or in it.
+/// The agents say it as the program saw it: through a link or not, so what the
+/// link leads to is the project's as well.
+fn within(roots: &[PathBuf], cwd: &Path) -> bool {
+    roots.iter().any(|root| cwd.starts_with(root))
+        || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
+}
 
 /// The first lines of a file, as many as are in its first part: a line that is
 /// cut off by the end of that part is not one.
@@ -368,19 +477,18 @@ fn shorten(text: &str, most: usize) -> String {
     cut
 }
 
-/// How long ago, in a few words.
+/// How long ago, in as few letters as there can be: it is said where there is little room.
 pub fn ago(now: SystemTime, then: SystemTime) -> String {
     let secs = now.duration_since(then).map_or(0, |ago| ago.as_secs());
     let (minute, hour, day) = (60, 3600, 86_400);
-    let plural = |count: u64, unit: &str| if count == 1 { format!("1 {unit} ago") } else { format!("{count} {unit}s ago") };
     match secs {
         0..60 => "just now".to_string(),
-        s if s < hour => format!("{} min ago", s / minute),
-        s if s < day => format!("{} h ago", s / hour),
+        s if s < hour => format!("{}m ago", s / minute),
+        s if s < day => format!("{}h ago", s / hour),
         s if s < 2 * day => "yesterday".to_string(),
-        s if s < 14 * day => plural(s / day, "day"),
-        s if s < 60 * day => plural(s / (7 * day), "week"),
-        s => plural(s / (30 * day), "month"),
+        s if s < 14 * day => format!("{}d ago", s / day),
+        s if s < 60 * day => format!("{}w ago", s / (7 * day)),
+        s => format!("{}mo ago", s / (30 * day)),
     }
 }
 
@@ -433,9 +541,11 @@ mod tests {
     fn what_is_typed_to_go_back_is_the_agents_and_an_id_that_is_not_one_is_not_typed() {
         assert_eq!(Product::Claude.resume("0f5c-12ab"), Some("claude --resume 0f5c-12ab".to_string()));
         assert_eq!(Product::Codex.resume("01a116de-20ee-7c10"), Some("codex resume 01a116de-20ee-7c10".to_string()));
+        assert_eq!(Product::Omp.resume("01a0fb89-997a-7000"), Some("omp --resume 01a0fb89-997a-7000".to_string()));
         for bad in ["", "a b", "a;rm -rf ~", "$(x)", "a\nb", "`x`", "a'b", "a\"b"] {
             assert_eq!(Product::Claude.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Codex.resume(bad), None, "{bad:?}");
+            assert_eq!(Product::Omp.resume(bad), None, "{bad:?}");
         }
     }
 
@@ -449,15 +559,15 @@ mod tests {
     fn the_homes_are_where_the_environment_says_and_else_in_the_home_folder() {
         let home = Path::new("/Users/me");
         assert_eq!(
-            Homes::of(home, None, None),
-            Homes { claude: "/Users/me/.claude".into(), codex: "/Users/me/.codex".into() }
+            Homes::of(home, None, None, None),
+            Homes { claude: "/Users/me/.claude".into(), codex: "/Users/me/.codex".into(), omp: "/Users/me/.omp/agent".into() }
         );
         assert_eq!(
-            Homes::of(home, Some("/x/claude".into()), Some("/y/codex".into())),
-            Homes { claude: "/x/claude".into(), codex: "/y/codex".into() }
+            Homes::of(home, Some("/x/claude".into()), Some("/y/codex".into()), Some("/z/omp".into())),
+            Homes { claude: "/x/claude".into(), codex: "/y/codex".into(), omp: "/z/omp".into() }
         );
         // A folder that is not a whole path is not one the agents would use either.
-        assert_eq!(Homes::of(home, Some("rel".into()), None).claude, Path::new("/Users/me/.claude"));
+        assert_eq!(Homes::of(home, Some("rel".into()), None, Some("rel".into())).claude, Path::new("/Users/me/.claude"));
     }
 
     #[test]
@@ -465,7 +575,7 @@ mod tests {
         let dir = folder("claude");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex") };
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
         let mine = homes.claude.join("projects").join(claude_folder(root));
         let user = |text: &str, extra: &str| {
             format!(r#"{{"type":"user","cwd":"/w/app","sessionId":"x"{extra},"message":{{"role":"user","content":{text}}}}}"#)
@@ -537,7 +647,7 @@ mod tests {
         assert_eq!(earlier(root, &homes, 2, now).len(), 2);
         // Nowhere to look, nothing to list.
         assert!(earlier(Path::new("/w/none"), &homes, 20, now).is_empty());
-        assert!(earlier(root, &Homes { claude: dir.join("x"), codex: dir.join("y") }, 20, now).is_empty());
+        assert!(earlier(root, &Homes { claude: dir.join("x"), codex: dir.join("y"), omp: dir.join("z") }, 20, now).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -548,7 +658,7 @@ mod tests {
         let real = dir.join("real").join("app");
         std::fs::create_dir_all(&real).unwrap();
         std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex") };
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
         // What the agents were told by the system is the path that has no link in it.
         let real = real.canonicalize().unwrap();
         let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"through a link"}}}}"#, real.display());
@@ -565,7 +675,7 @@ mod tests {
         let dir = folder("codex");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex") };
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
         let days = homes.codex.join("sessions");
         let meta = |id: &str, cwd: &str| {
             format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","base_instructions":"{}"}}}}"#, "x".repeat(40_000))
@@ -607,11 +717,111 @@ mod tests {
     }
 
     #[test]
-    fn both_agents_are_listed_together_by_when_they_were_last_at_work() {
+    fn omp_names_the_folder_of_a_place_by_its_path() {
+        assert_eq!(omp_folder(Path::new("/private/tmp")), "--private-tmp--");
+        assert_eq!(omp_folder(Path::new("/private/tmp/cursio-ompgui.1Di3bT/work")), "--private-tmp-cursio-ompgui.1Di3bT-work--");
+        assert_eq!(omp_folder(Path::new("/Users/me/.bb/dev_1")), "--Users-me-.bb-dev_1--");
+    }
+
+    #[test]
+    fn the_sessions_of_omp_are_the_ones_of_the_project_that_are_not_being_written_to() {
+        let dir = folder("omp");
+        let now = SystemTime::now();
+        let root = Path::new("/w/app");
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let mine = homes.omp.join("sessions").join(omp_folder(root));
+        let head = |title: &str| format!(r#"{{"type":"title","v":1,"title":"{title}","source":"auto","updatedAt":"2026-09-20T10:00:00Z","pad":"          "}}"#);
+        let session = |id: &str, cwd: &str| format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#);
+        let asked = |text: &str| {
+            format!(r#"{{"type":"message","id":"m1","parentId":null,"message":{{"role":"user","content":[{{"type":"text","text":"{text}"}}]}}}}"#)
+        };
+        // The title omp wrote for it.
+        write(
+            &mine.join("2026-09-20T10-00-00-000Z_aaaa-1111.jsonl"),
+            &[&head("Speed up the parser"), &session("aaaa-1111", "/w/app"), &asked("a long first question")],
+            4 * 86_400,
+            now,
+        );
+        // No title yet (it is written after the first answer): what was asked first.
+        write(
+            &mine.join("2026-09-24T10-00-00-000Z_bbbb-2222.jsonl"),
+            &[&head(""), &session("bbbb-2222", "/w/app"), r#"{"type":"model_change","id":"m0"}"#, &asked("why is the build slow")],
+            3600,
+            now,
+        );
+        // A session of a folder in the project is the project's.
+        write(
+            &homes.omp.join("sessions").join(omp_folder(&root.join("crate"))).join("2026-09-25T10-00-00-000Z_cccc-3333.jsonl"),
+            &[&head("In a folder of it"), &session("cccc-3333", "/w/app/crate")],
+            7200,
+            now,
+        );
+        // One that is being written to, one of a place that only begins with the name, one that asked nothing and
+        // has no title, and one with an id that is not one.
+        write(&mine.join("2026-09-26T10-00-00-000Z_dddd-4444.jsonl"), &[&head("Going on"), &session("dddd-4444", "/w/app")], 5, now);
+        write(
+            &homes.omp.join("sessions").join(omp_folder(Path::new("/w/app-two"))).join("2026-09-26T10-00-00-000Z_eeee-5555.jsonl"),
+            &[&head("Another project"), &session("eeee-5555", "/w/app-two")],
+            100,
+            now,
+        );
+        write(&mine.join("2026-09-27T10-00-00-000Z_ffff-6666.jsonl"), &[&head(""), &session("ffff-6666", "/w/app")], 100, now);
+        write(&mine.join("2026-09-27T11-00-00-000Z_gggg-7777.jsonl"), &[&head("Odd"), &session("gg gg;rm", "/w/app")], 100, now);
+        // The folder omp keeps next to a session for what the session made is not a session.
+        std::fs::create_dir_all(mine.join("2026-09-20T10-00-00-000Z_aaaa-1111")).unwrap();
+        // Not even lines.
+        write(&mine.join("2026-09-27T12-00-00-000Z_hhhh-8888.jsonl"), &["not json", "{"], 100, now);
+
+        let found = earlier(root, &homes, 20, now);
+        let told: Vec<(&str, &str, &str)> =
+            found.iter().map(|past| (past.id.as_str(), past.title.as_str(), past.cwd.to_str().unwrap())).collect();
+        // The one with an id that is not one is listed (it is not typed: `resume` says so), the others are not.
+        assert_eq!(
+            told,
+            [
+                ("gg gg;rm", "Odd", "/w/app"),
+                ("bbbb-2222", "why is the build slow", "/w/app"),
+                ("cccc-3333", "In a folder of it", "/w/app/crate"),
+                ("aaaa-1111", "Speed up the parser", "/w/app"),
+            ]
+        );
+        assert!(found.iter().all(|past| past.product == Product::Omp));
+        assert_eq!(Product::Omp.resume("gg gg;rm"), None);
+        // Nowhere to look, nothing to list.
+        assert!(earlier(Path::new("/w/none"), &homes, 20, now).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn omp_says_where_it_was_as_it_saw_it_and_names_the_folder_by_the_real_path() {
+        let dir = folder("omplink");
+        let now = SystemTime::now();
+        let real = dir.join("real").join("app");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let real = real.canonicalize().unwrap();
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        // The folder is named by the real path, and the session says the one with the link in it.
+        let through = dir.join("link").join("app");
+        let session = format!(r#"{{"type":"session","version":3,"id":"aaaa","timestamp":"x","cwd":"{}"}}"#, through.display());
+        write(
+            &homes.omp.join("sessions").join(omp_folder(&real)).join("2026-09-20T10-00-00-000Z_aaaa.jsonl"),
+            &[r#"{"type":"title","v":1,"title":"through a link","source":"auto","updatedAt":"x","pad":""}"#, &session],
+            100,
+            now,
+        );
+        let found = earlier(&real, &homes, 10, now);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].title.as_str(), found[0].product), ("through a link", Product::Omp));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn all_the_agents_are_listed_together_by_when_they_were_last_at_work() {
         let dir = folder("both");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex") };
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
         write(
             &homes.claude.join("projects").join(claude_folder(root)).join("c1.jsonl"),
             &[r#"{"type":"user","cwd":"/w/app","message":{"content":"from claude"}}"#],
@@ -636,9 +846,18 @@ mod tests {
             100,
             now,
         );
+        write(
+            &homes.omp.join("sessions").join(omp_folder(root)).join("2026-09-26T10-00-00-000Z_o1.jsonl"),
+            &[
+                r#"{"type":"title","v":1,"title":"from omp","source":"auto","updatedAt":"x","pad":""}"#,
+                r#"{"type":"session","version":3,"id":"o1","timestamp":"x","cwd":"/w/app"}"#,
+            ],
+            5000,
+            now,
+        );
         let found = earlier(root, &homes, 20, now);
         let order: Vec<(Product, &str)> = found.iter().map(|past| (past.product, past.id.as_str())).collect();
-        assert_eq!(order, [(Product::Codex, "x2"), (Product::Claude, "c1"), (Product::Codex, "x1")]);
+        assert_eq!(order, [(Product::Codex, "x2"), (Product::Omp, "o1"), (Product::Claude, "c1"), (Product::Codex, "x1")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -662,17 +881,17 @@ mod tests {
     }
 
     #[test]
-    fn how_long_ago_is_said_in_a_few_words() {
+    fn how_long_ago_is_said_in_a_few_letters() {
         let now = SystemTime::now();
         let at = |secs: u64| ago(now, now - Duration::from_secs(secs));
         assert_eq!(at(5), "just now");
-        assert_eq!(at(90), "1 min ago");
-        assert_eq!(at(59 * 60), "59 min ago");
-        assert_eq!(at(3 * 3600), "3 h ago");
+        assert_eq!(at(90), "1m ago");
+        assert_eq!(at(59 * 60), "59m ago");
+        assert_eq!(at(3 * 3600), "3h ago");
         assert_eq!(at(30 * 3600), "yesterday");
-        assert_eq!(at(3 * 86_400), "3 days ago");
-        assert_eq!(at(15 * 86_400), "2 weeks ago");
-        assert_eq!(at(75 * 86_400), "2 months ago");
+        assert_eq!(at(3 * 86_400), "3d ago");
+        assert_eq!(at(15 * 86_400), "2w ago");
+        assert_eq!(at(75 * 86_400), "2mo ago");
         // A time to come is now.
         assert_eq!(ago(now, now + Duration::from_secs(500)), "just now");
     }

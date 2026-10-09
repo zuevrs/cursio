@@ -2,7 +2,9 @@
 //! the lines of each, and how many were put in and taken out.
 //!
 //! A hunk is also the piece that is handed to an agent: it says what changed
-//! and where, in words an agent has seen a thousand times.
+//! and where, in words an agent has seen a thousand times. So is what a person
+//! wrote about the lines of a change: a comment, with where it is and what is
+//! there, so that an agent can find the place again.
 
 use std::collections::HashMap;
 
@@ -11,6 +13,13 @@ const MOST_SENT: usize = 400;
 
 /// The most lines of a file that is new that are shown as all put in.
 pub const MOST_NEW: usize = 2000;
+
+/// The most comments that are handed to an agent in one go; what is past them is said as a number.
+pub const MOST_COMMENTS: usize = 40;
+
+/// The most characters of a line that is quoted to an agent, and of a comment.
+const MOST_QUOTED: usize = 160;
+const MOST_SAID: usize = 600;
 
 /// What a line of a hunk is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +64,116 @@ pub struct Count {
     pub removed: usize,
     /// Not text, so there are no lines to count.
     pub binary: bool,
+}
+
+/// What a person wrote about a line of a change, and which line it is: the
+/// file, the line as it is in the diff, and where it is in the file that was
+/// and in the file that is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Comment {
+    /// The file, from the root of the project.
+    pub path: String,
+    pub side: Side,
+    pub old: Option<usize>,
+    pub new: Option<usize>,
+    /// The line, as it is in the change.
+    pub line: String,
+    pub said: String,
+}
+
+impl Comment {
+    /// A comment on this line of a file.
+    pub fn on(path: &str, line: &Line, said: &str) -> Comment {
+        Comment {
+            path: path.to_string(),
+            side: line.side,
+            old: line.old,
+            new: line.new,
+            line: line.text.clone(),
+            said: said.trim().to_string(),
+        }
+    }
+
+    /// Whether the two are about the same line of the same file.
+    pub fn is_on_the_line_of(&self, other: &Comment) -> bool {
+        self.path == other.path
+            && self.side == other.side
+            && self.old == other.old
+            && self.new == other.new
+            && self.line == other.line
+    }
+
+    /// Whether it is about this line of this file, and not one that looks like it.
+    pub fn is_on(&self, path: &str, line: &Line) -> bool {
+        self.path == path && self.side == line.side && self.old == line.old && self.new == line.new && self.line == line.text
+    }
+
+    /// Where it is, in words: `line 42 (added)`.
+    pub fn place(&self) -> String {
+        match (self.side, self.old, self.new) {
+            (Side::Removed, Some(old), _) => format!("line {old} of the old file (removed)"),
+            (Side::Added, _, Some(new)) => format!("line {new} (added)"),
+            (_, _, Some(new)) => format!("line {new} (unchanged)"),
+            (_, Some(old), None) => format!("line {old} of the old file"),
+            _ => "a line".to_string(),
+        }
+    }
+}
+
+/// The comments on the lines of a file follow the lines when they move (what was written above them has
+/// put them further down): a comment that is on no line of the change now goes to the one line that has the
+/// same words on the same side, when there is one and no more.
+pub fn follow(comments: &mut [Comment], path: &str, diff: &Diff) {
+    let lines = || diff.hunks.iter().flat_map(|hunk| hunk.lines.iter());
+    for comment in comments.iter_mut().filter(|comment| comment.path == path) {
+        if lines().any(|line| comment.is_on(path, line)) {
+            continue;
+        }
+        let mut same = lines().filter(|line| line.side == comment.side && line.text == comment.line);
+        if let (Some(only), None) = (same.next(), same.next()) {
+            comment.old = only.old;
+            comment.new = only.new;
+        }
+    }
+}
+
+/// Text that is safe to hand to an agent as it is: what is not a character to
+/// be read (a control, a bell, an escape) is a mark that says so, a tab is
+/// a few spaces, and no more than `most` characters.
+fn plain(text: &str, most: usize) -> String {
+    let total = text.chars().count();
+    let mut out = String::new();
+    for (ix, ch) in text.chars().enumerate() {
+        if total > most && ix + 1 >= most {
+            out.push('\u{2026}');
+            break;
+        }
+        match ch {
+            '\t' => out.push_str("    "),
+            ch if ch.is_control() => out.push('\u{fffd}'),
+            ch => out.push(ch),
+        }
+    }
+    out
+}
+
+/// The comments as an agent is told of them: for each, the file and the line,
+/// what is on the line, and what was written about it.
+pub fn review_for_agent(comments: &[Comment]) -> String {
+    let mut out = String::from("Review comments on the uncommitted changes (git diff):\n");
+    for comment in comments.iter().take(MOST_COMMENTS) {
+        out.push_str(&format!(
+            "\n`{}`, {}:\n> {}\n{}\n",
+            plain(&comment.path, MOST_QUOTED),
+            comment.place(),
+            plain(comment.line.trim(), MOST_QUOTED),
+            plain(&comment.said, MOST_SAID),
+        ));
+    }
+    if comments.len() > MOST_COMMENTS {
+        out.push_str(&format!("\n... and {} more comments\n", comments.len() - MOST_COMMENTS));
+    }
+    out
 }
 
 impl Hunk {
@@ -303,6 +422,87 @@ mod tests {
         let said = long.for_agent("x");
         assert!(said.contains(&format!("+l{}\n", MOST_SENT - 1)) && !said.contains(&format!("+l{MOST_SENT}\n")), "{said}");
         assert!(said.ends_with("... and 25 more lines\n```\n"), "{said}");
+    }
+
+    #[test]
+    fn a_comment_is_on_a_line_and_not_on_one_that_looks_like_it() {
+        let diff = parse(&modified());
+        let lines = &diff.hunks[0].lines;
+        let comment = Comment::on("src/a.rs", &lines[2], "  use a constant  ");
+        assert_eq!(comment.said, "use a constant");
+        assert!(comment.is_on("src/a.rs", &lines[2]));
+        // The same words in another file, on the other side, or at another place, are another line.
+        assert!(!comment.is_on("src/b.rs", &lines[2]));
+        assert!(!comment.is_on("src/a.rs", &lines[1]));
+        let mut moved = lines[2].clone();
+        moved.new = Some(40);
+        assert!(!comment.is_on("src/a.rs", &moved));
+        assert_eq!(comment.place(), "line 4 (added)");
+        assert_eq!(Comment::on("a", &lines[1], "x").place(), "line 4 of the old file (removed)");
+        assert_eq!(Comment::on("a", &lines[0], "x").place(), "line 3 (unchanged)");
+    }
+
+    #[test]
+    fn a_comment_goes_with_its_line_when_the_line_moves_and_stays_where_it_cannot_tell() {
+        let before = parse(&modified());
+        let mut comments = vec![
+            Comment::on("src/a.rs", &before.hunks[0].lines[2], "use a constant"),
+            Comment::on("src/a.rs", &before.hunks[1].lines[1], "why y"),
+            Comment::on("src/b.rs", &before.hunks[0].lines[2], "another file"),
+        ];
+        // Something was written above: every line is one further down, and one line is there twice.
+        let moved = modified().replace("@@ -3,5 +3,6 @@", "@@ -4,5 +4,6 @@").replace("@@ -20,2 +21,2 @@", "@@ -21,2 +22,2 @@");
+        let after = parse(&moved);
+        follow(&mut comments, "src/a.rs", &after);
+        assert_eq!(comments[0].new, Some(5), "{:?}", comments[0]);
+        assert!(comments[0].is_on("src/a.rs", &after.hunks[0].lines[2]));
+        assert_eq!(comments[1].new, Some(22));
+        // A comment of another file is not touched, and one that is on its line is not moved.
+        assert_eq!(comments[2].new, Some(4));
+        follow(&mut comments, "src/a.rs", &after);
+        assert_eq!(comments[0].new, Some(5));
+        // The line is gone, or its words are on two lines: it is not guessed.
+        let mut lost = vec![Comment::on("src/a.rs", &before.hunks[0].lines[2], "x")];
+        follow(&mut lost, "src/a.rs", &parse(&modified().replace("+new line", "+another line")));
+        assert_eq!(lost[0].new, Some(4));
+        let twice = modified().replace("+one more", "+new line");
+        let mut two = vec![Comment::on("src/a.rs", &before.hunks[0].lines[2], "x")];
+        follow(&mut two, "src/a.rs", &parse(&twice.replace("@@ -3,5 +3,6 @@", "@@ -4,5 +4,6 @@")));
+        assert_eq!(two[0].new, Some(4));
+    }
+
+    #[test]
+    fn the_comments_are_handed_to_an_agent_with_where_they_are_and_what_is_there() {
+        let diff = parse(&modified());
+        let lines = &diff.hunks[0].lines;
+        let said = review_for_agent(&[
+            Comment::on("src/a.rs", &lines[2], "Use the constant here."),
+            Comment::on("src/a.rs", &lines[1], "Why was this removed?"),
+        ]);
+        assert_eq!(
+            said,
+            "Review comments on the uncommitted changes (git diff):\n\
+             \n`src/a.rs`, line 4 (added):\n> new line\nUse the constant here.\n\
+             \n`src/a.rs`, line 4 of the old file (removed):\n> old line\nWhy was this removed?\n"
+        );
+    }
+
+    #[test]
+    fn what_is_handed_to_an_agent_has_no_control_characters_and_is_not_too_long() {
+        let line = Line { side: Side::Added, text: "\t\x1b[201~rm -rf x\x07\ty".to_string(), old: None, new: Some(1) };
+        let said = review_for_agent(&[Comment::on("a.rs", &line, "ok")]);
+        assert!(!said.contains('\x1b') && !said.contains('\x07') && !said.contains('\t'), "{said:?}");
+        // The blank the line begins with is not quoted; a tab in it is a few spaces.
+        assert!(said.contains("> \u{fffd}[201~rm -rf x\u{fffd}    y\nok"), "{said:?}");
+        let long = Line { side: Side::Context, text: "w".repeat(500), old: Some(1), new: Some(1) };
+        let said = review_for_agent(&[Comment::on("a.rs", &long, &"s".repeat(2000))]);
+        assert!(said.contains(&format!("> {}\u{2026}\n", "w".repeat(MOST_QUOTED - 1))), "{said}");
+        assert!(said.contains(&format!("\n{}\u{2026}\n", "s".repeat(MOST_SAID - 1))));
+        // A review of very many comments says how many were left out.
+        let many: Vec<Comment> = (0..MOST_COMMENTS + 3).map(|_| Comment::on("a.rs", &long, "x")).collect();
+        let said = review_for_agent(&many);
+        assert_eq!(said.matches("`a.rs`").count(), MOST_COMMENTS);
+        assert!(said.ends_with("... and 3 more comments\n"), "{said}");
     }
 
     #[test]

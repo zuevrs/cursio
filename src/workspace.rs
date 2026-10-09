@@ -3263,6 +3263,9 @@ impl Workspace {
         if let Some(field) = &self.files.search {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
+        if let Some(field) = self.files.card.field() {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
         self.touch(cx);
         crate::theme::apply_component_theme(appearance, cx);
         #[cfg(target_os = "macos")]
@@ -3351,6 +3354,11 @@ impl Workspace {
         if let Some(field) = self.files.search.clone()
             && field.read(cx).focus.is_focused(window)
         {
+            field.update(cx, |field, cx| field.type_text(text, cx));
+            return;
+        }
+        // The place a comment on a line of a change is typed in, when the keyboard is there.
+        if let Some(field) = self.files.card.comment_field_here(window, cx) {
             field.update(cx, |field, cx| field.type_text(text, cx));
             return;
         }
@@ -5984,6 +5992,7 @@ impl Render for Workspace {
         if !self.card_peeking() && self.peek_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
+        self.card_keep_keyboard(window, cx);
         let viewport = window.viewport_size();
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
@@ -5992,6 +6001,7 @@ impl Render for Workspace {
         probe::forget_named("session-");
         probe::forget_named("change-");
         probe::forget_named("peek-");
+        probe::forget_named("review-");
         probe::forget_named("pane-branch-");
         self.follow_files(cx);
         self.follow_projects(cx);

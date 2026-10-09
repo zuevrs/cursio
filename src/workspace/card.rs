@@ -4,8 +4,9 @@
 //!
 //! The files are the card as it was (`render_files`). Here are the other two,
 //! and what goes with them: going back to a session that an agent had before,
-//! and reading a change over the panes, with a piece of it that can be handed
-//! to the agent in front.
+//! and reading a change over the panes: it is read again while it is looked
+//! at, a piece of it can be handed to the agent in front, and a line of it can
+//! have a comment, which goes to the agent with the others as a review.
 
 use super::*;
 use crate::{diff, sessions};
@@ -17,6 +18,12 @@ const MOST_EARLIER: usize = 12;
 const EARLIER_FOR: Duration = Duration::from_secs(20);
 /// How long what was counted of the changes is believed.
 const COUNTED_FOR: Duration = Duration::from_secs(6);
+/// How often a change that is looked at is read again, while it is.
+const PEEK_EVERY: Duration = Duration::from_secs(2);
+/// How long a change that was read again says so.
+const UPDATED_FOR: Duration = Duration::from_millis(2500);
+/// How far from the left the words of a comment begin: under the text of the lines.
+const UNDER_TEXT: f32 = 110.0;
 /// How many bytes of a file that is new are read to show it.
 const NEW_FILE: u64 = 400 * 1024;
 /// How many files that are new have their lines counted, and how much of each is read for it.
@@ -28,6 +35,10 @@ const MOST_LISTED: usize = 500;
 const MOST_DRAWN: usize = 1500;
 /// How far the keys scroll a change, a line at a time.
 const LINE: f32 = 20.0;
+
+/// What is said when something is to be put on the line of a pane that would run it.
+const NOT_HERE: &str = "The pane in front does not keep pasted text in one piece: the lines would run there as commands. \
+                        Bring an agent in front, and send it again.";
 
 /// What the card shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,6 +98,10 @@ pub(super) struct Card {
     counting: Option<Task<()>>,
     /// The change that is looked at over the panes.
     peek: Option<Peek>,
+    /// What was written about the lines of the changes of a project, to go to the agent in one message.
+    review: Option<Review>,
+    /// The place a comment is typed in, made the first time it is wanted.
+    field: Option<Entity<Field>>,
     scroll_sessions: ScrollHandle,
     scroll_changes: ScrollHandle,
 }
@@ -105,6 +120,16 @@ impl Card {
     fn peeking(&self) -> bool {
         self.peek.is_some()
     }
+
+    /// The place a comment is typed in, when it is made.
+    pub(super) fn field(&self) -> Option<&Entity<Field>> {
+        self.field.as_ref()
+    }
+
+    /// The place a comment is typed in, when the keyboard is in it.
+    pub(super) fn comment_field_here(&self, window: &Window, cx: &gpui_kit::App) -> Option<Entity<Field>> {
+        self.field.clone().filter(|field| field.read(cx).focus.is_focused(window))
+    }
 }
 
 struct Earlier {
@@ -121,6 +146,12 @@ struct Counted {
     at: Instant,
 }
 
+/// What was written about the lines of the changes of a project.
+struct Review {
+    root: PathBuf,
+    comments: Vec<diff::Comment>,
+}
+
 /// A change that is looked at.
 struct Peek {
     root: PathBuf,
@@ -130,8 +161,17 @@ struct Peek {
     state: Looked,
     scroll: ScrollHandle,
     _reading: Option<Task<()>>,
+    /// When what is shown was read, and the next reading when it is on its way.
+    read_at: Instant,
+    again: Option<Task<()>>,
+    /// When what is shown last became other than it was: for a moment it says so.
+    updated: Option<Instant>,
+    _flash: Option<Task<()>>,
+    /// The line a comment is being typed for.
+    writing: Option<diff::Comment>,
 }
 
+#[derive(PartialEq)]
 enum Looked {
     Reading,
     Shown(diff::Diff),
@@ -301,6 +341,11 @@ fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
 
 /// Two lines in a row: what it is, and a word more.
 fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
+    two_lines_and(top, below, None, theme)
+}
+
+/// Two lines in a row, with a word at the end of the second one: the first is all there is room for.
+fn two_lines_and(top: String, below: String, aside: Option<(&'static str, Hsla)>, theme: Theme) -> gpui_kit::Div {
     div()
         .flex_1()
         .min_w_0()
@@ -315,7 +360,44 @@ fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
                 .text_color(theme.text)
                 .child(SharedString::from(top)),
         )
-        .child(div().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(below)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(below)),
+                )
+                .when_some(aside, |line, (word, color)| {
+                    line.child(div().flex_none().text_size(px(11.0)).text_color(color).child(word))
+                }),
+        )
+}
+
+/// A small button with words in it: the one that does the thing, or the one that does not.
+fn small_button(id: &'static str, label: impl Into<SharedString>, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(22.0))
+        .px(px(9.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(11.5))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .when(primary, |button| {
+            button.bg(theme.accent.opacity(0.14)).text_color(theme.accent).hover(|style| style.bg(theme.accent.opacity(0.26)))
+        })
+        .when(!primary, |button| button.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)))
+        .child(label.into())
 }
 
 impl Workspace {
@@ -362,6 +444,7 @@ impl Workspace {
             self.files.card.peek = None;
         }
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
+        self.card_refresh_peek(cx);
         let Some(root) = root else { return };
         match self.files.card.view {
             View::Sessions if self.machine.is_none() => self.card_read_earlier(&root, cx),
@@ -487,7 +570,7 @@ impl Workspace {
             match self.earlier_now(&root, cx) {
                 Some(earlier) => {
                     if earlier.is_empty() {
-                        list = list.child(said("No earlier session of Claude Code or Codex in this project.", theme));
+                        list = list.child(said("No earlier session of Claude Code, Codex or omp in this project.", theme));
                     }
                     let now = SystemTime::now();
                     for (ix, past) in earlier.into_iter().enumerate() {
@@ -557,8 +640,7 @@ impl Workspace {
         probe::named(
             row(("session-earlier", ix), theme)
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
-                .child(two_lines(title, below, theme))
-                .child(div().flex_none().text_size(px(11.0)).text_color(theme.accent).child("Resume"))
+                .child(two_lines_and(title, below, Some(("Resume", theme.accent)), theme))
                 .tooltip(widgets::tip_of(
                     past.title.clone(),
                     Some("Resume it: a new tab in its folder, where the agent carries on from it"),
@@ -675,8 +757,13 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(heading(summary, theme));
+        if let Some(banner) = self.review_banner(cx) {
+            list = list.child(banner);
+        }
+        let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
         for (ix, change) in changes.iter().enumerate().take(MOST_LISTED) {
-            list = list.child(self.change_row(ix, change, counts, picked == Some(change.path.as_str()), cx));
+            let notes = review.map_or(0, |review| review.comments.iter().filter(|comment| comment.path == change.path).count());
+            list = list.child(self.change_row(ix, change, counts, notes, picked == Some(change.path.as_str()), cx));
         }
         if changes.len() > MOST_LISTED {
             let more = diff::thousands(changes.len() - MOST_LISTED);
@@ -690,6 +777,7 @@ impl Workspace {
         ix: usize,
         change: &crate::disk::Change,
         counts: Option<&HashMap<String, diff::Count>>,
+        notes: usize,
         picked: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
@@ -754,6 +842,24 @@ impl Workspace {
                             )
                         }),
                 )
+                .when(notes > 0, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .min_w(px(16.0))
+                            .h(px(16.0))
+                            .px(px(4.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(theme.accent.opacity(0.18))
+                            .text_size(px(10.0))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(theme.accent)
+                            .child(notes.to_string()),
+                    )
+                })
                 .children(counts_text(count, theme))
                 .tooltip(widgets::tip("Look at what changed", Some("It opens over the panes; Esc closes it"), None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -799,7 +905,19 @@ impl Workspace {
             });
             (Looked::Reading, Some(task))
         };
-        self.files.card.peek = Some(Peek { root, path, mark, state, scroll: ScrollHandle::new(), _reading: reading });
+        self.files.card.peek = Some(Peek {
+            root,
+            path,
+            mark,
+            state,
+            scroll: ScrollHandle::new(),
+            _reading: reading,
+            read_at: Instant::now(),
+            again: None,
+            updated: None,
+            _flash: None,
+            writing: None,
+        });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
         cx.notify();
@@ -807,6 +925,230 @@ impl Workspace {
 
     fn close_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.peek.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// A change that is looked at is read again now and then: what an agent writes while it is looked at is
+    /// in it. Called with every frame; it does something only when it is time.
+    fn card_refresh_peek(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        if peek.again.is_some()
+            || matches!(peek.state, Looked::Reading)
+            || peek.path.ends_with('/')
+            || peek.read_at.elapsed() < PEEK_EVERY
+        {
+            return;
+        }
+        // It may have been put in the index, or taken out of it, since: git says how it is now.
+        let mark = self
+            .files
+            .tree
+            .as_ref()
+            .and_then(|tree| tree.changes().iter().find(|change| change.path == peek.path).map(|change| change.mark))
+            .unwrap_or(peek.mark);
+        let (root, path) = (peek.root.clone(), peek.path.clone());
+        let (kept_root, kept_path) = (root.clone(), path.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let looked = cx.background_executor().spawn(async move { look(&root, &path, mark) }).await;
+            let _ = this.update(cx, |this, cx| this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx));
+        });
+        if let Some(peek) = self.files.card.peek.as_mut() {
+            peek.again = Some(task);
+        }
+    }
+
+    fn card_peek_read_again(&mut self, root: &Path, path: &str, mark: files::Mark, looked: Looked, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
+        if peek.root != root || peek.path != path {
+            return;
+        }
+        peek.again = None;
+        peek.read_at = Instant::now();
+        peek.mark = mark;
+        if peek.state == looked {
+            return;
+        }
+        peek.state = looked;
+        peek.updated = Some(Instant::now());
+        // The comments, and the one that is being written, go with their lines when the lines moved.
+        if let Looked::Shown(shown) = &peek.state {
+            if let Some(review) = self.files.card.review.as_mut().filter(|review| review.root == peek.root) {
+                diff::follow(&mut review.comments, &peek.path, shown);
+            }
+            if let Some(anchor) = peek.writing.as_mut() {
+                diff::follow(std::slice::from_mut(anchor), &peek.path, shown);
+            }
+        }
+        // A comment that is being written about a line that is not there any more is not about anything.
+        let still_there = match (&peek.writing, &peek.state) {
+            (Some(anchor), Looked::Shown(shown)) => {
+                shown.hunks.iter().any(|hunk| hunk.lines.iter().any(|line| anchor.is_on(&peek.path, line)))
+            }
+            (Some(_), _) => false,
+            (None, _) => true,
+        };
+        if !still_there {
+            peek.writing = None;
+        }
+        peek._flash = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(UPDATED_FOR + Duration::from_millis(100)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+        cx.notify();
+    }
+
+    // ---- comments on the lines of a change -------------------------------
+
+    /// The place a comment is typed in.
+    fn comment_field(&mut self, cx: &mut Context<Self>) -> Entity<Field> {
+        if let Some(field) = &self.files.card.field {
+            return field.clone();
+        }
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new("Comment on this line", theme, 12.5, cx));
+        self.files.card.field = Some(field.clone());
+        field
+    }
+
+    /// A comment is to be written about this line of the change that is looked at: the place for it opens
+    /// under the line, with what was written about the line before in it.
+    fn comment_on(&mut self, hunk: usize, line: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Looked::Shown(shown) = &peek.state else { return };
+        let Some(line) = shown.hunks.get(hunk).and_then(|hunk| hunk.lines.get(line)) else { return };
+        if line.side == diff::Side::Note {
+            return;
+        }
+        let anchor = diff::Comment::on(&peek.path, line, "");
+        let before = self
+            .files
+            .card
+            .review
+            .as_ref()
+            .filter(|review| review.root == peek.root)
+            .and_then(|review| review.comments.iter().find(|comment| comment.is_on_the_line_of(&anchor)))
+            .map(|comment| comment.said.clone())
+            .unwrap_or_default();
+        let field = self.comment_field(cx);
+        field.update(cx, |field, cx| {
+            field.preset(&before);
+            field.select_all(cx);
+        });
+        if let Some(peek) = self.files.card.peek.as_mut() {
+            peek.writing = Some(anchor);
+        }
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What is typed goes down on its line, and the keyboard is the change's again. Nothing typed takes back
+    /// what was written there before.
+    fn comment_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let said =
+            self.files.card.field.as_ref().map(|field| field.read(cx).text().trim().to_string()).unwrap_or_default();
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
+        let Some(anchor) = peek.writing.take() else { return };
+        let root = peek.root.clone();
+        // A review is of one project at a time.
+        if self.files.card.review.as_ref().is_some_and(|review| review.root != root && !review.comments.is_empty()) {
+            cx.emit(WorkspaceEvent::Tell(
+                "The comments written in another project were put away: a review is of one project at a time.".to_string(),
+            ));
+        }
+        let review = self.files.card.review.get_or_insert_with(|| Review { root: root.clone(), comments: Vec::new() });
+        if review.root != root {
+            *review = Review { root, comments: Vec::new() };
+        }
+        let at = review.comments.iter().position(|comment| comment.is_on_the_line_of(&anchor));
+        match (said.is_empty(), at) {
+            (true, Some(at)) => {
+                review.comments.remove(at);
+            }
+            (true, None) => {}
+            (false, Some(at)) => review.comments[at].said = said,
+            (false, None) if review.comments.len() >= diff::MOST_COMMENTS => {
+                cx.emit(WorkspaceEvent::Tell(format!(
+                    "{} comments are as many as go in one message: send them first.",
+                    diff::MOST_COMMENTS
+                )));
+            }
+            (false, None) => review.comments.push(diff::Comment { said, ..anchor }),
+        }
+        if review.comments.is_empty() {
+            self.files.card.review = None;
+        }
+        window.focus(&self.peek_focus, cx);
+        cx.notify();
+    }
+
+    /// The keyboard is not left in the place of a comment that is not there, and a comment that is being
+    /// written is let go of when the keyboard went somewhere else. Called with every frame.
+    pub(super) fn card_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.files.card.field.clone() else { return };
+        let here = field.read(cx).focus.is_focused(window);
+        let writing = self.files.card.peek.as_ref().is_some_and(|peek| peek.writing.is_some());
+        if here && !writing {
+            if self.files.card.peek.is_some() {
+                window.focus(&self.peek_focus, cx);
+            } else {
+                self.focus_current(window, cx);
+            }
+        } else if !here
+            && writing
+            && let Some(peek) = self.files.card.peek.as_mut()
+        {
+            peek.writing = None;
+        }
+    }
+
+    /// The comment that was being typed is let go.
+    fn comment_leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(peek) = self.files.card.peek.as_mut() {
+            peek.writing = None;
+        }
+        window.focus(&self.peek_focus, cx);
+        cx.notify();
+    }
+
+    /// A comment is taken back.
+    fn comment_remove(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(review) = self.files.card.review.as_mut() else { return };
+        if ix < review.comments.len() {
+            review.comments.remove(ix);
+        }
+        if review.comments.is_empty() {
+            self.files.card.review = None;
+        }
+        cx.notify();
+    }
+
+    /// All the comments are taken back.
+    fn review_discard(&mut self, cx: &mut Context<Self>) {
+        if self.files.card.review.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The comments are put on the line of the pane in front, one message for the agent in it, and the
+    /// keyboard is in that pane. Where the pane does not keep a paste in one piece they are not put there.
+    fn review_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hunk_target(cx) == Target::Nowhere {
+            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
+            return;
+        }
+        let Some(review) = self.files.card.review.as_ref() else { return };
+        let mut comments = review.comments.clone();
+        comments.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.new.or(a.old).cmp(&b.new.or(b.old))));
+        let text = diff::review_for_agent(&comments);
+        if self.paste_into_focused(&text, cx) {
+            self.files.card.review = None;
+            self.files.card.peek = None;
             self.focus_current(window, cx);
             cx.notify();
         }
@@ -828,11 +1170,7 @@ impl Workspace {
     /// agent in it to be told of it, and goes back to the pane.
     fn send_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.hunk_target(cx) == Target::Nowhere {
-            cx.emit(WorkspaceEvent::Tell(
-                "The pane in front does not keep pasted text in one piece: the lines would run there as commands. \
-                 Bring an agent in front, and send it again."
-                    .to_string(),
-            ));
+            cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
             return;
         }
         let Some(peek) = self.files.card.peek.as_ref() else { return };
@@ -850,6 +1188,17 @@ impl Workspace {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let modifiers = event.keystroke.modifiers;
         if modifiers.platform || modifiers.control || modifiers.alt {
+            return;
+        }
+        // A comment is being typed: Enter puts it down and Esc lets it go. The rest is for the field.
+        if peek.writing.is_some() {
+            match event.keystroke.key.as_str() {
+                "enter" => self.comment_down(window, cx),
+                "escape" => self.comment_leave(window, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         let scroll = peek.scroll.clone();
@@ -900,6 +1249,16 @@ impl Workspace {
             _ => None,
         };
         let target = self.hunk_target(cx);
+        let label = self.send_label(target, cx);
+        let (here, review_total) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root) {
+            Some(review) => (
+                review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
+                review.comments.len(),
+            ),
+            None => (Vec::new(), 0),
+        };
+        let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
+        let readable = matches!(peek.state, Looked::Shown(_));
         let header = div()
             .flex_none()
             .h(px(40.0))
@@ -950,6 +1309,15 @@ impl Workspace {
                 counts_text(Some(&diff::Count { added, removed, binary: false }), theme)
             }))
             .child(div().flex_1())
+            .when(updated, |header| {
+                header.child(div().flex_none().text_size(px(11.5)).text_color(theme.accent).child("Updated"))
+            })
+            .when(readable && review_total == 0, |header| {
+                header.child(
+                    div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Click a line to comment"),
+                )
+            })
+            .when(review_total > 0, |header| header.child(self.review_controls(review_total, target, &label, cx)))
             .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Esc closes"))
             .child(probe::named(
                 round_button("peek-close", assets::CLOSE, theme, 24.0)
@@ -957,21 +1325,42 @@ impl Workspace {
                 || "peek-close".to_string(),
             ));
         let body: gpui_kit::AnyElement = match &peek.state {
-            Looked::Reading => said("Reading\u{2026}", theme).into_any_element(),
-            Looked::Said(text) => said(text.clone(), theme).into_any_element(),
+            Looked::Reading => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
+            Looked::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Looked::Shown(shown) => {
                 let mut left = MOST_DRAWN;
+                let mut flat = 0;
+                let mut put = vec![false; here.len()];
                 let mut column = div().flex_none().w_full().flex().flex_col().pb(px(12.0));
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
                         column = column.child(said("The rest of the change is not drawn.", theme));
                         break;
                     }
-                    column = column.child(self.hunk_head(hunk_ix, hunk, &mono, size, target, cx));
-                    for line in hunk.lines.iter().take(left) {
-                        column = column.child(self.diff_line(line, &mono, size));
+                    column = column.child(self.hunk_head(hunk_ix, hunk, (&mono, size), (target, &label), cx));
+                    for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
+                        column = column.child(self.diff_line((hunk_ix, line_ix, flat), line, &mono, size, cx));
+                        flat += 1;
+                        if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
+                            column = column.child(self.comment_composer(cx));
+                        }
+                        for (at, (ix, comment)) in here.iter().enumerate() {
+                            if comment.is_on(&peek.path, line) {
+                                put[at] = true;
+                                column = column.child(self.comment_row(*ix, comment, cx));
+                            }
+                        }
                     }
                     left = left.saturating_sub(hunk.lines.len());
+                }
+                // What was written about lines that the change has not got now.
+                if put.contains(&false) {
+                    column = column.child(heading("Comments on lines that are not shown now", theme));
+                    for (at, (ix, comment)) in here.iter().enumerate() {
+                        if !put[at] {
+                            column = column.child(self.comment_row(*ix, comment, cx));
+                        }
+                    }
                 }
                 column.into_any_element()
             }
@@ -1012,9 +1401,8 @@ impl Workspace {
         &self,
         ix: usize,
         hunk: &diff::Hunk,
-        mono: &SharedString,
-        size: f32,
-        target: Target,
+        (mono, size): (&SharedString, f32),
+        (target, label): (Target, &str),
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -1041,7 +1429,7 @@ impl Workspace {
             .text_color(theme.accent)
             .child(glyph(assets::SEND, 12.0, theme.accent))
             .when(target == Target::Nowhere, |button| button.opacity(0.5))
-            .child(target.label())
+            .child(SharedString::from(label.to_string()))
             .tooltip(widgets::tip(help, Some(more), None, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_hunk(ix, window, cx)));
         div()
@@ -1069,13 +1457,26 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// One line of a change: where it was, where it is, and what it says.
-    fn diff_line(&self, line: &diff::Line, mono: &SharedString, size: f32) -> gpui_kit::Div {
+    /// One line of a change: where it was, where it is, and what it says. A click on it opens the place for
+    /// a comment about it.
+    fn diff_line(
+        &self,
+        (hunk_ix, line_ix, flat): (usize, usize, usize),
+        line: &diff::Line,
+        mono: &SharedString,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (sign, tint, ground) = match line.side {
             diff::Side::Added => ("+", Some(theme.ok), Some(theme.ok.opacity(0.13))),
             diff::Side::Removed => ("\u{2212}", Some(theme.danger), Some(theme.danger.opacity(0.13))),
             diff::Side::Context | diff::Side::Note => (" ", None, None),
+        };
+        let hovered = match line.side {
+            diff::Side::Added => theme.ok.opacity(0.24),
+            diff::Side::Removed => theme.danger.opacity(0.24),
+            diff::Side::Context | diff::Side::Note => theme.pill_hover,
         };
         let number = |at: Option<usize>| {
             div()
@@ -1087,7 +1488,8 @@ impl Workspace {
                 .text_color(theme.text_faint)
                 .child(at.map(|at| at.to_string()).unwrap_or_default())
         };
-        div()
+        let row = div()
+            .id(("peek-line", flat))
             .flex_none()
             .w_full()
             .h(px(size * 1.5))
@@ -1096,6 +1498,11 @@ impl Workspace {
             .font_family(mono.clone())
             .text_size(px(size))
             .when_some(ground, |row, ground| row.bg(ground))
+            .when(line.side != diff::Side::Note, |row| {
+                row.cursor_pointer().hover(|style| style.bg(hovered)).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
+                ))
+            })
             .child(number(line.old))
             .child(number(line.new))
             .child(div().w(px(16.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
@@ -1108,7 +1515,222 @@ impl Workspace {
                     .pr(px(12.0))
                     .text_color(if tint.is_some() { theme.text } else { theme.text_dim })
                     .child(SharedString::from(line.text.replace('\t', "    "))),
+            );
+        probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
+    }
+
+    /// What the button that hands something to the agent in front says: where it goes, when that is known.
+    fn send_label(&self, target: Target, cx: &gpui_kit::App) -> String {
+        let name = (target == Target::Agent)
+            .then(|| {
+                let pane = self.tabs.get(self.active)?.focused;
+                self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.title().to_string())
+            })
+            .flatten();
+        match name {
+            Some(name) => format!("Send to {name}"),
+            None => target.label().to_string(),
+        }
+    }
+
+    /// The place for a comment, under the line it is about.
+    fn comment_composer(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let Some(field) = self.files.card.field.clone() else {
+            return div().into_any_element();
+        };
+        div()
+            .flex_none()
+            .w_full()
+            .pl(px(UNDER_TEXT))
+            .pr(px(14.0))
+            .py(px(4.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .pl(px(10.0))
+                    .pr(px(6.0))
+                    .py(px(6.0))
+                    .border_l_2()
+                    .border_color(theme.accent)
+                    .bg(theme.accent.opacity(0.08))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(28.0))
+                            .px(px(10.0))
+                            .flex()
+                            .items_center()
+                            .rounded(px(7.0))
+                            .bg(theme.chip)
+                            .border_1()
+                            .border_color(theme.accent.opacity(0.55))
+                            .child(field),
+                    )
+                    .child(probe::named(
+                        small_button("peek-comment-add", "Add", true, theme)
+                            .tooltip(widgets::tip("Put the comment down", Some("Enter does the same"), None, theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.comment_down(window, cx))),
+                        || "peek-comment-add".to_string(),
+                    ))
+                    .child(probe::named(
+                        small_button("peek-comment-leave", "Cancel", false, theme)
+                            .tooltip(widgets::tip("Let it go", Some("Esc does the same"), None, theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.comment_leave(window, cx))),
+                        || "peek-comment-leave".to_string(),
+                    )),
             )
+            .into_any_element()
+    }
+
+    /// A comment that was put down, under its line, with a button to take it back.
+    fn comment_row(&self, ix: usize, comment: &diff::Comment, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .w_full()
+            .pl(px(UNDER_TEXT))
+            .pr(px(14.0))
+            .py(px(3.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.0))
+                    .pl(px(10.0))
+                    .pr(px(6.0))
+                    .py(px(5.0))
+                    .border_l_2()
+                    .border_color(theme.accent)
+                    .bg(theme.accent.opacity(0.08))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(theme.text)
+                            .child(SharedString::from(comment.said.clone())),
+                    )
+                    .child(probe::named(
+                        div()
+                            .id(("peek-comment-x", ix))
+                            .size(px(18.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .child(glyph(assets::CLOSE, 10.0, theme.text_faint))
+                            .tooltip(widgets::tip("Take the comment back", None, None, theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx))),
+                        move || format!("peek-comment-x-{ix}"),
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// In the header of the change: how many comments there are, the button that hands them to the agent in
+    /// front (as the pane takes them), and the one that takes them all back.
+    fn review_controls(&self, count: usize, target: Target, label: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .child(format!("{count} comment{}", if count == 1 { "" } else { "s" })),
+            )
+            .child(probe::named(
+                self.review_send_button("peek-review-send", target, label, cx),
+                || "peek-review-send".to_string(),
+            ))
+            .child(probe::named(
+                small_button("peek-review-discard", "Discard", false, theme)
+                    .tooltip(widgets::tip("Take all the comments back", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
+                || "peek-review-discard".to_string(),
+            ))
+    }
+
+    /// The button that hands the comments to the agent in front, or says that it cannot.
+    fn review_send_button(
+        &self,
+        id: &'static str,
+        target: Target,
+        label: &str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<gpui_kit::Div> {
+        let theme = self.theme;
+        let (help, more) = match target {
+            Target::Agent => ("Hand the comments to the agent in front", "They are put on the line of that pane as one message, for you to add to and send"),
+            Target::Line => ("Put the comments on the line in front", "They are not run: they wait there for you"),
+            Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
+        };
+        small_button(id, label.to_string(), true, theme)
+            .when(target == Target::Nowhere, |button| button.opacity(0.5))
+            .tooltip(widgets::tip(help, Some(more), None, theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
+    }
+
+    /// At the top of the changes: what was written, and the buttons that hand it over or take it back.
+    fn review_banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let root = self.files.tree.as_ref()?.root();
+        let review = self.files.card.review.as_ref().filter(|review| review.root == root)?;
+        let count = review.comments.len();
+        let mut files: Vec<&str> = review.comments.iter().map(|comment| comment.path.as_str()).collect();
+        files.sort_unstable();
+        files.dedup();
+        let target = self.hunk_target(cx);
+        let label = self.send_label(target, cx);
+        let said = format!(
+            "{count} comment{} in {} file{}",
+            if count == 1 { "" } else { "s" },
+            files.len(),
+            if files.len() == 1 { "" } else { "s" }
+        );
+        Some(
+            div()
+                .flex_none()
+                .mx(px(4.0))
+                .my(px(4.0))
+                .px(px(10.0))
+                .py(px(8.0))
+                .rounded(px(8.0))
+                .bg(theme.accent.opacity(0.08))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(div().text_size(px(12.0)).text_color(theme.text).child(said))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.0))
+                        .child(probe::named(
+                            self.review_send_button("review-send", target, &label, cx),
+                            || "review-send".to_string(),
+                        ))
+                        .child(probe::named(
+                            small_button("review-discard", "Discard", false, theme)
+                                .tooltip(widgets::tip("Take all the comments back", None, None, theme))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
+                            || "review-discard".to_string(),
+                        )),
+                )
+                .into_any_element(),
+        )
     }
 
     // ---- the switch --------------------------------------------------------
@@ -1169,7 +1791,15 @@ impl Workspace {
                                 Some(count) => format!(" +{} -{}", count.added, count.removed),
                                 None => String::new(),
                             };
-                            format!("{} {}{how}", change.path, change.mark.letter())
+                            let notes = self
+                                .files
+                                .card
+                                .review
+                                .as_ref()
+                                .filter(|review| review.root == tree.root())
+                                .map_or(0, |review| review.comments.iter().filter(|c| c.path == change.path).count());
+                            let notes = if notes > 0 { format!(" [{notes} comments]") } else { String::new() };
+                            format!("{} {}{how}{notes}", change.path, change.mark.letter())
                         })
                         .collect();
                     out.push_str(&format!(
@@ -1182,21 +1812,32 @@ impl Workspace {
             }
             View::Files => {}
         }
+        if let Some(review) = &self.files.card.review {
+            let told: Vec<String> =
+                review.comments.iter().map(|comment| format!("{} {} \"{}\"", comment.path, comment.place(), comment.said)).collect();
+            out.push_str(&format!("review: {}: {}\n", review.comments.len(), told.join("; ")));
+        }
         if let Some(peek) = &self.files.card.peek {
+            if peek.writing.is_some() {
+                out.push_str("writing a comment\n");
+            }
             out.push_str(&match &peek.state {
                 Looked::Reading => format!("peek: {} reading\n", peek.path),
                 Looked::Said(text) => format!("peek: {}: {text}\n", peek.path),
                 Looked::Shown(shown) => {
                     let (added, removed) = shown.counts();
+                    let target = self.hunk_target(cx);
                     format!(
-                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}\n",
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}, says {}{}\n",
                         peek.path,
                         peek.mark.letter(),
                         shown.hunks.len(),
                         if shown.hunks.len() == 1 { "" } else { "s" },
                         f32::from(peek.scroll.offset().y).abs(),
                         f32::from(peek.scroll.max_offset().y),
-                        self.hunk_target(cx).label(),
+                        target.label(),
+                        self.send_label(target, cx),
+                        if peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR) { ", updated" } else { "" },
                     )
                 }
             });
