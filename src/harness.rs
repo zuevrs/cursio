@@ -121,9 +121,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     cx.background_executor()
                         .timer(Duration::from_millis(ms))
                         .await;
-                    draw_now(&window, cx);
+                    settle(&window, cx).await;
                 }
-                "frame" => {}
+                "frame" => settle(&window, cx).await,
                 #[cfg(feature = "offscreen")]
                 "render" => {
                     let mut parts = rest.split_whitespace();
@@ -906,6 +906,17 @@ fn over_backdrop(image: &mut image::RgbaImage, backdrop: u32) {
         }
         pixel[3] = 255;
     }
+}
+
+/// Draws a few frames, one after another, as a window that is looked at does
+/// until it is still: a frame can ask for one more (the strip of tabs is laid
+/// out by the room that the last frame found for it).
+async fn settle(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    for _ in 0..4 {
+        draw_now(window, cx);
+        cx.background_executor().timer(Duration::from_millis(8)).await;
+    }
+    draw_now(window, cx);
 }
 
 /// Lays out and paints the window now, whether or not anyone is looking.

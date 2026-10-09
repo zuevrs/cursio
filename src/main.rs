@@ -17,6 +17,7 @@ extern crate gpui_kit as gpui;
 mod acp;
 mod agent_sense;
 mod agents;
+mod ask;
 mod browser;
 mod codex_hooks;
 mod complete;

@@ -278,6 +278,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-b", ToggleFiles, Some("Workspace")),
         KeyBinding::new("cmd-shift-b", FindFile, Some("Workspace")),
         KeyBinding::new("cmd-o", OpenProjects, Some("Workspace")),
+        KeyBinding::new("cmd-shift-a", AskAgent, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -295,6 +296,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd--", "cmd-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
+        "cmd-shift-a",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
@@ -326,6 +328,8 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::os_action("Copy", CopySelection, OsAction::Copy),
             MenuItem::os_action("Paste", PasteClipboard, OsAction::Paste),
             MenuItem::os_action("Select All", SelectAllText, OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action("Ask an Agent About the Selection", AskAgent),
             MenuItem::separator(),
             MenuItem::action("Find…", OpenFind),
             MenuItem::action("Find Next", FindNext),

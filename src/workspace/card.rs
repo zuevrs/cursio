@@ -85,6 +85,7 @@ pub(super) struct Card {
     /// The sessions of the project that are over, as they were last read.
     earlier: Option<Earlier>,
     reading: Option<Task<()>>,
+    digesting: Option<Task<()>>,
     /// The sessions that were gone back to from here, and the panes they are in. An agent that is at work
     /// in one is not an earlier session, whether or not it has written to its files lately.
     resumed: Vec<(String, PaneId)>,
@@ -133,6 +134,9 @@ struct Earlier {
     /// Why they could not be read, when they could not.
     trouble: Option<String>,
     at: Instant,
+    /// What each of them used and how it ended (by the id of the session), as far as the files
+    /// have been read: they come a little after the list, which does not wait for them.
+    digests: HashMap<String, sessions::Digest>,
 }
 
 struct Counted {
@@ -520,8 +524,59 @@ impl Workspace {
                 let same = this.files.card.earlier.as_ref().is_some_and(|earlier| {
                     earlier.root == root && earlier.trouble == trouble && key(&earlier.list) == key(&list)
                 });
-                this.files.card.earlier = Some(Earlier { root, list, trouble, at: Instant::now() });
+                // What was read of their files stays while the list is read again.
+                let digests = this
+                    .files
+                    .card
+                    .earlier
+                    .as_ref()
+                    .filter(|earlier| earlier.root == root)
+                    .map(|earlier| earlier.digests.clone())
+                    .unwrap_or_default();
+                this.files.card.earlier = Some(Earlier { root, list, trouble, at: Instant::now(), digests });
                 if !same {
+                    cx.notify();
+                }
+                this.card_read_digests(cx);
+            });
+        }));
+    }
+
+    /// Reads the files of the sessions that are listed, out of the way of the window, for what each used
+    /// and how it ended. A file that was read and has not changed is not read again.
+    fn card_read_digests(&mut self, cx: &mut Context<Self>) {
+        if self.files.card.digesting.is_some() {
+            return;
+        }
+        let Some(earlier) = self.files.card.earlier.as_ref() else { return };
+        let root = earlier.root.clone();
+        let asked: Vec<sessions::Past> = earlier.list.iter().filter(|past| past.file.is_some()).cloned().collect();
+        if asked.is_empty() {
+            return;
+        }
+        self.files.card.digesting = Some(cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    asked
+                        .into_iter()
+                        .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.digesting = None;
+                let Some(earlier) = this.files.card.earlier.as_mut().filter(|earlier| earlier.root == root) else {
+                    return;
+                };
+                let mut changed = false;
+                for (id, digest) in read {
+                    if earlier.digests.get(&id) != Some(&digest) {
+                        earlier.digests.insert(id, digest);
+                        changed = true;
+                    }
+                }
+                if changed {
                     cx.notify();
                 }
             });
@@ -677,18 +732,52 @@ impl Workspace {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(rail::monogram(name)),
         };
+        let digest = self.files.card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)).cloned();
         let past = past.clone();
+        let used = digest.as_ref().and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
         let below = format!("{name} \u{b7} {}", sessions::ago(now, past.at));
+        let spent = used.map(|usage| format!("{} tokens", sessions::tokens_said(usage.total())));
+        let recap = digest.as_ref().and_then(|digest| digest.recap.clone());
         let title = past.title.clone();
+        // What it used is said in full where there is room for it: the tooltip.
+        let hint = match used {
+            Some(usage) => format!(
+                "Used {} tokens ({} written, {} read for the first time){}. Resume it: a new tab in its folder, where the agent carries on from it",
+                sessions::tokens_said(usage.total()),
+                sessions::tokens_said(usage.out),
+                sessions::tokens_said(usage.fresh),
+                if usage.cached > 0 { format!(", and read {} more from its cache", sessions::tokens_said(usage.cached)) } else { String::new() },
+            ),
+            None => "Resume it: a new tab in its folder, where the agent carries on from it".to_string(),
+        };
         probe::named(
             row(("session-earlier", ix), theme)
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
-                .child(two_lines_and(title, below, Some(("Resume", theme.accent)), theme))
-                .tooltip(widgets::tip_of(
-                    past.title.clone(),
-                    Some("Resume it: a new tab in its folder, where the agent carries on from it"),
-                    theme,
-                ))
+                .child(
+                    two_lines_and(title, below, Some(("Resume", theme.accent)), theme).when(
+                        recap.is_some() || spent.is_some(),
+                        |lines| {
+                            // How it ended (the last thing the agent said), and what it used.
+                            lines.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text_faint)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .children(recap.map(|recap| SharedString::from(format!("\u{21b3} {recap}")))),
+                                    )
+                                    .children(spent.map(|spent| div().flex_none().child(SharedString::from(spent)))),
+                            )
+                        },
+                    ),
+                )
+                .tooltip(widgets::tip_with(past.title.clone(), hint, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.resume_session(&past, window, cx);
                 })),
@@ -1823,8 +1912,23 @@ impl Workspace {
                     match (earlier, trouble) {
                         (Some(_), Some(why)) => out.push_str(&format!("sessions earlier: trouble: {why}\n")),
                         (Some(earlier), None) => {
-                            let told: Vec<String> =
-                                earlier.iter().map(|past| format!("[{}] {}", past.product.name(), past.title)).collect();
+                            let digests = self.files.card.earlier.as_ref().map(|earlier| &earlier.digests);
+                            let told: Vec<String> = earlier
+                                .iter()
+                                .map(|past| {
+                                    let digest = digests.and_then(|digests| digests.get(&past.id));
+                                    let used = digest
+                                        .and_then(|digest| digest.usage)
+                                        .filter(|usage| usage.total() > 0)
+                                        .map(|usage| format!(" {{{} tokens}}", sessions::tokens_said(usage.total())))
+                                        .unwrap_or_default();
+                                    let recap = digest
+                                        .and_then(|digest| digest.recap.as_ref())
+                                        .map(|recap| format!(" \u{21b3} {recap}"))
+                                        .unwrap_or_default();
+                                    format!("[{}] {}{used}{recap}", past.product.name(), past.title)
+                                })
+                                .collect();
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));
                         }
                         (None, _) => out.push_str("sessions earlier: reading\n"),

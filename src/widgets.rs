@@ -64,7 +64,7 @@ pub fn moves() -> bool {
 
 /// How far into its way something is, from how far into its time: quick at
 /// first, and settling.
-fn settle(time: f32) -> f32 {
+pub fn settle(time: f32) -> f32 {
     1.0 - (1.0 - time.clamp(0.0, 1.0)).powi(3)
 }
 
@@ -200,6 +200,19 @@ pub fn tip_of(
     move |_, cx| {
         let label = label.clone();
         cx.new(|_| Tip { label, hint: hint.map(SharedString::from), key: None, theme }).into()
+    }
+}
+
+/// The same, with a line more that is not known beforehand either.
+pub fn tip_with(
+    label: String,
+    hint: String,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (label, hint) = (SharedString::from(label), SharedString::from(hint));
+    move |_, cx| {
+        let (label, hint) = (label.clone(), hint.clone());
+        cx.new(|_| Tip { label, hint: Some(hint), key: None, theme }).into()
     }
 }
 

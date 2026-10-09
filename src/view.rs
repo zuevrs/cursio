@@ -46,6 +46,10 @@ pub enum TerminalViewEvent {
     Typed,
     /// What was selected went to the clipboard: how many characters.
     Copied(usize),
+    /// The right button was pressed where the pane takes it (a program that
+    /// takes the mouse gets it itself, unless Shift is held): the menu of the
+    /// pane is wanted there, at this place in the window.
+    Menu(Point<Pixels>),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -829,6 +833,10 @@ impl TerminalView {
             return;
         }
 
+        if button == Button::Right {
+            cx.emit(TerminalViewEvent::Menu(event.position));
+            return;
+        }
         if button == Button::Left {
             let kind = match event.click_count {
                 0 | 1 if event.modifiers.alt => SelectionType::Block,
@@ -985,7 +993,7 @@ impl TerminalView {
         self.paste_text(cx);
     }
 
-    fn paste_text(&mut self, cx: &mut Context<Self>) {
+    pub fn paste_text(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.note_text(&text, cx);
             self.terminal.read(cx).paste(&text);
@@ -993,6 +1001,11 @@ impl TerminalView {
     }
 
     fn select_all(&mut self, _: &SelectAllText, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_everything(cx);
+    }
+
+    /// Selects all there is on the screen and in what has scrolled off it.
+    pub fn select_everything(&mut self, cx: &mut Context<Self>) {
         self.terminal.read(cx).select_all();
         cx.notify();
     }
