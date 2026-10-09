@@ -4,7 +4,12 @@
 //! None of it is for a window: a computer with no screen answers for a window on
 //! another one (see `far`), and a window asks of its own disk the same way.
 
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The most that is listed of one folder: a folder with more has the rest
 /// said as a number.
@@ -151,6 +156,236 @@ pub fn index(root: &Path) -> Vec<String> {
     found
 }
 
+// ---- what has changed -----------------------------------------------------------
+
+/// How a file stands with git, as the letter that a person knows it by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    Modified,
+    Added,
+    Deleted,
+    Renamed,
+    /// Not known to git yet.
+    Untracked,
+    /// Both sides changed it, and it is not settled.
+    Conflict,
+}
+
+impl Mark {
+    pub fn letter(self) -> &'static str {
+        match self {
+            Mark::Modified => "M",
+            Mark::Added => "A",
+            Mark::Deleted => "D",
+            Mark::Renamed => "R",
+            Mark::Untracked => "U",
+            Mark::Conflict => "!",
+        }
+    }
+
+    /// What it says of the file, for a tooltip.
+    pub fn title(self) -> &'static str {
+        match self {
+            Mark::Modified => "Changed since the last commit",
+            Mark::Added => "Added to the next commit",
+            Mark::Deleted => "Deleted",
+            Mark::Renamed => "Renamed",
+            Mark::Untracked => "New, not in git yet",
+            Mark::Conflict => "In conflict: both sides changed it",
+        }
+    }
+}
+
+/// A file that is not as it was committed, by its path from the root of the
+/// project. A folder that is all new is one change, and its path ends with `/`
+/// as git says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub path: String,
+    pub mark: Mark,
+}
+
+/// The most changes that are kept of a project: more than this is not a list
+/// to look at.
+const MOST_CHANGES: usize = 3000;
+
+/// What `git status --porcelain=v1 -z` said, as changes in the order of the
+/// paths. A line is the two letters of how the index and the files stand, a
+/// space, and the path; a rename says where it was from after that.
+pub fn parse_status(said: &[u8]) -> Vec<Change> {
+    let mut changes = Vec::new();
+    let mut parts = said.split(|byte| *byte == 0);
+    while let Some(entry) = parts.next() {
+        if entry.len() < 4 || entry[2] != b' ' {
+            continue;
+        }
+        let (x, y) = (entry[0] as char, entry[1] as char);
+        let path = String::from_utf8_lossy(&entry[3..]).into_owned();
+        // Where it was from is the next of the parts, and is not a change of its own.
+        if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
+            let _ = parts.next();
+        }
+        let mark = match (x, y) {
+            ('!', '!') => continue,
+            ('?', '?') => Mark::Untracked,
+            ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => Mark::Conflict,
+            ('R', _) | (_, 'R') => Mark::Renamed,
+            ('D', _) | (_, 'D') => Mark::Deleted,
+            ('A', _) | ('C', _) | (_, 'A') => Mark::Added,
+            _ => Mark::Modified,
+        };
+        changes.push(Change { path, mark });
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    changes.truncate(MOST_CHANGES);
+    changes
+}
+
+/// What has changed in a project, as the tree of its files asks of it: how a
+/// file stands, and how much of a folder has changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    list: Vec<Change>,
+    files: HashMap<String, Mark>,
+    /// The folders that are all new, as git says them (with the `/`).
+    whole: Vec<String>,
+    /// How many changes are in each folder (not counting itself), by its path.
+    folders: HashMap<String, usize>,
+}
+
+impl Changes {
+    pub fn new(list: Vec<Change>) -> Changes {
+        let mut changes = Changes { list, ..Changes::default() };
+        for change in &changes.list {
+            let plain = change.path.trim_end_matches('/');
+            if change.path.ends_with('/') {
+                changes.whole.push(change.path.clone());
+            } else {
+                changes.files.insert(plain.to_string(), change.mark);
+            }
+            // Each folder the change is in has one more.
+            let mut at = plain;
+            while let Some((folder, _)) = at.rsplit_once('/') {
+                *changes.folders.entry(folder.to_string()).or_default() += 1;
+                at = folder;
+            }
+        }
+        changes
+    }
+
+    pub fn list(&self) -> &[Change] {
+        &self.list
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// How a file stands, by its path from the root: for a file that is in a
+    /// folder that is all new, new; for a folder, only when it is all new.
+    pub fn mark_of(&self, path: &str) -> Option<Mark> {
+        if let Some(mark) = self.files.get(path) {
+            return Some(*mark);
+        }
+        self.whole
+            .iter()
+            .any(|folder| {
+                let folder = folder.as_str();
+                path.starts_with(folder) || folder.strip_suffix('/') == Some(path)
+            })
+            .then_some(Mark::Untracked)
+    }
+
+    /// How many changes are in a folder, by its path from the root.
+    pub fn under(&self, folder: &str) -> usize {
+        self.folders.get(folder).copied().unwrap_or(0)
+    }
+}
+
+/// How long git has to say what has changed.
+const PATIENCE: Duration = Duration::from_secs(8);
+
+/// The git to ask: one on the path. On a Mac `/usr/bin/git` is a stand-in that
+/// offers to install the developer tools when they are not there, and it is
+/// not run then.
+pub fn git() -> Option<PathBuf> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut dirs: Vec<String> = std::env::var("PATH").unwrap_or_default().split(':').filter(|dir| !dir.is_empty()).map(String::from).collect();
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+        if !dirs.iter().any(|dir| dir == extra) {
+            dirs.push(extra.to_string());
+        }
+    }
+    dirs.push(format!("{home}/.nix-profile/bin"));
+    dirs.into_iter().map(|dir| Path::new(&dir).join("git")).find(|path| {
+        path.is_file()
+            && (!cfg!(target_os = "macos")
+                || path != Path::new("/usr/bin/git")
+                || Path::new("/Library/Developer/CommandLineTools/usr/bin/git").is_file()
+                || Path::new("/Applications/Xcode.app/Contents/Developer/usr/bin/git").is_file())
+    })
+}
+
+/// What has changed in a project: what `git status` says, asked so that it
+/// takes no lock (a commit that an agent makes at the same time is not made to
+/// fail by it), starts no daemon, and does not wait for a password. A folder
+/// that is no clone has none. Where git is not, or is too slow, the problem.
+pub fn status(root: &Path) -> Result<Vec<Change>, String> {
+    if !root.join(".git").exists() {
+        return Ok(Vec::new());
+    }
+    let program = git().ok_or("git is not here")?;
+    let mut command = Command::new(program);
+    command
+        .args([
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.quotepath=off",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+        ])
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command.spawn().map_err(|problem| problem.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output")?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = out.read_to_end(&mut bytes);
+        bytes
+    });
+    let deadline = Instant::now() + PATIENCE;
+    let finished = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let bytes = reader.join().unwrap_or_default();
+    if !finished {
+        return Err("git did not say".to_string());
+    }
+    Ok(parse_status(&bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,5 +525,130 @@ mod tests {
         fs::write(dir.join(".github/workflows/ci.yml"), "").unwrap();
         assert_eq!(index(&dir), [".github/workflows/ci.yml", ".gitignore", "README.md", "src/deep/inner.rs", "src/main.rs"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn change(path: &str, mark: Mark) -> Change {
+        Change { path: path.to_string(), mark }
+    }
+
+    #[test]
+    fn what_git_status_says_is_read_to_changes_and_a_rename_is_one() {
+        let said = b" M a.txt\0A  b.txt\0?? c.txt\0?? dir/\0R  new name.txt\0old name.txt\0D  gone.txt\0UU clash.txt\0!! ignored\0MM both.txt\0 D wiped.txt\0AM fresh.txt\0T  mode.sh\0";
+        assert_eq!(
+            parse_status(said),
+            [
+                change("a.txt", Mark::Modified),
+                change("b.txt", Mark::Added),
+                change("both.txt", Mark::Modified),
+                change("c.txt", Mark::Untracked),
+                change("clash.txt", Mark::Conflict),
+                change("dir/", Mark::Untracked),
+                change("fresh.txt", Mark::Added),
+                change("gone.txt", Mark::Deleted),
+                change("mode.sh", Mark::Modified),
+                change("new name.txt", Mark::Renamed),
+                change("wiped.txt", Mark::Deleted),
+            ],
+            "the ignored are left out, the old name of a rename is not a change, the paths are in order"
+        );
+        assert!(parse_status(b"").is_empty());
+        assert!(parse_status(b"\0\0M\0 x").is_empty(), "what is not a line of it is not read");
+    }
+
+    #[test]
+    fn changes_say_how_a_file_stands_and_how_much_of_a_folder_has_changed() {
+        let changes = Changes::new(vec![
+            change("README.md", Mark::Modified),
+            change("src/a/deep.rs", Mark::Added),
+            change("src/main.rs", Mark::Deleted),
+            change("fresh/", Mark::Untracked),
+            change("src/newer/", Mark::Untracked),
+        ]);
+        assert_eq!(changes.len(), 5);
+        assert_eq!(changes.mark_of("README.md"), Some(Mark::Modified));
+        assert_eq!(changes.mark_of("src/main.rs"), Some(Mark::Deleted));
+        assert_eq!(changes.mark_of("src/lib.rs"), None);
+        assert_eq!(changes.mark_of("src"), None, "a folder is marked only when all of it is new");
+        // What is in a folder that is all new is new, and so is the folder.
+        assert_eq!(changes.mark_of("fresh"), Some(Mark::Untracked));
+        assert_eq!(changes.mark_of("fresh/x/y.txt"), Some(Mark::Untracked));
+        assert_eq!(changes.mark_of("src/newer/z.rs"), Some(Mark::Untracked));
+        assert_eq!(changes.mark_of("freshest.txt"), None, "a name that only begins as the folder does is not in it");
+        assert_eq!(changes.under("src"), 3);
+        assert_eq!(changes.under("src/a"), 1);
+        assert_eq!(changes.under("fresh"), 0, "a folder does not count itself");
+        assert_eq!(changes.under("docs"), 0);
+        assert!(Changes::default().is_empty());
+        assert_eq!(Mark::Conflict.letter(), "!");
+    }
+
+    /// The git of the person who runs the tests asks about a clone made here, with nothing of
+    /// theirs read: a home of its own, and no config.
+    fn git_in(dir: &Path, args: &[&str]) -> bool {
+        let Some(program) = git() else { return false };
+        Command::new(program)
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[test]
+    fn a_real_clone_says_what_changed_and_a_folder_that_is_none_says_nothing() {
+        if git().is_none() {
+            return;
+        }
+        let dir = folder("status");
+        assert!(git_in(&dir, &["init", "-q", "-b", "main"]));
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("a.txt"), "one\n").unwrap();
+        fs::write(dir.join("old.txt"), "gone soon\n").unwrap();
+        fs::write(dir.join("src/b.rs"), "fn b() {}\n").unwrap();
+        assert!(git_in(&dir, &["add", "."]) && git_in(&dir, &["commit", "-q", "-m", "first"]));
+        assert_eq!(status(&dir), Ok(Vec::new()), "a clean clone has nothing changed");
+
+        fs::write(dir.join("a.txt"), "two\n").unwrap();
+        fs::remove_file(dir.join("old.txt")).unwrap();
+        fs::write(dir.join("src/c.rs"), "fn c() {}\n").unwrap();
+        assert!(git_in(&dir, &["add", "src/c.rs"]));
+        assert!(git_in(&dir, &["mv", "src/b.rs", "src/b2.rs"]));
+        fs::write(dir.join("notes md.md"), "x").unwrap();
+        fs::create_dir_all(dir.join("fresh")).unwrap();
+        fs::write(dir.join("fresh/x.txt"), "x").unwrap();
+        fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+        fs::write(dir.join("build.log"), "x").unwrap();
+        let index = fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap();
+        let found = status(&dir).unwrap();
+        assert_eq!(
+            found,
+            [
+                change(".gitignore", Mark::Untracked),
+                change("a.txt", Mark::Modified),
+                change("fresh/", Mark::Untracked),
+                change("notes md.md", Mark::Untracked),
+                change("old.txt", Mark::Deleted),
+                change("src/b2.rs", Mark::Renamed),
+                change("src/c.rs", Mark::Added),
+            ],
+            "what the ignore file leaves out is not there, a name with a space is whole"
+        );
+        assert_eq!(fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap(), index, "asking leaves the index alone");
+        assert!(!dir.join(".git/index.lock").exists());
+
+        // A folder that is no clone has nothing to say.
+        let plain = folder("status-plain");
+        assert_eq!(status(&plain), Ok(Vec::new()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&plain);
     }
 }

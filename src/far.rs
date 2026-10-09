@@ -51,8 +51,17 @@ pub enum Question {
     Index { root: String },
     /// The branch a project is on: `branch`.
     Branch { root: String },
-    /// What the line could be completed with, in a folder: `words`.
-    Complete { dir: String, line: String },
+    /// What the line could be completed with, in a folder, by the shell that
+    /// is named (`fish`; none is zsh, which is what a computer that knows no
+    /// better does): `words`.
+    Complete {
+        dir: String,
+        line: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<String>,
+    },
+    /// What has changed in a project, as `git status` says it: `changes`.
+    Status { root: String },
     /// Where home is: `home`.
     Home,
 }
@@ -98,6 +107,8 @@ pub struct Told {
     pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<complete::Candidate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<disk::Change>,
 }
 
 impl Told {
@@ -145,11 +156,18 @@ pub fn answer(question: &Question) -> Told {
         Question::Index { root } => told.files = disk::index(Path::new(root)),
         Question::Branch { root } => told.branch = disk::branch_of(Path::new(root)),
         Question::Home => told.home = home(),
-        Question::Complete { dir, line } => {
+        Question::Status { root } => match disk::status(Path::new(root)) {
+            Ok(changes) => told.changes = changes,
+            Err(problem) => told.error = Some(problem),
+        },
+        Question::Complete { dir, line, shell } => {
+            let kind = shell.as_deref().and_then(crate::history::Kind::of).unwrap_or(crate::history::Kind::Zsh);
             // The aliases of the user's own zsh are asked for once, as they are
             // where the window is: `gco <Tab>` offers branches.
-            complete::refresh_aliases();
-            match complete::candidates(Path::new(dir), line) {
+            if kind == crate::history::Kind::Zsh {
+                complete::refresh_aliases();
+            }
+            match complete::candidates_in(kind, Path::new(dir), line) {
                 Ok(words) => told.words = words,
                 Err(problem) => told.error = Some(problem),
             }
@@ -709,7 +727,7 @@ mod tests {
         let asked = Asked { id: 7, question: Question::List { dir: "/work/app".into() } };
         assert_eq!(serde_json::to_string(&asked).unwrap(), r#"{"id":7,"op":"list","dir":"/work/app"}"#);
         let back: Asked = serde_json::from_str(r#"{"id":3,"op":"complete","dir":"/x","line":"git ch"}"#).unwrap();
-        assert_eq!(back, Asked { id: 3, question: Question::Complete { dir: "/x".into(), line: "git ch".into() } });
+        assert_eq!(back, Asked { id: 3, question: Question::Complete { dir: "/x".into(), line: "git ch".into(), shell: None } });
         let home: Asked = serde_json::from_str(r#"{"id":1,"op":"home"}"#).unwrap();
         assert_eq!(home.question, Question::Home);
         // An answer says only what the question was for, and what is not said is nothing.
@@ -717,6 +735,39 @@ mod tests {
         assert_eq!(serde_json::to_string(&told).unwrap(), r#"{"id":2,"branch":"main"}"#);
         let said: Told = serde_json::from_str(r#"{"id":9,"files":["a"],"something":"from a newer one"}"#).unwrap();
         assert_eq!(said.files, ["a"]);
+        // What has changed goes as the paths and how each stands.
+        let status: Asked = serde_json::from_str(r#"{"id":4,"op":"status","root":"/work/app"}"#).unwrap();
+        assert_eq!(status.question, Question::Status { root: "/work/app".into() });
+        let changed = Told { id: 4, changes: vec![disk::Change { path: "src/a.rs".into(), mark: disk::Mark::Modified }], ..Told::default() };
+        assert_eq!(serde_json::to_string(&changed).unwrap(), r#"{"id":4,"changes":[{"path":"src/a.rs","mark":"modified"}]}"#);
+    }
+
+    #[test]
+    fn the_far_end_says_what_changed_in_a_project() {
+        let dir = folder("status");
+        // A folder that is no clone has none.
+        let plain = answer(&Question::Status { root: text_of(&dir) });
+        assert!(plain.error.is_none() && plain.changes.is_empty(), "{plain:?}");
+        // A clone with something new in it (what git says needs nothing committed).
+        let Some(git) = disk::git() else {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        };
+        let init = std::process::Command::new(git)
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        assert!(init.is_ok_and(|status| status.success()));
+        fs::write(dir.join("new.txt"), "x").unwrap();
+        let told = answer(&Question::Status { root: text_of(&dir) });
+        assert!(told.error.is_none(), "{:?}", told.error);
+        assert_eq!(told.changes, [disk::Change { path: "new.txt".into(), mark: disk::Mark::Untracked }]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -764,7 +815,7 @@ mod tests {
         let dir = folder("complete");
         fs::create_dir_all(dir.join("alpha-folder")).unwrap();
         fs::create_dir_all(dir.join("alpine-folder")).unwrap();
-        let told = answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into() });
+        let told = answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into(), shell: None });
         assert!(told.error.is_none(), "{:?}", told.error);
         let words: Vec<&str> = told.words.iter().map(|word| word.word.as_str()).collect();
         assert!(words.iter().any(|word| word.contains("alpha-folder")), "{words:?}");

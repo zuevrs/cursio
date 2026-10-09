@@ -5,8 +5,8 @@ use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, Stateful, Styled, div, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, Stateful, Styled, Window, div, px,
 };
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -142,6 +142,71 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
                 .hover(|style| style.bg(theme.pill_hover))
         })
         .child(label.into())
+}
+
+/// What shows beside the pointer when it rests on a control: what the control
+/// does, said in a few words, and the key that does the same, so that a
+/// control that is a picture is not a riddle, and the key is learnt from it.
+pub struct Tip {
+    label: SharedString,
+    hint: Option<SharedString>,
+    key: Option<SharedString>,
+    theme: Theme,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .max_w(px(300.0))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(RADIUS))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(theme.overlay_border)
+            .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(self.label.clone())
+                    .children(self.key.clone().map(|key| {
+                        div().text_color(theme.text_faint).font_weight(FontWeight::NORMAL).child(key)
+                    })),
+            )
+            .children(
+                self.hint
+                    .clone()
+                    .map(|hint| div().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_dim).child(hint)),
+            )
+    }
+}
+
+/// The tooltip of a control (`.tooltip(tip(..))`): what it is, a line more
+/// about it when that helps, and its key when it has one.
+pub fn tip(
+    label: &'static str,
+    hint: Option<&'static str>,
+    key: Option<String>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |_, cx| {
+        cx.new(|_| Tip {
+            label: label.into(),
+            hint: hint.map(SharedString::from),
+            key: key.clone().map(SharedString::from),
+            theme,
+        })
+        .into()
+    }
 }
 
 /// A dot of a colour: how something stands.

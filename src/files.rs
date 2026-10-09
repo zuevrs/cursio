@@ -7,8 +7,8 @@
 //! project leaves out (`target`, `node_modules`) is not listed, as `git` would
 //! not list it.
 
-use crate::disk::{self, Listing};
-pub use crate::disk::{Entry, branch_of, index, root_of};
+use crate::disk::{self, Change, Changes, Listing};
+pub use crate::disk::{Entry, Mark, branch_of, index, root_of};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -35,12 +35,21 @@ pub struct Tree {
     /// folders that are open have is asked of it (`wanted`) and put in as it
     /// comes (`fill`), out of the way of the window.
     far: bool,
+    /// What git says has changed in the project, as it was last asked.
+    changes: Changes,
 }
 
 impl Tree {
     /// The files of a project, its first level open.
     pub fn new(root: PathBuf) -> Tree {
-        let mut tree = Tree { branch: branch_of(&root), open: BTreeSet::new(), listings: HashMap::new(), root, far: false };
+        let mut tree = Tree {
+            branch: branch_of(&root),
+            open: BTreeSet::new(),
+            listings: HashMap::new(),
+            root,
+            far: false,
+            changes: Changes::default(),
+        };
         tree.open.insert(tree.root.clone());
         tree.read(&tree.root.clone());
         tree
@@ -51,7 +60,7 @@ impl Tree {
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true }
+        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default() }
     }
 
     pub fn root(&self) -> &Path {
@@ -143,6 +152,57 @@ impl Tree {
         }
         self.branch = branch;
         true
+    }
+
+    /// What git said has changed in the project. Whether that is news.
+    pub fn set_changes(&mut self, list: Vec<Change>) -> bool {
+        let now = Changes::new(list);
+        if now == self.changes {
+            return false;
+        }
+        self.changes = now;
+        true
+    }
+
+    /// How many files have changed.
+    pub fn changed(&self) -> usize {
+        self.changes.len()
+    }
+
+    /// Whether any file has.
+    pub fn has_changes(&self) -> bool {
+        !self.changes.is_empty()
+    }
+
+    /// A path from the root, as it is told to git.
+    fn told_to_git(&self, path: &Path) -> Option<String> {
+        let inside = path.strip_prefix(&self.root).ok()?.to_string_lossy().into_owned();
+        (!inside.is_empty()).then_some(inside)
+    }
+
+    /// How a file stands with git, when it is not as it was committed; for a
+    /// folder, when all of it is new.
+    pub fn mark_of(&self, path: &Path) -> Option<Mark> {
+        self.changes.mark_of(&self.told_to_git(path)?)
+    }
+
+    /// How many files that have changed are in a folder.
+    pub fn changed_under(&self, path: &Path) -> usize {
+        self.told_to_git(path).map_or(0, |inside| self.changes.under(&inside))
+    }
+
+    /// The files that have changed, each by its path from the root, in the
+    /// order of the paths: a list to look at instead of the tree.
+    pub fn changed_rows(&self) -> Vec<Row> {
+        self.changes
+            .list()
+            .iter()
+            .map(|change| Row::Item {
+                entry: Entry { path: self.root.join(change.path.trim_end_matches('/')), name: change.path.clone(), dir: false },
+                depth: 0,
+                open: false,
+            })
+            .collect()
     }
 
     /// A folder that is open and is not known yet.
@@ -652,6 +712,45 @@ mod tests {
         assert_eq!(args(&dir, Open::Show), [folder]);
         assert_eq!(args(&dir.join("a.txt"), Open::Default), vec![file.clone()]);
         assert_eq!(args(&dir.join("a.txt"), Open::With("Zed")), ["-a".to_string(), "Zed".to_string(), file]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_git_says_has_changed_is_marked_in_the_tree_and_listed_by_itself() {
+        let dir = folder("changes");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/main.rs"), "").unwrap();
+        fs::write(dir.join("README.md"), "").unwrap();
+        let mut tree = Tree::new(dir.clone());
+        assert_eq!(tree.changed(), 0);
+        assert!(tree.rows().len() >= 2);
+        let said = vec![
+            Change { path: "README.md".into(), mark: Mark::Modified },
+            Change { path: "fresh/".into(), mark: Mark::Untracked },
+            Change { path: "src/main.rs".into(), mark: Mark::Deleted },
+        ];
+        assert!(tree.set_changes(said.clone()), "the first thing said is news");
+        assert!(!tree.set_changes(said), "the same again is not");
+        assert_eq!(tree.changed(), 3);
+        assert_eq!(tree.mark_of(&dir.join("README.md")), Some(Mark::Modified));
+        assert_eq!(tree.mark_of(&dir.join("src/main.rs")), Some(Mark::Deleted));
+        assert_eq!(tree.mark_of(&dir.join("src")), None);
+        assert_eq!(tree.mark_of(&dir.join("fresh")), Some(Mark::Untracked));
+        assert_eq!(tree.mark_of(&dir), None, "the root is no change of its own");
+        assert_eq!(tree.mark_of(Path::new("/elsewhere/README.md")), None);
+        assert_eq!(tree.changed_under(&dir.join("src")), 1);
+        assert_eq!(tree.changed_under(&dir.join("fresh")), 0);
+        // The list by itself has the paths from the root, and a folder that is all new as one line.
+        let names: Vec<String> = tree
+            .changed_rows()
+            .iter()
+            .filter_map(|row| match row {
+                Row::Item { entry, depth: 0, .. } => Some(entry.name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["README.md", "fresh/", "src/main.rs"]);
+        assert!(tree.set_changes(Vec::new()), "that nothing has changed now is news");
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -126,8 +126,8 @@ pub struct TerminalConfig {
     /// Whether the rest of a command is shown, in grey, after what is typed
     /// at the prompt, from the commands that were run before.
     pub suggest: bool,
-    /// Whether Tab at a zsh prompt opens a list of what the line can be
-    /// completed with (flags, subcommands, folders), with what each is for.
+    /// Whether Tab at a zsh or fish prompt opens a list of what the line can
+    /// be completed with (flags, subcommands, folders), with what each is for.
     /// The aliases of the user's zsh are known to it.
     pub tab_menu: bool,
 }
@@ -655,13 +655,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # prompt, from the commands you ran before. Right arrow takes it all, Option
 # and right arrow one word.
 # suggest = true
-# Whether Tab at a zsh prompt opens a list of what the line can be completed
-# with (the subcommands of git, the flags of cargo, folders for cd), with what
-# each is for: the same words zsh's own completion has, in a list you can move
-# in with the arrow keys. Enter takes the one you are on, Esc closes it. When
-# zsh has one word or none, Tab is zsh's own. Your aliases are known to it: zsh
-# is asked for them once when Cursio starts (a startup file can tell by
-# CURSIO_COMPLETING being set), so that `gco ` is completed as `git checkout `.
+# Whether Tab at a zsh or fish prompt opens a list of what the line can be
+# completed with (the subcommands of git, the flags of cargo, folders for cd),
+# with what each is for: the same words the shell's own completion has, in a
+# list you can move in with the arrow keys. Enter takes the one you are on, Esc
+# closes it. When the shell has one word or none, Tab is the shell's own. Your
+# aliases are known to it in zsh: zsh is asked for them once when Cursio starts
+# (a startup file can tell by CURSIO_COMPLETING being set), so that `gco ` is
+# completed as `git checkout `. fish is asked without its startup files.
 # tab_menu = true
 
 # [window]
