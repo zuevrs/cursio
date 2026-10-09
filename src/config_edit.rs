@@ -83,6 +83,8 @@ pub enum Pick {
     Notifications(bool),
     RailShow(config::RailShow),
     RailSide(config::RailSide),
+    /// What Cursio's tools may do for the agents that are given them.
+    Tools(config::ToolsSet),
     /// Seconds an answer picked on the card waits, to be taken back.
     RailUndo(f32),
     /// A program to follow as an agent.
@@ -170,6 +172,18 @@ impl Pick {
                 ),
             ),
             Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
+            Pick::Tools(set) => one(
+                "tools",
+                "set",
+                Setting::Text(
+                    match set {
+                        config::ToolsSet::Panes => "panes",
+                        config::ToolsSet::Look => "look",
+                        config::ToolsSet::Screen => "screen",
+                    }
+                    .to_string(),
+                ),
+            ),
             Pick::Track(program) => vec![Change::AddProgram(program.clone())],
             Pick::Forget(program) => vec![Change::RemoveProgram(program.clone())],
             Pick::Shortcut(which, key) => {
@@ -648,6 +662,7 @@ mod tests {
             Pick::RailShow(RailShow::Always),
             Pick::RailSide(RailSide::Left),
             Pick::RailUndo(3.5),
+            Pick::Tools(config::ToolsSet::Screen),
             Pick::Track("my-agent".to_string()),
         ];
         // One after the other, as a window does it, on the template and on a file.
@@ -665,6 +680,7 @@ mod tests {
             assert!(!config.notifications.enabled);
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
             assert_eq!(config.agent_programs, vec!["my-agent"]);
+            assert_eq!(config.tools.set, config::ToolsSet::Screen);
             // And taken back, to what they were, and what is set stays one key.
             for pick in [
                 Pick::Theme(ThemeChoice::Auto),

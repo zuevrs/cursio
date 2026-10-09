@@ -146,6 +146,11 @@ impl Agent {
     pub fn tint(&self) -> u32 {
         self.mark.tint_rgb().unwrap_or_else(|| crate::mark::auto_rgb(&self.name))
     }
+
+    /// The logo of the program it is, when it is one that is known.
+    pub fn logo(&self) -> Option<&'static str> {
+        crate::mark::auto_logo(&self.name)
+    }
 }
 
 /// Two letters to tell an agent by in a small circle: the initials of two

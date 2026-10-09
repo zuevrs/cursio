@@ -4,6 +4,10 @@
 //! ISC License, Copyright (c) for portions of Lucide are held by Cole Bemis
 //! 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are
 //! held by Lucide Contributors 2022).
+//!
+//! The logos of the programs that agents are (`assets/logos`) are another
+//! matter: they are other people's, taken from Lobe Icons (MIT), and are shown
+//! only to say which program runs where. See `assets/logos/NOTICE`.
 
 use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
@@ -18,6 +22,13 @@ macro_rules! icon {
                 "</svg>"
             ),
         )
+    };
+}
+
+/// The logo of a program, filled, from `assets/logos`.
+macro_rules! logo {
+    ($name:literal) => {
+        (concat!("cursio/logo-", $name, ".svg"), include_str!(concat!("../assets/logos/", $name, ".svg")))
     };
 }
 
@@ -46,10 +57,30 @@ pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
 pub const RAIL: &str = "cursio/rail.svg";
+pub const FILES: &str = "cursio/files.svg";
+pub const FOLDER: &str = "cursio/folder.svg";
+pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
+pub const FILE: &str = "cursio/file.svg";
+pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
 
 const ICONS: &[(&str, &str)] = &[
     // A window with the rail at its edge: a short bar, apart from the border.
     icon!("rail", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M16.5 9.5v5"/>"#),
+    // A window with a column down its left side: the files beside the panes.
+    icon!("files", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
+    icon!(
+        "folder",
+        r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
+    ),
+    icon!(
+        "folder-open",
+        r#"<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>"#
+    ),
+    icon!(
+        "file",
+        r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>"#
+    ),
+    icon!("chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#),
     icon!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     icon!("close", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#),
     icon!(
@@ -180,12 +211,39 @@ const ICONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// What the programs that agents are look like, to tell them apart by.
+const LOGOS: &[(&str, &str)] = &[
+    logo!("claude"),
+    logo!("codex"),
+    logo!("gemini"),
+    logo!("grok"),
+    logo!("cursor"),
+    logo!("deepseek"),
+    logo!("opencode"),
+    logo!("copilot"),
+    logo!("qwen"),
+    logo!("kimi"),
+    logo!("goose"),
+    logo!("amp"),
+    logo!("cline"),
+    logo!("devin"),
+    logo!("junie"),
+    logo!("openhands"),
+    logo!("mistral"),
+    logo!("trae"),
+    // pi and omp are a letter, which is drawn as the pictures are (Lucide's).
+    icon!(
+        "logo-pi",
+        r#"<line x1="9" x2="9" y1="4" y2="20"/><path d="M4 7c0-1.7 1.3-3 3-3h13"/><path d="M18 20c-1.7 0-3-1.3-3-3V4"/>"#
+    ),
+];
+
 /// Our icons first, the component library's defaults for anything else.
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if let Some((_, svg)) = ICONS.iter().find(|(name, _)| *name == path) {
+        if let Some((_, svg)) = ICONS.iter().chain(LOGOS).find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(svg.as_bytes())));
         }
         gpui_kit::assets::Assets.load(path)
@@ -194,6 +252,7 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut names: Vec<SharedString> = ICONS
             .iter()
+            .chain(LOGOS)
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect();

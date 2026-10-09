@@ -39,6 +39,7 @@ actions!(
         FindNext,
         FindPrevious,
         OpenHistory,
+        ToggleFiles,
         // The application.
         Minimize,
         Zoom,

@@ -127,6 +127,45 @@ pub fn auto_tint(kind: &str) -> usize {
     })
 }
 
+/// The logo a program is told by when no picture was chosen for it: of the
+/// agents that are known by it. A long name is found in what is written round
+/// it (`claude-code`, `ClaudeCode`), a short one only as a word of its own, as
+/// with the colours. pi and omp have the letter they are named for.
+pub fn auto_logo(kind: &str) -> Option<&'static str> {
+    const INSIDE: [(&str, &str); 9] = [
+        ("claude", "cursio/logo-claude.svg"),
+        ("codex", "cursio/logo-codex.svg"),
+        ("gemini", "cursio/logo-gemini.svg"),
+        ("opencode", "cursio/logo-opencode.svg"),
+        ("openhands", "cursio/logo-openhands.svg"),
+        ("deepseek", "cursio/logo-deepseek.svg"),
+        ("copilot", "cursio/logo-copilot.svg"),
+        ("cursor", "cursio/logo-cursor.svg"),
+        ("mistral", "cursio/logo-mistral.svg"),
+    ];
+    const WORD: [(&str, &str); 13] = [
+        ("grok", "cursio/logo-grok.svg"),
+        ("qwen", "cursio/logo-qwen.svg"),
+        ("kimi", "cursio/logo-kimi.svg"),
+        ("goose", "cursio/logo-goose.svg"),
+        ("cline", "cursio/logo-cline.svg"),
+        ("devin", "cursio/logo-devin.svg"),
+        ("junie", "cursio/logo-junie.svg"),
+        ("trae", "cursio/logo-trae.svg"),
+        ("amp", "cursio/logo-amp.svg"),
+        ("vibe", "cursio/logo-mistral.svg"),
+        ("dsh", "cursio/logo-deepseek.svg"),
+        ("pi", "cursio/logo-pi.svg"),
+        ("omp", "cursio/logo-pi.svg"),
+    ];
+    let name = kind.trim().to_lowercase();
+    INSIDE
+        .iter()
+        .find(|(word, _)| name.contains(word))
+        .or_else(|| WORD.iter().find(|(short, _)| name.split(|ch: char| !ch.is_alphanumeric()).any(|word| word == *short)))
+        .map(|(_, path)| *path)
+}
+
 /// The colour of an agent that people run a lot: its own, so that the ones
 /// that run side by side are told apart. Long names are found in what is
 /// written around them (`claude code`), the short ones only as words of
@@ -183,6 +222,42 @@ mod tests {
         }
         for (ix, (name, _)) in GLYPHS.iter().enumerate() {
             assert_eq!(GLYPHS.iter().position(|(other, _)| other == name), Some(ix), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_well_known_agent_has_its_logo_and_a_short_name_is_found_as_a_word_only() {
+        assert_eq!(auto_logo("Claude Code"), Some("cursio/logo-claude.svg"));
+        assert_eq!(auto_logo("claude-code"), Some("cursio/logo-claude.svg"));
+        assert_eq!(auto_logo("Cursor Agent"), Some("cursio/logo-cursor.svg"));
+        assert_eq!(auto_logo("Grok"), Some("cursio/logo-grok.svg"));
+        assert_eq!(auto_logo("GitHub Copilot"), Some("cursio/logo-copilot.svg"));
+        assert_eq!(auto_logo("OpenCode"), Some("cursio/logo-opencode.svg"));
+        assert_eq!(auto_logo("OpenHands"), Some("cursio/logo-openhands.svg"));
+        assert_eq!(auto_logo("dsh"), Some("cursio/logo-deepseek.svg"));
+        // pi and omp are a letter; a name that has them inside is not them.
+        assert_eq!(auto_logo("pi"), Some("cursio/logo-pi.svg"));
+        assert_eq!(auto_logo("omp"), Some("cursio/logo-pi.svg"));
+        assert_eq!(auto_logo("oh my pi"), Some("cursio/logo-pi.svg"));
+        assert_eq!(auto_logo("composer"), None);
+        assert_eq!(auto_logo("pipeline"), None);
+        assert_eq!(auto_logo("Example"), None);
+        // What nobody knows has none, and shows its letters.
+        assert_eq!(auto_logo("Aider"), None);
+        assert_eq!(auto_logo(""), None);
+    }
+
+    #[test]
+    fn every_logo_that_is_named_is_in_the_assets() {
+        use gpui_kit::AssetSource;
+        for name in [
+            "Claude Code", "Codex", "Gemini CLI", "OpenCode", "OpenHands", "DeepSeek", "GitHub Copilot", "Cursor Agent",
+            "Mistral Vibe", "Grok", "Qwen Code", "Kimi CLI", "Goose", "Cline", "Devin", "Junie", "Trae Agent", "Amp", "dsh",
+            "pi", "omp",
+        ] {
+            let path = auto_logo(name).unwrap_or_else(|| panic!("{name} has no logo"));
+            let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the assets"));
+            assert!(svg.starts_with(b"<svg"), "{path}");
         }
     }
 

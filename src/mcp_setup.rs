@@ -26,6 +26,7 @@ pub const NAME: &str = "cursio";
 pub enum Agent {
     Claude,
     Codex,
+    Cursor,
     Omp,
     Pi,
     OpenCode,
@@ -38,12 +39,14 @@ fn about(serve: &[String]) -> String {
 }
 
 impl Agent {
-    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Omp, Agent::Pi, Agent::OpenCode];
+    pub const ALL: [Agent; 6] = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Omp, Agent::Pi, Agent::OpenCode];
 
     pub fn word(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            // The program of the Cursor editor is `cursor`: this is its agent.
+            Agent::Cursor => "cursor-agent",
             Agent::Omp => "omp",
             Agent::Pi => "pi",
             Agent::OpenCode => "opencode",
@@ -54,6 +57,7 @@ impl Agent {
         match self {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
+            Agent::Cursor => "Cursor Agent",
             Agent::Omp => "omp",
             Agent::Pi => "pi",
             Agent::OpenCode => "OpenCode",
@@ -61,6 +65,8 @@ impl Agent {
     }
 
     fn parse(word: &str) -> Option<Agent> {
+        // `cursor` is what most people call it.
+        let word = if word == "cursor" { "cursor-agent" } else { word };
         Agent::ALL.into_iter().find(|agent| agent.word() == word)
     }
 
@@ -80,7 +86,7 @@ impl Agent {
                 add.push("--".to_string());
                 add
             }
-            Agent::Omp | Agent::OpenCode => return None,
+            Agent::Cursor | Agent::Omp | Agent::OpenCode => return None,
         };
         add.push(exe.display().to_string());
         add.push("mcp".to_string());
@@ -88,7 +94,7 @@ impl Agent {
         let remove = match self {
             Agent::Claude => words(&["mcp", "remove", NAME, "--scope", "user"]),
             Agent::Codex | Agent::Pi => words(&["mcp", "remove", NAME]),
-            Agent::Omp | Agent::OpenCode => return None,
+            Agent::Cursor | Agent::Omp | Agent::OpenCode => return None,
         };
         Some((remove, add))
     }
@@ -96,7 +102,7 @@ impl Agent {
     /// The word of the agent's file that has the list of its tool servers in it.
     fn key(self) -> &'static str {
         match self {
-            Agent::Claude | Agent::Pi | Agent::Omp => "mcpServers",
+            Agent::Claude | Agent::Cursor | Agent::Pi | Agent::Omp => "mcpServers",
             Agent::Codex => "mcp_servers",
             Agent::OpenCode => "mcp",
         }
@@ -108,6 +114,8 @@ impl Agent {
         command.extend(serve.iter().cloned());
         match self {
             Agent::Omp => Some(json!({ "type": "stdio", "command": command[0], "args": command[1..] })),
+            // What its file says of any program it starts: the program, and what it is given.
+            Agent::Cursor => Some(json!({ "command": command[0], "args": command[1..] })),
             Agent::OpenCode => Some(json!({ "type": "local", "command": command, "enabled": true })),
             _ => None,
         }
@@ -146,6 +154,7 @@ pub fn list_of(agent: Agent) -> PathBuf {
             None => procinfo::home().unwrap_or_default().join(".claude.json"),
         },
         Agent::Codex => crate::install::codex_path(),
+        Agent::Cursor => procinfo::home().unwrap_or_default().join(".cursor").join("mcp.json"),
         Agent::Pi => plugins::Which::Pi.folder().join("mcp.json"),
         Agent::Omp => omp_folder().join("mcp.json"),
         Agent::OpenCode => opencode_file(&plugins::Which::OpenCode.folder()),
@@ -231,7 +240,7 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
         return Listed::Not;
     }
     let (command, args) = match agent {
-        Agent::Claude | Agent::Pi | Agent::Omp => {
+        Agent::Claude | Agent::Cursor | Agent::Pi | Agent::Omp => {
             let settings: Value = match serde_json::from_str(&text) {
                 Ok(settings) => settings,
                 Err(error) => return Listed::Unreadable(format!("is not valid JSON ({error})")),
@@ -290,6 +299,11 @@ pub fn listed(agent: Agent) -> Listed {
 /// Where an agent's program is, for running its own commands.
 fn program_of(agent: Agent) -> Option<PathBuf> {
     agents::find(agent.word(), &agents::search_dirs())
+}
+
+/// Whether the agent is on this computer.
+pub fn installed(agent: Agent) -> bool {
+    program_of(agent).is_some()
 }
 
 /// What an agent has of Cursio, in words: whether it is there, and whether it
@@ -448,6 +462,24 @@ fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote,
     })
 }
 
+/// One thing said of an agent while Cursio's tools are put on its list or
+/// taken off it: the words, and whether it is a failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub text: String,
+    pub bad: bool,
+}
+
+impl Line {
+    fn said(text: String) -> Line {
+        Line { text, bad: false }
+    }
+
+    pub fn failed(text: String) -> Line {
+        Line { text, bad: true }
+    }
+}
+
 /// `cursio mcp install` and `uninstall`: the second says `remove`.
 pub fn change(remove: bool, args: &[String]) -> i32 {
     let asked = match read(args) {
@@ -466,100 +498,107 @@ pub fn change(remove: bool, args: &[String]) -> i32 {
     };
     let mut failed = false;
     for agent in asked.agents {
-        let Some(program) = program_of(agent) else {
-            // Not an error to leave out what is not here, unless it was asked for by name.
-            if asked.all {
-                println!("{}: not installed here, left alone", agent.title());
+        for line in change_one(agent, remove, asked.dry, asked.all, &asked.serve, &exe) {
+            if line.bad {
+                eprintln!("cursio: mcp: {}", line.text);
+                failed = true;
             } else {
-                eprintln!("cursio: mcp: {} is not installed here", agent.title());
-                failed = true;
-            }
-            continue;
-        };
-        let serve = asked.serve.iter().map(|word| format!(" {word}")).collect::<String>();
-        let Some((take_off, put_on)) = agent.commands(&exe, &asked.serve) else {
-            // No command of its own: its file is written.
-            let file = list_of(agent);
-            let entry = agent.entry(&exe, &asked.serve);
-            if asked.dry {
-                match (&entry, remove) {
-                    (Some(entry), false) => println!(
-                        "{}: in {}, under \"{}\", \"{NAME}\": {entry}",
-                        agent.title(),
-                        install::shown(&file),
-                        agent.key()
-                    ),
-                    _ => println!("{}: from {}, \"{NAME}\" taken out of \"{}\"", agent.title(), install::shown(&file), agent.key()),
-                }
-                continue;
-            }
-            match write_entry(agent, &file, if remove { None } else { entry }) {
-                Ok(wrote) => {
-                    let kept = match &wrote {
-                        Wrote::Changed { backup: Some(backup) } => {
-                            format!("; as it was, it is kept in {}", install::shown(backup))
-                        }
-                        _ => String::new(),
-                    };
-                    match (remove, &wrote) {
-                        (true, Wrote::Nothing) => println!("{}: Cursio's tools were not on its list", agent.title()),
-                        (true, _) => println!("{}: Cursio's tools are off its list ({}{kept})", agent.title(), install::shown(&file)),
-                        (false, Wrote::Nothing) => println!(
-                            "{}: Cursio's tools are on its list already ({} mcp{serve})",
-                            agent.title(),
-                            exe.display()
-                        ),
-                        (false, _) => println!(
-                            "{}: Cursio's tools are on its list ({} mcp{serve}; in {}{kept}); it takes them up the next time it starts",
-                            agent.title(),
-                            exe.display(),
-                            install::shown(&file)
-                        ),
-                    }
-                }
-                Err(why) => {
-                    eprintln!("cursio: mcp: {}: {why}", agent.title());
-                    failed = true;
-                }
-            }
-            continue;
-        };
-        if asked.dry {
-            let program = program.display().to_string();
-            println!("{program} {}", shown(&take_off));
-            if !remove {
-                println!("{program} {}", shown(&put_on));
-            }
-            continue;
-        }
-        // What is on the list is taken off first, so that what is put on is what was asked for now.
-        let was = !matches!(listed(agent), Listed::Not);
-        let off = run(&program, &take_off);
-        if remove {
-            match off {
-                Ok(_) if was => println!("{}: Cursio's tools are off its list", agent.title()),
-                Ok(_) => println!("{}: Cursio's tools were not on its list", agent.title()),
-                Err(_) if !was => println!("{}: Cursio's tools were not on its list", agent.title()),
-                Err(why) => {
-                    eprintln!("cursio: mcp: {}: {why}", agent.title());
-                    failed = true;
-                }
-            }
-            continue;
-        }
-        match run(&program, &put_on) {
-            Ok(_) => println!(
-                "{}: Cursio's tools are on its list ({} mcp{serve}); it takes them up the next time it starts",
-                agent.title(),
-                exe.display()
-            ),
-            Err(why) => {
-                eprintln!("cursio: mcp: {}: {why}", agent.title());
-                failed = true;
+                println!("{}", line.text);
             }
         }
     }
     i32::from(failed)
+}
+
+/// Puts Cursio's tools on one agent's list, or takes them off, and says what
+/// was done, as `cursio mcp install` would. `all` is for when the agent was not
+/// asked for by name: one that is not here is then left alone, and not a
+/// failure. `serve` is how the tools are to be started (`Options::words`).
+pub fn change_one(agent: Agent, remove: bool, dry: bool, all: bool, serve: &[String], exe: &Path) -> Vec<Line> {
+    let mut out = Vec::new();
+    let Some(program) = program_of(agent) else {
+        // Not an error to leave out what is not here, unless it was asked for by name.
+        if all {
+            out.push(Line::said(format!("{}: not installed here, left alone", agent.title())));
+        } else {
+            out.push(Line::failed(format!("{} is not installed here", agent.title())));
+        }
+        return out;
+    };
+    let shown_serve = serve.iter().map(|word| format!(" {word}")).collect::<String>();
+    let Some((take_off, put_on)) = agent.commands(exe, serve) else {
+        // No command of its own: its file is written.
+        let file = list_of(agent);
+        let entry = agent.entry(exe, serve);
+        if dry {
+            out.push(Line::said(match (&entry, remove) {
+                (Some(entry), false) => format!(
+                    "{}: in {}, under \"{}\", \"{NAME}\": {entry}",
+                    agent.title(),
+                    install::shown(&file),
+                    agent.key()
+                ),
+                _ => format!("{}: from {}, \"{NAME}\" taken out of \"{}\"", agent.title(), install::shown(&file), agent.key()),
+            }));
+            return out;
+        }
+        match write_entry(agent, &file, if remove { None } else { entry }) {
+            Ok(wrote) => {
+                let kept = match &wrote {
+                    Wrote::Changed { backup: Some(backup) } => {
+                        format!("; as it was, it is kept in {}", install::shown(backup))
+                    }
+                    _ => String::new(),
+                };
+                out.push(Line::said(match (remove, &wrote) {
+                    (true, Wrote::Nothing) => format!("{}: Cursio's tools were not on its list", agent.title()),
+                    (true, _) => format!("{}: Cursio's tools are off its list ({}{kept})", agent.title(), install::shown(&file)),
+                    (false, Wrote::Nothing) => format!(
+                        "{}: Cursio's tools are on its list already ({} mcp{shown_serve})",
+                        agent.title(),
+                        exe.display()
+                    ),
+                    (false, _) => format!(
+                        "{}: Cursio's tools are on its list ({} mcp{shown_serve}; in {}{kept}); it takes them up the next time it starts",
+                        agent.title(),
+                        exe.display(),
+                        install::shown(&file)
+                    ),
+                }));
+            }
+            Err(why) => out.push(Line::failed(format!("{}: {why}", agent.title()))),
+        }
+        return out;
+    };
+    if dry {
+        let program = program.display().to_string();
+        out.push(Line::said(format!("{program} {}", shown(&take_off))));
+        if !remove {
+            out.push(Line::said(format!("{program} {}", shown(&put_on))));
+        }
+        return out;
+    }
+    // What is on the list is taken off first, so that what is put on is what was asked for now.
+    let was = !matches!(listed(agent), Listed::Not);
+    let off = run(&program, &take_off);
+    if remove {
+        match off {
+            Ok(_) if was => out.push(Line::said(format!("{}: Cursio's tools are off its list", agent.title()))),
+            Ok(_) => out.push(Line::said(format!("{}: Cursio's tools were not on its list", agent.title()))),
+            Err(_) if !was => out.push(Line::said(format!("{}: Cursio's tools were not on its list", agent.title()))),
+            Err(why) => out.push(Line::failed(format!("{}: {why}", agent.title()))),
+        }
+        return out;
+    }
+    match run(&program, &put_on) {
+        Ok(_) => out.push(Line::said(format!(
+            "{}: Cursio's tools are on its list ({} mcp{shown_serve}); it takes them up the next time it starts",
+            agent.title(),
+            exe.display()
+        ))),
+        Err(why) => out.push(Line::failed(format!("{}: {why}", agent.title()))),
+    }
+    out
 }
 
 /// `cursio mcp status`.
@@ -648,10 +687,18 @@ mod tests {
         assert_eq!(on[6], "Cursio's tools: run agents in Cursio's panes, use Cursio's browser and see and work any window");
         let (_, on) = Agent::Pi.commands(exe, &words(&["--read-only", "--panes"])).unwrap();
         assert_eq!(on[6], "Cursio's tools: read Cursio's panes");
-        // omp and OpenCode have none: their files are written.
-        for agent in [Agent::Omp, Agent::OpenCode] {
+        // omp, OpenCode and Cursor's agent have none: their files are written.
+        for agent in [Agent::Omp, Agent::OpenCode, Agent::Cursor] {
             assert_eq!(agent.commands(exe, &[]), None);
         }
+        assert_eq!(
+            Agent::Cursor.entry(exe, &words(&["--all"])),
+            Some(json!({ "command": "/opt/cursio/bin/cursio", "args": ["mcp", "--all"] }))
+        );
+        // It is called by the name of its program, and by the one people use for it.
+        assert_eq!(Agent::parse("cursor-agent"), Some(Agent::Cursor));
+        assert_eq!(Agent::parse("cursor"), Some(Agent::Cursor));
+        assert_eq!(Agent::parse("agent"), None);
         assert_eq!(
             Agent::Omp.entry(exe, &words(&["--read-only"])),
             Some(json!({ "type": "stdio", "command": "/opt/cursio/bin/cursio", "args": ["mcp", "--read-only"] }))
@@ -683,7 +730,7 @@ mod tests {
     fn what_omp_pi_and_opencode_have_of_cursio_is_read_from_their_files() {
         let dir = folder("listed-more");
         let file = dir.join("mcp.json");
-        for agent in [Agent::Omp, Agent::Pi] {
+        for agent in [Agent::Omp, Agent::Pi, Agent::Cursor] {
             let _ = std::fs::remove_file(&file);
             assert_eq!(listed_in(agent, &file), Listed::Not);
             std::fs::write(&file, r#"{ "mcpServers": { "other": { "command": "x" } } }"#).unwrap();

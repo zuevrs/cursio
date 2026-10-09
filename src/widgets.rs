@@ -150,11 +150,14 @@ pub fn dot(color: gpui_kit::Hsla, size: f32) -> Div {
 }
 
 /// What is shown in a disc of an agent.
+#[derive(Clone)]
 pub enum Face {
     /// Its two letters.
     Initials(String),
-    /// A picture.
+    /// A picture the user chose.
     Glyph(&'static str),
+    /// What the program is: its logo.
+    Logo(&'static str),
 }
 
 /// The disc an agent is told by: its colour, with its letters or the picture
@@ -185,6 +188,8 @@ pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, them
                 .child(SharedString::from(letters))
                 .into_any_element(),
             Face::Glyph(path) => crate::workspace::glyph(path, size * 0.54, mix(theme.text, tint, 0.55)).into_any_element(),
+            // A logo fills more of its square than a picture does, and is drawn lighter.
+            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, mix(theme.text, tint, 0.3)).into_any_element(),
         })
 }
 

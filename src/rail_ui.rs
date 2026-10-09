@@ -206,7 +206,7 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
         .text_size(px(12.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if agent.look == Look::Idle { theme.text_dim } else { theme.text })
-        .child(match agent.mark.glyph_path() {
+        .child(match agent.mark.glyph_path().or_else(|| agent.logo()) {
             Some(path) => crate::workspace::glyph(path, 14.0, theme.text).into_any_element(),
             None => SharedString::from(agent.monogram()).into_any_element(),
         });
@@ -956,7 +956,7 @@ impl Render for CardView {
                     .text_size(px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.text)
-                    .child(match agent.mark.glyph_path() {
+                    .child(match agent.mark.glyph_path().or_else(|| agent.logo()) {
                         Some(path) => crate::workspace::glyph(path, 17.0, theme.text).into_any_element(),
                         None => SharedString::from(agent.monogram()).into_any_element(),
                     }),

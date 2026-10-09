@@ -67,7 +67,7 @@ pub enum Group {
 }
 
 impl Group {
-    const ALL: [Group; 3] = [Group::Panes, Group::Browser, Group::Screen];
+    pub const ALL: [Group; 3] = [Group::Panes, Group::Browser, Group::Screen];
 
     fn option(self) -> &'static str {
         match self {

@@ -171,6 +171,10 @@ const ASKED: &[&str] = &[
     "allow for this session",
     "enter to select",
     "ready to code?",
+    // Cursor's agent: the line over a command it wants to run, and its choices.
+    "waiting for approval",
+    "run (once)",
+    "add to allowlist",
 ];
 
 /// How many of the last lines of the screen are what the agent's own bar and
@@ -279,6 +283,27 @@ mod tests {
   6% used
 ";
 
+    /// Cursor's agent at work, and asking before it runs a command.
+    const CURSOR_WORKING: &str = "\
+  ⬢ Reading src/main.rs
+
+  → Add a test for the parser
+
+ ⬡ Generating... 14s · 1.2k tokens
+ ctrl+c to stop
+
+ Auto · /model · /help
+";
+    const CURSOR_ASKING: &str = "\
+ $ rm -rf build
+
+ Waiting for approval...
+
+ → Run (once) (y)
+   Add to allowlist (tab)
+   Skip & tell the agent what to do instead (esc or n)
+";
+
     /// A permission, asked as agents do.
     const ASKING: &str = "\
  Bash command
@@ -316,6 +341,9 @@ mod tests {
         assert_eq!(seen(GEMINI_WORKING), Some(Seen::Working));
         assert_eq!(seen(OPENCODE_WORKING), Some(Seen::Working));
         assert_eq!(seen(ASKING), Some(Seen::Asking));
+        // Cursor's agent says how to stop it, and asks in its own words.
+        assert_eq!(seen(CURSOR_WORKING), Some(Seen::Working));
+        assert_eq!(seen(CURSOR_ASKING), Some(Seen::Asking));
         // Codex asks in its own words, and OpenCode with its own buttons.
         assert_eq!(
             seen("  Would you like to run the following command?\n\n  $ cargo test\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)"),

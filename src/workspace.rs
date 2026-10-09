@@ -8,6 +8,7 @@ use crate::assets;
 use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change, Pick};
 use crate::field::Field;
+use crate::files::{self, Row};
 use crate::history;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
@@ -46,6 +47,10 @@ const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
 const HEADER_HEIGHT: f32 = 30.0;
+/// How wide the files beside the panes are.
+const FILES_WIDTH: f32 = 244.0;
+/// How often the folders that are open are read again, for changes.
+const FILES_EVERY: Duration = Duration::from_secs(2);
 pub(crate) const CARD_RADIUS: f32 = 14.0;
 /// Where the bar's content starts, clear of the traffic lights.
 pub(crate) const BAR_LEFT: f32 = 88.0;
@@ -125,6 +130,9 @@ struct Pane {
     mark: Mark,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The colour of the disc of a pane that has no agent in it and was not marked.
+const SHELL_GREY: u32 = 0x8b92a1;
 
 /// The disc a tab shows for one of its panes.
 struct Badge {
@@ -225,6 +233,8 @@ pub enum WorkspaceEvent {
     RailMiddle,
     /// The settings are to be opened at the other computers.
     AddComputer,
+    /// The settings are to be opened at the tools that agents are given.
+    Tools,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -260,6 +270,18 @@ pub struct Extras {
     pub rail_at: Option<f64>,
 }
 
+/// The files of the project beside the panes, when they are shown.
+#[derive(Default)]
+struct FilesPanel {
+    open: bool,
+    /// The folder of the pane it follows, as it was last looked at.
+    following: Option<PathBuf>,
+    tree: Option<files::Tree>,
+    scroll: ScrollHandle,
+    /// Reads the open folders again now and then, for as long as they are shown.
+    watch: Option<Task<()>>,
+}
+
 pub struct Workspace {
     pub theme: Theme,
     tabs: Vec<Tab>,
@@ -286,6 +308,7 @@ pub struct Workspace {
     layout: Layout,
     drag: Option<Drag>,
     tab_scroll: ScrollHandle,
+    files: FilesPanel,
 
     /// Whether the arrangement of the window is kept for next time.
     persist: bool,
@@ -413,6 +436,7 @@ impl Workspace {
             layout: Layout::default(),
             drag: None,
             tab_scroll: ScrollHandle::new(),
+            files: FilesPanel { open: state.files, ..FilesPanel::default() },
             persist,
             appearance_chosen,
             save_task: None,
@@ -741,6 +765,103 @@ impl Workspace {
         self.panes.get(&tab.focused)
     }
 
+    // ---- the files ---------------------------------------------------------
+
+    /// Shows the files of the project beside the panes, or puts them away.
+    pub fn toggle_files(&mut self, cx: &mut Context<Self>) {
+        self.files.open = !self.files.open;
+        if !self.files.open {
+            self.files.watch = None;
+        }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Whether the pane the keyboard is in runs an agent: what a file is
+    /// named to is told by it.
+    fn focused_runs_agent(&self, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.focused_pane() else {
+            return false;
+        };
+        let terminal = pane.terminal.read(cx);
+        terminal.exited.is_none()
+            && !terminal.lost
+            && (terminal.status.is_some() || terminal.process.as_deref().is_some_and(|process| self.is_agent(process)))
+    }
+
+    /// Keeps the files on the project of the pane the keyboard is in, as that
+    /// pane moves from folder to folder or another pane is in front, and has
+    /// them read again now and then. Called with every frame; it does
+    /// something only when something is different.
+    fn follow_files(&mut self, cx: &mut Context<Self>) {
+        if !self.files.open {
+            return;
+        }
+        if self.files.watch.is_none() {
+            self.files.watch = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(FILES_EVERY).await;
+                    let Ok(shown) = this.update(cx, |this, cx| {
+                        if let Some(tree) = this.files.tree.as_mut()
+                            && tree.refresh()
+                        {
+                            cx.notify();
+                        }
+                        this.files.open
+                    }) else {
+                        break;
+                    };
+                    if !shown {
+                        break;
+                    }
+                }
+            }));
+        }
+        // What a machine over there has is not here to be read.
+        if self.machine.is_some() {
+            return;
+        }
+        let cwd = self.current_directory(cx);
+        if cwd == self.files.following {
+            return;
+        }
+        self.files.following = cwd.clone();
+        let Some(cwd) = cwd else {
+            self.files.tree = None;
+            return;
+        };
+        let root = files::root_of(&cwd);
+        match self.files.tree.as_mut() {
+            Some(tree) if tree.root() == root => tree.reveal(&cwd),
+            _ => {
+                let mut tree = files::Tree::new(root);
+                tree.reveal(&cwd);
+                self.files.tree = Some(tree);
+            }
+        }
+        // Where the pane is should be in view.
+        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&cwd)) {
+            self.files.scroll.scroll_to_item(line);
+        }
+    }
+
+    /// A click on a line of the files: a folder opens or closes, and a file
+    /// is named on the line of the pane the keyboard is in.
+    fn file_clicked(&mut self, path: &std::path::Path, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if dir {
+            if let Some(tree) = self.files.tree.as_mut() {
+                tree.toggle(path);
+            }
+            cx.notify();
+            return;
+        }
+        let base = self.current_directory(cx).unwrap_or_default();
+        let text = files::mention(path, &base, self.focused_runs_agent(cx));
+        if self.paste_into_focused(&text, cx) {
+            self.focus_current(window, cx);
+        }
+    }
+
     // ---- the rail ----------------------------------------------------------
 
     /// The agents here: every pane that runs one, and every pane that has an
@@ -867,8 +988,8 @@ impl Workspace {
         }
     }
 
-    /// What a tab tells of the agents in its panes: a disc for each pane that
-    /// has an agent in it, or that was marked.
+    /// What a tab tells of its panes: a disc for each, the program's logo or
+    /// letters for an agent, the prompt for a shell that is none.
     fn badges(&self, leaves: &[PaneId], agents: &[rail::Agent]) -> Vec<Badge> {
         leaves
             .iter()
@@ -880,8 +1001,7 @@ impl Workspace {
                         face: match pane.mark.glyph_path() {
                             Some(path) => widgets::Face::Glyph(path),
                             // Where discs lie over one another there is room for one letter.
-                            None if leaves.len() > 1 => widgets::Face::Initials(agent.monogram().chars().take(1).collect()),
-                            None => widgets::Face::Initials(agent.monogram()),
+                            None => own_face(Some(agent), leaves.len() > 1),
                         },
                         tint: agent.tint(),
                         // A failure that was seen is over, as far as a tab goes.
@@ -890,14 +1010,14 @@ impl Workspace {
                             look => look,
                         },
                     }),
-                    // A pane that has no agent in it, and was marked.
-                    None if !pane.mark.is_empty() => Some(Badge {
+                    // A pane that has no agent in it: a shell, in a grey that is nobody's colour
+                    // until it is marked. What wants the user is a ring, as with an agent.
+                    None => Some(Badge {
                         pane: *id,
                         face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
-                        tint: pane.mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb("shell")),
-                        look: rail::Look::Idle,
+                        tint: pane.mark.tint_rgb().unwrap_or(SHELL_GREY),
+                        look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
                     }),
-                    None => None,
                 }
             })
             .collect()
@@ -1886,6 +2006,7 @@ impl Workspace {
             fullscreen: self.extras.fullscreen,
             rail_side: self.extras.rail_side,
             rail_at: self.extras.rail_at,
+            files: self.files.open,
         }
     }
 
@@ -2300,9 +2421,11 @@ impl Workspace {
             Command::FindNext => self.find_step(true, window, cx),
             Command::FindPrevious => self.find_step(false, window, cx),
             Command::History => self.open_history(window, cx),
+            Command::Files => self.toggle_files(cx),
             Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
             Command::OpenWelcome => cx.emit(WorkspaceEvent::Welcome),
             Command::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
+            Command::ToolsForAgents => cx.emit(WorkspaceEvent::Tools),
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
         }
@@ -2414,6 +2537,10 @@ impl Workspace {
 
     fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::History, window, cx);
+    }
+
+    fn on_toggle_files(&mut self, _: &ToggleFiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Files, window, cx);
     }
 
     /// Opens the bar for finding text in the focused pane.
@@ -2807,6 +2934,20 @@ pub(crate) fn glyph(path: &'static str, size: f32, color: Hsla) -> gpui_kit::Svg
     svg().path(path).size(px(size)).flex_none().text_color(color)
 }
 
+/// What a pane is told by when no picture was chosen for it: the logo of the
+/// program in it, when that is one that is known, else its letters (one, when
+/// discs lie over one another), and the prompt for a pane that is no agent.
+fn own_face(agent: Option<&rail::Agent>, one_letter: bool) -> widgets::Face {
+    match agent {
+        Some(agent) => match agent.logo() {
+            Some(path) => widgets::Face::Logo(path),
+            None if one_letter => widgets::Face::Initials(agent.monogram().chars().take(1).collect()),
+            None => widgets::Face::Initials(agent.monogram()),
+        },
+        None => widgets::Face::Glyph(assets::PROMPT),
+    }
+}
+
 pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color,
@@ -2853,29 +2994,13 @@ impl Workspace {
                 label: SharedString::from(name.clone()),
             };
             let leaves = tab.root.leaves();
-            // A pane that has an agent in it has a disc, which says how it is;
-            // the others say it in a dot.
+            // Each pane has a disc, which says what it is and how it is.
             let badges = self.badges(&leaves, &agents);
-            let plain: Vec<PaneId> =
-                leaves.iter().copied().filter(|id| !badges.iter().any(|badge| badge.pane == *id)).collect();
-            let state_of = |id: &PaneId| {
-                self.panes
-                    .get(id)
-                    .and_then(|pane| pane.terminal.read(cx).status.as_ref().map(|status| status.state))
-            };
             // An agent that says nothing is as its screen shows it.
             let seen_of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.seen);
             let wants = |id: &PaneId| {
                 self.panes.get(id).is_some_and(|pane| pane.attention) || seen_of(id) == Some(Seen::Asking)
             };
-            let attention = plain.iter().any(wants);
-            // An agent that failed is told apart from one that waits.
-            let failed = plain.iter().any(|id| {
-                self.panes.get(id).is_some_and(|pane| pane.attention) && state_of(id) == Some(AgentState::Error)
-            });
-            let working = plain
-                .iter()
-                .any(|id| state_of(id) == Some(AgentState::Working) || seen_of(id) == Some(Seen::Working));
             // How many of its panes want the user: more than one is told.
             let asking = leaves.iter().filter(|id| wants(id)).count();
             let group = SharedString::from(format!("tab-{}", tab.id));
@@ -2995,17 +3120,6 @@ impl Workspace {
                     )
                 })
                 .when_some(stack, |this, stack| this.child(stack))
-                .when(attention || working, |this| {
-                    this.child(
-                        div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(if attention {
-                            // Something is wanted: a dot, and red when it failed.
-                            div().size(px(8.0)).rounded_full().bg(if failed { theme.danger } else { theme.waiting })
-                        } else {
-                            // At work, and nothing is wanted: a ring, not a dot.
-                            div().size(px(9.0)).rounded_full().border_2().border_color(theme.accent)
-                        }),
-                    )
-                })
                 .child(match field {
                     Some(field) => div()
                         .flex_1()
@@ -3159,6 +3273,12 @@ impl Workspace {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, drag_window),
             )
+            .child(probe::named(
+                round_button("files", assets::FILES, theme, 28.0)
+                    .when(self.files.open, |this| this.bg(theme.pill_active))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_files(cx))),
+                || "files".to_string(),
+            ))
             .child(
                 round_button("palette", assets::COMMAND, theme, 28.0).on_click(cx.listener(
                     |this, _: &ClickEvent, window, cx| {
@@ -3329,20 +3449,15 @@ impl Workspace {
         let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
         let title = agent.map_or_else(|| "This pane".to_string(), |agent| agent.title().to_string());
         let kind = agent.map_or("shell".to_string(), |agent| agent.name.clone());
-        let initials = match agent {
-            Some(agent) => widgets::Face::Initials(agent.monogram()),
-            None => widgets::Face::Glyph(assets::PROMPT),
-        };
+        // What it is told by without a picture of its own choosing.
+        let own = own_face(agent, false);
         let tint = mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind));
         let preview = widgets::disc(
             34.0,
             tint,
             match mark.glyph_path() {
                 Some(path) => widgets::Face::Glyph(path),
-                None => match &initials {
-                    widgets::Face::Initials(letters) => widgets::Face::Initials(letters.clone()),
-                    widgets::Face::Glyph(path) => widgets::Face::Glyph(path),
-                },
+                None => own.clone(),
             },
             None,
             theme,
@@ -3389,7 +3504,7 @@ impl Workspace {
 
         let faces = std::iter::once(None).chain((0..mark::GLYPHS.len()).map(Some)).map(|choice: Option<usize>| {
             let chosen = mark.glyph == choice;
-            let name = choice.map_or("initials", |ix| mark::GLYPHS[ix].0);
+            let name = choice.map_or("own", |ix| mark::GLYPHS[ix].0);
             probe::named(
                 div()
                     .id(("mark-glyph", choice.map_or(0, |ix| ix + 1)))
@@ -3405,12 +3520,16 @@ impl Workspace {
                     .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)))
                     .child(match choice {
                         Some(ix) => glyph(mark::GLYPHS[ix].1, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
-                        None => div()
-                            .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(if chosen { theme.text } else { theme.text_dim })
-                            .child("Aa")
-                            .into_any_element(),
+                        // Its own: the logo of the program, when it has one.
+                        None => match &own {
+                            widgets::Face::Logo(path) => glyph(path, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
+                            _ => div()
+                                .text_size(px(11.0))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .text_color(if chosen { theme.text } else { theme.text_dim })
+                                .child("Aa")
+                                .into_any_element(),
+                        },
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
@@ -3511,7 +3630,12 @@ impl Workspace {
                                 .child(label(
                                     "Picture",
                                     mark.glyph.and_then(|ix| mark::GLYPHS.get(ix)).map_or(
-                                        if agent.is_some() { "its initials" } else { "the prompt" }.to_string(),
+                                        match (&own, agent.is_some()) {
+                                            (widgets::Face::Logo(_), _) => "its logo",
+                                            (_, true) => "its initials",
+                                            _ => "the prompt",
+                                        }
+                                        .to_string(),
                                         |(name, _)| (*name).to_string(),
                                     ),
                                 ))
@@ -3850,6 +3974,211 @@ impl Workspace {
             )
     }
 
+    /// The files of the project, a card at the left of the window.
+    fn render_files(&self, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let tree = self.files.tree.as_ref();
+        let name = match (&self.machine, tree) {
+            (Some(machine), _) => machine.clone(),
+            (None, Some(tree)) => tree
+                .root()
+                .file_name()
+                .map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned()),
+            (None, None) => "Files".to_string(),
+        };
+        let branch = tree.and_then(|tree| tree.branch()).filter(|_| self.machine.is_none()).map(str::to_string);
+        let header = div()
+            .h(px(HEADER_HEIGHT))
+            .flex_none()
+            .pl(px(14.0))
+            .pr(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .child(glyph(assets::FOLDER, 13.0, theme.text_dim))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(name)),
+            )
+            .when_some(branch, |this, branch| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .max_w(px(92.0))
+                        .truncate()
+                        .px(px(7.0))
+                        .py(px(1.0))
+                        .rounded_full()
+                        .bg(theme.chip)
+                        .text_size(px(11.0))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(branch)),
+                )
+            })
+            .child(div().flex_1())
+            .child(probe::named(
+                round_button("files-close", assets::CLOSE, theme, 22.0)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_files(cx))),
+                || "files-close".to_string(),
+            ));
+        let said = |text: String| {
+            div()
+                .px(px(14.0))
+                .py(px(6.0))
+                .text_size(px(12.0))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(text))
+                .into_any_element()
+        };
+        let body = match (&self.machine, tree) {
+            (Some(machine), _) => said(format!("The files of {machine} are not shown here yet.")),
+            (None, None) => said("There is no folder to show.".to_string()),
+            (None, Some(tree)) => {
+                let rows = tree.rows();
+                if rows.is_empty() {
+                    said("Nothing in this folder.".to_string())
+                } else {
+                    let here = self.files.following.as_deref();
+                    let mut list = div()
+                        .id("files-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.files.scroll)
+                        .px(px(6.0))
+                        .pb(px(8.0))
+                        .flex()
+                        .flex_col();
+                    for (index, row) in rows.iter().enumerate() {
+                        list = list.child(self.file_row(index, row, tree.root(), here, cx));
+                    }
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(list)
+                        .child(
+                            div()
+                                .flex_none()
+                                .px(px(14.0))
+                                .py(px(8.0))
+                                .border_t_1()
+                                .border_color(theme.card_border)
+                                .text_size(px(11.0))
+                                .text_color(theme.text_faint)
+                                .child("Click a file to put its name in the prompt"),
+                        )
+                        .into_any_element()
+                }
+            }
+        };
+        div()
+            .id("files")
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .flex_col()
+            .rounded(px(CARD_RADIUS))
+            .bg(theme.card)
+            .border_1()
+            .border_color(theme.card_border)
+            .shadow(soft_shadow(theme.card_shadow, 18.0))
+            .child(header)
+            .child(body)
+    }
+
+    /// One line of the files: a folder, which opens and closes, or a file.
+    fn file_row(
+        &self,
+        index: usize,
+        row: &Row,
+        root: &std::path::Path,
+        here: Option<&std::path::Path>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let indent = |depth: usize| 6.0 + depth as f32 * 14.0;
+        match row {
+            Row::More { count, depth } => div()
+                .h(px(22.0))
+                .flex_none()
+                .pl(px(indent(*depth) + 15.0))
+                .flex()
+                .items_center()
+                .text_size(px(11.5))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(format!("and {count} more")))
+                .into_any_element(),
+            Row::Item { entry, depth, open } => {
+                let (path, dir) = (entry.path.clone(), entry.dir);
+                // The folder the pane is in.
+                let current = dir && here == Some(entry.path.as_path());
+                let relative = entry.path.strip_prefix(root).unwrap_or(&entry.path).to_string_lossy().into_owned();
+                let line = div()
+                    .id(("file", index))
+                    .w_full()
+                    .h(px(24.0))
+                    .flex_none()
+                    .pl(px(indent(*depth)))
+                    .pr(px(6.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .when(current, |this| this.bg(theme.row_selected))
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .child(if dir {
+                        glyph(
+                            if *open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
+                            11.0,
+                            theme.text_faint,
+                        )
+                        .into_any_element()
+                    } else {
+                        div().size(px(11.0)).flex_none().into_any_element()
+                    })
+                    .child(glyph(
+                        match (dir, *open) {
+                            (false, _) => assets::FILE,
+                            (true, true) => assets::FOLDER_OPEN,
+                            (true, false) => assets::FOLDER,
+                        },
+                        14.0,
+                        if dir { theme.accent.opacity(0.8) } else { theme.text_faint },
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(if entry.name.starts_with('.') {
+                                theme.text_faint
+                            } else if dir {
+                                theme.text
+                            } else {
+                                theme.text_dim
+                            })
+                            .child(SharedString::from(entry.name.clone())),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.file_clicked(&path, dir, window, cx);
+                    }));
+                probe::named(line, || format!("file-{}", probe::slug(&relative, || index.to_string())))
+                    .into_any_element()
+            }
+        }
+    }
+
     fn render_divider(
         &self,
         index: usize,
@@ -3940,10 +4269,15 @@ impl Render for Workspace {
             self.focus_current(window, cx);
         }
         let viewport = window.viewport_size();
+        // The lines of the files that were there are not, perhaps.
+        probe::forget_named("file-");
+        self.follow_files(cx);
+        // The files take the left of the window, and the panes what is left of it.
+        let beside = if self.files.open { FILES_WIDTH + GAP } else { 0.0 };
         let area = Rect::new(
-            INSET,
+            INSET + beside,
             BAR_HEIGHT,
-            (f32::from(viewport.width) - 2.0 * INSET).max(0.0),
+            (f32::from(viewport.width) - 2.0 * INSET - beside).max(0.0),
             (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
         );
         if self.sync_focus(window, cx) {
@@ -3996,6 +4330,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_find_next))
             .on_action(cx.listener(Self::on_find_previous))
             .on_action(cx.listener(Self::on_open_history))
+            .on_action(cx.listener(Self::on_toggle_files))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 this.drag_divider(event, cx);
             }))
@@ -4009,6 +4344,15 @@ impl Render for Workspace {
                 }),
             )
             .child(self.render_bar(cx));
+        if self.files.open {
+            let rect = Rect::new(
+                INSET,
+                BAR_HEIGHT,
+                FILES_WIDTH,
+                (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
+            );
+            root = root.child(self.render_files(rect, cx));
+        }
         for (id, rect) in layout.panes {
             root = root.child(self.render_pane(id, rect, id == focused, cx));
         }

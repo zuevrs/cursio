@@ -223,13 +223,24 @@ impl WelcomeView {
             None
         };
         let dim = matches!(entry.standing, Standing::Absent);
+        // Which program it is, by its logo.
+        let face = match crate::mark::auto_logo(agent.title()) {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
+        };
         div()
             .flex_none()
             .min_h(px(46.0))
             .py(px(7.0))
             .flex()
             .items_start()
-            .gap(px(14.0))
+            .gap(px(12.0))
+            .child(
+                div()
+                    .pt(px(1.0))
+                    .when(dim, |this| this.opacity(0.5))
+                    .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
+            )
             .child(
                 div()
                     .flex_1()
