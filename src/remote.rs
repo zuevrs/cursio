@@ -494,6 +494,22 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
     Ok(Executed { code, stdout, stderr })
 }
 
+/// A connection to what a machine tells of its disk (see `far`): ssh, running
+/// `cursio --far` there.
+pub fn dial_far(machine: &MachineConfig) -> io::Result<crate::far::Line> {
+    dial_far_with(&program(), machine)
+}
+
+fn dial_far_with(program: &str, machine: &MachineConfig) -> io::Result<crate::far::Line> {
+    let child = ssh_command(program, exec_args(machine, &["--far".to_string()]))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {error}")))?;
+    crate::far::dial_ssh(child)
+}
+
 /// How to reach a machine, as many times as it takes: every call makes a new
 /// ssh connection.
 #[cfg(feature = "gui")]

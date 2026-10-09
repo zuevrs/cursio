@@ -69,6 +69,8 @@ pub struct TerminalView {
     /// Whether Tab at a zsh prompt opens a list of what the line can be
     /// completed with.
     pub tab_menu: bool,
+    /// The computer the shell is on, when it is not this one: zsh is asked there.
+    pub far: Option<Arc<crate::far::Far>>,
     /// The list that Tab opened, while it is open.
     offer: Option<Choices>,
     /// How many times Tab has asked zsh, and the wait for the answer to the last.
@@ -127,6 +129,7 @@ impl TerminalView {
             history: None,
             typing: Typing::default(),
             tab_menu: false,
+            far: None,
             offer: None,
             asked: 0,
             asking: None,
@@ -450,10 +453,11 @@ impl TerminalView {
     // ---- what Tab offers -----------------------------------------------------
 
     /// The line before the cursor and the folder the shell is in, when Tab is
-    /// to ask what it can be completed with: a zsh at a prompt, on this Mac,
-    /// with something typed and nothing after the cursor.
+    /// to ask what it can be completed with: a zsh at a prompt, on this Mac or
+    /// on a computer that tells of its own, with something typed and nothing
+    /// after the cursor.
     fn line_for_tab(&self, cx: &App) -> Option<(String, PathBuf)> {
-        if !self.tab_menu || !complete::available() {
+        if !self.tab_menu || (self.far.is_none() && !complete::available()) {
             return None;
         }
         let terminal = self.terminal.read(cx);
@@ -471,7 +475,11 @@ impl TerminalView {
         if !ok || typed.trim().is_empty() {
             return None;
         }
-        let dir = terminal.cwd.clone().or_else(crate::procinfo::home)?;
+        // On another computer the folder is the one it said; this Mac's home is not its home.
+        let dir = match self.far {
+            Some(_) => terminal.cwd.clone()?,
+            None => terminal.cwd.clone().or_else(crate::procinfo::home)?,
+        };
         Some((typed, dir))
     }
 
@@ -481,10 +489,18 @@ impl TerminalView {
         self.asked += 1;
         let turn = self.asked;
         let question = line.clone();
+        let far = self.far.clone();
         self.asking = Some(cx.spawn(async move |this, cx| {
             let answer = cx
                 .background_executor()
-                .spawn(async move { complete::candidates(&dir, &question) })
+                .spawn(async move {
+                    match far {
+                        Some(far) => far
+                            .ask(crate::far::Question::Complete { dir: crate::far::text_of(&dir), line: question })
+                            .map(|told| told.words),
+                        None => complete::candidates(&dir, &question),
+                    }
+                })
                 .await;
             let _ = this.update(cx, |this, cx| this.listed(turn, line, answer, cx));
         }));

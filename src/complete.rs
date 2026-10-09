@@ -39,7 +39,7 @@ const PATIENCE: Duration = Duration::from_millis(3500);
 pub const ROWS: usize = 8;
 
 /// One word that the line could be completed with.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Candidate {
     /// The word as it stands when it is taken: it takes the place of the word that
     /// is typed, from where that begins (so for a path it has the folders of it).

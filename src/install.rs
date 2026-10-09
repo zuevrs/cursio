@@ -1,5 +1,6 @@
-//! Putting Cursio's hooks into the settings of Claude Code and Codex, and taking
-//! them out again (and its extensions into pi and OpenCode: see `plugins`).
+//! Putting Cursio's hooks into the settings of Claude Code, Codex, Gemini CLI,
+//! Cursor Agent and Grok, and taking them out again (and its extensions into pi
+//! and OpenCode: see `plugins`).
 //!
 //! Those are files that people have written by hand and keep, so this is
 //! careful: nothing is changed that is not Cursio's, an entry that is already
@@ -8,7 +9,9 @@
 //! somewhere (a dotfiles repository) is written where it points.
 
 use crate::codex_hooks;
-use crate::hooks::{CLAUDE_EVENTS, CODEX_EVENTS, RUN_CLAUDE};
+use crate::hooks::{
+    CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, GEMINI_EVENTS, GROK_EVENTS, RUN_CLAUDE, cursor_hook, gemini_hook, grok_hook,
+};
 use crate::plugins;
 use crate::procinfo;
 use serde_json::{Map, Value, json};
@@ -41,6 +44,41 @@ fn named_folder(folder: PathBuf, given: bool) -> PathBuf {
 /// Where Codex keeps its settings.
 pub fn codex_path() -> PathBuf {
     codex_folder().join("config.toml")
+}
+
+/// Where Gemini CLI keeps its things: `.gemini` in the folder it is told to
+/// treat as home (`GEMINI_CLI_HOME`), or in the home of the user.
+pub fn gemini_folder() -> PathBuf {
+    match std::env::var_os("GEMINI_CLI_HOME").filter(|path| !path.is_empty()) {
+        Some(root) => PathBuf::from(root).join(".gemini"),
+        None => procinfo::home().unwrap_or_default().join(".gemini"),
+    }
+}
+
+/// Where Gemini CLI keeps its settings.
+pub fn gemini_path() -> PathBuf {
+    gemini_folder().join("settings.json")
+}
+
+/// Where Cursor keeps its things, the hooks it runs for the user among them.
+pub fn cursor_folder() -> PathBuf {
+    procinfo::home().unwrap_or_default().join(".cursor")
+}
+
+/// Where Cursor keeps the hooks of the user.
+pub fn cursor_path() -> PathBuf {
+    cursor_folder().join("hooks.json")
+}
+
+/// Where Grok keeps its things.
+pub fn grok_folder() -> PathBuf {
+    agent_folder("GROK_HOME", ".grok")
+}
+
+/// Cursio's own file among the hooks of Grok, which reads every file of its
+/// `hooks` folder: what is there of other people's is never touched.
+pub fn grok_path() -> PathBuf {
+    grok_folder().join("hooks").join("cursio.json")
 }
 
 fn agent_folder(variable: &str, default: &str) -> PathBuf {
@@ -101,6 +139,18 @@ pub(crate) fn hooks_add(
     events: &[&'static str],
     hook: &Value,
 ) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add_matching(text, agent, events, hook, None)
+}
+
+/// The same, with the entries that are added saying what they match (Gemini CLI
+/// is told it is everything).
+pub(crate) fn hooks_add_matching(
+    text: Option<&str>,
+    agent: &str,
+    events: &[&'static str],
+    hook: &Value,
+    matcher: Option<&str>,
+) -> Result<Option<(String, Vec<&'static str>)>, String> {
     let mut settings = parse_json(text)?;
     let hooks = settings
         .entry("hooks")
@@ -117,7 +167,10 @@ pub(crate) fn hooks_add(
         if entries.iter().any(|entry| has_ours(entry, agent)) {
             continue;
         }
-        entries.push(json!({ "hooks": [hook] }));
+        entries.push(match matcher {
+            Some(matcher) => json!({ "matcher": matcher, "hooks": [hook] }),
+            None => json!({ "hooks": [hook] }),
+        });
         added.push(event);
     }
     Ok((!added.is_empty()).then(|| (pretty(settings), added)))
@@ -204,6 +257,115 @@ pub fn claude_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>
 /// Which of Cursio's hooks the settings have.
 pub fn claude_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
     hooks_has(text, "claude", &CLAUDE_EVENTS)
+}
+
+// ---- Gemini CLI ----------------------------------------------------------------------
+
+/// The settings with Cursio's hooks in them, and which events were added to.
+/// Gemini CLI has them the way Claude Code does, for everything.
+pub fn gemini_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add_matching(text, "gemini", &GEMINI_EVENTS, &gemini_hook(), Some("*"))
+}
+
+pub fn gemini_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "gemini")
+}
+
+pub fn gemini_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "gemini", &GEMINI_EVENTS)
+}
+
+// ---- Cursor Agent --------------------------------------------------------------------
+//
+// Cursor's `hooks.json` has the hooks of an event in a list as they are, and
+// says which version of the file it is: `{ "version": 1, "hooks": { "<event>":
+// [ { "command": ... } ] } }`.
+
+/// The settings with Cursio's hooks in them, and which events were added to.
+pub fn cursor_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    let mut settings = parse_json(text)?;
+    settings.entry("version").or_insert_with(|| json!(1));
+    let hooks = settings
+        .entry("hooks")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or("has a \"hooks\" that is not an object")?;
+    let mut added = Vec::new();
+    for &event in &CURSOR_EVENTS {
+        let entries = hooks
+            .entry(event)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or_else(|| format!("has hooks for {event} that are not a list"))?;
+        if entries.iter().any(|hook| is_ours(hook, "cursor")) {
+            continue;
+        }
+        entries.push(cursor_hook());
+        added.push(event);
+    }
+    Ok((!added.is_empty()).then(|| (pretty(settings), added)))
+}
+
+/// The settings without Cursio's hooks, and which events had them. `None` when
+/// there were none.
+pub fn cursor_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    let mut settings = parse_json(text)?;
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return Ok(None);
+    };
+    let mut removed = Vec::new();
+    for (event, entries) in hooks.iter_mut() {
+        let Some(entries) = entries.as_array_mut() else {
+            continue;
+        };
+        let before = entries.len();
+        entries.retain(|hook| !is_ours(hook, "cursor"));
+        if entries.len() != before {
+            removed.push(event.clone());
+        }
+    }
+    for event in &removed {
+        if hooks.get(event).and_then(Value::as_array).is_some_and(Vec::is_empty) {
+            hooks.shift_remove(event);
+        }
+    }
+    if hooks.is_empty() && !removed.is_empty() {
+        settings.shift_remove("hooks");
+    }
+    Ok((!removed.is_empty()).then(|| (pretty(settings), removed)))
+}
+
+/// Which of the events the settings have a hook of Cursio's for.
+pub fn cursor_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    let settings = parse_json(text)?;
+    Ok(CURSOR_EVENTS
+        .iter()
+        .copied()
+        .filter(|event| {
+            settings
+                .get("hooks")
+                .and_then(|hooks| hooks.get(*event))
+                .and_then(Value::as_array)
+                .is_some_and(|entries| entries.iter().any(|hook| is_ours(hook, "cursor")))
+        })
+        .collect())
+}
+
+// ---- Grok ------------------------------------------------------------------------------
+//
+// Grok has the hooks the way Claude Code does, in as many files of its `hooks`
+// folder as there are: Cursio's is one of its own.
+
+pub fn grok_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add(text, "grok", &GROK_EVENTS, &grok_hook())
+}
+
+pub fn grok_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>, String> {
+    hooks_remove(text, "grok")
+}
+
+pub fn grok_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "grok", &GROK_EVENTS)
 }
 
 // ---- Codex -----------------------------------------------------------------------------
@@ -359,42 +521,58 @@ fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> String {
 /// something did.
 type Told = (Vec<String>, Option<String>);
 
-/// `cursio hooks install|uninstall|status [claude|codex|pi|opencode]`. Without
-/// an agent named, the ones that are installed on this computer.
+/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode]`.
+/// Without an agent named, the ones that are installed on this computer.
 pub fn command(verb: &str, args: &[String]) -> i32 {
     let which = args.iter().find(|arg| !arg.starts_with('-')).map(String::as_str);
+    // Cursor is also called by the name of its program.
+    let which = which.map(|word| if word == "cursor-agent" { "cursor" } else { word });
     let flag = |name: &str| args.iter().any(|arg| arg == name);
     let (dry, trust) = (flag("--dry-run"), !flag("--no-trust"));
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
     // omp is not in the usage: it has nothing to be given, which is said if it is named.
-    let understood = which.is_none_or(|word| matches!(word, "claude" | "codex" | "omp") || plugins::Which::from_word(word).is_some());
+    let understood = which.is_none_or(|word| {
+        matches!(word, "claude" | "codex" | "gemini" | "cursor" | "grok" | "omp") || plugins::Which::from_word(word).is_some()
+    });
     if !understood || args.iter().any(|arg| arg.starts_with('-') && !known(arg)) {
         let flags = match verb {
             "status" => "",
             "install" => " [--dry-run] [--no-trust]",
             _ => " [--dry-run]",
         };
-        eprintln!("usage: cursio hooks {verb} [claude|codex|pi|opencode]{flags}");
+        eprintln!("usage: cursio hooks {verb} [claude|codex|gemini|cursor|grok|pi|opencode]{flags}");
         return 2;
     }
     let mut failed = false;
-    for agent in ["claude", "codex"] {
+    for agent in ["claude", "codex", "gemini", "cursor", "grok"] {
         if which.is_some_and(|wanted| wanted != agent) {
             continue;
         }
         let (name, folder) = match agent {
             "claude" => ("Claude Code", claude_folder()),
-            _ => ("Codex", codex_folder()),
+            "codex" => ("Codex", codex_folder()),
+            "gemini" => ("Gemini CLI", gemini_folder()),
+            "cursor" => ("Cursor Agent", cursor_folder()),
+            _ => ("Grok", grok_folder()),
         };
         // An agent that was not asked for by name, and is not here, is not
-        // given a file to be created.
-        if which.is_none() && !folder.exists() {
+        // given a file to be created. (Cursor's folder is the editor's too:
+        // there it is the program that says whether the agent is here.)
+        let here = if agent == "cursor" {
+            folder.exists() && crate::agents::installed(&["cursor-agent"], &crate::agents::search_dirs()).contains("cursor-agent")
+        } else {
+            folder.exists()
+        };
+        if which.is_none() && !here {
             println!("{name}: not found ({} does not exist)", shown(&folder));
             continue;
         }
         let (lines, problem) = match agent {
             "claude" => claude_command(verb, dry),
-            _ => codex_command(verb, dry, trust),
+            "codex" => codex_command(verb, dry, trust),
+            "gemini" => gemini_command(verb, dry),
+            "cursor" => cursor_command(verb, dry),
+            _ => grok_command(verb, dry),
         };
         failed |= tell(name, lines, problem);
     }
@@ -424,6 +602,9 @@ pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
     match agent {
         "claude" => claude_command(verb, false),
         "codex" => codex_command(verb, false, true),
+        "gemini" => gemini_command(verb, false),
+        "cursor" | "cursor-agent" => cursor_command(verb, false),
+        "grok" => grok_command(verb, false),
         other => match plugins::Which::from_word(other) {
             Some(which) => plugins::command(verb, which, false),
             None => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
@@ -500,19 +681,92 @@ fn read_for_status(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
-/// What the verb comes to for Claude Code: its settings are one file.
-fn claude_command(verb: &str, dry: bool) -> Told {
-    let path = claude_path();
+/// What the verb comes to for an agent whose hooks are in one JSON file: what
+/// is said of the file, or what went wrong.
+fn json_command(
+    path: &Path,
+    verb: &str,
+    dry: bool,
+    status: impl FnOnce(&Path) -> Result<Done, String>,
+    add: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    remove: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+) -> Told {
     let done = match verb {
-        "status" => status_claude(&path),
-        "install" => change(&path, dry, |text| claude_add(text).map(|done| done.map(|(text, _)| text))),
-        _ => change(&path, dry, |text| claude_remove(text).map(|done| done.map(|(text, _)| text))),
+        "status" => status(path),
+        "install" => change(path, dry, add),
+        _ => change(path, dry, remove),
     };
     let (did, nothing) = words_of(verb);
     match done {
-        Ok(done) => (vec![done.says(&path, did, nothing)], None),
+        Ok(done) => (vec![done.says(path, did, nothing)], None),
         Err(problem) => (Vec::new(), Some(problem)),
     }
+}
+
+/// What the verb comes to for Claude Code: its settings are one file.
+fn claude_command(verb: &str, dry: bool) -> Told {
+    json_command(
+        &claude_path(),
+        verb,
+        dry,
+        |path| status_json(path, "claude", &CLAUDE_EVENTS.len(), claude_has),
+        |text| claude_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| claude_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+/// The same for Gemini CLI: its settings are one file.
+fn gemini_command(verb: &str, dry: bool) -> Told {
+    gemini_command_at(&gemini_path(), verb, dry)
+}
+
+fn gemini_command_at(path: &Path, verb: &str, dry: bool) -> Told {
+    json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "gemini", &GEMINI_EVENTS.len(), gemini_has),
+        |text| gemini_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| gemini_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+/// The same for Cursor Agent: the hooks of the user are one file.
+fn cursor_command(verb: &str, dry: bool) -> Told {
+    cursor_command_at(&cursor_path(), verb, dry)
+}
+
+fn cursor_command_at(path: &Path, verb: &str, dry: bool) -> Told {
+    json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "cursor", &CURSOR_EVENTS.len(), cursor_has),
+        |text| cursor_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| cursor_remove(text).map(|done| done.map(|(text, _)| text)),
+    )
+}
+
+/// The same for Grok, whose file for Cursio is Cursio's own: when what is in it
+/// is gone, so is the file.
+fn grok_command(verb: &str, dry: bool) -> Told {
+    grok_command_at(&grok_path(), verb, dry)
+}
+
+fn grok_command_at(path: &Path, verb: &str, dry: bool) -> Told {
+    let told = json_command(
+        path,
+        verb,
+        dry,
+        |path| status_json(path, "grok", &GROK_EVENTS.len(), grok_has),
+        |text| grok_add(text).map(|done| done.map(|(text, _)| text)),
+        |text| grok_remove(text).map(|done| done.map(|(text, _)| text)),
+    );
+    let empty = std::fs::read_to_string(path).is_ok_and(|text| parse_json(Some(&text)).is_ok_and(|settings| settings.is_empty()));
+    if verb == "uninstall" && !dry && told.1.is_none() && empty {
+        let _ = std::fs::remove_file(path);
+    }
+    told
 }
 
 const ADDED: &str = "added Cursio's hooks to";
@@ -632,12 +886,30 @@ pub enum Hooked {
 /// Whether Claude Code (`"claude"`) or Codex has Cursio's hooks, and where
 /// they are, as it is shown. Changes nothing.
 pub fn hooked(agent: &str) -> (Hooked, String) {
-    hooked_in(agent, &if agent == "claude" { claude_folder() } else { codex_folder() })
+    let folder = match agent {
+        "claude" => claude_folder(),
+        "gemini" => gemini_folder(),
+        "cursor" => cursor_folder(),
+        "grok" => grok_folder(),
+        _ => codex_folder(),
+    };
+    hooked_in(agent, &folder)
 }
 
+/// What tells which of the hooks of Cursio's are in the text of a file (none
+/// when there is no file).
+type Has = fn(Option<&str>) -> Result<Vec<&'static str>, String>;
+
 fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
-    if agent == "claude" {
-        let path = folder.join("settings.json");
+    // The agents whose hooks are in one JSON file: which, and how many there are.
+    let json: Option<(PathBuf, usize, Has)> = match agent {
+        "claude" => Some((folder.join("settings.json"), CLAUDE_EVENTS.len(), claude_has)),
+        "gemini" => Some((folder.join("settings.json"), GEMINI_EVENTS.len(), gemini_has)),
+        "cursor" => Some((folder.join("hooks.json"), CURSOR_EVENTS.len(), cursor_has)),
+        "grok" => Some((folder.join("hooks").join("cursio.json"), GROK_EVENTS.len(), grok_has)),
+        _ => None,
+    };
+    if let Some((path, total, has)) = json {
         let place = shown(&path);
         if !folder.exists() {
             return (Hooked::NotHere, place);
@@ -646,11 +918,11 @@ fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
             Ok(text) => text,
             Err(problem) => return (Hooked::Unreadable(problem), place),
         };
-        let state = match claude_has(text.as_deref()) {
+        let state = match has(text.as_deref()) {
             Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
             Ok(have) if have.is_empty() => Hooked::No,
-            Ok(have) if have.len() == CLAUDE_EVENTS.len() => Hooked::Yes,
-            Ok(have) => Hooked::Partly(have.len(), CLAUDE_EVENTS.len()),
+            Ok(have) if have.len() == total => Hooked::Yes,
+            Ok(have) => Hooked::Partly(have.len(), total),
         };
         return (state, place);
     }
@@ -674,13 +946,18 @@ fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
     (state, place)
 }
 
-fn status_claude(path: &Path) -> Result<Done, String> {
+fn status_json(
+    path: &Path,
+    word: &str,
+    total: &usize,
+    has: impl FnOnce(Option<&str>) -> Result<Vec<&'static str>, String>,
+) -> Result<Done, String> {
     let text = read_for_status(path)?;
-    let have = claude_has(text.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))?;
+    let have = has(text.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))?;
     Ok(Done::Told(match have.len() {
         0 => format!("no hooks in {}", shown(path)),
-        n if n == CLAUDE_EVENTS.len() => format!("installed in {}", shown(path)),
-        _ => format!("only some hooks in {} ({}); `cursio hooks install claude` adds the rest", shown(path), have.join(", ")),
+        n if n == *total => format!("installed in {}", shown(path)),
+        _ => format!("only some hooks in {} ({}); `cursio hooks install {word}` adds the rest", shown(path), have.join(", ")),
     }))
 }
 
@@ -1135,6 +1412,156 @@ mod tests {
         assert!(error.contains("broken.json") && error.contains("not valid JSON"), "{error}");
         assert_eq!(std::fs::read_to_string(&broken).unwrap(), "{ nope");
         assert!(!backup_path(&broken).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- Gemini CLI, Cursor Agent and Grok ---------------------------------------------
+
+    #[test]
+    fn gemini_has_entries_that_match_everything_and_the_rest_of_its_settings_stay() {
+        let before = r#"{"ui": {"theme": "dark"}, "hooks": {"AfterAgent": [{"matcher": "*", "hooks": [{"name": "mine", "type": "command", "command": "./log.sh"}]}]}}"#;
+        let (after, added) = gemini_add(Some(before)).unwrap().unwrap();
+        assert_eq!(added, GEMINI_EVENTS);
+        let value: Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(value["ui"]["theme"], "dark");
+        let after_agent = value["hooks"]["AfterAgent"].as_array().unwrap();
+        assert_eq!(after_agent.len(), 2, "his entry is kept, and ours is beside it");
+        assert_eq!(after_agent[0]["hooks"][0]["name"], "mine");
+        assert_eq!(after_agent[1]["matcher"], "*");
+        assert_eq!(after_agent[1]["hooks"][0]["name"], "cursio");
+        // Not added twice.
+        assert!(gemini_add(Some(&after)).unwrap().is_none());
+        assert_eq!(gemini_has(Some(&after)).unwrap().len(), GEMINI_EVENTS.len());
+        // Taken out, his are left.
+        let (gone, removed) = gemini_remove(Some(&after)).unwrap().unwrap();
+        assert_eq!(removed.len(), GEMINI_EVENTS.len());
+        let value: Value = serde_json::from_str(&gone).unwrap();
+        assert_eq!(value["hooks"]["AfterAgent"].as_array().unwrap().len(), 1);
+        assert_eq!(value["hooks"].as_object().unwrap().len(), 1, "the lists that were only ours are gone");
+        assert_eq!(value["ui"]["theme"], "dark");
+        assert!(gemini_remove(Some(&gone)).unwrap().is_none());
+    }
+
+    #[test]
+    fn cursor_gets_its_hooks_as_they_are_listed_and_the_version_of_the_file() {
+        let (text, added) = cursor_add(None).unwrap().unwrap();
+        assert_eq!(added, CURSOR_EVENTS);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["version"], 1);
+        assert_eq!(value["hooks"]["stop"][0]["command"], crate::hooks::RUN_CURSOR);
+        // What is his stays where it was, whatever the version he gave.
+        let before = r#"{"version": 2, "hooks": {"stop": [{"command": "./audit.sh", "loop_limit": 3}], "preToolUse": [{"command": "./guard.sh"}]}}"#;
+        let (after, _) = cursor_add(Some(before)).unwrap().unwrap();
+        let value: Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(value["version"], 2);
+        let stop = value["hooks"]["stop"].as_array().unwrap();
+        assert_eq!((stop.len(), stop[0]["command"].as_str(), stop[0]["loop_limit"].as_u64()), (2, Some("./audit.sh"), Some(3)));
+        assert_eq!(value["hooks"]["preToolUse"].as_array().unwrap().len(), 1, "what Cursio does not listen to is not touched");
+        assert!(cursor_add(Some(&after)).unwrap().is_none(), "not added twice");
+        assert_eq!(cursor_has(Some(&after)).unwrap().len(), CURSOR_EVENTS.len());
+        // Taken out, his are left.
+        let (gone, removed) = cursor_remove(Some(&after)).unwrap().unwrap();
+        assert_eq!(removed.len(), CURSOR_EVENTS.len());
+        let value: Value = serde_json::from_str(&gone).unwrap();
+        assert_eq!(value["hooks"]["stop"].as_array().unwrap().len(), 1);
+        assert_eq!(value["hooks"].as_object().unwrap().len(), 2, "his two events, and no more");
+        assert!(cursor_remove(Some(&gone)).unwrap().is_none());
+        // What cannot be understood is not touched.
+        assert!(cursor_add(Some(r#"{"hooks": []}"#)).unwrap_err().contains("not an object"));
+        assert!(cursor_add(Some(r#"{"hooks": {"stop": {}}}"#)).unwrap_err().contains("not a list"));
+        assert!(cursor_add(Some("[1]")).is_err());
+    }
+
+    #[test]
+    fn grok_has_a_file_of_cursios_own() {
+        let (text, added) = grok_add(None).unwrap().unwrap();
+        assert_eq!(added, GROK_EVENTS);
+        assert_eq!(grok_has(Some(&text)).unwrap().len(), GROK_EVENTS.len());
+        assert!(grok_add(Some(&text)).unwrap().is_none());
+        let (gone, _) = grok_remove(Some(&text)).unwrap().unwrap();
+        assert!(parse_json(Some(&gone)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn how_gemini_cursor_and_grok_stand_is_told_without_changing_anything() {
+        type Adding = fn(Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String>;
+        let cases: [(&str, &[&str], Adding); 3] = [
+            ("gemini", &["settings.json"], gemini_add),
+            ("cursor", &["hooks.json"], cursor_add),
+            ("grok", &["hooks", "cursio.json"], grok_add),
+        ];
+        for (agent, parts, add) in cases {
+            let dir = folder(agent);
+            let path = parts.iter().fold(dir.clone(), |path, part| path.join(part));
+            assert_eq!(hooked_in(agent, &dir.join("nowhere")).0, Hooked::NotHere, "{agent}");
+            assert_eq!(hooked_in(agent, &dir).0, Hooked::No, "{agent}: a folder and no file");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let (text, added) = add(None).unwrap().unwrap();
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(hooked_in(agent, &dir).0, Hooked::Yes, "{agent}");
+            let mut value: Value = serde_json::from_str(&text).unwrap();
+            value["hooks"].as_object_mut().unwrap().shift_remove(added[0]);
+            std::fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+            assert_eq!(hooked_in(agent, &dir).0, Hooked::Partly(added.len() - 1, added.len()), "{agent}");
+            std::fs::write(&path, "{ not json").unwrap();
+            let (state, place) = hooked_in(agent, &dir);
+            assert!(matches!(&state, Hooked::Unreadable(problem) if problem.contains("not valid JSON")), "{agent}: {state:?}");
+            assert!(place.ends_with(parts.last().unwrap()), "{place}");
+            // Looking left it as it was.
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json", "{agent}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn the_verbs_set_the_three_up_and_take_them_out_in_a_folder_of_their_own() {
+        let dir = folder("verbs3");
+        let gemini = dir.join("gemini").join("settings.json");
+        let cursor = dir.join("cursor").join("hooks.json");
+        let grok = dir.join("grok").join("hooks").join("cursio.json");
+        // The files he has are kept as they were beside the new ones.
+        std::fs::create_dir_all(gemini.parent().unwrap()).unwrap();
+        std::fs::write(&gemini, "{\n  \"ui\": {\"theme\": \"dark\"}\n}\n").unwrap();
+        for (verb, dry) in [("install", true), ("status", false), ("install", false), ("status", false)] {
+            for told in [gemini_command_at(&gemini, verb, dry), cursor_command_at(&cursor, verb, dry), grok_command_at(&grok, verb, dry)] {
+                assert!(told.1.is_none(), "{verb}: {:?}", told.1);
+                assert_eq!(told.0.len(), 1);
+                assert!(!told.0[0].is_empty());
+            }
+            if dry {
+                assert!(!cursor.exists() && !grok.exists(), "a dry run writes nothing");
+            }
+        }
+        assert!(cursor.exists() && grok.exists());
+        assert_eq!(gemini_command_at(&gemini, "status", false).0[0].split(' ').next(), Some("installed"));
+        assert!(backup_path(&gemini).exists(), "the file as it was is kept");
+        assert!(std::fs::read_to_string(backup_path(&gemini)).unwrap().contains("dark"));
+        assert!(gemini_command_at(&gemini, "install", false).0[0].contains("already has"), "the second time is no change");
+        // Taken out: his own settings stay, the file of Grok that was only ours goes.
+        for told in [gemini_command_at(&gemini, "uninstall", false), cursor_command_at(&cursor, "uninstall", false), grok_command_at(&grok, "uninstall", false)] {
+            assert!(told.1.is_none() && told.0[0].starts_with("took Cursio's hooks out of"), "{told:?}");
+        }
+        assert!(!grok.exists(), "Cursio's file is gone with what was in it");
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(&gemini).unwrap()).unwrap();
+        assert_eq!(kept["ui"]["theme"], "dark");
+        assert!(kept.get("hooks").is_none());
+        // What cannot be read is left alone, and it is said.
+        std::fs::write(&cursor, "{ not json").unwrap();
+        let told = cursor_command_at(&cursor, "install", false);
+        assert!(told.1.is_some_and(|problem| problem.contains("not valid JSON")));
+        assert_eq!(std::fs::read_to_string(&cursor).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grok_keeps_the_file_when_it_has_hooks_that_are_not_cursios() {
+        let dir = folder("grokmine");
+        let path = dir.join("cursio.json");
+        std::fs::write(&path, r#"{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "./mine.sh"}]}]}}"#).unwrap();
+        assert!(grok_command_at(&path, "install", false).1.is_none());
+        assert!(grok_command_at(&path, "uninstall", false).1.is_none());
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert!(kept.contains("mine.sh") && !kept.contains("CURSIO_BIN"), "{kept}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

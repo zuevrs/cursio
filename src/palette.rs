@@ -14,6 +14,7 @@ use gpui_kit::{
     Styled, StyledText, Subscription, Window, div, point, px, svg,
 };
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
@@ -55,6 +56,11 @@ pub enum Command {
     History,
     /// The files of the project, beside the panes.
     Files,
+    /// A file of the project by a few letters of its name, to put its name
+    /// on the line of the pane.
+    FindFile,
+    /// The projects that were worked in lately, to go to one by name.
+    Projects,
     OpenSettings,
     OpenWelcome,
     /// The settings, at the other computers, with the name to be typed.
@@ -87,6 +93,8 @@ impl Command {
         Command::FindPrevious,
         Command::History,
         Command::Files,
+        Command::FindFile,
+        Command::Projects,
         Command::ClearScreen,
         Command::ToggleAppearance,
         Command::Bigger,
@@ -127,6 +135,8 @@ impl Command {
             Command::FindPrevious => "Find Previous",
             Command::History => "Command History",
             Command::Files => "Show or Hide Files",
+            Command::FindFile => "Find a File",
+            Command::Projects => "Go to a Project",
             Command::OpenSettings => "Open Settings",
             Command::OpenWelcome => "Welcome and Setup",
             Command::AddComputer => "Add Another Computer",
@@ -159,6 +169,8 @@ impl Command {
             Command::FindPrevious => "⇧⌘G",
             Command::History => "⌘R",
             Command::Files => "⌘B",
+            Command::FindFile => "⇧⌘B",
+            Command::Projects => "⌘O",
             Command::RenameTab
             | Command::MarkAgent
             | Command::OpenSettings
@@ -200,6 +212,8 @@ impl Command {
             Command::FindPrevious => "search newer match",
             Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
             Command::Files => "tree folder folders project explorer sidebar browse directory navigator mention file agent git",
+            Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
+            Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
             Command::OpenSettings => "config preferences configuration toml agents font",
             Command::OpenWelcome => "welcome first run setup set up hooks install agents onboarding intro",
             Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
@@ -277,6 +291,8 @@ pub enum Choice {
     Teach(String),
     /// A command that was run before: to be put on the command line again.
     History(String),
+    /// Go to this project: its tab when there is one, else a new tab in it.
+    Project(PathBuf),
 }
 
 #[derive(Clone, Debug)]
@@ -357,6 +373,25 @@ impl Entry {
         }
     }
 
+    /// A project that was worked in lately: its name, and where it is and
+    /// which branch it is on.
+    pub fn project(root: &Path, branch: Option<&str>, home: Option<&Path>, open: bool) -> Entry {
+        let mut detail = crate::projects::shown(root, home);
+        if let Some(branch) = branch {
+            detail.push_str(" \u{b7} ");
+            detail.push_str(branch);
+        }
+        if open {
+            detail.push_str(" \u{b7} open in a tab");
+        }
+        Entry {
+            choice: Choice::Project(root.to_path_buf()),
+            title: crate::projects::name_of(root),
+            detail: Some(detail),
+            keywords: "project folder repo repository git switch go to open recent".to_string(),
+        }
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -394,6 +429,8 @@ pub struct Palette {
     theme: Theme,
     /// Set when the entries are the commands that were run before.
     past: Option<Past>,
+    /// Set when the entries are the projects: what is said when there are none.
+    note: Option<String>,
     _subscription: Subscription,
 }
 
@@ -407,7 +444,13 @@ struct Hit {
 
 impl Palette {
     pub fn new(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Search commands, agents and tabs", None, theme, window, cx)
+        Self::build(entries, "Search commands, agents and tabs", None, None, theme, window, cx)
+    }
+
+    /// A palette of the projects that were worked in lately, the latest
+    /// first. `nothing` is what is said when there are none.
+    pub fn projects(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Go to a project", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the commands that were run before, newest first. `nothing`
@@ -421,13 +464,14 @@ impl Palette {
         cx: &mut Context<Self>,
     ) -> Self {
         let entries = commands.iter().map(|command| Entry::history(command)).collect();
-        Self::build(entries, "Search the commands you ran", Some(Past { nothing, mono }), theme, window, cx)
+        Self::build(entries, "Search the commands you ran", Some(Past { nothing, mono }), None, theme, window, cx)
     }
 
     fn build(
         entries: Vec<Entry>,
         placeholder: &'static str,
         past: Option<Past>,
+        note: Option<String>,
         theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -444,6 +488,7 @@ impl Palette {
             top: 0,
             theme,
             past,
+            note,
             _subscription: subscription,
         };
         palette.rank();
@@ -454,6 +499,11 @@ impl Palette {
     /// Whether this lists the commands that were run before.
     pub fn is_history(&self) -> bool {
         self.past.is_some()
+    }
+
+    /// Whether this lists the projects.
+    pub fn is_projects(&self) -> bool {
+        self.note.is_some()
     }
 
     /// The commands that were being fetched have come (or there are none, and
@@ -472,14 +522,20 @@ impl Palette {
         let count = self.hits.len();
         let mut out = format!(
             "palette: {}, query {:?}, {count} result{}\n",
-            if self.past.is_some() { "history" } else { "everything" },
+            if self.past.is_some() {
+                "history"
+            } else if self.note.is_some() {
+                "projects"
+            } else {
+                "everything"
+            },
             self.query(cx),
             if count == 1 { "" } else { "s" },
         );
-        if let Some(past) = &self.past
-            && self.entries.is_empty()
+        if self.entries.is_empty()
+            && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
         {
-            out.push_str(&format!("  nothing: {}\n", past.nothing));
+            out.push_str(&format!("  nothing: {nothing}\n"));
         }
         for (ix, hit) in self.hits.iter().enumerate().take(ROWS) {
             out.push_str(&format!(
@@ -803,6 +859,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Rig { .. } | Choice::Teach(_) => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
+        Choice::Project(_) => assets::FOLDER,
     }
 }
 
@@ -882,6 +939,19 @@ impl Render for Palette {
                         .child("on the line")
                         .child(keycap("⌘↵", theme))
                         .child("run")
+                        .into_any_element(),
+                ),
+                Choice::Project(_) if selected => Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(keycap("↵", theme))
+                        .child("go there")
+                        .child(keycap("⌘↵", theme))
+                        .child("new tab")
                         .into_any_element(),
                 ),
                 Choice::Tab(index) if *index < 9 => Some(
@@ -975,8 +1045,9 @@ impl Render for Palette {
 
         let empty = self.hits.is_empty();
         // Why there is nothing: no commands at all, or none like the query.
-        let nothing = match &self.past {
-            Some(past) if self.entries.is_empty() => past.nothing.clone(),
+        let nothing = match (&self.past, &self.note) {
+            (Some(past), _) if self.entries.is_empty() => past.nothing.clone(),
+            (None, Some(note)) if self.entries.is_empty() => note.clone(),
             _ => "Nothing matches".to_string(),
         };
         let past = self.past.is_some();
@@ -1237,6 +1308,40 @@ mod tests {
             assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");
         }
         assert_eq!(Setup::Doctor.command(), "\"$CURSIO_BIN\" doctor --machines");
+    }
+
+    #[test]
+    fn a_project_is_found_by_its_name_and_by_where_it_is_and_is_said_where_and_on_which_branch() {
+        let home = Path::new("/Users/me");
+        let mut all = entries();
+        all.push(Entry::project(Path::new("/Users/me/code/dockyard"), Some("main"), Some(home), false));
+        all.push(Entry::project(Path::new("/Users/me/work/billing-api"), Some("feature/x"), Some(home), true));
+        all.push(Entry::project(Path::new("/opt/tools"), None, Some(home), false));
+        let titles = |query: &str| -> Vec<String> {
+            rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
+        };
+        // By name, with a few of its letters.
+        assert_eq!(titles("billing")[0], "billing-api");
+        assert_eq!(titles("bapi")[0], "billing-api");
+        // By the folder it is in (letters strewn over a title may come after it, not before).
+        assert_eq!(titles("work")[0], "billing-api");
+        assert!(titles("code").contains(&"dockyard".to_string()));
+        // By what it is.
+        assert!(titles("repo").contains(&"tools".to_string()));
+        // Said where it is, which branch, and that it is open.
+        let said = |name: &str| all.iter().find(|entry| entry.title == name).and_then(|entry| entry.detail.clone());
+        assert_eq!(said("dockyard").as_deref(), Some("~/code/dockyard \u{b7} main"));
+        assert_eq!(said("billing-api").as_deref(), Some("~/work/billing-api \u{b7} feature/x \u{b7} open in a tab"));
+        assert_eq!(said("tools").as_deref(), Some("/opt/tools"));
+        assert_eq!(
+            all.iter().find(|entry| entry.title == "tools").map(|entry| entry.choice.clone()),
+            Some(Choice::Project(PathBuf::from("/opt/tools")))
+        );
+        // The command that lists them is found by its name, and has its key.
+        let all: Vec<Entry> = Command::ALL.iter().map(|command| Entry::command(*command)).collect();
+        let found: Vec<String> = rank(&all, "project").iter().map(|hit| all[hit.entry].title.clone()).collect();
+        assert_eq!(found.first().map(String::as_str), Some("Go to a Project"));
+        assert_eq!(Command::Projects.shortcut(), Some("\u{2318}O"));
     }
 
     #[test]

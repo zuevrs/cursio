@@ -276,6 +276,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
         KeyBinding::new("cmd-r", OpenHistory, Some("Workspace")),
         KeyBinding::new("cmd-b", ToggleFiles, Some("Workspace")),
+        KeyBinding::new("cmd-shift-b", FindFile, Some("Workspace")),
+        KeyBinding::new("cmd-o", OpenProjects, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -292,7 +294,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-alt-up", "cmd-alt-down", "cmd-ctrl-=", "cmd-ctrl-]", "cmd-ctrl-[", "cmd-=", "cmd-+",
         "cmd--", "cmd-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
-        "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b",
+        "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
@@ -335,6 +337,8 @@ fn set_menus(cx: &mut gpui_kit::App) {
         Menu::new("View").items([
             MenuItem::action("Command Palette", TogglePalette),
             MenuItem::action("Show or Hide Files", ToggleFiles),
+            MenuItem::action("Find a File…", FindFile),
+            MenuItem::action("Go to a Project…", OpenProjects),
             MenuItem::separator(),
             MenuItem::action("Bigger", IncreaseFontSize),
             MenuItem::action("Smaller", DecreaseFontSize),

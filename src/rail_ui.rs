@@ -835,9 +835,14 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
 fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailState>) -> gpui_kit::Div {
     let which = silence.agent().title();
     let (line, hint) = match silence {
-        Silence::SetUp(_) => (
+        Silence::SetUp(agent) => (
             format!("Cursio can\u{2019}t see how {which} is"),
-            "Set it up, and it says when it works, asks or is done".to_string(),
+            if agent.tells_when_it_asks() {
+                "Set it up, and it says when it works, asks or is done".to_string()
+            } else {
+                // Nothing it can run says that it asks: that stays a guess from its screen.
+                "Set it up, and it says when it works or is done; a question is read off its screen".to_string()
+            },
         ),
         Silence::Restart(_) => (
             format!("{which} is set up, but this one began before"),

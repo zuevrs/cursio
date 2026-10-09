@@ -967,6 +967,13 @@ pub struct State {
     /// Whether the files of the project were shown beside the panes.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
+    /// How wide they were made, once they were taken by their edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files_width: Option<f32>,
+    /// The projects that were worked in lately, the latest first: the folders
+    /// of the computer this layout is of.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<std::path::PathBuf>,
 }
 
 impl State {
@@ -1321,6 +1328,8 @@ mod tests {
             rail_side: Some(RailSide::Left),
             rail_at: Some(0.25),
             files: true,
+            files_width: Some(310.0),
+            projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -1336,8 +1345,14 @@ mod tests {
         assert!(text.contains(r#""rail_side":"left""#));
         assert!(text.contains(r#""rail_at":0.25"#));
         assert!(text.contains(r#""files":true"#));
+        assert!(text.contains(r#""files_width":310.0"#));
+        assert!(text.contains(r#""projects":["/Users/me/code/app","/Users/me/code/other"]"#));
         // Not shown is not written, and a layout without the field is read as that.
-        assert!(!serde_json::to_string(&State { files: false, ..state.clone() }).unwrap().contains("files"));
+        assert!(!serde_json::to_string(&State { files: false, files_width: None, ..state.clone() }).unwrap().contains("files"));
+        // A width that was never chosen is not written.
+        assert!(!serde_json::to_string(&State { files_width: None, ..state.clone() }).unwrap().contains("files_width"));
+        // No projects, none written.
+        assert!(!serde_json::to_string(&State { projects: Vec::new(), ..state.clone() }).unwrap().contains("projects"));
     }
 
     #[test]
@@ -1376,6 +1391,8 @@ mod tests {
         assert_eq!(state.rail_side, None);
         assert_eq!(state.rail_at, None);
         assert!(!state.files);
+        assert_eq!(state.files_width, None);
+        assert!(state.projects.is_empty());
     }
 
     #[test]
