@@ -62,8 +62,8 @@ impl FindBar {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| {
-            let mut field = Field::new("Find in this pane", theme, 13.5, cx);
-            field.preset(query);
+            let mut field = Field::new("Find in this pane", theme, 13.5, window, cx);
+            field.preset(query, window, cx);
             field
         });
         let subscriptions = vec![
@@ -93,7 +93,7 @@ impl FindBar {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let focus: FocusHandle = self.field.read(cx).focus.clone();
         window.focus(&focus, cx);
-        self.field.update(cx, |field, cx| field.select_all(cx));
+        self.field.update(cx, |field, cx| field.select_all(window, cx));
     }
 
     pub fn has_focus(&self, window: &Window, cx: &gpui_kit::App) -> bool {
@@ -101,12 +101,17 @@ impl FindBar {
     }
 
     /// Types into the query, as the input method would.
-    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// What the bar says, as the test harness reads it: what is looked for, and where among the matches it is.
+    pub fn describe(&self) -> String {
+        format!("{:?} {}", self.query, self.label())
     }
 
     pub fn matches(&self) -> &[Match] {

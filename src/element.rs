@@ -8,7 +8,6 @@
 use crate::blocks;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
-use alacritty_terminal::grid::Dimensions as _;
 use alacritty_terminal::index::Line;
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
@@ -79,7 +78,6 @@ pub struct Layout {
     /// are put where they go.
     hint: Vec<(Point<Pixels>, ShapedLine)>,
     marked: Option<(Bounds<Pixels>, ShapedLine)>,
-    scrollbar: Option<(Bounds<Pixels>, Hsla)>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -208,6 +206,8 @@ impl Element for TerminalElement {
                 bounds,
                 cell: size(px(cell_w), px(cell_h)),
             };
+            // The scrollbar is made of rows, and these are what it measures them in.
+            view.bar.measured(cell_h, f32::from(bounds.size.height));
         });
 
         let origin = bounds.origin;
@@ -224,7 +224,6 @@ impl Element for TerminalElement {
         let mut blocks_out = Vec::new();
         let mut cursor_info = None;
         let suggestion;
-        let mut scrollbar_info = None;
         let mode;
         let shown_offset;
         {
@@ -341,11 +340,6 @@ impl Element for TerminalElement {
                         cell.flags.contains(Flags::BOLD),
                     ));
                 }
-            }
-
-            let history = term.grid().history_size();
-            if display_offset > 0 && history > 0 {
-                scrollbar_info = Some((history, display_offset as usize));
             }
 
             // What could follow what is typed at a prompt.
@@ -544,25 +538,6 @@ impl Element for TerminalElement {
             ))
         });
 
-        // A thin indicator while the view is scrolled back into history.
-        let scrollbar = scrollbar_info.map(|(history, offset)| {
-            let track = f32::from(bounds.size.height);
-            let total = (history + rows) as f32;
-            let thumb = (track * rows as f32 / total).max(28.0).min(track);
-            let progress = 1.0 - offset as f32 / history as f32;
-            let top = (track - thumb) * progress;
-            (
-                Bounds::new(
-                    point(
-                        bounds.origin.x + bounds.size.width - px(5.0),
-                        bounds.origin.y + px(top),
-                    ),
-                    size(px(3.0), px(thumb)),
-                ),
-                theme.text_faint,
-            )
-        });
-
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
         Layout {
@@ -581,7 +556,6 @@ impl Element for TerminalElement {
             cursor,
             hint,
             marked,
-            scrollbar,
         }
     }
 
@@ -699,17 +673,6 @@ impl Element for TerminalElement {
             if let Some((area, line)) = &layout.marked {
                 window.paint_quad(fill(*area, layout.selection_color));
                 let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
-            }
-
-            if let Some((thumb, color)) = &layout.scrollbar {
-                window.paint_quad(quad(
-                    *thumb,
-                    px(1.5),
-                    *color,
-                    0.0,
-                    gpui_kit::transparent_black(),
-                    BorderStyle::Solid,
-                ));
             }
         });
     }

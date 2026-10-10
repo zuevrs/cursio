@@ -3,15 +3,17 @@
 
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Size, Sizable as _};
+use gpui_kit::component::{Icon, Selectable as _, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle,
-    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, anchored, div, point, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
+    FocusHandle, FontWeight, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
+    Render, RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    anchored, div, point, px,
 };
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -65,6 +67,81 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bo
         .flex_none()
         .text_size(px(12.5));
     if chosen { chip.outline().text_color(theme.accent).border_color(theme.accent) } else { chip }
+}
+
+/// A round button with a picture on it, to close, to add, to open something: the library's button, in the colours
+/// the pills of Cursio have (a little lit when pointed at, a little more when pressed or when what it opens is
+/// open). It is not reached with the Tab key: Tab belongs to the terminal. What it does is for the caller to add
+/// (`on_click`), and so is what it says when it is rested on (`tooltip`).
+#[derive(IntoElement)]
+pub struct RoundButton {
+    button: Button,
+    theme: Theme,
+}
+
+/// A round button of this width, with this picture (a path of the assets) on it.
+pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, size: f32) -> RoundButton {
+    let button = Button::new(id)
+        .icon(Icon::empty().path(icon))
+        // The library draws the picture at three quarters of the size it is given: this makes it half of the button.
+        .with_size(Size::Size(px(size * 2.0 / 3.0)))
+        .rounded(px(size / 2.0))
+        .size(px(size))
+        .p_0()
+        .cursor_pointer()
+        .tab_stop(false);
+    RoundButton { button, theme }
+}
+
+impl RoundButton {
+    /// What is done when it is clicked.
+    pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.button = self.button.on_click(handler);
+        self
+    }
+
+    /// What shows beside the pointer when it rests on the button (`tip`, `tip_of`, `tip_with`): the library's own
+    /// tooltip says one line, and these say what it does, a line more, and its key.
+    pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.button.interactivity().tooltip(build);
+        self
+    }
+
+    /// Whether what it opens is open: it stays lit, as when it is pressed.
+    pub fn selected(mut self, open: bool) -> Self {
+        self.button = self.button.selected(open).toggled(open);
+        self
+    }
+}
+
+impl Styled for RoundButton {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.button.style()
+    }
+}
+
+impl InteractiveElement for RoundButton {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.button.interactivity()
+    }
+}
+
+impl ParentElement for RoundButton {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.button.extend(elements)
+    }
+}
+
+impl RenderOnce for RoundButton {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx)
+            .color(gpui_kit::transparent_black())
+            .foreground(theme.text_dim)
+            .hover(theme.pill_hover)
+            .active(theme.pill_active);
+        self.button.custom(look)
+    }
 }
 
 /// What scrolls, with the library's scrollbar at its edge: the bar shows while the content moves or is pointed
@@ -372,9 +449,7 @@ impl Render for Tip {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(self.label.clone())
-                    .children(self.key.clone().map(|key| {
-                        div().text_color(theme.text_faint).font_weight(FontWeight::NORMAL).child(key)
-                    })),
+                    .children(self.key.clone().map(|key| key_cap(&key, theme))),
             )
             .children(
                 self.hint
@@ -382,6 +457,41 @@ impl Render for Tip {
                     .map(|hint| div().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_dim).child(hint)),
             )
     }
+}
+
+/// The key that does what a control does, as the library's key cap when it can be told as a keystroke (`⇧⌘D`),
+/// and as it was written when it cannot.
+fn key_cap(text: &str, theme: Theme) -> AnyElement {
+    match keystroke_of(text) {
+        Some(stroke) => Kbd::new(stroke).into_any_element(),
+        None => div().text_color(theme.text_faint).font_weight(FontWeight::NORMAL).child(text.to_string()).into_any_element(),
+    }
+}
+
+/// The keystroke that symbols such as `⇧⌘D` stand for: the modifiers in front of the key.
+fn keystroke_of(symbols: &str) -> Option<Keystroke> {
+    let (mut control, mut option, mut shift, mut command) = (false, false, false, false);
+    let mut key = String::new();
+    for ch in symbols.chars() {
+        match ch {
+            '\u{2303}' => control = true,
+            '\u{2325}' => option = true,
+            '\u{21e7}' => shift = true,
+            '\u{2318}' => command = true,
+            other => key.extend(other.to_lowercase()),
+        }
+    }
+    if key.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (held, name) in [(control, "ctrl"), (option, "alt"), (shift, "shift"), (command, "cmd")] {
+        if held {
+            parts.push(name);
+        }
+    }
+    parts.push(&key);
+    Keystroke::parse(&parts.join("-")).ok()
 }
 
 /// The same for a label that is not known beforehand: the words of a row that was cut short to fit.
@@ -542,6 +652,23 @@ mod tests {
             // The pale ones carry the dark, the deep ones white.
             let is_white = (on.to_rgb().r - white.r).abs() < 1e-3;
             assert_eq!(is_white, !matches!(name, "amber" | "lime"), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_a_tooltip_is_the_keystroke_it_is_written_as() {
+        let stroke = keystroke_of("\u{21e7}\u{2318}D").expect("a key with two modifiers");
+        assert!(stroke.modifiers.shift && stroke.modifiers.platform && !stroke.modifiers.alt && !stroke.modifiers.control);
+        assert_eq!(stroke.key, "d");
+        // Whatever is not a modifier is the key, a comma too.
+        assert_eq!(keystroke_of("\u{2318},").map(|stroke| stroke.key), Some(",".to_string()));
+        // Modifiers alone are no key.
+        assert!(keystroke_of("\u{2318}\u{21e7}").is_none());
+        assert!(keystroke_of("").is_none());
+        // The cap says it as it was written.
+        #[cfg(target_os = "macos")]
+        for written in ["\u{2318}T", "\u{21e7}\u{2318}D", "\u{2318},", "\u{2325}\u{2318}K", "\u{2303}\u{2318}A"] {
+            assert_eq!(Kbd::format(&keystroke_of(written).unwrap()), written);
         }
     }
 

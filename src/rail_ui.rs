@@ -357,7 +357,7 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
     circle
 }
 
-fn tool(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+fn tool(id: &'static str, icon: &'static str, theme: Theme) -> crate::widgets::RoundButton {
     round_button(id, icon, theme, 24.0)
 }
 
@@ -626,14 +626,14 @@ pub struct CardView {
 impl CardView {
     pub fn new(state: Entity<RailState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let theme = state.read(cx).theme;
-        let field = cx.new(|cx| Field::new("Reply", theme, 12.5, cx));
+        let field = cx.new(|cx| Field::new("Reply", theme, 12.5, window, cx));
         let subscriptions = vec![
-            cx.observe(&state, |this, _, cx| this.prepare(cx)),
+            cx.observe_in(&state, window, |this, _, window, cx| this.prepare(window, cx)),
             cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
         ];
         let focus = cx.focus_handle();
         let mut this = CardView { state, field, focus, prepared: None, _subscriptions: subscriptions };
-        this.prepare(cx);
+        this.prepare(window, cx);
         cx.defer_in(window, |this, window, cx| {
             let focus = this.focus.clone();
             window.focus(&focus, cx);
@@ -643,7 +643,7 @@ impl CardView {
 
     /// Readies the reply for the agent that is shown: what was typed for
     /// another is not for this one.
-    fn prepare(&mut self, cx: &mut Context<Self>) {
+    fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
         let theme = state.theme;
         let Some(card) = &state.card else {
@@ -656,8 +656,8 @@ impl CardView {
         if self.prepared.as_ref() != Some(&key) {
             self.prepared = Some(key);
             self.field.update(cx, |field, cx| {
-                field.clear(cx);
-                field.set_placeholder(placeholder, cx);
+                field.clear(window, cx);
+                field.set_placeholder(placeholder, window, cx);
             });
         }
         self.field.update(cx, |field, cx| field.set_theme(theme, cx));
@@ -665,8 +665,8 @@ impl CardView {
     }
 
     /// Types in the reply, as the input method would.
-    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Whether the reply is what the keyboard is in.
@@ -742,7 +742,7 @@ impl CardView {
         }
     }
 
-    fn send(&mut self, cx: &mut Context<Self>) {
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.state.read(cx).card.as_ref().map(|card| card.agent.key.clone()) else {
             return;
         };
@@ -750,7 +750,7 @@ impl CardView {
         if text.is_empty() {
             return;
         }
-        self.field.update(cx, |field, cx| field.clear(cx));
+        self.field.update(cx, |field, cx| field.clear(window, cx));
         emit(&self.state, RailEvent::Reply(key, text), cx);
     }
 }
@@ -1251,7 +1251,7 @@ impl Render for CardView {
                     .rounded_full()
                     .bg(if has_text { theme.accent } else { theme.pill_hover })
                     .when(has_text, |this| this.cursor_pointer())
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send(cx)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                     .child(glyph(assets::SEND, 14.0, if has_text { theme.on_fill } else { theme.text_faint })),
             );
 
@@ -1336,10 +1336,10 @@ impl Render for CardView {
             .key_context("RailCard")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "enter" {
                     cx.stop_propagation();
-                    this.send(cx);
+                    this.send(window, cx);
                 }
             }))
             .child(

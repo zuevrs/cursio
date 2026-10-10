@@ -682,7 +682,7 @@ impl Shell {
             WorkspaceEvent::Tools => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_tools(cx));
+                    settings.update(cx, |settings, cx| settings.show_tools(window, cx));
                 }
             }
             // A machine changed the file (it was told to follow a program):

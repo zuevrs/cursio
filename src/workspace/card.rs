@@ -465,7 +465,7 @@ fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
 }
 
 /// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
-fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> Stateful<gpui_kit::Div> {
+fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widgets::RoundButton {
     // Not hidden, only clear of nothing: it is still a thing that is drawn, and is where a click on it lands.
     // It lies over the end of the first line, so that it takes no room from the words while it is not wanted.
     round_button(id, assets::PENCIL, theme, 22.0)
@@ -795,11 +795,11 @@ impl Workspace {
         self.finish_naming(true, false, window, cx);
         let theme = self.theme;
         let field = cx.new(|cx| {
-            let mut field = Field::new("Name it", theme, 12.5, cx);
-            field.preset(current);
+            let mut field = Field::new("Name it", theme, 12.5, window, cx);
+            field.preset(current, window, cx);
             field
         });
-        field.update(cx, |field, cx| field.select_all(cx));
+        field.update(cx, |field, cx| field.select_all(window, cx));
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         self.files.card.naming = Some(Naming { target, field });
@@ -1617,12 +1617,12 @@ impl Workspace {
     // ---- comments on the lines of a change -------------------------------
 
     /// The place a comment is typed in.
-    fn comment_field(&mut self, cx: &mut Context<Self>) -> Entity<Field> {
+    fn comment_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Field> {
         if let Some(field) = &self.files.card.field {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Comment on this line", theme, 12.5, cx));
+        let field = cx.new(|cx| Field::new("Comment on this line", theme, 12.5, window, cx));
         self.files.card.field = Some(field.clone());
         field
     }
@@ -1646,10 +1646,10 @@ impl Workspace {
             .and_then(|review| review.comments.iter().find(|comment| comment.is_on_the_line_of(&anchor)))
             .map(|comment| comment.said.clone())
             .unwrap_or_default();
-        let field = self.comment_field(cx);
+        let field = self.comment_field(window, cx);
         field.update(cx, |field, cx| {
-            field.preset(&before);
-            field.select_all(cx);
+            field.preset(&before, window, cx);
+            field.select_all(window, cx);
         });
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.writing = Some(anchor);

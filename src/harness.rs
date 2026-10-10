@@ -567,8 +567,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "railtype" => {
                     let text = unescape(rest);
-                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.rail_card_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
+                    // The card is a window of its own.
+                    let card = shell.read_with(cx, |shell, _| (shell.rail_windows().1, shell.rail_card_view()));
+                    if let Ok((Some(card), Some(view))) = card {
+                        let _ = card.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no card to type in");
                     }
@@ -592,7 +594,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "settingstype" => {
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_text(&text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_text(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -600,7 +602,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "settingssearch" => {
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_search(&text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_search(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to search in");
                     }
@@ -610,7 +612,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (command, text) = (which == "command", unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_agent(command, &text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_agent(command, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -618,7 +620,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "settingshistory" => {
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_history(&text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_history(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -626,7 +628,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "settingsroot" => {
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_root(&text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_root(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }
@@ -636,7 +638,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (host, text) = (which == "host", unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
-                        cx.update(|cx| view.update(cx, |view, cx| view.type_machine(host, &text, cx)));
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_machine(host, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

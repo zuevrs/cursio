@@ -10,23 +10,28 @@ use crate::keys;
 use crate::links::{self, Link};
 use crate::mouse::{self, Action as MouseAction, Button};
 use crate::procinfo::is_shell;
+use crate::session::Proxy;
 use crate::suggest::{self, Effect, Suggestion, Typing};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
-use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
 use alacritty_terminal::selection::SelectionType;
-use alacritty_terminal::term::TermMode;
+use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::{Term, TermMode};
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarHandle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths,
     FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta,
     ScrollWheelEvent, SharedString, Size, Styled, Subscription, Task, UTF16Selection, Window, div, point,
-    px,
+    px, size,
 };
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Where the terminal was last painted, so that pointer positions can be
@@ -35,6 +40,86 @@ use std::sync::Arc;
 pub struct Geometry {
     pub bounds: Bounds<Pixels>,
     pub cell: Size<Pixels>,
+}
+
+/// A terminal as the library's scrollbar sees it: a long page of rows, of
+/// which the pane shows a screenful at the bottom, unless it was scrolled
+/// back into the history above. The page is measured in the pane's own pixels
+/// (a row is as high as a line of text), so that the thumb is as long as the
+/// part of the page that is on view, and moving it is scrolling by rows.
+#[derive(Clone)]
+pub struct HistoryBar {
+    term: Arc<FairMutex<Term<Proxy>>>,
+    /// The height of a row and of the pane, as they were last painted.
+    painted: Rc<Cell<(f32, f32)>>,
+}
+
+impl HistoryBar {
+    fn new(term: Arc<FairMutex<Term<Proxy>>>) -> Self {
+        HistoryBar { term, painted: Rc::new(Cell::new((0.0, 0.0))) }
+    }
+
+    /// What the element has just painted: the height of a row and of the pane.
+    pub fn measured(&self, row: f32, pane: f32) {
+        self.painted.set((row, pane));
+    }
+}
+
+/// Further down the page than it can be long.
+const THE_END: f32 = 1.0e9;
+
+/// How far, in rows, the top of what the pane shows is from the top of the
+/// history.
+fn rows_from_top(history: usize, display_offset: usize) -> usize {
+    history.saturating_sub(display_offset)
+}
+
+/// How far back into the history the pane is to look so that its top is
+/// `distance` pixels below the top of the history: the other way round.
+fn looked_back_for(history: usize, distance: f32, row: f32) -> usize {
+    if row <= 0.0 {
+        return 0;
+    }
+    let rows = (distance / row).round().clamp(0.0, history as f32) as usize;
+    history - rows
+}
+
+impl ScrollbarHandle for HistoryBar {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        // The bar is laid over the pane and takes its bounds from there.
+        Bounds::new(Point::default(), size(px(0.0), px(self.painted.get().1)))
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        let (row, _) = self.painted.get();
+        let term = self.term.lock();
+        let grid = term.grid();
+        if grid.display_offset() == 0 {
+            // The end of the page is the end of it however much is added: it is
+            // one place for the bar (it clamps), and so the output that arrives
+            // does not make it show; only moving about in the history does.
+            return point(px(0.0), px(-THE_END));
+        }
+        let from_top = rows_from_top(grid.history_size(), grid.display_offset());
+        point(px(0.0), px(-(from_top as f32 * row)))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let (row, _) = self.painted.get();
+        let mut term = self.term.lock();
+        let history = term.grid().history_size();
+        let wanted = looked_back_for(history, -f32::from(offset.y), row);
+        let now = term.grid().display_offset();
+        if wanted != now {
+            term.scroll_display(Scroll::Delta(wanted as i32 - now as i32));
+        }
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        let (row, pane) = self.painted.get();
+        let history = self.term.lock().grid().history_size();
+        size(px(0.0), px(pane + history as f32 * row))
+    }
 }
 
 pub enum TerminalViewEvent {
@@ -81,6 +166,8 @@ pub struct TerminalView {
     asked: u64,
     asking: Option<Task<()>>,
     pub geometry: Geometry,
+    /// What the scrollbar over the pane scrolls: the history of the terminal.
+    pub bar: HistoryBar,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
     /// The bar for finding text in this pane, while it is open.
@@ -119,6 +206,7 @@ impl TerminalView {
                 cx.notify();
             }),
         ];
+        let bar = HistoryBar::new(terminal.read(cx).term.clone());
         TerminalView {
             terminal,
             focus,
@@ -138,6 +226,7 @@ impl TerminalView {
             asked: 0,
             asking: None,
             geometry: Geometry::default(),
+            bar,
             marked_text: None,
             find: None,
             find_events: None,
@@ -204,10 +293,10 @@ impl TerminalView {
 
     /// Types into the find bar when it has the keyboard; whether it did is
     /// the answer.
-    pub fn type_into_find(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) -> bool {
+    pub fn type_into_find(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match &self.find {
             Some(bar) if bar.read(cx).has_focus(window, cx) => {
-                bar.update(cx, |bar, cx| bar.type_text(text, cx));
+                bar.update(cx, |bar, cx| bar.type_text(text, window, cx));
                 true
             }
             _ => false,
@@ -1036,6 +1125,9 @@ impl Render for TerminalView {
             .on_scroll_wheel(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+            // The history, when there is one to scroll: it shows while it is
+            // scrolled, and it is taken hold of where it is shown.
+            .vertical_scrollbar(&self.bar)
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // Where a link leads is shown before it is followed, as a browser
@@ -1189,7 +1281,7 @@ pub(crate) fn shell_quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shell_quote;
+    use super::{looked_back_for, rows_from_top, shell_quote};
 
     #[test]
     fn paths_are_quoted_only_when_needed() {
@@ -1197,5 +1289,37 @@ mod tests {
         assert_eq!(shell_quote("/Users/me/My Files/a.txt"), "'/Users/me/My Files/a.txt'");
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
         assert_eq!(shell_quote(""), "''");
+    }
+
+    #[test]
+    fn the_pane_is_at_the_bottom_of_the_page_until_it_is_scrolled_back() {
+        // Looking at the newest rows is the end of the page, whatever its length.
+        assert_eq!(rows_from_top(300, 0), 300);
+        assert_eq!(rows_from_top(300, 40), 260);
+        // All of the history in view is the top of the page.
+        assert_eq!(rows_from_top(300, 300), 0);
+        // Nothing to scroll, and an offset that is longer than the history, are both the top.
+        assert_eq!(rows_from_top(0, 0), 0);
+        assert_eq!(rows_from_top(10, 25), 0);
+    }
+
+    #[test]
+    fn moving_the_bar_to_a_distance_looks_back_by_the_rows_that_remain() {
+        // 17 px a row: the top of the page is nothing back from the top, the end of it is all of the history.
+        assert_eq!(looked_back_for(300, 0.0, 17.0), 300);
+        assert_eq!(looked_back_for(300, 300.0 * 17.0, 17.0), 0);
+        // Half way is half of the rows, to the nearest row.
+        assert_eq!(looked_back_for(300, 150.0 * 17.0 + 5.0, 17.0), 150);
+        assert_eq!(looked_back_for(300, 150.0 * 17.0 + 12.0, 17.0), 149);
+        // A drag that goes past either end stays at it.
+        assert_eq!(looked_back_for(300, -50.0, 17.0), 300);
+        assert_eq!(looked_back_for(300, 1.0e6, 17.0), 0);
+        // Before the first paint there is no row height to count in.
+        assert_eq!(looked_back_for(300, 40.0, 0.0), 0);
+        // And the two are one another's inverse.
+        for from_top in [0usize, 1, 7, 150, 299, 300] {
+            let looked = looked_back_for(300, from_top as f32 * 17.0, 17.0);
+            assert_eq!(rows_from_top(300, looked), from_top);
+        }
     }
 }

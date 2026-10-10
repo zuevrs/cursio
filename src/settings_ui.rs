@@ -370,18 +370,18 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(config: &Config, theme: Theme, chosen: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let program = cx.new(|cx| Field::new("A program, like my-agent", theme, 13.0, cx));
+        let program = cx.new(|cx| Field::new("A program, like my-agent", theme, 13.0, window, cx));
         let history_file = cx.new(|cx| {
-            let mut field = Field::new("Where the shell keeps it, like ~/.cache/zsh/history", theme, 13.0, cx);
-            field.preset(&config.terminal.history_file);
+            let mut field = Field::new("Where the shell keeps it, like ~/.cache/zsh/history", theme, 13.0, window, cx);
+            field.preset(&config.terminal.history_file, window, cx);
             field
         });
-        let root_field = cx.new(|cx| Field::new("A folder, like ~/code", theme, 13.0, cx));
-        let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, cx));
-        let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, cx));
-        let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, cx));
-        let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, cx));
-        let search = cx.new(|cx| Field::new("Search", theme, 13.0, cx));
+        let root_field = cx.new(|cx| Field::new("A folder, like ~/code", theme, 13.0, window, cx));
+        let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, window, cx));
+        let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, window, cx));
+        let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
+        let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
         let search_changes = cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify());
         let view = SettingsView {
             focus: cx.focus_handle(),
@@ -445,7 +445,7 @@ impl SettingsView {
     /// The page of the other computers, with the keyboard in the field for
     /// the name of one to be added.
     pub fn show_machines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Page::Computers, cx);
+        self.go(Page::Computers, window, cx);
         self.connecting = None;
         let focus = self.machine_name.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -453,13 +453,13 @@ impl SettingsView {
     }
 
     /// The page of the tools that agents are given.
-    pub fn show_tools(&mut self, cx: &mut Context<Self>) {
-        self.go(Page::Tools, cx);
+    pub fn show_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Tools, window, cx);
         cx.notify();
     }
 
     /// Opens a page, and puts what was searched for away.
-    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+    fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
@@ -476,14 +476,14 @@ impl SettingsView {
             self.tools = read_tools();
             self.tools_said.clear();
         }
-        self.search.update(cx, |field, cx| field.clear(cx));
+        self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
 
     /// Types into the search, as an input method would.
-    pub fn type_search(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.search.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// What macOS said about the microphone may have changed.
@@ -521,34 +521,34 @@ impl SettingsView {
     }
 
     /// Types into the field of the programs, as an input method would.
-    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.program.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.program.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Types into the fields of the palette's programs: the name, or what
     /// starts it.
-    pub fn type_agent(&mut self, command: bool, text: &str, cx: &mut Context<Self>) {
+    pub fn type_agent(&mut self, command: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = if command { &self.agent_command } else { &self.agent_name };
-        field.update(cx, |field, cx| field.type_text(text, cx));
+        field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Types into the fields of another computer: its name, or where ssh goes.
-    pub fn type_machine(&mut self, host: bool, text: &str, cx: &mut Context<Self>) {
+    pub fn type_machine(&mut self, host: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = if host { &self.machine_host } else { &self.machine_name };
-        field.update(cx, |field, cx| field.type_text(text, cx));
+        field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Types into the field of the history file.
-    pub fn type_history(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.history_file.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_history(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.history_file.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     /// Puts text in the field of the folder that projects are looked for in,
     /// in place of what was there.
-    pub fn type_root(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub fn type_root(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.root_field.update(cx, |field, cx| {
-            field.clear(cx);
-            field.type_text(text, cx);
+            field.clear(window, cx);
+            field.type_text(text, window, cx);
         });
     }
 
@@ -809,7 +809,7 @@ impl SettingsView {
             return;
         }
         self.bad_name = false;
-        self.program.update(cx, |field, cx| field.clear(cx));
+        self.program.update(cx, |field, cx| field.clear(window, cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::Track(typed), cx);
     }
@@ -833,7 +833,7 @@ impl SettingsView {
         }
         self.agent_note = None;
         for field in [&self.agent_name, &self.agent_command] {
-            field.update(cx, |field, cx| field.clear(cx));
+            field.update(cx, |field, cx| field.clear(window, cx));
         }
         window.focus(&self.focus, cx);
         self.pick(Pick::AddAgent { name, command }, cx);
@@ -864,7 +864,7 @@ impl SettingsView {
         }
         self.machine_note = None;
         for field in [&self.machine_name, &self.machine_host] {
-            field.update(cx, |field, cx| field.clear(cx));
+            field.update(cx, |field, cx| field.clear(window, cx));
         }
         window.focus(&self.focus, cx);
         self.pick(Pick::AddMachine { name: name.clone(), host: host.clone() }, cx);
@@ -874,11 +874,11 @@ impl SettingsView {
 
     /// A name of the ssh config was pointed at: it is the name of the
     /// computer, and where ssh goes.
-    fn suggest_machine(&mut self, alias: &str, cx: &mut Context<Self>) {
+    fn suggest_machine(&mut self, alias: &str, window: &mut Window, cx: &mut Context<Self>) {
         for field in [&self.machine_name, &self.machine_host] {
             field.update(cx, |field, cx| {
-                field.clear(cx);
-                field.type_text(alias, cx);
+                field.clear(window, cx);
+                field.type_text(alias, window, cx);
             });
         }
         self.machine_note = None;
@@ -1136,26 +1136,26 @@ impl SettingsView {
             "escape" => {
                 if in_program && !self.program.read(cx).text().is_empty() {
                     self.bad_name = false;
-                    self.program.update(cx, |field, cx| field.clear(cx));
+                    self.program.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_name && !self.agent_name.read(cx).text().is_empty() {
                     self.agent_note = None;
-                    self.agent_name.update(cx, |field, cx| field.clear(cx));
+                    self.agent_name.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_command && !self.agent_command.read(cx).text().is_empty() {
                     self.agent_note = None;
-                    self.agent_command.update(cx, |field, cx| field.clear(cx));
+                    self.agent_command.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_machine && !self.machine_name.read(cx).text().is_empty() {
                     self.machine_note = None;
-                    self.machine_name.update(cx, |field, cx| field.clear(cx));
+                    self.machine_name.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_host && !self.machine_host.read(cx).text().is_empty() {
                     self.machine_note = None;
-                    self.machine_host.update(cx, |field, cx| field.clear(cx));
+                    self.machine_host.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
-                    self.root_field.update(cx, |field, cx| field.clear(cx));
+                    self.root_field.update(cx, |field, cx| field.clear(window, cx));
                 } else if !self.search.read(cx).text().is_empty() {
                     // What was searched for goes first; the page that was
                     // open is back, and the keyboard with it.
-                    self.search.update(cx, |field, cx| field.clear(cx));
+                    self.search.update(cx, |field, cx| field.clear(window, cx));
                     window.focus(&self.focus, cx);
                 } else {
                     cx.emit(SettingsEvent::Close);
@@ -1228,7 +1228,7 @@ impl SettingsView {
             "f" if held.platform && !held.control && !held.alt => self.focus_search(window, cx),
             // The pages, one after the other, with the arrows.
             "down" | "up" if bare && !in_field && self.search.read(cx).text().is_empty() => {
-                self.go(self.page.next(event.keystroke.key == "down"), cx);
+                self.go(self.page.next(event.keystroke.key == "down"), window, cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -2088,7 +2088,7 @@ impl SettingsView {
                 let label = alias.clone();
                 named(
                     widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.suggest_machine(&pointed, cx))),
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
                     move || format!("ssh-host-{label}"),
                 )
                 .into_any_element()
@@ -2695,7 +2695,7 @@ impl SettingsView {
 
     /// Back to where the shell keeps it.
     fn clear_history_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.history_file.update(cx, |field, cx| field.clear(cx));
+        self.history_file.update(cx, |field, cx| field.clear(window, cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::HistoryFile(String::new()), cx);
     }
@@ -2773,7 +2773,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.root_field.update(cx, |field, cx| field.clear(cx));
+        self.root_field.update(cx, |field, cx| field.clear(window, cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::AddProjectRoot(root), cx);
     }
@@ -3298,7 +3298,7 @@ impl SettingsView {
                     row.child(named(
                         round_button("search-clear", assets::CLOSE, theme, 18.0).on_click(cx.listener(
                             |this, _: &ClickEvent, window, cx| {
-                                this.search.update(cx, |field, cx| field.clear(cx));
+                                this.search.update(cx, |field, cx| field.clear(window, cx));
                                 window.focus(&this.focus, cx);
                             },
                         )),
@@ -3341,7 +3341,7 @@ impl SettingsView {
                         })
                         .child(page.title())
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.go(page, cx);
+                            this.go(page, window, cx);
                             window.focus(&this.focus, cx);
                         })),
                     move || format!("page-{}", page.name()),
