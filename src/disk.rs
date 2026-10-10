@@ -4,6 +4,8 @@
 //! None of it is for a window: a computer with no screen answers for a window on
 //! another one (see `far`), and a window asks of its own disk the same way.
 
+use ignore::Match;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
@@ -36,33 +38,90 @@ pub struct Listing {
 
 /// What is in a folder, as `git` would list it: folders first, then files,
 /// each by name. A folder that cannot be read has nothing in it.
+///
+/// Only this folder is opened, and none of the folders in it: a walk of the
+/// `ignore` crate opens every folder it comes to (the depth it is told to stop
+/// at is looked at after), and for a home folder that is Desktop, Documents,
+/// Downloads and the rest, each of which a Mac makes the user let Cursio into,
+/// with the window waiting for the answer.
 pub fn list(dir: &Path) -> Listing {
-    let walk = ignore::WalkBuilder::new(dir)
-        .max_depth(Some(1))
-        .hidden(false)
-        .git_ignore(true)
-        .git_exclude(true)
-        .git_global(false)
-        .parents(true)
-        .require_git(false)
-        .follow_links(false)
-        .build();
-    let mut entries: Vec<Entry> = walk
+    let Ok(found) = std::fs::read_dir(dir) else {
+        return Listing { entries: Vec::new(), more: 0 };
+    };
+    let rules = Rules::of(dir);
+    let mut entries: Vec<Entry> = found
         .flatten()
-        .filter(|found| found.depth() > 0)
         .filter_map(|found| {
             let name = found.file_name().to_string_lossy().into_owned();
             if NEVER.contains(&name.as_str()) {
                 return None;
             }
-            let dir = found.file_type().is_some_and(|kind| kind.is_dir());
-            Some(Entry { path: found.into_path(), name, dir })
+            // A link is not followed: one to a folder is listed as a file.
+            let is_dir = found.file_type().is_ok_and(|kind| kind.is_dir());
+            if rules.leaves_out(&name, is_dir) {
+                return None;
+            }
+            Some(Entry { path: found.path(), name, dir: is_dir })
         })
         .collect();
     entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     let more = entries.len().saturating_sub(MOST);
     entries.truncate(MOST);
     Listing { entries, more }
+}
+
+/// What the ignore files of a folder, and of every folder above it, leave out
+/// of it: the way `ripgrep` and `git` read them (`.ignore`, `.gitignore` and
+/// `.git/info/exclude`), and a `.gitignore` above counts when the folder is not
+/// in a repository too.
+struct Rules {
+    /// The folder, as it really is (a link is followed to where it goes).
+    base: PathBuf,
+    /// The files of the folder first, then those of the one above it, up to the root of the disk.
+    levels: Vec<Level>,
+}
+
+/// The ignore files of one folder.
+struct Level {
+    ignore: Gitignore,
+    git: Gitignore,
+    exclude: Gitignore,
+}
+
+impl Rules {
+    fn of(dir: &Path) -> Rules {
+        let base = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let levels = base.ancestors().map(Level::at).collect();
+        Rules { base, levels }
+    }
+
+    /// Whether the ignore files leave out what has this name in the folder.
+    fn leaves_out(&self, name: &str, is_dir: bool) -> bool {
+        let path = self.base.join(name);
+        // What an `.ignore` file says is before what a `.gitignore` says, and that is before
+        // `.git/info/exclude`; in each, the nearest folder that has a say has it.
+        let kinds: [fn(&Level) -> &Gitignore; 3] = [|level| &level.ignore, |level| &level.git, |level| &level.exclude];
+        for kind in kinds {
+            for level in &self.levels {
+                match kind(level).matched(&path, is_dir) {
+                    Match::Ignore(_) => return true,
+                    Match::Whitelist(_) => return false,
+                    Match::None => {}
+                }
+            }
+        }
+        false
+    }
+}
+
+impl Level {
+    fn at(folder: &Path) -> Level {
+        // Not there is the usual: what is made of a file that cannot be read has nothing in it.
+        let file = |name: &str| Gitignore::new(folder.join(name)).0;
+        let mut exclude = GitignoreBuilder::new(folder);
+        let _ = exclude.add(folder.join(".git").join("info").join("exclude"));
+        Level { ignore: file(".ignore"), git: file(".gitignore"), exclude: exclude.build().unwrap_or_else(|_| Gitignore::empty()) }
+    }
 }
 
 /// The project a folder is in: the nearest folder up from it that has a `.git`
@@ -542,6 +601,50 @@ mod tests {
         let listing = list(Path::new("/cursio/is/not/here/at/all"));
         assert!(listing.entries.is_empty());
         assert_eq!(listing.more, 0);
+    }
+
+    #[test]
+    fn the_folders_in_a_folder_are_listed_and_not_opened() {
+        use std::os::unix::fs::PermissionsExt;
+        // A folder that cannot be opened is in the list all the same: it is not opened to list the one it is in.
+        // (A Mac makes the user let Cursio into Desktop, Documents and Downloads when they are opened, and
+        // the home folder has them.)
+        let dir = folder("closed");
+        fs::create_dir_all(dir.join("locked/inside")).unwrap();
+        fs::create_dir_all(dir.join("open")).unwrap();
+        fs::write(dir.join("file"), "").unwrap();
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        let listing = list(&dir);
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(names(&listing), ["locked/", "open/", "file"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_ignore_files_of_the_folder_and_of_the_ones_above_it_leave_out_what_they_say() {
+        let dir = folder("rules");
+        fs::create_dir_all(dir.join(".git/info")).unwrap();
+        fs::create_dir_all(dir.join("sub/build")).unwrap();
+        fs::create_dir_all(dir.join("sub/deep")).unwrap();
+        fs::create_dir_all(dir.join("other")).unwrap();
+        // Above the folder: a pattern for names, one for folders only, and one that takes a name back.
+        fs::write(dir.join(".gitignore"), "*.log\nbuild/\n!keep.log\n").unwrap();
+        fs::write(dir.join(".git/info/exclude"), "secret.txt\n").unwrap();
+        for name in ["a.log", "keep.log", "b.txt", "secret.txt", "c.txt"] {
+            fs::write(dir.join("sub").join(name), "").unwrap();
+        }
+        // Folders only: a file that is called `build` is not what `build/` says.
+        fs::write(dir.join("other/build"), "").unwrap();
+        // In the folder: an `.ignore` file.
+        fs::write(dir.join("sub/.ignore"), "c.txt\n").unwrap();
+        assert_eq!(names(&list(&dir.join("sub"))), ["deep/", ".ignore", "b.txt", "keep.log"]);
+        assert_eq!(names(&list(&dir.join("other"))), ["build"]);
+        // The ignore file of a folder is for what is in it, and not for the folder: it is listed where it is.
+        fs::write(dir.join("sub/deep/.gitignore"), "*\n").unwrap();
+        fs::write(dir.join("sub/deep/inner"), "").unwrap();
+        assert!(names(&list(&dir.join("sub"))).contains(&"deep/".to_string()));
+        assert!(list(&dir.join("sub/deep")).entries.is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
