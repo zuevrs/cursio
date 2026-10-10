@@ -302,7 +302,45 @@ fn bind_keys(cx: &mut gpui_kit::App) {
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
+    bindings.extend(field_keys());
     cx.bind_keys(bindings);
+}
+
+/// The keys of a text field. The editor in it is the library's, and it binds
+/// some keys that a single line has no use for: they are taken away from it,
+/// so that they go to whoever holds the field (the arrows up and down are
+/// the palette's list, Tab is its next row, ⌘F and ⌘[ are the window's); and
+/// the ones a shell has taught are given back (⌃U, ⌃K, ⌃W delete, ⌃B and ⌃F
+/// move, ⌃D and ⌃H delete a character). This is what runs after the
+/// library's own keys are bound, which is what makes them win.
+fn field_keys() -> Vec<KeyBinding> {
+    use gpui_kit::component::input::{
+        Backspace, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToPreviousWordStart, Indent,
+        IndentInline, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp, Outdent, OutdentInline,
+        Replace, Search,
+    };
+    use gpui_kit::{Action, Unbind};
+    const IN: Option<&str> = Some("Input");
+    let leave = |keys: &str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
+    vec![
+        leave("up", &MoveUp),
+        leave("down", &MoveDown),
+        leave("pageup", &MovePageUp),
+        leave("pagedown", &MovePageDown),
+        leave("tab", &IndentInline),
+        leave("shift-tab", &OutdentInline),
+        leave("cmd-]", &Indent),
+        leave("cmd-[", &Outdent),
+        leave("cmd-f", &Search),
+        leave("cmd-shift-f", &Replace),
+        KeyBinding::new("ctrl-u", DeleteToBeginningOfLine, IN),
+        KeyBinding::new("ctrl-k", DeleteToEndOfLine, IN),
+        KeyBinding::new("ctrl-w", DeleteToPreviousWordStart, IN),
+        KeyBinding::new("ctrl-d", Delete, IN),
+        KeyBinding::new("ctrl-h", Backspace, IN),
+        KeyBinding::new("ctrl-b", MoveLeft, IN),
+        KeyBinding::new("ctrl-f", MoveRight, IN),
+    ]
 }
 
 fn set_menus(cx: &mut gpui_kit::App) {

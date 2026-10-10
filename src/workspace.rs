@@ -1455,7 +1455,7 @@ impl Workspace {
         let field = self.files_search(window, cx);
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
-        field.update(cx, |field, cx| field.select_all(cx));
+        field.update(cx, |field, cx| field.select_all(window, cx));
         cx.notify();
     }
 
@@ -1465,7 +1465,7 @@ impl Workspace {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Find a file", theme, 12.5, cx));
+        let field = cx.new(|cx| Field::new("Find a file", theme, 12.5, window, cx));
         cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| this.search_changed(cx)).detach();
         self.files.search = Some(field.clone());
         field
@@ -1545,7 +1545,7 @@ impl Workspace {
     /// What was typed is taken back, and the keyboard goes back to the pane.
     fn end_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.files.search.clone() {
-            field.update(cx, |field, cx| field.clear(cx));
+            field.update(cx, |field, cx| field.clear(window, cx));
         }
         self.focus_current(window, cx);
         cx.notify();
@@ -1561,7 +1561,7 @@ impl Workspace {
                 Some(path) => {
                     self.mention_path(&path, window, cx);
                     if let Some(field) = self.files.search.clone() {
-                        field.update(cx, |field, cx| field.clear(cx));
+                        field.update(cx, |field, cx| field.clear(window, cx));
                     }
                 }
                 None => return,
@@ -1585,7 +1585,7 @@ impl Workspace {
     fn found_clicked(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.mention_path(path, window, cx);
         if let Some(field) = self.files.search.clone() {
-            field.update(cx, |field, cx| field.clear(cx));
+            field.update(cx, |field, cx| field.clear(window, cx));
         }
     }
 
@@ -3566,11 +3566,11 @@ impl Workspace {
 
         let theme = self.theme;
         let field = cx.new(|cx| {
-            let mut field = Field::new("Name this tab", theme, 12.5, cx);
-            field.preset(&current);
+            let mut field = Field::new("Name this tab", theme, 12.5, window, cx);
+            field.preset(&current, window, cx);
             field
         });
-        field.update(cx, |field, cx| field.select_all(cx));
+        field.update(cx, |field, cx| field.select_all(window, cx));
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         self.renaming = Some(Renaming { tab: id, field });
@@ -4014,7 +4014,7 @@ impl Workspace {
             self.toggle_palette(window, cx);
         }
         if let Some(palette) = self.palette.clone() {
-            palette.update(cx, |palette, cx| palette.type_text("machine", cx));
+            palette.update(cx, |palette, cx| palette.type_text("machine", window, cx));
         }
     }
 
@@ -4053,30 +4053,30 @@ impl Workspace {
     // ---- what the test harness needs ------------------------------------
 
     /// Types as the input method would: into whatever has the keyboard.
-    pub fn type_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.clone() {
-            palette.update(cx, |palette, cx| palette.type_text(text, cx));
+            palette.update(cx, |palette, cx| palette.type_text(text, window, cx));
             return;
         }
         if let Some(field) = self.renaming.as_ref().map(|renaming| renaming.field.clone()) {
-            field.update(cx, |field, cx| field.type_text(text, cx));
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         // The place a file is looked for in, when the keyboard is there.
         if let Some(field) = self.files.search.clone()
             && field.read(cx).focus.is_focused(window)
         {
-            field.update(cx, |field, cx| field.type_text(text, cx));
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         // The place a comment on a line of a change is typed in, when the keyboard is there.
         if let Some(field) = self.files.card.comment_field_here(window, cx) {
-            field.update(cx, |field, cx| field.type_text(text, cx));
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         // The place a session is named in.
         if let Some(field) = self.files.card.naming_field_here() {
-            field.update(cx, |field, cx| field.type_text(text, cx));
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         let Some(pane) = self.focused_pane() else {
@@ -4196,6 +4196,9 @@ impl Workspace {
                         }
                         if let Some(list) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).offer_text()) {
                             link.push_str(&format!(" [tab menu: {list}]"));
+                        }
+                        if let Some(find) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).find.clone()) {
+                            link.push_str(&format!(" [find: {}]", find.read(cx).describe()));
                         }
                         if terminal.is_light() {
                             link.push_str(&format!(" [light: {} lines held]", terminal.history()));
@@ -5041,22 +5044,7 @@ pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
     }]
 }
 
-pub(crate) fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, size: f32) -> Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .active(|style| style.bg(theme.pill_active))
-        // Pressed, it takes the colour of what is chosen: the click is felt before it is done.
-        .active(|style| style.bg(theme.pill_active))
-        .child(glyph(icon, size * 0.5, theme.text_dim))
-}
+pub(crate) use crate::widgets::round_button;
 
 impl Workspace {
     /// One chip for the tabs of a project that is folded: its name and colour, how many tabs it stands
@@ -5665,7 +5653,7 @@ impl Workspace {
             .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
             .child(probe::named(
                 round_button("files", assets::FILES, theme, 28.0)
-                    .when(self.files.open, |this| this.bg(theme.pill_active))
+                    .selected(self.files.open)
                     .tooltip(widgets::tip(
                         "Files",
                         Some("The files of the project, beside the panes"),
@@ -5711,7 +5699,7 @@ impl Workspace {
             .child(
                 probe::named(
                     round_button("rail-menu", assets::RAIL, theme, 28.0)
-                        .when(self.rail_menu, |this| this.bg(theme.pill_active))
+                        .selected(self.rail_menu)
                         .tooltip(widgets::tip(
                             "Agent rail",
                             Some("The strip at the edge of the screen that tells how the agents are"),

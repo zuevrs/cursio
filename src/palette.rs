@@ -574,7 +574,7 @@ impl Palette {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let field = cx.new(|cx| Field::new(placeholder, theme, 16.0, cx));
+        let field = cx.new(|cx| Field::new(placeholder, theme, 16.0, window, cx));
         let subscription = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
             this.refilter(cx);
         });
@@ -656,8 +656,8 @@ impl Palette {
     }
 
     /// Types into the query, as the input method would.
-    pub fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.field.update(cx, |field, cx| field.type_text(text, cx));
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
     pub fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
