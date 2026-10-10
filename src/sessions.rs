@@ -765,7 +765,8 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
 // A `long` is an `i64` where this is built, and the conversion is for the places where it is less.
 #[allow(clippy::useless_conversion)]
 pub fn utc_offset(at: SystemTime) -> i64 {
-    let secs = at.duration_since(UNIX_EPOCH).map(|after| after.as_secs()).unwrap_or(0) as libc::time_t;
+    // The type of the call is left to it (`as _`): `time_t` is named by the C library, and on musl its name is one that is going to change.
+    let secs = at.duration_since(UNIX_EPOCH).map(|after| after.as_secs()).unwrap_or(0) as _;
     // SAFETY: a plain call of the C library, which writes to memory of ours.
     unsafe {
         let mut local: libc::tm = std::mem::zeroed();
