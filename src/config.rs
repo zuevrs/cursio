@@ -379,6 +379,43 @@ impl Default for RegionConfig {
     }
 }
 
+/// What a million tokens cost, of each kind (see `sessions::Usage`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Price {
+    /// What a model is given that it has not read before.
+    pub fresh: f64,
+    /// What it wrote.
+    pub out: f64,
+    /// What it read again from its cache.
+    pub cached: f64,
+}
+
+/// What the agents used, said in money too, when the prices are given. Nothing is guessed: prices
+/// change, and are the user's to put in; with none, only tokens are said.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UsageConfig {
+    /// Written before an amount.
+    pub currency: String,
+    pub claude: Option<Price>,
+    pub codex: Option<Price>,
+    pub omp: Option<Price>,
+}
+
+impl Default for UsageConfig {
+    fn default() -> Self {
+        UsageConfig { currency: "$".to_string(), claude: None, codex: None, omp: None }
+    }
+}
+
+impl UsageConfig {
+    /// The price of each agent, in the order of `sessions::Kinds`.
+    pub fn prices(&self) -> [Option<Price>; 3] {
+        [self.claude, self.codex, self.omp]
+    }
+}
+
 /// What Cursio's tools may do for an agent that has them on its list (the
 /// settings' Agents page, or `cursio mcp install`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -500,6 +537,7 @@ pub struct Config {
     pub rail: RailConfig,
     pub region: RegionConfig,
     pub tools: ToolsConfig,
+    pub usage: UsageConfig,
     /// Added to the agents Cursio knows about.
     pub agents: Vec<AgentConfig>,
     /// Hide the built-in list and show only `agents`.
@@ -788,6 +826,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # key = "ctrl-alt-p"
 # talk = true
 
+# What the agents used, in the card of the sessions: tokens a day and in each
+# project, over the last week. In money too, if you give the prices (per million
+# tokens, for what a model is given new, what it writes, and what it reads again
+# from its cache): they change, so Cursio does not guess them. An amount is
+# shown only when every agent that was used has a price.
+# [usage]
+# currency = "$"
+# claude = { fresh = 3.0, out = 15.0, cached = 0.3 }
+# codex = { fresh = 1.25, out = 10.0, cached = 0.125 }
+
 # What Cursio's tools may do for an agent that is given them (Settings, Agents,
 # or `cursio mcp install AGENT`). "panes": run agents in Cursio's panes, and
 # use a browser of Cursio's own, which has nothing of yours in it. "look": the
@@ -1016,6 +1064,14 @@ pub struct State {
     /// of the computer this layout is of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<std::path::PathBuf>,
+    /// The names the user gave to sessions that agents had (see
+    /// `sessions::name_key`), so that the list of earlier sessions says what
+    /// they are to him and not what was asked first in them.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub session_names: std::collections::BTreeMap<String, String>,
+    /// The projects whose tabs were folded into one chip in the strip (their root folders).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folded: Vec<std::path::PathBuf>,
 }
 
 impl State {
@@ -1373,6 +1429,8 @@ mod tests {
             files_width: Some(310.0),
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
+            session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
+            folded: vec!["/Users/me/code/other".into()],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -1398,6 +1456,12 @@ mod tests {
         assert!(!serde_json::to_string(&State { files_view: None, ..state.clone() }).unwrap().contains("files_view"));
         // No projects, none written.
         assert!(!serde_json::to_string(&State { projects: Vec::new(), ..state.clone() }).unwrap().contains("projects"));
+        // The names given to sessions are written as they are, and when there are none, not at all.
+        assert!(text.contains(r#""session_names":{"claude:5f2c":"the parser rewrite"}"#));
+        assert!(!serde_json::to_string(&State { session_names: Default::default(), ..state.clone() }).unwrap().contains("session_names"));
+        // The projects that were folded likewise.
+        assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
+        assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains("folded"));
     }
 
     #[test]
@@ -1410,6 +1474,22 @@ mod tests {
         assert_eq!(config.rail.side, RailSide::Left);
         assert!(Config::parse("[rail]\nshow = \"sometimes\"").is_err());
         assert!(Config::parse("[rail]\nside = \"top\"").is_err());
+    }
+
+    #[test]
+    fn prices_are_the_users_and_there_are_none_until_he_gives_them() {
+        let config = Config::parse("").unwrap();
+        assert_eq!(config.usage.currency, "$");
+        assert_eq!(config.usage.prices(), [None, None, None]);
+        let config = Config::parse(
+            "[usage]\ncurrency = \"€\"\nclaude = { fresh = 3.0, out = 15.0, cached = 0.3 }\ncodex = { out = 10.0 }",
+        )
+        .unwrap();
+        assert_eq!(config.usage.currency, "€");
+        assert_eq!(config.usage.claude, Some(Price { fresh: 3.0, out: 15.0, cached: 0.3 }));
+        assert_eq!(config.usage.codex, Some(Price { out: 10.0, ..Price::default() }));
+        assert_eq!(config.usage.omp, None);
+        assert!(Config::parse("[usage]\nclaude = 3").is_err());
     }
 
     #[test]
@@ -1439,6 +1519,8 @@ mod tests {
         assert_eq!(state.files_width, None);
         assert_eq!(state.files_view, None);
         assert!(state.projects.is_empty());
+        assert!(state.session_names.is_empty());
+        assert!(state.folded.is_empty());
     }
 
     #[test]

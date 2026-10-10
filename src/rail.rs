@@ -458,7 +458,7 @@ pub const OPTION_GAP: f64 = 6.0;
 pub const SILENCE: f64 = 58.0;
 pub const TAIL_LINE: f64 = 14.0;
 /// A line of the helpers an agent has, and how many of them the card lists.
-pub const HELPER: f64 = 20.0;
+pub const HELPER: f64 = 24.0;
 pub const HELPERS_SHOWN: usize = 4;
 /// The padding of the box that shows the screen.
 pub const TAIL_PAD: f64 = 16.0;

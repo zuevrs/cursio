@@ -22,7 +22,7 @@ use crate::voice::{Senses, Voice};
 use crate::welcome;
 use crate::welcome_ui::{WelcomeEvent, WelcomeView};
 use crate::workspace::{
-    self, BAR_HEIGHT, BAR_LEFT, Extras, Workspace, WorkspaceEvent, glyph,
+    self, BAR_HEIGHT, BAR_LEFT, Extras, Shown, Workspace, WorkspaceEvent, glyph,
 };
 use crate::{assets, theme};
 use futures::StreamExt as _;
@@ -2474,18 +2474,33 @@ impl Shell {
             Ok(path) => {
                 region::prune(&region::directory(), region::KEEP);
                 let typed = region::typed(&path);
-                let into = self.workspace().is_some_and(|workspace| {
-                    workspace.update(cx, |workspace, cx| workspace.paste_into_focused(&typed, cx))
-                });
+                // A picture is for an agent: the one the keyboard is in, the only one, or one that is picked.
+                // With the voice, what is said comes after it, so it does not wait for a pick.
+                let at = self
+                    .workspace()
+                    .map(|workspace| workspace.update(cx, |workspace, cx| workspace.show_agent(&typed, !talk, window, cx)))
+                    .unwrap_or(Shown::Nowhere);
                 self.region_last = Some(path);
-                if !into {
-                    self.region_note = Some("no pane to put the picture in".to_string());
-                    self.voice.trouble("There was no pane to show the picture to".to_string(), now);
-                    self.voice_moved(None, window, cx);
-                    return;
+                match &at {
+                    Shown::Nowhere => {
+                        self.region_note = Some("no pane to put the picture in".to_string());
+                        self.voice.trouble("There was no pane to show the picture to".to_string(), now);
+                        self.voice_moved(None, window, cx);
+                        return;
+                    }
+                    Shown::Pane => {
+                        self.region_note = Some(format!("picture of {size} put in the pane"));
+                        self.voice.notice(format!("Picture sent \u{b7} {size}"), now);
+                    }
+                    Shown::Agent(name) => {
+                        self.region_note = Some(format!("picture of {size} put on the line of {name}"));
+                        self.voice.notice(format!("Picture sent to {name} \u{b7} {size}"), now);
+                    }
+                    Shown::Asking => {
+                        self.region_note = Some(format!("picture of {size}: the agent is to be picked"));
+                        self.voice.notice(format!("Pick the agent for the picture \u{b7} {size}"), now);
+                    }
                 }
-                self.region_note = Some(format!("picture of {size} put in the pane"));
-                self.voice.notice(format!("Picture sent \u{b7} {size}"), now);
                 self.voice_moved(None, window, cx);
                 // What the user says about it comes after it.
                 if talk && self.voice.ready() {
