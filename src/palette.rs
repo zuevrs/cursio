@@ -31,6 +31,10 @@ pub enum Command {
     RenameTab,
     /// The tabs of one project side by side, each project with its colour.
     GroupTabs,
+    /// The tabs of the project of the tab in front, folded into one chip of the strip.
+    FoldProject,
+    /// The tabs of every project that is folded, back in the strip.
+    UnfoldProjects,
     /// A colour and a picture for the agent in the pane in front, to tell it
     /// by in the tabs and the rail.
     MarkAgent,
@@ -91,6 +95,8 @@ impl Command {
         Command::CloseTab,
         Command::RenameTab,
         Command::GroupTabs,
+        Command::FoldProject,
+        Command::UnfoldProjects,
         Command::MarkAgent,
         Command::NextTab,
         Command::PreviousTab,
@@ -133,6 +139,8 @@ impl Command {
             Command::CloseTab => "Close Tab",
             Command::RenameTab => "Rename Tab",
             Command::GroupTabs => "Group Tabs by Project",
+            Command::FoldProject => "Fold This Project's Tabs into One",
+            Command::UnfoldProjects => "Unfold the Projects' Tabs",
             Command::MarkAgent => "Mark This Agent",
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
@@ -197,6 +205,8 @@ impl Command {
             | Command::Changes
             | Command::RenameTab
             | Command::GroupTabs
+            | Command::FoldProject
+            | Command::UnfoldProjects
             | Command::GoToTab
             | Command::MarkAgent
             | Command::OpenSettings
@@ -220,6 +230,8 @@ impl Command {
             Command::CloseTab => "kill remove end",
             Command::RenameTab => "name title label call tab",
             Command::GroupTabs => "tabs projects together order sort arrange organise organize colour color workspace group side by side",
+            Command::FoldProject => "collapse hide tabs project group one chip fold shrink fewer less clutter many",
+            Command::UnfoldProjects => "expand show tabs project group fold collapse open all back",
             Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",

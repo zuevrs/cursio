@@ -387,6 +387,8 @@ struct FilesMenu {
     far: bool,
     /// How git says it stands, when it is not as it was committed.
     mark: Option<files::Mark>,
+    /// Which agent its name could go to, apart from the pane the keyboard is in.
+    agent: Who,
     /// Where, across the window and down it.
     at: (f32, f32),
 }
@@ -398,8 +400,8 @@ struct PaneMenu {
     at: (f32, f32),
     /// Something is selected in it.
     selected: bool,
-    /// The agent that would be asked about the selection.
-    ask: Option<String>,
+    /// Which agent would be asked about the selection.
+    ask: Who,
 }
 
 /// What the menu of a pane does.
@@ -407,10 +409,99 @@ struct PaneMenu {
 enum PaneDo {
     Copy,
     Paste,
-    /// What is selected is put on the line of an agent.
+    /// What is selected is put on the line of the agent that is in front, or the only one there is.
     Ask,
+    /// The same, to an agent that is picked from a list of them.
+    AskWhich,
     SelectAll,
     Clear,
+}
+
+/// An agent that something can be put on the line of: where it is, and how it looks.
+#[derive(Clone)]
+struct Recipient {
+    pane: PaneId,
+    name: String,
+    /// The name of the tab, or the folder it is in.
+    place: Option<String>,
+    tint: u32,
+    face: widgets::Face,
+    look: rail::Look,
+}
+
+/// Which agent something goes to when it is sent to "the agent", from where
+/// the keyboard is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Who {
+    /// The pane the keyboard is in is an agent: it goes there.
+    Here(String),
+    /// The keyboard is in a pane that is not one, and there is one agent.
+    One(String),
+    /// And there are several: they are listed, and one is picked.
+    Many,
+    /// There is none.
+    Nobody,
+}
+
+/// What is sent to an agent that is picked.
+#[derive(Clone, Debug)]
+enum Send {
+    /// What was selected, made ready to be asked about (`ask::for_agent`).
+    Ask(String),
+    /// A file or a folder: its name, as that agent takes names.
+    Mention(PathBuf),
+    /// A piece of a change that is looked at.
+    Hunk(String),
+    /// The comments written on the lines of the changes, as one message.
+    Review(String),
+    /// Where the picture of a part of the screen was put.
+    Picture(String),
+}
+
+impl Send {
+    /// What the list of agents asks.
+    fn question(&self) -> &'static str {
+        match self {
+            Send::Ask(_) => "Ask which agent?",
+            Send::Mention(_) => "Put the name in which agent's prompt?",
+            Send::Hunk(_) | Send::Review(_) => "Send to which agent?",
+            Send::Picture(_) => "Show the picture to which agent?",
+        }
+    }
+
+    /// What is said where it was put.
+    fn said(&self) -> &'static str {
+        match self {
+            Send::Ask(_) => "Put on the line: add your question, and send it",
+            Send::Mention(_) => "Name put on the line",
+            Send::Hunk(_) => "Put on the line: add to it, and send it",
+            Send::Review(_) => "Comments put on the line: add to them, and send",
+            Send::Picture(_) => "Picture put on the line: say what about it",
+        }
+    }
+}
+
+/// Where the picture of a part of the screen was put.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// On the line of the agent of that name.
+    Agent(String),
+    /// A list of agents was opened, to pick one.
+    Asking,
+    /// On the line of the pane in front: there is no agent.
+    Pane,
+    /// There was no pane.
+    Nowhere,
+}
+
+/// The list of agents that something is to be sent to one of.
+struct AgentPick {
+    send: Send,
+    choices: Vec<Recipient>,
+    /// Which is lit for the keyboard.
+    cursor: usize,
+    /// Where, across the window and down it.
+    at: (f32, f32),
 }
 
 /// What the menu of a file does.
@@ -418,6 +509,8 @@ enum PaneDo {
 enum FilesDo {
     /// Its name goes on the line of the pane.
     Mention,
+    /// Its name goes on the line of an agent that is not the pane in front: the only one, or one that is picked.
+    MentionAgent,
     /// A tab in the folder.
     Tab,
     /// A tab that shows what changed in the file.
@@ -459,6 +552,8 @@ pub struct Workspace {
     layout: Layout,
     drag: Option<Drag>,
     tab_scroll: ScrollHandle,
+    /// The projects whose tabs are folded into one chip in the strip (their root folders).
+    folded: HashSet<PathBuf>,
     /// What the strip of tabs was last seen to be (its room, how many tabs,
     /// whether it is moved): its room depends on what is laid out in it, so a
     /// change is looked at once more, until what is laid out and the room agree.
@@ -477,6 +572,9 @@ pub struct Workspace {
     files_menu_focus: FocusHandle,
     pane_menu: Option<PaneMenu>,
     pane_menu_focus: FocusHandle,
+    /// The list of agents that something is to be sent to one of.
+    pick: Option<AgentPick>,
+    pick_focus: FocusHandle,
     /// How many times a copy told that it can be asked about.
     ask_hints: u8,
     /// Where the keyboard is while a change is looked at.
@@ -621,6 +719,7 @@ impl Workspace {
             layout: Layout::default(),
             drag: None,
             tab_scroll: ScrollHandle::new(),
+            folded: state.folded.iter().cloned().collect(),
             strip_seen: (0.0, 0, false),
             strip_settling: false,
             arrived: None,
@@ -628,7 +727,7 @@ impl Workspace {
             files: FilesPanel {
                 open: state.files,
                 width: state.files_width,
-                card: card::Card::saved(state.files_view.as_deref()),
+                card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
                 ..FilesPanel::default()
             },
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
@@ -636,6 +735,8 @@ impl Workspace {
             files_menu_focus: cx.focus_handle(),
             pane_menu: None,
             pane_menu_focus: cx.focus_handle(),
+            pick: None,
+            pick_focus: cx.focus_handle(),
             ask_hints: 0,
             peek_focus: cx.focus_handle(),
             persist,
@@ -758,7 +859,7 @@ impl Workspace {
             self.open_tab(start_directory(), None, window, cx);
         } else {
             self.focus_current(window, cx);
-            self.tab_scroll.scroll_to_item(self.active);
+            self.scroll_to_tab(self.active);
         }
         self.touch(cx);
     }
@@ -930,7 +1031,7 @@ impl Workspace {
         );
         self.active = at;
         self.arrived = Some(id);
-        self.tab_scroll.scroll_to_item(self.active);
+        self.scroll_to_tab(self.active);
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
@@ -1720,31 +1821,113 @@ impl Workspace {
 
     // ---- asking an agent, and the menu of a pane ---------------------------
 
-    /// Where the selection of the pane in front would be put to ask about it,
-    /// and what that agent is called: the agent in that very pane, when it is
-    /// one that says what is selected; else one next to it in its tab; else
-    /// one in another tab, the one that asks something of the user before the
-    /// one that was lately at something.
-    fn ask_target(&self, cx: &gpui_kit::App) -> Option<(PaneId, String)> {
-        let tab = self.tabs.get(self.active)?;
+    /// The agents that something can be put on the line of, the one the
+    /// keyboard is in first when it is one, then those in the same tab as they
+    /// stand, then those in other tabs: the one that asks something of the
+    /// user before the one that was lately at something.
+    fn agent_choices(&self, cx: &gpui_kit::App) -> Vec<Recipient> {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return Vec::new();
+        };
         let agents = self.agents(cx);
-        let named = |id: PaneId| agents.iter().find(|agent| agent.key.1 == id).map(|agent| agent.name.clone());
-        if let Some(name) = named(tab.focused) {
-            return Some((tab.focused, name));
-        }
+        let choice = |agent: &rail::Agent| Recipient {
+            pane: agent.key.1,
+            name: agent.title().to_string(),
+            place: agent.place.clone(),
+            tint: agent.tint(),
+            face: match (agent.mark.glyph_path(), agent.logo()) {
+                (Some(path), _) => widgets::Face::Glyph(path),
+                (None, Some(path)) => widgets::Face::Logo(path),
+                (None, None) => widgets::Face::Initials(agent.monogram()),
+            },
+            look: agent.look,
+        };
         let leaves = tab.root.leaves();
         let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
-        for step in 1..leaves.len() {
-            let id = leaves[(at + step) % leaves.len()];
-            if let Some(name) = named(id) {
-                return Some((id, name));
+        let mut out: Vec<Recipient> = (0..leaves.len())
+            .filter_map(|step| {
+                let id = leaves[(at + step) % leaves.len()];
+                agents.iter().find(|agent| agent.key.1 == id).map(&choice)
+            })
+            .collect();
+        let mut others: Vec<&rail::Agent> = agents.iter().filter(|agent| !tab.root.contains(agent.key.1)).collect();
+        others.sort_by_key(|agent| (agent.look != rail::Look::Waiting, agent.for_secs));
+        out.extend(others.into_iter().map(choice));
+        out
+    }
+
+    /// Which agent something goes to when it is sent to "the agent".
+    fn who(&self, cx: &gpui_kit::App) -> (Who, Vec<Recipient>) {
+        let choices = self.agent_choices(cx);
+        let here = self.tabs.get(self.active).map(|tab| tab.focused);
+        let who = match choices.as_slice() {
+            [] => Who::Nobody,
+            [first, ..] if Some(first.pane) == here => Who::Here(first.name.clone()),
+            [only] => Who::One(only.name.clone()),
+            _ => Who::Many,
+        };
+        (who, choices)
+    }
+
+    /// Whether a pane keeps what is pasted in it as one piece: lines that are
+    /// not would run there as commands.
+    fn keeps_pastes(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes
+            .get(&pane)
+            .is_some_and(|pane| pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE))
+    }
+
+    /// Puts something on the line of an agent, for the person to add to and
+    /// send from there; the agent is brought in front. Nothing is sent.
+    fn deliver(&mut self, pane: PaneId, send: Send, window: &mut Window, cx: &mut Context<Self>) {
+        let said = send.said();
+        let text = match &send {
+            Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text) => text.clone(),
+            Send::Mention(path) => {
+                let base = self.current_directory(cx).unwrap_or_default();
+                files::mention(path, &base, true)
+            }
+        };
+        // Lines that are not kept as one paste would run there as commands.
+        if text.contains('\n') && !self.keeps_pastes(pane, cx) {
+            self.say_here(ask::NOT_KEPT.to_string(), true, cx);
+            return;
+        }
+        self.reveal(pane, window, cx);
+        // A line is left with a space after it, for what follows.
+        let text = if text.ends_with('\n') { text } else { format!("{text} ") };
+        if let Some(found) = self.panes.get(&pane) {
+            found.terminal.update(cx, |terminal, _| terminal.paste(&text));
+        }
+        self.say_for(pane, said.to_string(), false, SETTLED, cx);
+        match send {
+            Send::Hunk(_) => self.close_peek(window, cx),
+            Send::Review(_) => self.review_sent(window, cx),
+            _ => {}
+        }
+    }
+
+    /// Sends something to "the agent": where the keyboard is when it is one, the
+    /// only one there is, or the one that is picked from a list. Whether it
+    /// went (or the list was opened) is told.
+    fn send_to_agent(&mut self, send: Send, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (who, choices) = self.who(cx);
+        match who {
+            Who::Nobody => {
+                self.say_here(ask::NO_AGENT.to_string(), true, cx);
+                false
+            }
+            Who::Here(_) | Who::One(_) => {
+                let Some(first) = choices.first() else { return false };
+                let pane = first.pane;
+                self.deliver(pane, send, window, cx);
+                true
+            }
+            Who::Many => {
+                self.open_pick(send, choices, window, cx);
+                true
             }
         }
-        agents
-            .iter()
-            .filter(|agent| !tab.root.contains(agent.key.1))
-            .min_by_key(|agent| (agent.look != rail::Look::Waiting, agent.for_secs))
-            .map(|agent| (agent.key.1, agent.name.clone()))
     }
 
     /// Puts what is selected in the pane in front on the line of an agent, for
@@ -1755,26 +1938,95 @@ impl Workspace {
             self.say_here(ask::NOTHING_SELECTED.to_string(), true, cx);
             return;
         };
-        let Some((target, _)) = self.ask_target(cx) else {
-            self.say_here(ask::NO_AGENT.to_string(), true, cx);
+        self.send_to_agent(Send::Ask(text), window, cx);
+    }
+
+    /// Puts where a picture is on the line of an agent, for it to look at it:
+    /// the pane the keyboard is in when that is one, the only agent there is,
+    /// or, with several, the one that is picked from a list (`choose`) or else
+    /// the one in front of the others in the list. With no agent it is put on
+    /// the line of the pane in front, as a path is.
+    pub fn show_agent(&mut self, typed: &str, choose: bool, window: &mut Window, cx: &mut Context<Self>) -> Shown {
+        let (who, choices) = self.who(cx);
+        match (who, choices.first().map(|first| first.pane)) {
+            (Who::Here(name) | Who::One(name), Some(pane)) => {
+                self.deliver(pane, Send::Picture(typed.to_string()), window, cx);
+                Shown::Agent(name)
+            }
+            (Who::Many, Some(pane)) if !choose => {
+                let name = choices.first().map(|first| first.name.clone()).unwrap_or_default();
+                self.deliver(pane, Send::Picture(typed.to_string()), window, cx);
+                Shown::Agent(name)
+            }
+            (Who::Many, _) => {
+                self.open_pick(Send::Picture(typed.to_string()), choices, window, cx);
+                Shown::Asking
+            }
+            _ if self.paste_into_focused(typed, cx) => Shown::Pane,
+            _ => Shown::Nowhere,
+        }
+    }
+
+    /// Opens the list of agents that something is to be sent to one of, with
+    /// the keyboard in it.
+    fn open_pick(&mut self, send: Send, choices: Vec<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
+        let size = window.viewport_size();
+        let at = (f32::from(size.width) / 2.0 - 140.0, f32::from(size.height) * 0.26);
+        self.pick = Some(AgentPick { send, choices, cursor: 0, at });
+        self.pane_menu = None;
+        self.files_menu = None;
+        self.mark_menu = None;
+        self.rail_menu = false;
+        window.focus(&self.pick_focus, cx);
+        cx.notify();
+    }
+
+    fn close_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pick.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Sends what was to be sent to the agent that is the `ix`th of the list.
+    fn pick_do(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pick) = self.pick.take() else {
             return;
         };
-        // Lines that are not kept as one paste would run there as commands.
-        let kept = self
-            .panes
-            .get(&target)
-            .is_some_and(|pane| pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE));
-        if text.contains('\n') && !kept {
-            self.say_here(ask::NOT_KEPT.to_string(), true, cx);
+        self.focus_current(window, cx);
+        let Some(choice) = pick.choices.get(ix) else {
             return;
+        };
+        if self.panes.contains_key(&choice.pane) {
+            self.deliver(choice.pane, pick.send, window, cx);
         }
-        self.reveal(target, window, cx);
-        // A line is left with a space after it, for the question to follow.
-        let text = if text.ends_with('\n') { text } else { format!("{text} ") };
-        if let Some(pane) = self.panes.get(&target) {
-            pane.terminal.update(cx, |terminal, _| terminal.paste(&text));
+        cx.notify();
+    }
+
+    /// The keys of the list of agents: the arrows move, Enter picks, and a number picks that one.
+    fn pick_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pick) = self.pick.as_mut() else { return };
+        let last = pick.choices.len().saturating_sub(1);
+        match event.keystroke.key.as_str() {
+            "down" | "tab" | "j" => pick.cursor = (pick.cursor + 1).min(last),
+            "up" | "k" => pick.cursor = pick.cursor.saturating_sub(1),
+            "enter" => {
+                let at = pick.cursor;
+                cx.stop_propagation();
+                self.pick_do(at, window, cx);
+                return;
+            }
+            key => match key.parse::<usize>() {
+                Ok(n) if (1..=9).contains(&n) && n <= pick.choices.len() => {
+                    cx.stop_propagation();
+                    self.pick_do(n - 1, window, cx);
+                    return;
+                }
+                _ => return,
+            },
         }
-        self.say_for(target, "Put on the line: add your question, and send it".to_string(), false, SETTLED, cx);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     /// Opens the menu of a pane where the right button was pressed in it. The
@@ -1782,7 +2034,7 @@ impl Workspace {
     fn open_pane_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
-        let ask = self.ask_target(cx).map(|(_, name)| name);
+        let (ask, _) = self.who(cx);
         self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask });
         self.files_menu = None;
         self.mark_menu = None;
@@ -1807,12 +2059,19 @@ impl Workspace {
             items.push(("Copy".to_string(), "copy", "\u{2318}C", PaneDo::Copy, true));
         }
         items.push(("Paste".to_string(), "paste", "\u{2318}V", PaneDo::Paste, true));
-        let label = match (menu.selected, &menu.ask) {
-            (true, Some(name)) => format!("Ask {name} about this"),
-            (true, None) => "Ask an agent about this".to_string(),
-            (false, _) => "Ask an agent about the selection".to_string(),
-        };
-        items.push((label, "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, menu.selected && menu.ask.is_some()));
+        // Which agent is asked: the one in front, the only one, or one that is picked from a list.
+        match (&menu.ask, menu.selected) {
+            (Who::Here(name) | Who::One(name), true) => {
+                items.push((format!("Ask {name} about this"), "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, true));
+            }
+            (Who::Many, true) => {
+                items.push(("Ask an agent about this\u{2026}".to_string(), "ask", "\u{21e7}\u{2318}A", PaneDo::AskWhich, true));
+            }
+            (_, selected) => {
+                let label = if selected { "Ask an agent about this" } else { "Ask an agent about the selection" };
+                items.push((label.to_string(), "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, false));
+            }
+        }
         items.push(("Select all".to_string(), "select-all", "\u{2318}A", PaneDo::SelectAll, true));
         items.push(("Clear screen".to_string(), "clear", "\u{2318}K", PaneDo::Clear, true));
         items
@@ -1830,7 +2089,7 @@ impl Workspace {
                 view.update(cx, |view, cx| view.copy_selection(cx));
             }
             PaneDo::Paste => view.update(cx, |view, cx| view.paste_text(cx)),
-            PaneDo::Ask => self.ask_agent(window, cx),
+            PaneDo::Ask | PaneDo::AskWhich => self.ask_agent(window, cx),
             PaneDo::SelectAll => view.update(cx, |view, cx| view.select_everything(cx)),
             PaneDo::Clear => view.read(cx).terminal.read(cx).clear_screen(),
         }
@@ -1843,7 +2102,13 @@ impl Workspace {
     /// keyboard goes to it, to be given back when it is closed.
     fn open_files_menu(&mut self, path: PathBuf, dir: bool, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let mark = self.files.tree.as_ref().and_then(|tree| tree.mark_of(&path));
-        self.files_menu = Some(FilesMenu { path, dir, far: self.far.is_some(), mark, at: (f32::from(at.x), f32::from(at.y)) });
+        // The pane in front takes the name as it is. An agent that is not in front is another place it can go.
+        let agent = match self.who(cx).0 {
+            who @ (Who::One(_) | Who::Many) => who,
+            _ => Who::Nobody,
+        };
+        self.files_menu =
+            Some(FilesMenu { path, dir, far: self.far.is_some(), mark, agent, at: (f32::from(at.x), f32::from(at.y)) });
         self.mark_menu = None;
         self.rail_menu = false;
         window.focus(&self.files_menu_focus, cx);
@@ -1862,6 +2127,15 @@ impl Workspace {
     fn files_menu_items(menu: &FilesMenu) -> Vec<(String, String, FilesDo)> {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
         let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
+        match &menu.agent {
+            Who::One(name) => {
+                items.push((format!("Put its name in {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
+            }
+            Who::Many => {
+                items.push(item("Put its name in an agent\u{2019}s prompt\u{2026}", "mention-agent", FilesDo::MentionAgent));
+            }
+            Who::Here(_) | Who::Nobody => {}
+        }
         if !menu.dir && menu.mark.is_some() {
             items.push(item("Show what changed", "diff", FilesDo::Diff));
         }
@@ -1891,6 +2165,9 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             FilesDo::Mention => self.mention_path(&path, window, cx),
+            FilesDo::MentionAgent => {
+                self.send_to_agent(Send::Mention(path), window, cx);
+            }
             FilesDo::Tab => self.open_tab(Some(path), None, window, cx),
             FilesDo::Diff => self.show_changes(&path, window, cx),
             FilesDo::Show => files::open(&path, files::Open::Show),
@@ -2902,7 +3179,7 @@ impl Workspace {
         };
         self.active = ix;
         self.tabs[ix].focused = id;
-        self.tab_scroll.scroll_to_item(ix);
+        self.scroll_to_tab(ix);
         self.drag = None;
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.attention = false;
@@ -2949,10 +3226,14 @@ impl Workspace {
         // few times, with an agent to ask, the note says how.
         if chars >= ASK_HINT_FROM
             && self.ask_hints < ASK_HINTS
-            && let Some((_, name)) = self.ask_target(cx)
+            && let Some(asked) = match self.who(cx).0 {
+                Who::Here(name) | Who::One(name) => Some(name),
+                Who::Many => Some("an agent".to_string()),
+                Who::Nobody => None,
+            }
         {
             self.ask_hints += 1;
-            said.push_str(&format!(" \u{b7} \u{21e7}\u{2318}A asks {name}"));
+            said.push_str(&format!(" \u{b7} \u{21e7}\u{2318}A asks {asked}"));
             self.say_for(id, said, false, SETTLED, cx);
             return;
         }
@@ -3098,8 +3379,12 @@ impl Workspace {
 
     fn select_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() && ix != self.active {
+            // A tab that is folded away is gone to by unfolding its project.
+            if let Some(root) = self.tab_root_at(ix) {
+                self.folded.remove(&root);
+            }
             self.active = ix;
-            self.tab_scroll.scroll_to_item(ix);
+            self.scroll_to_tab(ix);
             self.drag = None;
             self.focus_current(window, cx);
             self.touch(cx);
@@ -3111,8 +3396,9 @@ impl Workspace {
         if self.tabs.is_empty() {
             return;
         }
-        let count = self.tabs.len() as isize;
-        let ix = (self.active as isize + delta).rem_euclid(count) as usize;
+        // The tabs that are folded away are not stepped through: they are one chip, to click.
+        let shown: Vec<bool> = (0..self.tabs.len()).map(|ix| !self.tab_folded(ix)).collect();
+        let ix = tabs::step(&shown, self.active, delta);
         self.select_tab_at(ix, window, cx);
     }
 
@@ -3184,7 +3470,7 @@ impl Workspace {
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         self.renaming = Some(Renaming { tab: id, field });
-        self.tab_scroll.scroll_to_item(ix);
+        self.scroll_to_tab(ix);
         cx.notify();
     }
 
@@ -3223,7 +3509,7 @@ impl Workspace {
         let mut old: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
         self.tabs = order.iter().filter_map(|ix| old[*ix].take()).collect();
         self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
-        self.tab_scroll.scroll_to_item(self.active);
+        self.scroll_to_tab(self.active);
         self.touch(cx);
         cx.notify();
     }
@@ -3236,7 +3522,7 @@ impl Workspace {
         };
         if tabs::move_item(&mut self.tabs, from, to) {
             self.active = tabs::follow(self.active, from, to);
-            self.tab_scroll.scroll_to_item(self.active);
+            self.scroll_to_tab(self.active);
             self.touch(cx);
             cx.notify();
         }
@@ -3299,6 +3585,17 @@ impl Workspace {
             files_width: self.files.width.filter(|width| (width - FILES_WIDTH).abs() > 0.5),
             files_view: self.files.card.view.saved(),
             projects: self.projects.recents.list().to_vec(),
+            session_names: self.files.card.names.clone(),
+            folded: {
+                let mut open: Vec<PathBuf> = self
+                    .folded
+                    .iter()
+                    .filter(|root| (0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_ref() == Some(*root)))
+                    .cloned()
+                    .collect();
+                open.sort();
+                open
+            },
         }
     }
 
@@ -3596,6 +3893,11 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, cx));
             return;
         }
+        // The place a session is named in.
+        if let Some(field) = self.files.card.naming_field_here() {
+            field.update(cx, |field, cx| field.type_text(text, cx));
+            return;
+        }
         let Some(pane) = self.focused_pane() else {
             return;
         };
@@ -3719,6 +4021,30 @@ impl Workspace {
             f32::from(strip.size.height),
             -f32::from(self.tab_scroll.offset().x),
         ));
+        // The projects whose tabs are folded into one chip, and what each chip stands for.
+        for item in self.strip_items() {
+            if let tabs::Item::Folded { root, tabs: members } = item {
+                let asking: usize = members
+                    .iter()
+                    .filter_map(|ix| self.tabs.get(*ix))
+                    .map(|tab| {
+                        tab.root
+                            .leaves()
+                            .iter()
+                            .filter(|pane| {
+                                self.panes.get(pane).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+                            })
+                            .count()
+                    })
+                    .sum();
+                out.push_str(&format!(
+                    "folded: {} ({} tabs{})\n",
+                    projects::name_of(&root),
+                    members.len(),
+                    if asking > 0 { format!(", {asking} asking") } else { String::new() }
+                ));
+            }
+        }
         // What the chip in the bar says of the project the pane in front is in.
         out.push_str(&match self.bar_project() {
             Some(found) => format!(
@@ -3777,6 +4103,17 @@ impl Workspace {
                 .collect();
             out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, items.join(", ")));
         }
+        if let Some(pick) = &self.pick {
+            let names: Vec<String> = pick
+                .choices
+                .iter()
+                .map(|choice| match &choice.place {
+                    Some(place) => format!("{} ({place})", choice.name),
+                    None => choice.name.clone(),
+                })
+                .collect();
+            out.push_str(&format!("pick: {}: {}\n", pick.send.question(), names.join(", ")));
+        }
         if let Some(palette) = &self.palette {
             out.push_str(&palette.read(cx).describe(cx));
         }
@@ -3803,6 +4140,8 @@ impl Workspace {
             Command::CloseTab => self.close_tab_at(self.active, window, cx),
             Command::RenameTab => self.start_rename(self.active, window, cx),
             Command::GroupTabs => self.group_tabs(cx),
+            Command::FoldProject => self.fold_front_project(window, cx),
+            Command::UnfoldProjects => self.unfold_all(cx),
             Command::GoToTab => self.open_tabs(window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
             Command::MarkAgent => {
@@ -3892,13 +4231,13 @@ impl Workspace {
     }
 
     fn on_select_tab(&mut self, action: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
-        // The last tab answers to the highest number, as in browsers.
-        let ix = if action.0 == 8 {
-            self.tabs.len().saturating_sub(1)
-        } else {
-            action.0
-        };
-        self.select_tab_at(ix, window, cx);
+        // The tabs are numbered as they are seen: those folded away have no number. The last tab
+        // answers to the highest number, as in browsers.
+        let shown: Vec<usize> = (0..self.tabs.len()).filter(|ix| !self.tab_folded(*ix)).collect();
+        let ix = if action.0 == 8 { shown.last().copied() } else { shown.get(action.0).copied() };
+        if let Some(ix) = ix {
+            self.select_tab_at(ix, window, cx);
+        }
     }
 
     fn on_next_pane(&mut self, _: &FocusNextPane, window: &mut Window, cx: &mut Context<Self>) {
@@ -4503,12 +4842,114 @@ pub(crate) fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: 
         .rounded_full()
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
+        .active(|style| style.bg(theme.pill_active))
         // Pressed, it takes the colour of what is chosen: the click is felt before it is done.
         .active(|style| style.bg(theme.pill_active))
         .child(glyph(icon, size * 0.5, theme.text_dim))
 }
 
 impl Workspace {
+    /// One chip for the tabs of a project that is folded: its name and colour, how many tabs it stands
+    /// for, and how many of their panes ask something of the user. A click puts the tabs back.
+    fn folded_chip(
+        &self,
+        root: &Path,
+        members: &[usize],
+        tint: Option<usize>,
+        cell: Option<f32>,
+        cx: &Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let colour: Hsla = tint.map_or(theme.text_dim, |ix| gpui_kit::rgb(mark::TINTS[ix].1).into());
+        let named = projects::name_of(root);
+        let (label, _) = tabs::label_of(&named);
+        let first = members.first().copied().unwrap_or(0);
+        let id = self.tabs.get(first).map_or(0, |tab| tab.id);
+        let wants = |pane: &PaneId| {
+            self.panes.get(pane).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+        };
+        let asking: usize = members
+            .iter()
+            .filter_map(|ix| self.tabs.get(*ix))
+            .map(|tab| tab.root.leaves().iter().filter(|pane| wants(pane)).count())
+            .sum();
+        let names: Vec<String> = members.iter().map(|ix| self.tab_label(*ix, cx).0).collect();
+        let tip = if asking > 0 { format!("{} tabs, {asking} ask something of you", members.len()) } else { names.join(", ") };
+        let root = root.to_path_buf();
+        let chip = div()
+            .id(("tab-folded", id))
+            .h(px(28.0))
+            .pl(px(9.0))
+            .pr(px(8.0))
+            .max_w(px(220.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(px(widgets::RADIUS))
+            .cursor_pointer()
+            .border_1()
+            .border_color(colour.opacity(if asking > 0 { 0.7 } else { 0.32 }))
+            .bg(colour.opacity(0.14))
+            .hover(|style| style.bg(colour.opacity(0.26)))
+            .active(|style| style.bg(colour.opacity(0.36)))
+            .when_some(cell, |this, cell| this.w(px(cell)).min_w(px(cell)).max_w(px(cell)))
+            .flex_none()
+            .tooltip(widgets::tip_with(format!("Unfold {named}"), tip, theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.unfold_project(&root, cx);
+            }))
+            .child(div().size(px(6.0)).flex_none().rounded_full().bg(colour))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_shrink(1.0)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(colour)
+                    .child(SharedString::from(label)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(16.0))
+                    .min_w(px(16.0))
+                    .px(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(colour.opacity(0.18))
+                    .text_size(px(10.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(colour)
+                    .child(SharedString::from(members.len().to_string())),
+            )
+            .when(asking > 0, |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .h(px(16.0))
+                        .min_w(px(16.0))
+                        .px(px(4.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(theme.waiting.opacity(0.22))
+                        .text_size(px(10.5))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .text_color(theme.warn)
+                        .child(SharedString::from(asking.to_string())),
+                )
+            })
+            .child(glyph(assets::CHEVRON_RIGHT, 9.0, colour.opacity(0.8)));
+        probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
+    }
+
     fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
 
@@ -4519,29 +4960,44 @@ impl Workspace {
         // whole tabs, and not a piece of one at its edge.
         let tints = self.tab_tints();
         let room = self.strip_room();
-        let cell = tabs::cell_width(room, self.tabs.len());
+        // What the strip has: the tabs, and a chip for each project whose tabs are folded.
+        let items = self.strip_items();
+        let cell = tabs::cell_width(room, items.len());
         // The first tab of each run of a project says which it is, if all of them
         // fit with that said: with more tabs than room, their colour is all they have.
         let labels: Vec<Option<(String, f32)>> = {
-            let roots: Vec<Option<&Path>> =
-                self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
-            let starts = tabs::label_starts(&roots);
-            let said: Vec<Option<(String, f32)>> = starts
+            // By what the strip has: a chip that stands for folded tabs has its project's name in it.
+            let roots: Vec<Option<&Path>> = items
                 .iter()
-                .zip(&roots)
-                .zip(&tints)
-                .map(|((start, root), tint)| match (start, root, tint) {
-                    (true, Some(root), Some(_)) => Some(tabs::label_of(&projects::name_of(root))),
-                    _ => None,
+                .map(|item| match item {
+                    tabs::Item::Tab(ix) => self.tabs.get(*ix).and_then(|tab| self.tab_project(tab)).map(|found| found.root.as_path()),
+                    tabs::Item::Folded { root, .. } => Some(root.as_path()),
                 })
                 .collect();
-            let needed = self.tabs.len() as f32 * tabs::MIN_WIDTH
-                + self.tabs.len().saturating_sub(1) as f32 * tabs::GAP
-                + said.iter().flatten().map(|(_, width)| *width).sum::<f32>();
+            let starts = tabs::label_starts(&roots);
+            let mut said: Vec<Option<(String, f32)>> = vec![None; self.tabs.len()];
+            for ((item, start), root) in items.iter().zip(&starts).zip(&roots) {
+                if let (tabs::Item::Tab(ix), true, Some(root)) = (item, *start, root)
+                    && tints.get(*ix).copied().flatten().is_some()
+                {
+                    said[*ix] = Some(tabs::label_of(&projects::name_of(root)));
+                }
+            }
+            let needed = items.len() as f32 * tabs::MIN_WIDTH
+                + items.len().saturating_sub(1) as f32 * tabs::GAP
+                + said.iter().flatten().map(|(_, width)| *width).sum::<f32>()
+                + items.iter().filter(|item| matches!(item, tabs::Item::Folded { .. })).count() as f32 * 40.0;
             if cell.is_none() && room >= needed { said } else { vec![None; self.tabs.len()] }
         };
 
-        let tabs = self.tabs.iter().enumerate().map(|(ix, tab)| {
+        let tabs = items.iter().map(|item| {
+            let ix = match item {
+                tabs::Item::Tab(ix) => *ix,
+                tabs::Item::Folded { root, tabs: members } => {
+                    return self.folded_chip(root, members, tints.get(members[0]).copied().flatten(), cell, cx);
+                }
+            };
+            let tab = &self.tabs[ix];
             let active = ix == self.active;
             let (name, folder) = self.tab_label(ix, cx);
             let field = self
@@ -4710,22 +5166,39 @@ impl Workspace {
                 })
                 .when_some(labels[ix].clone().zip(tints.get(ix).copied().flatten()), |this, ((label, _), tint)| {
                     let colour: Hsla = gpui_kit::rgb(mark::TINTS[tint].1).into();
-                    this.child(
+                    let root = self.tab_root_at(ix);
+                    let named = projects::name_of(root.as_deref().unwrap_or(Path::new("")));
+                    // The name of the project, which is also what folds its tabs into one chip.
+                    this.child(probe::named(
                         div()
+                            .id(("tab-fold", tab.id))
                             .flex_none()
                             .h(px(18.0))
-                            .px(px(7.0))
+                            .pl(px(7.0))
+                            .pr(px(5.0))
                             .flex()
                             .items_center()
                             .gap(px(5.0))
                             .rounded_full()
+                            .cursor_pointer()
                             .bg(colour.opacity(0.16))
+                            .hover(|style| style.bg(colour.opacity(0.3)))
+                            .active(|style| style.bg(colour.opacity(0.42)))
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(colour)
+                            .tooltip(widgets::tip_of(format!("Fold {named}"), Some("Its tabs become one chip: click that to unfold"), theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(root) = root.as_deref() {
+                                    this.fold_project(root, window, cx);
+                                }
+                            }))
                             .child(div().size(px(5.0)).flex_none().rounded_full().bg(colour))
-                            .child(SharedString::from(label)),
-                    )
+                            .child(SharedString::from(label))
+                            .child(glyph(assets::CHEVRON_DOWN, 8.0, colour.opacity(0.75))),
+                        move || format!("tab-fold-{ix}"),
+                    ))
                 })
                 .when_some(stack, |this, stack| this.child(stack))
                 .child(match field {
@@ -4811,6 +5284,7 @@ impl Workspace {
                         .when(active, |this| this.opacity(0.7))
                         .group_hover(group, |style| style.opacity(0.9))
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.close_tab_at(ix, window, cx);
@@ -4894,6 +5368,7 @@ impl Workspace {
                         .rounded(px(widgets::RADIUS))
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
                         .child(
@@ -5018,6 +5493,82 @@ impl Workspace {
         of(&tab.focused).or_else(|| tab.root.leaves().iter().find_map(of))
     }
 
+    /// The folder of the project the tab at `ix` is in, when it is in one.
+    fn tab_root_at(&self, ix: usize) -> Option<PathBuf> {
+        let tab = self.tabs.get(ix)?;
+        self.tab_project(tab).map(|found| found.root.clone())
+    }
+
+    /// Whether the tab at `ix` is folded away: its project is folded, and it is not the one in front.
+    fn tab_folded(&self, ix: usize) -> bool {
+        ix != self.active && self.tab_root_at(ix).is_some_and(|root| self.folded.contains(&root))
+    }
+
+    /// What the strip shows: each tab, or one chip for the tabs of a folded project that stand together.
+    fn strip_items(&self) -> Vec<tabs::Item> {
+        let roots: Vec<Option<&Path>> =
+            self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+        tabs::strip_items(&roots, self.active, |root| self.folded.contains(root))
+    }
+
+    /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded).
+    fn scroll_to_tab(&self, ix: usize) {
+        let slot = tabs::slot_of(&self.strip_items(), ix).unwrap_or(ix);
+        self.tab_scroll.scroll_to_item(slot);
+    }
+
+    /// Folds the tabs of a project into one chip. The tab in front goes to another project's tab first,
+    /// the next one on, or else the one before: the keyboard is never in a tab that is folded away.
+    /// Whether it was done; when there is no tab of another project to stay at, it says so.
+    fn fold_project(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let of_it = |this: &Self, ix: usize| this.tab_root_at(ix).as_deref() == Some(root);
+        if !(0..self.tabs.len()).any(|ix| of_it(self, ix)) {
+            return false;
+        }
+        if self.tabs.iter().enumerate().all(|(ix, _)| of_it(self, ix)) {
+            self.say_here("Nothing to fold it into: all the tabs are of this project".to_string(), true, cx);
+            return false;
+        }
+        if of_it(self, self.active) {
+            let after = (self.active + 1..self.tabs.len()).find(|ix| !of_it(self, *ix));
+            let before = (0..self.active).rev().find(|ix| !of_it(self, *ix));
+            if let Some(ix) = after.or(before) {
+                self.select_tab_at(ix, window, cx);
+            }
+        }
+        self.folded.insert(root.to_path_buf());
+        self.touch(cx);
+        cx.notify();
+        true
+    }
+
+    /// Puts the tabs of a folded project back in the strip.
+    fn unfold_project(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.folded.remove(root) {
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// Folds the project of the tab in front.
+    fn fold_front_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tab_root_at(self.active) {
+            Some(root) => {
+                self.fold_project(&root, window, cx);
+            }
+            None => self.say_here("This tab is not in a project: there is nothing to fold it with".to_string(), true, cx),
+        }
+    }
+
+    /// Every project's tabs back in the strip.
+    fn unfold_all(&mut self, cx: &mut Context<Self>) {
+        if !self.folded.is_empty() {
+            self.folded.clear();
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
     /// The room the tabs have, as the last frame found it: what the strip is, and
     /// the free space after it.
     fn strip_room(&self) -> f32 {
@@ -5080,6 +5631,7 @@ impl Workspace {
                 .rounded(px(widgets::RADIUS))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
                 .tooltip(widgets::tip(
                     "Projects",
                     Some("Go to another project, or open one in a new tab"),
@@ -5313,7 +5865,7 @@ impl Workspace {
                     .cursor_pointer()
                     .border_1()
                     .when(chosen, |this| this.bg(theme.pill_active).border_color(theme.accent))
-                    .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)))
+                    .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
                     .child(match choice {
                         Some(ix) => glyph(mark::GLYPHS[ix].1, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
                         // Its own: the logo of the program, when it has one.
@@ -5656,6 +6208,7 @@ impl Workspace {
                                     .bg(theme.warn)
                                     .text_color(theme.on_fill)
                                     .hover(|style| style.opacity(0.85))
+                                    .active(|style| style.opacity(0.7))
                                     .child(SharedString::from(format!("Set up {}", which.title())))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
@@ -5695,6 +6248,7 @@ impl Workspace {
                                 .bg(theme.accent)
                                 .text_color(theme.on_fill)
                                 .hover(|style| style.opacity(0.85))
+                                .active(|style| style.opacity(0.7))
                                 .child("Track")
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
@@ -5828,6 +6382,7 @@ impl Workspace {
                     .border_color(if only { theme.warn.opacity(0.45) } else { gpui_kit::transparent_black() })
                     .bg(if only { theme.warn.opacity(0.16) } else { theme.chip })
                     .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
                     .text_size(px(11.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if only { theme.text } else { theme.text_dim })
@@ -5869,6 +6424,7 @@ impl Workspace {
                     .when(switchable, |this| {
                         this.cursor_pointer()
                             .hover(|style| style.bg(theme.chip))
+                            .active(|style| style.bg(theme.pill_active))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                     })
                     .child(glyph(assets::FOLDER, 13.0, theme.text_dim))
@@ -6161,6 +6717,7 @@ impl Workspace {
             .cursor_pointer()
             .when(index == self.files.pick, |this| this.bg(theme.row_selected))
             .hover(|style| style.bg(theme.pill_hover))
+            .active(|style| style.bg(theme.pill_active))
             .child(glyph(assets::FILE, 14.0, theme.text_faint))
             .child(
                 div()
@@ -6192,142 +6749,120 @@ impl Workspace {
 
     /// The menu of a pane: what the right button brings up in it.
     fn render_pane_menu(&self, menu: &PaneMenu, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        const WIDTH: f32 = 268.0;
-        const ROW: f32 = 28.0;
         let theme = self.theme;
         let items = Self::pane_menu_items(menu);
         // A line sets the ask, and the rest of the screen, apart.
-        let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::SelectAll);
-        let height = items.len() as f32 * ROW + items.iter().filter(|item| apart(item.3)).count() as f32 * 9.0 + 12.0;
-        let left = menu.at.0.min(window_size.0 - WIDTH - 8.0).max(8.0);
-        let top = menu.at.1.min(window_size.1 - height - 8.0).max(8.0);
-        let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_pane_menu(window, cx));
-        let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_pane_menu(window, cx));
-        let mut list = div().flex().flex_col().p(px(6.0));
+        let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
+        let height = widgets::menu_height(items.len(), items.iter().filter(|item| apart(item.3)).count());
+        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
         for (ix, (label, key, shortcut, what, enabled)) in items.into_iter().enumerate() {
             let pane = menu.pane;
             if apart(what) {
-                list = list.child(div().h(px(1.0)).mx(px(8.0)).my(px(4.0)).bg(theme.card_border));
+                rows.push(widgets::menu_rule(theme).into_any_element());
             }
-            list = list.child(probe::named(
-                div()
-                    .id(("pane-menu-item", ix))
-                    .h(px(ROW))
-                    .px(px(10.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(14.0))
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(if enabled { theme.text } else { theme.text_faint })
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .child(div().min_w_0().truncate().child(SharedString::from(label)))
-                    .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(shortcut))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.pane_menu_do(what, pane, window, cx);
-                    })),
-                move || format!("pane-menu-{key}"),
-            ));
+            rows.push(
+                probe::named(
+                    widgets::menu_row(("pane-menu-item", ix), label, Some(shortcut.into()), None, enabled, false, theme).on_click(
+                        cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.pane_menu_do(what, pane, window, cx);
+                        }),
+                    ),
+                    move || format!("pane-menu-{key}"),
+                )
+                .into_any_element(),
+            );
         }
-        div()
-            .id("pane-menu")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .track_focus(&self.pane_menu_focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.close_pane_menu(window, cx);
-                }
-            }))
-            // Anywhere else closes it.
-            .on_mouse_down(MouseButton::Left, close)
-            .on_mouse_down(MouseButton::Right, close_again)
-            .child(widgets::arrive(
-                widgets::card(theme)
-                    .absolute()
-                    .top(px(top))
-                    .left(px(left))
-                    .w(px(WIDTH))
-                    // What is inside is not "anywhere else".
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .child(list),
-                "pane-menu-card",
-            ))
-            .into_any_element()
+        let this = cx.entity();
+        let dismiss: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.close_pane_menu(window, cx));
+        });
+        widgets::menu_overlay("pane-menu", &self.pane_menu_focus, menu.at, window_size, 268.0, height, rows, None, dismiss, theme)
     }
 
     /// The menu of a file or a folder of the files.
     fn render_files_menu(&self, menu: &FilesMenu, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        const WIDTH: f32 = 232.0;
-        const ROW: f32 = 28.0;
         let theme = self.theme;
         let items = Self::files_menu_items(menu);
-        let height = items.len() as f32 * ROW + 12.0;
-        let left = menu.at.0.min(window_size.0 - WIDTH - 8.0).max(8.0);
-        let top = menu.at.1.min(window_size.1 - height - 8.0).max(8.0);
-        let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_files_menu(window, cx));
-        let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_files_menu(window, cx));
-        let mut list = div().flex().flex_col().p(px(6.0));
+        let height = widgets::menu_height(items.len(), 0);
+        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
         for (ix, (label, key, what)) in items.into_iter().enumerate() {
             let path = menu.path.clone();
-            list = list.child(probe::named(
-                div()
-                    .id(("files-menu-item", ix))
-                    .h(px(ROW))
-                    .px(px(10.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(theme.text)
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .child(SharedString::from(label))
+            rows.push(
+                probe::named(
+                    widgets::menu_row(("files-menu-item", ix), label, None, None, true, false, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.files_menu_do(what, path.clone(), window, cx);
+                        },
+                    )),
+                    move || format!("files-menu-{key}"),
+                )
+                .into_any_element(),
+            );
+        }
+        let this = cx.entity();
+        let dismiss: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.close_files_menu(window, cx));
+        });
+        widgets::menu_overlay("files-menu", &self.files_menu_focus, menu.at, window_size, 252.0, height, rows, None, dismiss, theme)
+    }
+
+    /// The list of agents that something is to be sent to one of: each with its
+    /// disc, its name, and where it is, with the first lit for the keyboard.
+    fn render_pick(&self, pick: &AgentPick, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let height = widgets::menu_height(pick.choices.len(), 0) + 26.0;
+        let mut rows: Vec<gpui_kit::AnyElement> = vec![div()
+            .px(px(10.0))
+            .pt(px(4.0))
+            .pb(px(6.0))
+            .text_size(px(11.0))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.text_faint)
+            .child(pick.send.question())
+            .into_any_element()];
+        for (ix, choice) in pick.choices.iter().enumerate() {
+            let ring = match choice.look {
+                rail::Look::Working => Some(theme.accent),
+                rail::Look::Waiting => Some(theme.waiting),
+                rail::Look::Error => Some(theme.danger),
+                _ => None,
+            };
+            let hint = match (&choice.place, ix < 9) {
+                (Some(place), true) => format!("{place}  \u{b7}  {}", ix + 1),
+                (Some(place), false) => place.clone(),
+                (None, true) => (ix + 1).to_string(),
+                (None, false) => String::new(),
+            };
+            rows.push(
+                probe::named(
+                    widgets::menu_row(
+                        ("pick-item", ix),
+                        choice.name.clone(),
+                        Some(hint.into()),
+                        Some(widgets::disc(20.0, choice.tint, choice.face.clone(), ring, theme).into_any_element()),
+                        true,
+                        pick.cursor == ix,
+                        theme,
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.files_menu_do(what, path.clone(), window, cx);
+                        this.pick_do(ix, window, cx);
                     })),
-                move || format!("files-menu-{key}"),
-            ));
+                    move || format!("pick-{ix}"),
+                )
+                .into_any_element(),
+            );
         }
-        div()
-            .id("files-menu")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .track_focus(&self.files_menu_focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.close_files_menu(window, cx);
-                }
-            }))
-            // Anywhere else closes it.
-            .on_mouse_down(MouseButton::Left, close)
-            .on_mouse_down(MouseButton::Right, close_again)
-            .child(widgets::arrive(
-                widgets::card(theme)
-                    .absolute()
-                    .top(px(top))
-                    .left(px(left))
-                    .w(px(WIDTH))
-                    // What is inside is not "anywhere else".
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .child(list),
-                "files-menu-card",
-            ))
-            .into_any_element()
+        let this = cx.entity();
+        let dismiss: widgets::MenuDismiss = Rc::new({
+            let this = this.clone();
+            move |window, cx| this.update(cx, |this, cx| this.close_pick(window, cx))
+        });
+        let keys: widgets::MenuKeys =
+            Rc::new(move |event, window, cx| this.update(cx, |this, cx| this.pick_key(event, window, cx)));
+        widgets::menu_overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(keys), dismiss, theme)
     }
 
     /// One line of the files: a folder, which opens and closes, or a file.
@@ -6405,6 +6940,7 @@ impl Workspace {
                     .cursor_pointer()
                     .when(current, |this| this.bg(theme.row_selected))
                     .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
                     .child(if dir {
                         glyph(
                             if *open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
@@ -6551,7 +7087,7 @@ impl Render for Workspace {
         // is there or not, and its number is wider): when it did, once more.
         let seen = (
             self.strip_room(),
-            self.tabs.len(),
+            self.strip_items().len(),
             self.tab_scroll.max_offset().x > px(2.0),
         );
         if (seen.0 - self.strip_seen.0).abs() > 0.5 || seen.1 != self.strip_seen.1 || seen.2 != self.strip_seen.2 {
@@ -6571,7 +7107,13 @@ impl Render for Workspace {
                 let snapped = ((at / step).round() * step).clamp(0.0, f32::from(self.tab_scroll.max_offset().x));
                 self.tab_scroll.set_offset(point(px(-snapped), px(0.0)));
             }
-            self.tab_scroll.scroll_to_item(self.active);
+            self.scroll_to_tab(self.active);
+        }
+        // The tab in front is where the keyboard is: its project is not folded away, however it came to be in front.
+        if let Some(root) = self.tab_root_at(self.active)
+            && self.folded.remove(&root)
+        {
+            self.touch(cx);
         }
         // The tab being named may have gone away since.
         if self
@@ -6591,6 +7133,8 @@ impl Render for Workspace {
         {
             self.finish_rename(true, false, window, cx);
         }
+        // The same for the name of a session that is being typed in the card.
+        self.naming_left(window, cx);
         // The pane being marked may have gone away since.
         if self.mark_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
             self.mark_menu = None;
@@ -6609,6 +7153,17 @@ impl Render for Workspace {
         if self.pane_menu.is_none() && self.pane_menu_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
+        // The agents that were to be picked from may have gone away since.
+        if let Some(pick) = self.pick.as_mut() {
+            pick.choices.retain(|choice| self.panes.contains_key(&choice.pane));
+            pick.cursor = pick.cursor.min(pick.choices.len().saturating_sub(1));
+            if pick.choices.is_empty() {
+                self.pick = None;
+            }
+        }
+        if self.pick.is_none() && self.pick_focus.is_focused(window) {
+            self.focus_current(window, cx);
+        }
         if !self.card_peeking() && self.peek_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
@@ -6623,10 +7178,12 @@ impl Render for Workspace {
         probe::forget_named("peek-");
         probe::forget_named("review-");
         probe::forget_named("pane-menu-");
+        probe::forget_named("pick-");
         probe::forget_named("pane-branch-");
         probe::forget_named("pane-split-");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
+        probe::forget_named("tab-fold");
         probe::forget_tabs();
         self.follow_files(cx);
         self.follow_projects(cx);
@@ -6741,6 +7298,9 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.files_menu {
             root = root.child(self.render_files_menu(menu, (f32::from(viewport.width), f32::from(viewport.height)), cx));
+        }
+        if let Some(pick) = &self.pick {
+            root = root.child(self.render_pick(pick, (f32::from(viewport.width), f32::from(viewport.height)), cx));
         }
         if let Some(menu) = &self.pane_menu {
             root = root.child(self.render_pane_menu(menu, (f32::from(viewport.width), f32::from(viewport.height)), cx));

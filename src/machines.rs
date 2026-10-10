@@ -266,7 +266,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 let machines = machines.clone();
                 row = row
                     .cursor_pointer()
-                    .when(!active, |this| this.hover(|style| style.bg(theme.pill_hover)))
+                    .when(!active, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.select(ix, cx));
                     });
@@ -277,6 +277,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 row = row
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.browse(cx));
                     })
@@ -297,6 +298,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                         .when(active, |this| this.opacity(0.6))
                         .group_hover(group, |style| style.opacity(0.9))
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             machines.update(cx, |machines, cx| machines.close(ix, cx));
@@ -322,6 +324,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 .rounded_full()
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     machines.update(cx, |machines, cx| machines.browse(cx));
                 })

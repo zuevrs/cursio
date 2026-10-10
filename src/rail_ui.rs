@@ -18,6 +18,7 @@ use crate::rail::{
 use crate::shell::Shell;
 use crate::summon::Frame;
 use crate::theme::Theme;
+use crate::widgets::{self, Face};
 use crate::workspace::{glyph, round_button};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::AppContext as _;
@@ -183,32 +184,98 @@ fn step_of(clock: Duration, period: Duration) -> f32 {
     (turn_of(clock, period) * 12.0).floor() / 12.0
 }
 
+/// What an agent is told by: the picture that was chosen for it, else the logo
+/// of the program it is, else its letters.
+fn face_of(agent: &Agent) -> Face {
+    match (agent.mark.glyph_path(), agent.logo()) {
+        (Some(path), _) => Face::Glyph(path),
+        (None, Some(path)) => Face::Logo(path),
+        (None, None) => Face::Initials(agent.monogram()),
+    }
+}
+
+/// How far in from the edge of its slot an agent's disc is: the width of the
+/// ring that says how it is, and a gap of the glass between the two.
+const RING: f32 = 2.0;
+const RING_GAP: f32 = 2.0;
+
+/// The disc of an agent in a slot of `size`, with the ring of how it stands
+/// laid round it (the slot's own ring, so that the caller can move it).
+fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
+    let inset = RING + RING_GAP;
+    widgets::disc(size - inset * 2.0, agent.tint(), face_of(agent), None, theme)
+        .absolute()
+        .top(px(inset))
+        .left(px(inset))
+        // An agent with nothing to say rests: its colour is a little quieter.
+        .when(agent.look == Look::Idle, |this| this.opacity(0.78))
+}
+
+/// The disc of an agent at the head of its card: the one the pill has, with
+/// the ring of how it stands standing still.
+fn badge(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
+    let size = HEADER as f32 - 2.0;
+    let ring = match agent.look {
+        Look::Working => Some(tone.opacity(0.55)),
+        Look::Waiting | Look::Done | Look::Error => Some(tone),
+        Look::Idle => None,
+    };
+    div().relative().size(px(size)).flex_none().child(avatar(agent, size, theme)).when_some(ring, |this, ring| {
+        this.child(div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(ring))
+    })
+}
+
+/// What lies over the head of a card in the colour of how its agent stands, and
+/// fades out below it: the card says it before a word of it is read.
+fn wash(tone: Hsla, theme: Theme) -> gpui_kit::Div {
+    let strength = match theme.appearance {
+        crate::theme::Appearance::Dark => 0.18,
+        crate::theme::Appearance::Light => 0.10,
+    };
+    // It lies inside the border of the card, so its top corners are those of the card less the border.
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(HEADER as f32 + INSET as f32 + 44.0))
+        .rounded_t(px(RADIUS as f32 - 1.0))
+        .bg(gpui_kit::linear_gradient(
+            180.0,
+            gpui_kit::linear_color_stop(tone.opacity(strength), 0.0),
+            gpui_kit::linear_color_stop(tone.opacity(0.0), 1.0),
+        ))
+}
+
 /// The circle of an agent. A ring says how it is: one that turns for work,
 /// one that breathes for a question, a still one for what is over.
 fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duration) -> Stateful<gpui_kit::Div> {
     let tone = tone(agent.look, &theme);
-    let tint: gpui_kit::Hsla = gpui_kit::rgb(agent.tint()).into();
     let size = DOT as f32;
     let mut circle = div()
         .id(("agent", ix))
         .relative()
         .size(px(size))
         .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
         .rounded_full()
-        .border_1()
-        .border_color(if selected { theme.card_focus_border } else { crate::theme::mix(theme.card_border, tint, 0.5) })
-        .bg(if selected { theme.pill_active } else { tint.opacity(0.24) })
+        // The one whose card is open is lifted off the glass, and marked at
+        // its edge even when it has no ring of its own to show.
+        .when(selected, |this| this.bg(theme.pill_active))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .text_size(px(12.0))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if agent.look == Look::Idle { theme.text_dim } else { theme.text })
-        .child(match agent.mark.glyph_path().or_else(|| agent.logo()) {
-            Some(path) => crate::workspace::glyph(path, 14.0, theme.text).into_any_element(),
-            None => SharedString::from(agent.monogram()).into_any_element(),
+        .active(|style| style.bg(theme.pill_active))
+        .child(avatar(agent, size, theme))
+        .when(selected, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size(px(size))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.card_focus_border),
+            )
         });
     match agent.look {
         Look::Working => {
@@ -268,17 +335,17 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
         circle = circle.child(
             div()
                 .absolute()
-                .right(px(-3.0))
-                .bottom(px(-3.0))
-                .h(px(15.0))
-                .min_w(px(15.0))
-                .px(px(3.0))
+                .right(px(-4.0))
+                .bottom(px(-4.0))
+                .h(px(18.0))
+                .min_w(px(18.0))
+                .px(px(2.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .border_1()
-                .border_color(white().opacity(0.9))
+                .border_2()
+                .border_color(theme.overlay)
                 .bg(theme.accent)
                 .text_size(px(9.5))
                 .line_height(px(12.0))
@@ -432,6 +499,7 @@ impl Render for Pill {
             .bg(theme.card)
             .cursor_pointer()
             .hover(|style| style.bg(theme.pill_hover))
+            .active(|style| style.bg(theme.pill_active))
             .on_click({
                 let pill = pill.clone();
                 move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::ShowCursio, cx)
@@ -743,7 +811,7 @@ fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
         n => format!("SUBAGENTS \u{b7} {n} at work"),
     };
     let (shown, left) = rail::helpers_listed(agent);
-    let mut block = div().flex_none().flex().flex_col().gap(px(4.0)).child(label(title, theme));
+    let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
     let line = || {
         div()
             .h(px(HELPER as f32))
@@ -823,6 +891,7 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .border_color(theme.card_border)
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
+        .active(|style| style.bg(theme.pill_active))
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.text_dim)
@@ -865,6 +934,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
             .text_color(theme.on_fill)
             .cursor_pointer()
             .hover(|style| style.opacity(0.85))
+            .active(|style| style.opacity(0.7))
             .child("Set up")
             .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::SetUp(key.clone()), cx))
     });
@@ -947,25 +1017,7 @@ impl Render for CardView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(
-                div()
-                    .size(px(34.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_2()
-                    .border_color(tone.opacity(0.85))
-                    .bg(gpui_kit::Hsla::from(gpui_kit::rgb(agent.tint())).opacity(0.26))
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
-                    .child(match agent.mark.glyph_path().or_else(|| agent.logo()) {
-                        Some(path) => crate::workspace::glyph(path, 17.0, theme.text).into_any_element(),
-                        None => SharedString::from(agent.monogram()).into_any_element(),
-                    }),
-            )
+            .child(badge(&agent, tone, theme))
             .child(
                 div()
                     .flex_1()
@@ -975,7 +1027,7 @@ impl Render for CardView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(14.0))
+                            .text_size(px(15.0))
                             .line_height(px(20.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text)
@@ -1104,6 +1156,7 @@ impl Render for CardView {
                         .when(stepped_back, |this| this.opacity(0.45))
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             emit(&pill, RailEvent::Answer(key.clone(), ix), cx)
                         })
@@ -1291,6 +1344,7 @@ impl Render for CardView {
             }))
             .child(
                 div()
+                    .relative()
                     .size_full()
                     .overflow_hidden()
                     .flex()
@@ -1302,6 +1356,7 @@ impl Render for CardView {
                     .border_color(theme.card_border)
                     .bg(theme.card)
                     .text_color(theme.text)
+                    .when(agent.look != Look::Idle, |this| this.child(wash(tone, theme)))
                     .child(header)
                     .child(body)
                     .child(reply)

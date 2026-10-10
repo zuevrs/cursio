@@ -28,7 +28,6 @@ use gpui_kit::{
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -82,6 +81,12 @@ const WIDTH: f32 = 820.0;
 const SIDEBAR: f32 = 196.0;
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
+/// The room between one section of a page and the next: what a heading has over it.
+const SECTION_GAP: f32 = 24.0;
+/// How wide the first of two fields of a form is: the name of what is added.
+const FORM_NAME: f32 = 160.0;
+/// The least height of a line in a list of what was added, in every list of the settings.
+const LIST_ROW: f32 = 44.0;
 
 /// The fonts that are offered for the panes: the ones of this list that are
 /// installed (a few that programmers use), at most four, and the one that is
@@ -1200,6 +1205,23 @@ impl SettingsView {
                 self.add_machine(window, cx);
                 cx.stop_propagation();
             }
+            // The two fields of a form: Tab goes to the other, and Shift-Tab back.
+            "tab" if in_name || in_command || in_machine || in_host => {
+                let to = if in_name {
+                    &self.agent_command
+                } else if in_command {
+                    &self.agent_name
+                } else if in_machine {
+                    &self.machine_host
+                } else {
+                    &self.machine_name
+                };
+                let focus = to.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                cx.stop_propagation();
+            }
+            // Tab does not go on to what is behind the settings.
+            "tab" => cx.stop_propagation(),
             // The search is what is typed: Return has nothing more to say.
             "enter" if in_search => cx.stop_propagation(),
             // Looking for something: a slash, as in a browser, or Cmd-F.
@@ -1259,7 +1281,7 @@ impl SettingsView {
         let knob = if flips > 0 && widgets::moves() {
             knob.with_animation(
                 SharedString::from(format!("knob-{name}-{flips}")),
-                Animation::new(Duration::from_millis(150)),
+                Animation::new(widgets::MOTION),
                 move |knob, done| {
                     let way = widgets::settle(done);
                     knob.left(px(if on { NEAR + (FAR - NEAR) * way } else { FAR - (FAR - NEAR) * way }))
@@ -1343,7 +1365,7 @@ impl SettingsView {
                     .bg(theme.chip)
                     .text_size(px(15.0))
                     .text_color(if live { theme.text } else { theme.text_faint })
-                    .when(live, |button| button.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+                    .when(live, |button| button.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
                     .child(label)
                     .when_some(pick, |button, pick| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
@@ -1399,21 +1421,17 @@ impl SettingsView {
         let theme = self.theme;
         let mut laid = Vec::new();
         let mut after_row = false;
-        let mut after_block = false;
+        let mut after_heading = false;
         for (ix, item) in items.into_iter().enumerate() {
-            let before_block = std::mem::replace(&mut after_block, false);
+            let under_heading = std::mem::replace(&mut after_heading, false);
             match item {
                 Item::Heading(text) => {
                     after_row = false;
+                    after_heading = true;
                     laid.push(
-                        div()
-                            .flex_none()
-                            .pt(px(if ix == 0 { 0.0 } else { 24.0 }))
+                        self.caption(text)
+                            .pt(px(if ix == 0 { 0.0 } else { SECTION_GAP }))
                             .pb(px(4.0))
-                            .text_size(px(11.5))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_dim)
-                            .child(text.to_uppercase())
                             .into_any_element(),
                     );
                 }
@@ -1460,12 +1478,10 @@ impl SettingsView {
                 }
                 Item::Block { body, .. } => {
                     after_row = false;
-                    after_block = true;
-                    // Two forms, one under the other, are two things.
-                    if before_block {
-                        laid.push(div().flex_none().h(px(12.0)).into_any_element());
-                        laid.push(self.rule().into_any_element());
-                        laid.push(div().flex_none().h(px(12.0)).into_any_element());
+                    // A block has a word over it of its own, so it is a section: the room a
+                    // heading has, unless a heading is what it follows.
+                    if ix > 0 && !under_heading {
+                        laid.push(div().flex_none().h(px(SECTION_GAP)).into_any_element());
                     }
                     laid.push(body);
                 }
@@ -1538,27 +1554,52 @@ impl SettingsView {
             .when_some(note, |row, note| row.child(note))
     }
 
-    /// What a block says of itself, over its form.
+    /// A word in capitals over a section of a page: the same over a group of rows and over a form.
+    fn caption(&self, title: &'static str) -> Div {
+        div()
+            .flex_none()
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(self.theme.text_dim)
+            .child(title.to_uppercase())
+    }
+
+    /// What a section is for, in words that are read once.
+    fn lead(&self, about: &'static str) -> Div {
+        div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(about)
+    }
+
+    /// What a block says of itself, over its form: the word over it, and what it is for.
     fn block_title(&self, title: &'static str, about: &'static str) -> Div {
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .child(
-                div()
-                    .text_size(px(13.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(self.theme.text)
-                    .child(title),
+            .gap(px(4.0))
+            .child(self.caption(title))
+            .when(!about.is_empty(), |column| column.child(self.lead(about)))
+    }
+
+    /// What was added, as a list: one card, a line between one and the next. The lists of
+    /// computers, of folders, of programs and of agents are all this.
+    fn list_card(&self, rows: Vec<Div>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(widgets::RADIUS + 2.0))
+            .border_1()
+            .border_color(theme.card_border)
+            .children(
+                rows.into_iter().enumerate().map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))),
             )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .line_height(px(17.0))
-                    .text_color(self.theme.text_dim)
-                    .child(about),
-            )
+    }
+
+    /// One line of such a list: room to read it, and what can be done with it at the right.
+    fn list_row(&self) -> Div {
+        div().flex_none().min_h(px(LIST_ROW)).px(px(14.0)).py(px(8.0)).flex().items_center().gap(px(12.0))
     }
 
     /// The agents that can be given Cursio's tools: which have them, and a
@@ -1618,16 +1659,9 @@ impl SettingsView {
                 Some(path) => widgets::Face::Logo(path),
                 None => widgets::Face::Initials(crate::rail::monogram(agent.title())),
             };
-            div()
-                .flex_none()
-                .min_h(px(46.0))
-                .py(px(7.0))
-                .flex()
-                .items_start()
-                .gap(px(12.0))
+            self.list_row()
                 .child(
                     div()
-                        .pt(px(1.0))
                         .when(dim, |this| this.opacity(0.5))
                         .child(widgets::disc(28.0, crate::mark::auto_rgb(agent.title()), face, None, theme)),
                 )
@@ -1656,9 +1690,9 @@ impl SettingsView {
                             )
                         }),
                 )
-                .child(div().flex_none().pt(px(1.0)).flex().gap(px(6.0)).children(take).children(give))
+                .child(div().flex_none().flex().gap(px(6.0)).children(take).children(give))
         });
-        div().flex_none().flex().flex_col().children(rows)
+        self.list_card(rows.collect())
     }
 
     fn programs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1691,9 +1725,9 @@ impl SettingsView {
             })
             .collect();
         let field = self.text_box("program-field", &self.program, self.bad_name, window, cx).flex_1();
+        let ready = !self.program.read(cx).text().trim().is_empty();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
             .gap(px(10.0))
@@ -1705,6 +1739,7 @@ impl SettingsView {
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
                 widgets::button("add-program", "Add", Kind::Primary, theme)
+                    .when(!ready, |button| button.opacity(0.5))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_program(window, cx))),
                 || "add-program".to_string(),
             )))
@@ -1742,13 +1777,8 @@ impl SettingsView {
                     (true, true) => ("Over ACP: Cursio is told what it asks and what it does", theme.text_dim),
                     (false, _) => ("In its own screen", theme.text_dim),
                 };
-                div()
-                    .flex_none()
-                    .h(px(44.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(widgets::disc(26.0, crate::mark::auto_rgb(name), face, None, theme))
+                self.list_row()
+                    .child(widgets::disc(28.0, crate::mark::auto_rgb(name), face, None, theme))
                     .child(
                         div()
                             .flex_1()
@@ -1776,12 +1806,11 @@ impl SettingsView {
             .collect();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(10.0))
             .child(self.block_title(
-                "Started over ACP",
+                "How they are started",
                 "ACP is a protocol that many agents speak. Started over it, an agent tells Cursio exactly what it \
                  does and what it asks, and Cursio draws the screen for it. Off, it runs in its own screen, as \
                  in any terminal. Only agents found on this computer are listed.",
@@ -1795,7 +1824,7 @@ impl SettingsView {
                         .child("None of the agents that can be started over ACP was found here."),
                 )
             })
-            .child(div().flex().flex_col().children(rows))
+            .when(!none, |column| column.child(self.list_card(rows)))
     }
 
     /// The programs that the palette starts, which the user named.
@@ -1809,11 +1838,7 @@ impl SettingsView {
             .enumerate()
             .map(|(ix, one)| {
                 let forget = one.name.clone();
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .h(px(34.0))
+                self.list_row()
                     .child(
                         div()
                             .w(px(150.0))
@@ -1846,11 +1871,11 @@ impl SettingsView {
                     ))
             })
             .collect();
-        let name = self.text_box("agent-name", &self.agent_name, false, window, cx).flex_none().w(px(170.0));
+        let name = self.text_box("agent-name", &self.agent_name, false, window, cx).flex_none().w(px(FORM_NAME));
         let command = self.text_box("agent-command", &self.agent_command, false, window, cx).flex_1();
+        let ready = !self.agent_name.read(cx).text().trim().is_empty() && !self.agent_command.read(cx).text().trim().is_empty();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
             .gap(px(10.0))
@@ -1859,9 +1884,10 @@ impl SettingsView {
                 "What the command palette (\u{2318}P) starts in a new tab, besides the agents Cursio knows. \
                  What starts it is typed as you would type it in a terminal.",
             ))
-            .when(!listed.is_empty(), |column| column.child(div().flex().flex_col().children(listed)))
+            .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
                 widgets::button("add-agent", "Add", Kind::Primary, theme)
+                    .when(!ready, |button| button.opacity(0.5))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_agent(window, cx))),
                 || "add-agent".to_string(),
             )))
@@ -1884,12 +1910,10 @@ impl SettingsView {
         }
     }
 
-    /// The other computers, which Cursio reaches over ssh: the ones that are
-    /// added, and a way to add one.
-    fn machines(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The other computers, which Cursio reaches over ssh: the ones that are added.
+    fn machine_list(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
-        let last = self.config.machines.len().saturating_sub(1);
         let rows: Vec<Div> = self
             .config
             .machines
@@ -1925,7 +1949,6 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .when(ix < last, |row| row.border_b_1().border_color(theme.card_border))
                     .child(
                         div()
                             .flex()
@@ -2068,7 +2091,18 @@ impl SettingsView {
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
             })
             .collect();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.caption("Your computers"))
+            .child(self.list_card(rows))
+    }
 
+    /// A way to add a computer: what it is called, where ssh goes, and the names that the ssh config gives.
+    fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
         // Names that the ssh config gives, and that are not on the list yet.
         let known = |alias: &str| {
             self.config.machines.iter().any(|one| {
@@ -2101,6 +2135,7 @@ impl SettingsView {
                         .text_size(px(12.5))
                         .text_color(if chosen { theme.accent } else { theme.text })
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .child(SharedString::from(alias.clone()))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.suggest_machine(&pointed, cx))),
                     move || format!("ssh-host-{label}"),
@@ -2109,68 +2144,39 @@ impl SettingsView {
             })
             .collect();
 
-        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(150.0));
+        let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(FORM_NAME));
         let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
+        let ready = !typed.is_empty() && !self.machine_host.read(cx).text().trim().is_empty();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
-            .gap(px(14.0))
-            .child(if rows.is_empty() {
-                div()
-                    .flex_none()
-                    .text_size(px(12.5))
-                    .text_color(theme.text_dim)
-                    .child("No other computer yet. Add the first one below.")
-            } else {
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(widgets::RADIUS + 2.0))
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .children(rows)
+            .gap(px(10.0))
+            .child(self.block_title(
+                "Add a computer",
+                "Cursio goes there over ssh, with your own keys, and asks for nothing. The terminals it \
+                 has there open as tabs next to the ones here.",
+            ))
+            .when(!suggestions.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("From your ssh config"))
+                        .children(suggestions),
+                )
             })
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(self.block_title(
-                        "Add a computer",
-                        "Cursio goes there over ssh, with your own keys, and asks for nothing. The terminals it \
-                         has there open as tabs next to the ones here.",
-                    ))
-                    .when(!suggestions.is_empty(), |column| {
-                        column.child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(6.0))
-                                .child(
-                                    div()
-                                        .mr(px(4.0))
-                                        .text_size(px(12.0))
-                                        .text_color(theme.text_dim)
-                                        .child("From your ssh config"),
-                                )
-                                .children(suggestions),
-                        )
-                    })
-                    .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
-                        widgets::button("add-machine", "Connect", Kind::Primary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
-                        || "add-machine".to_string(),
-                    )))
-                    .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
-                    .when_some(steps, |column, steps| column.child(steps)),
-            )
+            .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
+                widgets::button("add-machine", "Connect", Kind::Primary, theme)
+                    .when(!ready, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
+                || "add-machine".to_string(),
+            )))
+            .child(self.note_under_field(self.machine_note.clone().map(SharedString::from)))
+            .when_some(steps, |column, steps| column.child(steps))
     }
 
     /// The agents on a computer, and how each stands with Cursio there, with a
@@ -2504,6 +2510,7 @@ impl SettingsView {
                         theme.text
                     })
                     .hover(|style| style.bg(theme.pill_hover))
+                    .active(|style| style.bg(theme.pill_active))
                     .child(SharedString::from(shown))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(which, window, cx))),
                 move || format!("shortcut-{id}"),
@@ -2575,10 +2582,15 @@ impl SettingsView {
             Page::Notifications => self.notification_items(cx),
             Page::Agents => self.agent_items(window, cx),
             Page::Tools => self.tool_items(cx),
-            Page::Computers => vec![Item::Block {
-                words: "computers machines ssh remote server host install connect add mac mini",
-                body: self.machines(window, cx).into_any_element(),
-            }],
+            Page::Computers => {
+                let words = "computers machines ssh remote server host install connect add mac mini";
+                let mut items = Vec::new();
+                if !self.config.machines.is_empty() {
+                    items.push(Item::Block { words, body: self.machine_list(cx).into_any_element() });
+                }
+                items.push(Item::Block { words, body: self.machine_form(window, cx).into_any_element() });
+                items
+            }
         }
     }
 
@@ -2695,7 +2707,6 @@ impl SettingsView {
         let field = self.text_box("history-file-field", &self.history_file, false, window, cx).flex_1();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
             .gap(px(10.0))
@@ -2848,14 +2859,7 @@ impl SettingsView {
                     (true, Some(count)) => (format!("{count} projects"), theme.text_dim),
                     (true, None) => ("looking\u{2026}".to_string(), theme.text_faint),
                 };
-                div()
-                    .flex_none()
-                    .h(px(36.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .when(ix > 0, |row| row.border_t_1().border_color(theme.card_border))
+                self.list_row()
                     .child(
                         div()
                             .flex_1()
@@ -2907,6 +2911,7 @@ impl SettingsView {
                         .text_size(px(12.5))
                         .text_color(theme.text)
                         .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
                         .child(SharedString::from(shown))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.add_root_named(take.clone(), window, cx)
@@ -2935,12 +2940,12 @@ impl SettingsView {
             }
         };
         let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
+        let ready = !self.root_field.read(cx).text().trim().is_empty();
         div()
             .flex_none()
-            .py(px(6.0))
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(px(10.0))
             .child(self.block_title(
                 "Folders to look in",
                 "Cursio lists the projects you have worked in. Name the folders that hold your projects, and the folders \
@@ -2954,15 +2959,7 @@ impl SettingsView {
                     .text_color(theme.text_dim)
                     .child("No folder named yet: only the projects you work in are listed.")
             } else {
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(widgets::RADIUS + 2.0))
-                    .border_1()
-                    .border_color(theme.card_border)
-                    .children(rows)
+                self.list_card(rows)
             })
             .when_some(found, |column, text| {
                 column.child(div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)))
@@ -2980,6 +2977,7 @@ impl SettingsView {
             })
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
                 widgets::button("add-root", "Add", Kind::Primary, theme)
+                    .when(!ready, |button| button.opacity(0.5))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
                 || "add-root".to_string(),
             )))
@@ -3041,12 +3039,12 @@ impl SettingsView {
             Item::Block {
                 words: "mcp tools give agents panes browser screen computer use pictures mouse keyboard",
                 body: self
-                    .block_title(
-                        "Cursio's tools, for an agent to use",
+                    .lead(
                         "An agent that has them can run other agents in Cursio's panes and read what they answer, use \
                          a browser of Cursio's own, and, if you allow it, see the screen and work the mouse and the \
                          keyboard. It starts them itself, when it needs them: here you give them to it, once.",
                     )
+                    .pb(px(6.0))
                     .into_any_element(),
             },
             self.row_told(
@@ -3277,12 +3275,10 @@ impl SettingsView {
                 "welcome hooks claude codex pi opencode",
                 welcome,
             ),
-            Item::Heading("How they are started"),
             Item::Block {
                 words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
                 body: self.over_acp(cx).into_any_element(),
             },
-            Item::Heading("Programs"),
             Item::Block {
                 words: "programs agents follow track names custom",
                 body: self.programs(window, cx).into_any_element(),
@@ -3405,7 +3401,7 @@ impl SettingsView {
                             item.bg(theme.row_selected).text_color(theme.text).font_weight(gpui_kit::FontWeight::MEDIUM)
                         })
                         .when(!active, |item| {
-                            item.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover))
+                            item.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active))
                         })
                         .child(page.title())
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

@@ -10,12 +10,20 @@
 
 use super::*;
 use crate::{diff, sessions};
+use std::collections::BTreeMap;
 use std::time::SystemTime;
 
 /// How many earlier sessions are listed.
 const MOST_EARLIER: usize = 12;
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
+
+/// What the agents used is told for this many days, of this many projects (the ones worked in last), and
+/// is read again when it is this old.
+const SPEND_DAYS: usize = 7;
+const SPEND_PROJECTS: usize = 12;
+const SPEND_SESSIONS: usize = 30;
+const SPEND_FOR: Duration = Duration::from_secs(60);
 /// How long what was counted of the changes is believed.
 const COUNTED_FOR: Duration = Duration::from_secs(6);
 /// How often a change that is looked at is read again, while it is.
@@ -100,12 +108,43 @@ pub(super) struct Card {
     field: Option<Entity<Field>>,
     scroll_sessions: ScrollHandle,
     scroll_changes: ScrollHandle,
+    /// The names the user gave to sessions (by `sessions::name_key`): they are said where the first thing
+    /// that was asked would be, and are kept with the layout.
+    pub(super) names: BTreeMap<String, String>,
+    /// The name that is being typed.
+    naming: Option<Naming>,
+    /// What the agents used lately, in the projects that are worked in: read now and then.
+    spend: Option<Spent>,
+    spending: Option<Task<()>>,
+    /// The foot of the sessions is open: the days, and the projects.
+    spend_open: bool,
+}
+
+/// What the agents used lately, and when that was read.
+struct Spent {
+    spend: sessions::Spend,
+    at: Instant,
+}
+
+/// What is being given a name in the card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NameFor {
+    /// A session that is over, by `sessions::name_key`.
+    Session(String),
+    /// The tab (by its id) that an agent at work is in: it is what the tab is called.
+    Tab(u64),
+}
+
+/// The name that is being typed, and what it is for.
+struct Naming {
+    target: NameFor,
+    field: Entity<Field>,
 }
 
 impl Card {
     /// The card as the layout that was kept left it.
-    pub(super) fn saved(saved: Option<&str>) -> Card {
-        Card { view: View::from_saved(saved), ..Card::default() }
+    pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
+        Card { view: View::from_saved(saved), names, ..Card::default() }
     }
 
     /// Nothing is looked at.
@@ -120,6 +159,11 @@ impl Card {
     /// The place a comment is typed in, when it is made.
     pub(super) fn field(&self) -> Option<&Entity<Field>> {
         self.field.as_ref()
+    }
+
+    /// The place a name is typed in, while one is.
+    pub(super) fn naming_field_here(&self) -> Option<Entity<Field>> {
+        self.naming.as_ref().map(|naming| naming.field.clone())
     }
 
     /// The place a comment is typed in, when the keyboard is in it.
@@ -254,6 +298,29 @@ fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]
     }
 }
 
+/// What the agents used in the last days in these projects, from the sessions that are over: their files
+/// are read (a file that has not changed since it was is not read again), and only those written to in the
+/// days that are told of. For a thread that is not the window's.
+fn spend_read(roots: &[PathBuf]) -> sessions::Spend {
+    let now = SystemTime::now();
+    let Some(homes) = sessions::Homes::here() else {
+        return sessions::spend(&[], now, 0, SPEND_DAYS);
+    };
+    // A day more than are told of: where the day ends depends on the clock.
+    let window = Duration::from_secs((SPEND_DAYS as u64 + 1) * 86_400);
+    let mut rows = Vec::new();
+    for root in roots {
+        for past in sessions::earlier(root, &homes, SPEND_SESSIONS, now) {
+            if now.duration_since(past.at).is_ok_and(|age| age > window) {
+                continue;
+            }
+            let Some(usage) = sessions::digest(&past).and_then(|digest| digest.usage) else { continue };
+            rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage });
+        }
+    }
+    sessions::spend(&rows, now, sessions::utc_offset(now), SPEND_DAYS)
+}
+
 /// The sessions of a project that are over, where the project is: on this
 /// computer, or on the one that `far` is the way to (and why not, when not).
 fn earlier_in(far: Option<&Arc<Far>>, root: &Path) -> Result<Vec<sessions::Past>, String> {
@@ -328,6 +395,7 @@ fn segment(view: View, active: bool, count: Option<usize>, theme: Theme) -> Stat
                 .border_color(gpui_kit::transparent_black())
                 .text_color(theme.text_dim)
                 .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
         })
         .child(view.label())
         .when_some(count, |segment, count| {
@@ -368,6 +436,20 @@ fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
         .rounded(px(7.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
+        .active(|style| style.bg(theme.pill_active))
+}
+
+/// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
+fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> Stateful<gpui_kit::Div> {
+    // Not hidden, only clear of nothing: it is still a thing that is drawn, and is where a click on it lands.
+    // It lies over the end of the first line, so that it takes no room from the words while it is not wanted.
+    round_button(id, assets::PENCIL, theme, 22.0)
+        .absolute()
+        .top(px(4.0))
+        .right(px(6.0))
+        .bg(theme.chip)
+        .opacity(0.0)
+        .group_hover(group, |style| style.opacity(1.0))
 }
 
 /// Two lines in a row: what it is, and a word more.
@@ -377,20 +459,28 @@ fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
 
 /// Two lines in a row, with a word at the end of the second one: the first is all there is room for.
 fn two_lines_and(top: String, below: String, aside: Option<(&'static str, Hsla)>, theme: Theme) -> gpui_kit::Div {
+    two_lines_with(top_line(top, theme).into_any_element(), below, aside, theme)
+}
+
+/// What is said on the first line of a row.
+fn top_line(text: String, theme: Theme) -> gpui_kit::Div {
+    div()
+        .truncate()
+        .text_size(px(12.5))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(theme.text)
+        .child(SharedString::from(text))
+}
+
+/// The same with the first line as the caller made it: a name that is being typed is there.
+fn two_lines_with(top: gpui_kit::AnyElement, below: String, aside: Option<(&'static str, Hsla)>, theme: Theme) -> gpui_kit::Div {
     div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(1.0))
-        .child(
-            div()
-                .truncate()
-                .text_size(px(12.5))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(SharedString::from(top)),
-        )
+        .child(top)
         .child(
             div()
                 .flex()
@@ -425,9 +515,9 @@ fn small_button(id: &'static str, label: impl Into<SharedString>, primary: bool,
         .text_size(px(11.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .when(primary, |button| {
-            button.bg(theme.accent.opacity(0.14)).text_color(theme.accent).hover(|style| style.bg(theme.accent.opacity(0.26)))
+            button.bg(theme.accent.opacity(0.14)).text_color(theme.accent).hover(|style| style.bg(theme.accent.opacity(0.26))).active(|style| style.bg(theme.accent.opacity(0.4)))
         })
-        .when(!primary, |button| button.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)))
+        .when(!primary, |button| button.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
         .child(label.into())
 }
 
@@ -482,13 +572,42 @@ impl Workspace {
             return;
         }
         match self.files.card.view {
-            View::Sessions => self.card_read_earlier(&root, cx),
+            View::Sessions => {
+                self.card_read_earlier(&root, cx);
+                self.card_read_spend(&root, cx);
+            }
             View::Changes => self.card_count_changes(&root, cx),
             View::Files => {}
         }
     }
 
     // ---- sessions ----------------------------------------------------------
+
+    /// Has what the agents used lately read, out of the way of the window, now and then. It is for this
+    /// computer's own agents: what another computer's used is not read yet.
+    fn card_read_spend(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.files.card.spending.is_some() {
+            return;
+        }
+        if self.files.card.spend.as_ref().is_some_and(|spent| spent.at.elapsed() < SPEND_FOR) {
+            return;
+        }
+        let mut roots: Vec<PathBuf> = self.projects.recents.list().iter().take(SPEND_PROJECTS).cloned().collect();
+        if !roots.iter().any(|known| known == root) {
+            roots.push(root.to_path_buf());
+        }
+        self.files.card.spending = Some(cx.spawn(async move |this, cx| {
+            let spend = cx.background_executor().spawn(async move { spend_read(&roots) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.spending = None;
+                let changed = this.files.card.spend.as_ref().map(|spent| &spent.spend) != Some(&spend);
+                this.files.card.spend = Some(Spent { spend, at: Instant::now() });
+                if changed {
+                    cx.notify();
+                }
+            });
+        }));
+    }
 
     fn card_read_earlier(&mut self, root: &Path, cx: &mut Context<Self>) {
         let fresh = self
@@ -600,6 +719,112 @@ impl Workspace {
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((past.id.clone(), pane));
         }
+        // A session that has a name goes back to its tab with it.
+        if let Some(name) = self.files.card.names.get(&sessions::name_key(past.product, &past.id)).cloned()
+            && let Some(tab) = self.tabs.get_mut(self.active)
+        {
+            tab.name = Some(name);
+        }
+    }
+
+    /// What a session is called: the name the user gave it, else what was asked first in it.
+    fn session_called(&self, past: &sessions::Past) -> String {
+        self.files
+            .card
+            .names
+            .get(&sessions::name_key(past.product, &past.id))
+            .cloned()
+            .unwrap_or_else(|| past.title.clone())
+    }
+
+    /// Puts a field where the name is, with the name selected so that typing replaces it. Enter keeps what
+    /// was typed, Escape does not, and so does clicking elsewhere; a name with nothing in it takes the
+    /// name away.
+    fn start_naming(&mut self, target: NameFor, current: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.naming.as_ref().is_some_and(|naming| naming.target == target) {
+            return;
+        }
+        // One at a time.
+        self.finish_naming(true, false, window, cx);
+        let theme = self.theme;
+        let field = cx.new(|cx| {
+            let mut field = Field::new("Name it", theme, 12.5, cx);
+            field.preset(current);
+            field
+        });
+        field.update(cx, |field, cx| field.select_all(cx));
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.files.card.naming = Some(Naming { target, field });
+        cx.notify();
+    }
+
+    /// Ends the naming, keeping what was typed or not.
+    pub(super) fn finish_naming(&mut self, keep: bool, refocus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(naming) = self.files.card.naming.take() else {
+            return;
+        };
+        if keep {
+            let name = crate::tabs::clean_name(naming.field.read(cx).text());
+            match naming.target {
+                NameFor::Session(key) => match name {
+                    Some(name) => {
+                        self.files.card.names.insert(key, name);
+                    }
+                    None => {
+                        self.files.card.names.remove(&key);
+                    }
+                },
+                NameFor::Tab(id) => {
+                    if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+                        tab.name = name;
+                    }
+                }
+            }
+            self.touch(cx);
+        }
+        if refocus {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the keyboard has left the name that is being typed, which ends the naming (asked at every
+    /// drawing, as the tabs' names are: a window that is not in front is not sent a focus event).
+    pub(super) fn naming_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(naming) = &self.files.card.naming else {
+            return;
+        };
+        let gone = match &naming.target {
+            NameFor::Tab(id) => !self.tabs.iter().any(|tab| tab.id == *id),
+            NameFor::Session(_) => false,
+        };
+        // The card is not showing the sessions any more, or the keyboard is elsewhere.
+        if gone || self.files.card.view != View::Sessions || !naming.field.read(cx).focus.is_focused(window) {
+            self.finish_naming(!gone, false, window, cx);
+        }
+    }
+
+    /// The place a name is typed in, for the row it is for.
+    fn naming_field(&self, target: &NameFor, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let naming = self.files.card.naming.as_ref().filter(|naming| naming.target == *target)?;
+        Some(
+            div()
+                .min_w_0()
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
+                    "enter" => {
+                        cx.stop_propagation();
+                        this.finish_naming(true, true, window, cx);
+                    }
+                    "escape" => {
+                        cx.stop_propagation();
+                        this.finish_naming(false, true, window, cx);
+                    }
+                    _ => {}
+                }))
+                .child(naming.field.clone())
+                .into_any_element(),
+        )
     }
 
     /// Why the sessions of the project could not be read, when they could not.
@@ -679,7 +904,132 @@ impl Workspace {
             }
         }
         list = list.child(self.new_session_row(cx));
-        list.into_any_element()
+        match self.usage_foot(cx) {
+            Some(foot) => div().flex_1().min_h_0().flex().flex_col().child(list).child(foot).into_any_element(),
+            None => list.into_any_element(),
+        }
+    }
+
+    /// What it came to, in tokens and, with prices, in money: `182k`, `182k · $1.20`.
+    fn spent_said(&self, kinds: &sessions::Kinds) -> String {
+        let tokens = sessions::tokens_said(kinds.total());
+        match kinds.cost(self.config.usage.prices()) {
+            Some(cost) => format!("{tokens} \u{b7} {}{cost:.2}", self.config.usage.currency),
+            None => tokens,
+        }
+    }
+
+    /// The foot of the sessions: what the agents used today and in the last days, which opens to each day
+    /// and each project. Not there for another computer, or when nothing was used.
+    fn usage_foot(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let theme = self.theme;
+        let spend = &self.files.card.spend.as_ref()?.spend;
+        let all = spend.all();
+        if all.total() == 0 {
+            return None;
+        }
+        let open = self.files.card.spend_open;
+        let head = probe::named(
+            div()
+                .id("card-usage")
+                .w_full()
+                .h(px(26.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.files.card.spend_open = !this.files.card.spend_open;
+                    cx.notify();
+                }))
+                .child(div().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text_faint).child("Usage"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(format!(
+                            "{} today \u{b7} {} in {} days",
+                            sessions::tokens_said(spend.today().total()),
+                            self.spent_said(&all),
+                            spend.days.len()
+                        ))),
+                )
+                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 9.0, theme.text_faint)),
+            || "card-usage".to_string(),
+        );
+        let mut foot = div()
+            .flex_none()
+            .w_full()
+            .px(px(10.0))
+            .pt(px(3.0))
+            .pb(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .child(head);
+        if open {
+            let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0).max(1);
+            const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
+            let bars = spend.days.iter().enumerate().rev().map(|(ago, kinds)| {
+                let total = kinds.total();
+                let height = 3.0 + 30.0 * (total as f32 / most as f32);
+                let letter = LETTERS[spend.weekday(ago)];
+                let when = match ago {
+                    0 => "Today".to_string(),
+                    1 => "Yesterday".to_string(),
+                    n => format!("{n} days ago"),
+                };
+                let said = if total == 0 { "nothing".to_string() } else { self.spent_said(kinds) };
+                probe::named(
+                    div()
+                        .id(("card-usage-day", ago))
+                        .flex_1()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(2.0))
+                        .tooltip(widgets::tip_with(when, said, theme))
+                        .child(
+                            div()
+                                .w(px(14.0))
+                                .h(px(height))
+                                .rounded(px(3.0))
+                                .bg(if ago == 0 { theme.accent } else { theme.text_faint.opacity(if total == 0 { 0.25 } else { 0.6 }) }),
+                        )
+                        .child(div().text_size(px(9.5)).text_color(theme.text_faint).child(letter)),
+                    move || format!("card-usage-day-{ago}"),
+                )
+            });
+            foot = foot.child(div().w_full().h(px(48.0)).flex().items_end().gap(px(4.0)).children(bars));
+            for (root, kinds) in spend.projects.iter().take(4) {
+                foot = foot.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .px(px(2.0))
+                        .text_size(px(11.5))
+                        .child(div().flex_1().min_w_0().truncate().text_color(theme.text_dim).child(SharedString::from(projects::name_of(root))))
+                        .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(self.spent_said(kinds)))),
+                );
+            }
+        }
+        Some(foot.into_any_element())
     }
 
     fn running_row(&self, ix: usize, agent: &rail::Agent, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -712,14 +1062,46 @@ impl Workspace {
             rail::Look::Working => theme.accent,
             _ => theme.text_faint,
         };
+        // The tab it is in, when the user named it: that name is what the session is called, and what the
+        // agent is is said in the line under it.
+        let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
+        let tab_id = tab.map(|tab| tab.id);
+        let named = tab.and_then(|tab| tab.name.clone());
+        let (top, below) = match &named {
+            Some(name) => (name.clone(), format!("{} \u{b7} {below}", agent.title())),
+            None => (agent.title().to_string(), below),
+        };
+        let field = tab_id.and_then(|id| self.naming_field(&NameFor::Tab(id), cx));
+        let naming = field.is_some();
+        let group: SharedString = format!("running-row-{ix}").into();
+        let lines = match field {
+            Some(field) => two_lines_with(field, below, None, theme),
+            None => two_lines(top, below, theme),
+        };
         probe::named(
             row(("session-running", ix), theme)
+                .relative()
+                .group(group.clone())
                 .child(widgets::disc(22.0, agent.tint(), face, ring, theme))
-                .child(two_lines(agent.title().to_string(), below, theme))
+                .child(lines)
                 .child(div().flex_none().text_size(px(11.0)).text_color(color).child(SharedString::from(state)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.reveal(pane, window, cx);
-                })),
+                .when_some(tab_id.filter(|_| !naming), |this, id| {
+                    let current = named.clone().unwrap_or_default();
+                    this.child(probe::named(
+                        pencil(("session-running-rename", ix), group, theme).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.start_naming(NameFor::Tab(id), &current, window, cx);
+                            },
+                        )),
+                        move || format!("session-running-rename-{ix}"),
+                    ))
+                })
+                .when(!naming, |this| {
+                    this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.reveal(pane, window, cx);
+                    }))
+                }),
             move || format!("session-running-{ix}"),
         )
         .into_any_element()
@@ -733,12 +1115,17 @@ impl Workspace {
             None => widgets::Face::Initials(rail::monogram(name)),
         };
         let digest = self.files.card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)).cloned();
+        let key = sessions::name_key(past.product, &past.id);
+        let given = self.files.card.names.get(&key).cloned();
+        let target = NameFor::Session(key);
+        let field = self.naming_field(&target, cx);
+        let naming = field.is_some();
         let past = past.clone();
         let used = digest.as_ref().and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
         let below = format!("{name} \u{b7} {}", sessions::ago(now, past.at));
         let spent = used.map(|usage| format!("{} tokens", sessions::tokens_said(usage.total())));
         let recap = digest.as_ref().and_then(|digest| digest.recap.clone());
-        let title = past.title.clone();
+        let title = given.clone().unwrap_or_else(|| past.title.clone());
         // What it used is said in full where there is room for it: the tooltip.
         let hint = match used {
             Some(usage) => format!(
@@ -750,37 +1137,59 @@ impl Workspace {
             ),
             None => "Resume it: a new tab in its folder, where the agent carries on from it".to_string(),
         };
+        // A session that has a name says what was asked first in the tooltip, where it was the title.
+        let tip = match &given {
+            Some(_) => format!("{} \u{2014} first asked: {}", past.title, hint.split(". Resume").next().unwrap_or("")),
+            None => past.title.clone(),
+        };
+        let lines = match field {
+            Some(field) => two_lines_with(field, below, None, theme),
+            None => two_lines_and(title, below, Some(("Resume", theme.accent)), theme),
+        }
+        .when(recap.is_some() || spent.is_some(), |lines| {
+            // How it ended (the last thing the agent said), and what it used.
+            lines.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .text_size(px(11.0))
+                    .text_color(theme.text_faint)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .children(recap.map(|recap| SharedString::from(format!("\u{21b3} {recap}")))),
+                    )
+                    .children(spent.map(|spent| div().flex_none().child(SharedString::from(spent)))),
+            )
+        });
+        let group: SharedString = format!("earlier-row-{ix}").into();
+        let (tooltip, resume_from) = (widgets::tip_with(tip, hint, theme), past.clone());
         probe::named(
             row(("session-earlier", ix), theme)
+                .relative()
+                .group(group.clone())
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
-                .child(
-                    two_lines_and(title, below, Some(("Resume", theme.accent)), theme).when(
-                        recap.is_some() || spent.is_some(),
-                        |lines| {
-                            // How it ended (the last thing the agent said), and what it used.
-                            lines.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_faint)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .children(recap.map(|recap| SharedString::from(format!("\u{21b3} {recap}")))),
-                                    )
-                                    .children(spent.map(|spent| div().flex_none().child(SharedString::from(spent)))),
-                            )
-                        },
-                    ),
-                )
-                .tooltip(widgets::tip_with(past.title.clone(), hint, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.resume_session(&past, window, cx);
-                })),
+                .child(lines)
+                .when(!naming, |this| {
+                    let current = given.clone().unwrap_or_default();
+                    this.child(probe::named(
+                        pencil(("session-rename", ix), group, theme).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.start_naming(target.clone(), &current, window, cx);
+                            },
+                        )),
+                        move || format!("session-rename-{ix}"),
+                    ))
+                })
+                .when(!naming, |this| {
+                    this.tooltip(tooltip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.resume_session(&resume_from, window, cx);
+                    }))
+                }),
             move || format!("session-earlier-{ix}"),
         )
         .into_any_element()
@@ -1061,7 +1470,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn close_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.peek.take().is_some() {
             self.focus_current(window, cx);
             cx.notify();
@@ -1274,10 +1683,12 @@ impl Workspace {
         }
     }
 
-    /// The comments are put on the line of the pane in front, one message for the agent in it, and the
-    /// keyboard is in that pane. Where the pane does not keep a paste in one piece they are not put there.
+    /// The comments are put on the line of an agent, one message for it: of the pane in front when
+    /// that is one, else of the only agent there is, else of the one that is picked. Where that pane
+    /// does not keep a paste in one piece they are not put there.
     fn review_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hunk_target(cx) == Target::Nowhere {
+        let target = self.hunk_target(cx);
+        if target == Target::Nowhere {
             cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
             return;
         }
@@ -1285,30 +1696,40 @@ impl Workspace {
         let mut comments = review.comments.clone();
         comments.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.new.or(a.old).cmp(&b.new.or(b.old))));
         let text = diff::review_for_agent(&comments);
-        if self.paste_into_focused(&text, cx) {
-            self.files.card.review = None;
-            self.files.card.peek = None;
-            self.focus_current(window, cx);
-            cx.notify();
+        if target == Target::Agent {
+            self.send_to_agent(Send::Review(text), window, cx);
+        } else if self.paste_into_focused(&text, cx) {
+            self.review_sent(window, cx);
         }
     }
 
-    /// Where a piece of a change would go: it is a few lines of text, and it
-    /// is put in the pane in front only where that keeps it as one paste.
+    /// The comments were sent: they are taken off the change, and the keyboard goes back to the pane.
+    pub(super) fn review_sent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.card.review = None;
+        self.files.card.peek = None;
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// Where a piece of a change would go: it is a few lines of text, and it is put on the line of an
+    /// agent: the pane in front when that is one, or the one there is somewhere else, or one that is
+    /// picked. With no agent, it goes to the pane in front, only where that keeps it as one paste.
     fn hunk_target(&self, cx: &gpui_kit::App) -> Target {
-        let Some(pane) = self.focused_pane() else {
-            return Target::Nowhere;
-        };
-        if !pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE) {
-            return Target::Nowhere;
+        let kept = self
+            .focused_pane()
+            .is_some_and(|pane| pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE));
+        match self.who(cx).0 {
+            Who::Here(_) if kept => Target::Agent,
+            Who::One(_) | Who::Many => Target::Agent,
+            Who::Nobody if kept && self.focused_pane().is_some() => Target::Line,
+            _ => Target::Nowhere,
         }
-        if self.focused_runs_agent(cx) { Target::Agent } else { Target::Line }
     }
 
-    /// Puts a piece of the change on the line of the pane in front, for the
-    /// agent in it to be told of it, and goes back to the pane.
+    /// Puts a piece of the change on the line of an agent, for it to be told of it, and goes back.
     fn send_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hunk_target(cx) == Target::Nowhere {
+        let target = self.hunk_target(cx);
+        if target == Target::Nowhere {
             cx.emit(WorkspaceEvent::Tell(NOT_HERE.to_string()));
             return;
         }
@@ -1316,7 +1737,9 @@ impl Workspace {
         let Looked::Shown(shown) = &peek.state else { return };
         let Some(hunk) = shown.hunks.get(ix) else { return };
         let text = hunk.for_agent(&peek.path);
-        if self.paste_into_focused(&text, cx) {
+        if target == Target::Agent {
+            self.send_to_agent(Send::Hunk(text), window, cx);
+        } else if self.paste_into_focused(&text, cx) {
             self.close_peek(window, cx);
         }
     }
@@ -1563,6 +1986,7 @@ impl Workspace {
             .cursor_pointer()
             .bg(theme.accent.opacity(0.14))
             .hover(|style| style.bg(theme.accent.opacity(0.26)))
+            .active(|style| style.bg(theme.accent.opacity(0.4)))
             .text_size(px(11.5))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.accent)
@@ -1766,6 +2190,7 @@ impl Workspace {
                             .rounded_full()
                             .cursor_pointer()
                             .hover(|style| style.bg(theme.pill_hover))
+                            .active(|style| style.bg(theme.pill_active))
                             .child(glyph(assets::CLOSE, 10.0, theme.text_faint))
                             .tooltip(widgets::tip("Take the comment back", None, None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx))),
@@ -1904,6 +2329,30 @@ impl Workspace {
                         running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
                 }
+                if self.machine.is_none()
+                    && let Some(spent) = &self.files.card.spend
+                {
+                    let spend = &spent.spend;
+                    if spend.all().total() > 0 {
+                        out.push_str(&format!(
+                            "usage: {} today, {} in {} days ({} sessions){}\n",
+                            sessions::tokens_said(spend.today().total()),
+                            self.spent_said(&spend.all()),
+                            spend.days.len(),
+                            spend.sessions,
+                            if self.files.card.spend_open { ", open" } else { "" }
+                        ));
+                        let days: Vec<String> = spend
+                            .days
+                            .iter()
+                            .map(|kinds| sessions::tokens_said(kinds.total()))
+                            .collect();
+                        out.push_str(&format!("usage days: {}\n", days.join(" ")));
+                        for (root, kinds) in &spend.projects {
+                            out.push_str(&format!("usage project: {} {}\n", projects::name_of(root), self.spent_said(kinds)));
+                        }
+                    }
+                }
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
@@ -1926,7 +2375,13 @@ impl Workspace {
                                         .and_then(|digest| digest.recap.as_ref())
                                         .map(|recap| format!(" \u{21b3} {recap}"))
                                         .unwrap_or_default();
-                                    format!("[{}] {}{used}{recap}", past.product.name(), past.title)
+                                    let named = self.files.card.names.contains_key(&sessions::name_key(past.product, &past.id));
+                                    format!(
+                                        "[{}] {}{}{used}{recap}",
+                                        past.product.name(),
+                                        self.session_called(past),
+                                        if named { " (named)" } else { "" },
+                                    )
                                 })
                                 .collect();
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));

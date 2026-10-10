@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The most of a file that is read to find what was asked first in it.
 const HEAD: u64 = 384 * 1024;
@@ -50,6 +50,15 @@ impl Product {
         }
     }
 
+    /// What the agent is called in what is kept of the user's choices.
+    pub fn key(self) -> &'static str {
+        match self {
+            Product::Claude => "claude",
+            Product::Codex => "codex",
+            Product::Omp => "omp",
+        }
+    }
+
     /// What is typed in a shell to go back to a session. An id is only ever
     /// what the agent wrote as one; anything else is not typed.
     pub fn resume(self, id: &str) -> Option<String> {
@@ -62,6 +71,13 @@ impl Product {
             Product::Omp => format!("omp --resume {id}"),
         })
     }
+}
+
+/// What a session is kept under among the names the user gave to sessions: the
+/// agent, and the id that the agent wrote. Ids of different agents do not
+/// meet, but the agent is in the key all the same.
+pub fn name_key(product: Product, id: &str) -> String {
+    format!("{}:{id}", product.key())
 }
 
 /// A session that is over, or at least not being worked in.
@@ -619,6 +635,144 @@ fn count(object: &Value, key: &str) -> u64 {
     object.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
+// ---- what the agents used lately ----------------------------------------------
+
+/// What was used, by each agent: so that each can be priced as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kinds {
+    pub claude: Usage,
+    pub codex: Usage,
+    pub omp: Usage,
+}
+
+impl Kinds {
+    fn add(&mut self, product: Product, usage: Usage) {
+        match product {
+            Product::Claude => self.claude.add(usage),
+            Product::Codex => self.codex.add(usage),
+            Product::Omp => self.omp.add(usage),
+        }
+    }
+
+    /// The tokens that were used, of all of them (what a session is said to cost).
+    pub fn total(&self) -> u64 {
+        self.claude.total().saturating_add(self.codex.total()).saturating_add(self.omp.total())
+    }
+
+    /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp, in that
+    /// order. With no price for an agent that was used there is no amount: a part of it would read as all.
+    pub fn cost(&self, prices: [Option<crate::config::Price>; 3]) -> Option<f64> {
+        let mut sum = 0.0;
+        let mut any = false;
+        for (usage, price) in [(self.claude, prices[0]), (self.codex, prices[1]), (self.omp, prices[2])] {
+            if usage.total() == 0 && usage.cached == 0 {
+                continue;
+            }
+            let price = price?;
+            sum += (usage.fresh as f64 * price.fresh + usage.out as f64 * price.out + usage.cached as f64 * price.cached)
+                / 1_000_000.0;
+            any = true;
+        }
+        any.then_some(sum)
+    }
+}
+
+/// A session that was read for what it used, with the project it was in.
+#[derive(Clone, Debug)]
+pub struct Used {
+    pub product: Product,
+    pub root: PathBuf,
+    /// When it was last at work: the day it is counted on.
+    pub at: SystemTime,
+    pub usage: Usage,
+}
+
+/// What the agents used in each of the last days, and in each project.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Spend {
+    /// What day it is on the clock of this computer, counted from the first of January 1970.
+    pub today: i64,
+    /// Today first.
+    pub days: Vec<Kinds>,
+    /// Each project that had any, the one that used most first.
+    pub projects: Vec<(PathBuf, Kinds)>,
+    /// How many sessions it is of.
+    pub sessions: usize,
+}
+
+impl Spend {
+    /// The day of the week of the day `ago` days back, from 0 for Sunday.
+    pub fn weekday(&self, ago: usize) -> usize {
+        // The first of January 1970 was a Thursday.
+        (self.today - ago as i64 + 4).rem_euclid(7) as usize
+    }
+
+    pub fn today(&self) -> Kinds {
+        self.days.first().copied().unwrap_or_default()
+    }
+
+    /// All the days.
+    pub fn all(&self) -> Kinds {
+        let mut all = Kinds::default();
+        for day in &self.days {
+            all.claude.add(day.claude);
+            all.codex.add(day.codex);
+            all.omp.add(day.omp);
+        }
+        all
+    }
+}
+
+/// What these sessions used in each of the last `days` days, and in each project. A session is counted
+/// on the day it was last at work (a file says when it was written to, not how it was spread over
+/// days), and those older than the days are left out. `offset` is how many seconds the clock of this
+/// computer is ahead of UTC: a day is one on that clock.
+pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend {
+    let day_of = |at: SystemTime| -> i64 {
+        let secs = match at.duration_since(UNIX_EPOCH) {
+            Ok(after) => after.as_secs() as i64,
+            Err(before) => -(before.duration().as_secs() as i64),
+        };
+        (secs + offset).div_euclid(86_400)
+    };
+    let today = day_of(now);
+    let mut out = Spend { today, days: vec![Kinds::default(); days], ..Spend::default() };
+    let mut by_project: Vec<(PathBuf, Kinds)> = Vec::new();
+    for row in rows {
+        // A clock that is a little ahead of this one is today.
+        let ago = (today - day_of(row.at)).max(0) as usize;
+        if ago >= days {
+            continue;
+        }
+        out.sessions += 1;
+        out.days[ago].add(row.product, row.usage);
+        match by_project.iter_mut().find(|(root, _)| *root == row.root) {
+            Some((_, kinds)) => kinds.add(row.product, row.usage),
+            None => {
+                let mut kinds = Kinds::default();
+                kinds.add(row.product, row.usage);
+                by_project.push((row.root.clone(), kinds));
+            }
+        }
+    }
+    by_project.retain(|(_, kinds)| kinds.total() > 0);
+    by_project.sort_by(|a, b| b.1.total().cmp(&a.1.total()).then_with(|| a.0.cmp(&b.0)));
+    out.projects = by_project;
+    out
+}
+
+/// How many seconds the clock of this computer is ahead of UTC at a moment.
+// A `long` is an `i64` where this is built, and the conversion is for the places where it is less.
+#[allow(clippy::useless_conversion)]
+pub fn utc_offset(at: SystemTime) -> i64 {
+    let secs = at.duration_since(UNIX_EPOCH).map(|after| after.as_secs()).unwrap_or(0) as libc::time_t;
+    // SAFETY: a plain call of the C library, which writes to memory of ours.
+    unsafe {
+        let mut local: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&secs, &mut local).is_null() { 0 } else { i64::from(local.tm_gmtoff) }
+    }
+}
+
 /// The words in the parts of a message that are words, the last of them: the
 /// parts are `{"type": "text", "text": …}`, or `output_text` in Codex.
 fn last_words(content: &Value) -> Option<String> {
@@ -865,6 +1019,15 @@ pub fn ago(now: SystemTime, then: SystemTime) -> String {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn a_session_is_named_under_the_agent_and_the_id_it_wrote() {
+        assert_eq!(name_key(Product::Claude, "5f2c-1"), "claude:5f2c-1");
+        assert_eq!(name_key(Product::Codex, "5f2c-1"), "codex:5f2c-1");
+        assert_eq!(name_key(Product::Omp, "x_9"), "omp:x_9");
+        // The same id of two agents is two sessions.
+        assert_ne!(name_key(Product::Claude, "a"), name_key(Product::Codex, "a"));
+    }
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-sessions-{name}-{}", std::process::id()));
@@ -1429,6 +1592,86 @@ mod tests {
         let nothing = self::digest(&Past { file: Some(empty), ..past }).unwrap();
         assert_eq!(nothing, Digest::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_was_used_is_counted_by_day_and_by_project() {
+        let day = 86_400;
+        // Noon UTC on a day, on a clock that is two hours ahead.
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * day + 12 * 3600);
+        let ago = |secs: u64| now - Duration::from_secs(secs);
+        let used = |product, root: &str, at, fresh, out| Used {
+            product,
+            root: root.into(),
+            at,
+            usage: Usage { fresh, out, cached: 5 },
+        };
+        let rows = [
+            used(Product::Claude, "/w/app", ago(60), 1000, 100),
+            used(Product::Codex, "/w/app", ago(3600), 200, 50),
+            used(Product::Claude, "/w/site", ago(day + 3600), 400, 40),
+            used(Product::Omp, "/w/app", ago(3 * day), 10, 1),
+            // Too old to count.
+            used(Product::Claude, "/w/old", ago(30 * day), 9_999, 9_999),
+            // Nothing in it: it is a session, and is no project's use.
+            used(Product::Claude, "/w/none", ago(60), 0, 0),
+        ];
+        let spend = spend(&rows, now, 2 * 3600, 7);
+        assert_eq!(spend.days.len(), 7);
+        assert_eq!(spend.sessions, 5);
+        assert_eq!(spend.today().claude.total(), 1100);
+        assert_eq!(spend.today().codex.total(), 250);
+        assert_eq!(spend.today().total(), 1350);
+        assert_eq!(spend.days[1].total(), 440);
+        assert_eq!(spend.days[2].total(), 0);
+        assert_eq!(spend.days[3].total(), 11);
+        assert_eq!(spend.all().total(), 1350 + 440 + 11);
+        // The cache is told apart, and added up too.
+        assert_eq!(spend.today().claude.cached, 10);
+        // The projects, the one that used most first; one that used nothing is not one.
+        let names: Vec<&str> = spend.projects.iter().map(|(root, _)| root.to_str().unwrap()).collect();
+        assert_eq!(names, ["/w/app", "/w/site"]);
+        assert_eq!(spend.projects[0].1.total(), 1361);
+        // A day is one on the clock of the computer: an hour before its midnight is still yesterday on a
+        // clock that is behind, and is today on one that is ahead.
+        let late = [used(Product::Claude, "/w/app", UNIX_EPOCH + Duration::from_secs(20_000 * day + 23 * 3600 + 1800), 7, 0)];
+        let at_midnight_utc = UNIX_EPOCH + Duration::from_secs(20_001 * day + 600);
+        assert_eq!(spend_of(&late, at_midnight_utc, 0).days[1].total(), 7);
+        assert_eq!(spend_of(&late, at_midnight_utc, 2 * 3600).days[0].total(), 7);
+        // A clock a little ahead of this one is today, not a day to come.
+        let ahead = [used(Product::Claude, "/w/app", now + Duration::from_secs(600), 3, 0)];
+        assert_eq!(spend_of(&ahead, now, 0).today().total(), 3);
+        assert!(spend_of(&[], now, 0).projects.is_empty());
+        // Day 20,000 was a Friday (4 October 2024), and the day before it a Thursday.
+        assert_eq!(spend.weekday(0), 5);
+        assert_eq!(spend.weekday(1), 4);
+        assert_eq!(spend.weekday(6), 6);
+        // The offset of this computer is a whole number of quarters of an hour, whatever it is.
+        assert_eq!(utc_offset(SystemTime::now()) % 900, 0);
+    }
+
+    fn spend_of(rows: &[Used], now: SystemTime, offset: i64) -> Spend {
+        spend(rows, now, offset, 7)
+    }
+
+    #[test]
+    fn what_it_cost_is_said_only_with_every_price_it_needs() {
+        use crate::config::Price;
+        let claude = Price { fresh: 3.0, out: 15.0, cached: 0.3 };
+        let codex = Price { fresh: 1.0, out: 10.0, cached: 0.1 };
+        let mut kinds = Kinds::default();
+        kinds.add(Product::Claude, Usage { fresh: 1_000_000, out: 100_000, cached: 2_000_000 });
+        // 1M new at 3, 0.1M written at 15, 2M cached at 0.3.
+        let cost = kinds.cost([Some(claude), None, None]).unwrap();
+        assert!((cost - (3.0 + 1.5 + 0.6)).abs() < 1e-9, "{cost}");
+        // Another agent was used, and has no price: no amount, rather than part of one.
+        kinds.add(Product::Codex, Usage { fresh: 500_000, out: 0, cached: 0 });
+        assert_eq!(kinds.cost([Some(claude), None, None]), None);
+        let cost = kinds.cost([Some(claude), Some(codex), None]).unwrap();
+        assert!((cost - (5.1 + 0.5)).abs() < 1e-9, "{cost}");
+        // Nothing used, nothing to say; no price needed for an agent that was not used.
+        assert_eq!(Kinds::default().cost([None, None, None]), None);
+        assert_eq!(kinds.total(), 1_600_000);
     }
 
     #[test]

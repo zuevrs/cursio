@@ -133,8 +133,8 @@ pub fn label_of(name: &str) -> (String, f32) {
     } else {
         name.to_string()
     };
-    // The dot, the room round the word, and a letter being about so wide.
-    let width = 24.0 + shown.chars().count() as f32 * 6.6;
+    // The dot, the room round the word, the mark that it folds, and a letter being about so wide.
+    let width = 36.0 + shown.chars().count() as f32 * 6.6;
     (shown, width)
 }
 
@@ -148,6 +148,63 @@ pub fn label_starts(projects: &[Option<&Path>]) -> Vec<bool> {
                 && projects.get(ix + 1).is_some_and(|next| *next == projects[ix])
         })
         .collect()
+}
+
+/// What the strip of tabs shows: a tab, or one chip for a run of the tabs of a project that is folded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Tab(usize),
+    /// The tabs (by their places) that the chip stands for, and the project they are of.
+    Folded { root: PathBuf, tabs: Vec<usize> },
+}
+
+/// What the strip shows, given the project of each tab, the tab in front (which is never folded away:
+/// where the keyboard is is to be seen) and which projects are folded. Tabs of a folded project that
+/// stand together are one chip.
+pub fn strip_items(projects: &[Option<&Path>], front: usize, is_folded: impl Fn(&Path) -> bool) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    for (ix, project) in projects.iter().enumerate() {
+        match project {
+            Some(root) if ix != front && is_folded(root) => {
+                if let Some(Item::Folded { root: last, tabs }) = items.last_mut()
+                    && last.as_path() == *root
+                {
+                    tabs.push(ix);
+                } else {
+                    items.push(Item::Folded { root: root.to_path_buf(), tabs: vec![ix] });
+                }
+            }
+            _ => items.push(Item::Tab(ix)),
+        }
+    }
+    items
+}
+
+/// Where in the strip the tab at `ix` is: the place of its own chip, or of the one that stands for it.
+pub fn slot_of(items: &[Item], ix: usize) -> Option<usize> {
+    items.iter().position(|item| match item {
+        Item::Tab(at) => *at == ix,
+        Item::Folded { tabs, .. } => tabs.contains(&ix),
+    })
+}
+
+/// The tab that going `delta` tabs on from `from` comes to, round the row, the ones that are folded away
+/// not counted: a chip of folded tabs is a place to click, not one to step through.
+pub fn step(shown: &[bool], from: usize, delta: isize) -> usize {
+    let count = shown.len() as isize;
+    if count == 0 || delta == 0 {
+        return from;
+    }
+    let (way, mut left, mut guard) = (delta.signum(), delta.abs(), count);
+    let mut ix = from as isize;
+    while left > 0 && guard > 0 {
+        ix = (ix + way).rem_euclid(count);
+        guard -= 1;
+        if shown[ix as usize] {
+            left -= 1;
+        }
+    }
+    ix as usize
 }
 
 /// What was typed as the name of a tab, tidied: one line, no run of blanks,
@@ -344,6 +401,57 @@ mod tests {
         assert_eq!(cut.chars().count(), 14);
         assert!(cut.ends_with('\u{2026}'));
         assert!(wider > wide);
+    }
+
+    #[test]
+    fn a_folded_project_is_one_chip_and_the_tab_in_front_is_never_folded_away() {
+        let tabs = paths(&["/a", "/a", "/b", "/b", "", "/a"]);
+        let folded = |root: &Path| root == Path::new("/a");
+        // Nothing is folded: every tab is there.
+        assert_eq!(strip_items(&tabs, 0, |_| false), (0..6).map(Item::Tab).collect::<Vec<_>>());
+        // /a is folded, and the front is a tab of /b: the tabs of /a that stand together are one chip,
+        // and the one at the end of the row, apart from them, another.
+        let items = strip_items(&tabs, 2, folded);
+        assert_eq!(
+            items,
+            [
+                Item::Folded { root: "/a".into(), tabs: vec![0, 1] },
+                Item::Tab(2),
+                Item::Tab(3),
+                Item::Tab(4),
+                Item::Folded { root: "/a".into(), tabs: vec![5] },
+            ]
+        );
+        // Where each tab is on the strip.
+        assert_eq!(slot_of(&items, 1), Some(0));
+        assert_eq!(slot_of(&items, 3), Some(2));
+        assert_eq!(slot_of(&items, 5), Some(4));
+        assert_eq!(slot_of(&items, 9), None);
+        // The one in front stays, with its project folded: it is the one the keyboard is in.
+        let items = strip_items(&tabs, 1, folded);
+        assert_eq!(items[0], Item::Folded { root: "/a".into(), tabs: vec![0] });
+        assert_eq!(items[1], Item::Tab(1));
+        // A tab with no project is never folded.
+        assert_eq!(strip_items(&paths(&["", ""]), 0, |_| true), [Item::Tab(0), Item::Tab(1)]);
+        assert!(strip_items(&[], 0, |_| true).is_empty());
+    }
+
+    #[test]
+    fn stepping_through_tabs_leaves_out_the_folded_ones() {
+        let shown = [true, false, false, true, true, false];
+        assert_eq!(step(&shown, 0, 1), 3);
+        assert_eq!(step(&shown, 3, 1), 4);
+        assert_eq!(step(&shown, 4, 1), 0, "round the row, past the folded");
+        assert_eq!(step(&shown, 0, -1), 4);
+        assert_eq!(step(&shown, 3, -1), 0);
+        assert_eq!(step(&shown, 0, 2), 4);
+        // All shown: as simple stepping.
+        assert_eq!(step(&[true, true, true], 2, 1), 0);
+        assert_eq!(step(&[true, true, true], 0, -1), 2);
+        // Nothing to step to: where it was.
+        assert_eq!(step(&[true], 0, 1), 0);
+        assert_eq!(step(&[], 0, 1), 0);
+        assert_eq!(step(&[false, false], 1, 1), 1);
     }
 
     #[test]

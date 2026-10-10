@@ -5,9 +5,11 @@ use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Stateful, Styled, Window, div, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -42,12 +44,13 @@ pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: 
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .map(|this| match kind {
-            Kind::Primary => this.bg(theme.accent).text_color(theme.on_fill).hover(|style| style.opacity(0.88)),
+            Kind::Primary => this.bg(theme.accent).text_color(theme.on_fill).hover(|style| style.opacity(0.88)).active(|style| style.opacity(0.74)),
             Kind::Secondary => this
                 .bg(theme.chip)
                 .text_color(theme.text)
-                .hover(|style| style.bg(theme.pill_hover)),
-            Kind::Quiet => this.text_color(theme.accent).hover(|style| style.bg(theme.pill_hover)),
+                .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active)),
+            Kind::Quiet => this.text_color(theme.accent).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)),
         })
         .child(label)
 }
@@ -68,8 +71,12 @@ pub fn settle(time: f32) -> f32 {
     1.0 - (1.0 - time.clamp(0.0, 1.0)).powi(3)
 }
 
+/// The one speed of what the interface does by itself: a menu arriving, a tab arriving, a switch
+/// flipping. Everything that moves takes this long, and goes by `settle`.
+pub const MOTION: Duration = Duration::from_millis(150);
+
 /// How long what comes up takes to arrive.
-pub const ARRIVAL: Duration = Duration::from_millis(150);
+pub const ARRIVAL: Duration = MOTION;
 
 /// How far below its place it starts.
 const RISE: f32 = 8.0;
@@ -108,6 +115,110 @@ pub fn card(theme: Theme) -> Div {
         .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0))
 }
 
+/// How tall a row of a menu is.
+pub const MENU_ROW: f32 = 28.0;
+
+/// A row of a menu: the words, a picture before them when there is one, and
+/// at the end what else says it (the keys). What the row does is for the
+/// caller to add. It is lit when it is pointed at, and a little more while it
+/// is pressed, and `cursor` lights it for the keyboard.
+pub fn menu_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    hint: Option<SharedString>,
+    lead: Option<AnyElement>,
+    enabled: bool,
+    cursor: bool,
+    theme: Theme,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(MENU_ROW))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .rounded(px(7.0))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .text_color(if enabled { theme.text } else { theme.text_faint })
+        .when(cursor, |row| row.bg(theme.pill_hover))
+        .hover(|style| style.bg(theme.pill_hover))
+        .active(|style| style.bg(theme.pill_active))
+        .children(lead)
+        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
+}
+
+/// The line that sets the rows of a menu apart from the rest.
+pub fn menu_rule(theme: Theme) -> Div {
+    div().h(px(1.0)).mx(px(8.0)).my(px(4.0)).bg(theme.card_border)
+}
+
+/// How tall a menu is with this many rows and rules between them.
+pub fn menu_height(rows: usize, rules: usize) -> f32 {
+    rows as f32 * MENU_ROW + rules as f32 * 9.0 + 12.0
+}
+
+/// What a menu does with the keys it does not take itself.
+pub type MenuKeys = Rc<dyn Fn(&KeyDownEvent, &mut Window, &mut App)>;
+/// What a menu does when it is let go.
+pub type MenuDismiss = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A menu over the whole window: a card with the rows in it, put where it was
+/// asked for and kept inside the window, that takes the keyboard (`focus`) and
+/// lets it go when `dismiss` is told: by Esc, or by a click anywhere else.
+/// `keys` hears the other keys first.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_overlay(
+    id: &'static str,
+    focus: &FocusHandle,
+    at: (f32, f32),
+    window_size: (f32, f32),
+    width: f32,
+    height: f32,
+    rows: Vec<AnyElement>,
+    keys: Option<MenuKeys>,
+    dismiss: MenuDismiss,
+    theme: Theme,
+) -> AnyElement {
+    let left = at.0.min(window_size.0 - width - 8.0).max(8.0);
+    let top = at.1.min(window_size.1 - height - 8.0).max(8.0);
+    let (away_left, away_right, escape) = (dismiss.clone(), dismiss.clone(), dismiss);
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
+        .track_focus(focus)
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                escape(window, cx);
+            } else if let Some(keys) = &keys {
+                keys(event, window, cx);
+            }
+        })
+        // Anywhere else closes it.
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
+        .child(arrive(
+            card(theme)
+                .absolute()
+                .top(px(top))
+                .left(px(left))
+                .w(px(width))
+                // What is inside is not "anywhere else".
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .child(div().flex().flex_col().p(px(6.0)).children(rows)),
+            id,
+        ))
+        .into_any_element()
+}
+
 /// The pill that holds a row of choices (see `segment`).
 pub fn segments() -> Div {
     div().flex_none().flex().items_center().gap(px(2.0)).p(px(2.0)).rounded(px(RADIUS))
@@ -140,6 +251,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
                 .border_color(gpui_kit::transparent_black())
                 .text_color(theme.text_dim)
                 .hover(|style| style.bg(theme.pill_hover))
+                .active(|style| style.bg(theme.pill_active))
         })
         .child(label.into())
 }
@@ -251,14 +363,42 @@ pub enum Face {
     Logo(&'static str),
 }
 
-/// The disc an agent is told by: its colour, with its letters or the picture
-/// that was chosen for it. A ring in the colour of how it stands goes round it
-/// when it is at work, wants something, or failed. It is not see-through, so
-/// that discs can lie over one another.
+/// What is drawn on a colour so that it can be read: white where white can be
+/// (the colour is deep enough), the dark of the theme's own text where it
+/// cannot (amber, lime).
+pub fn on_tint(tint: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    let rgb = tint.to_rgb();
+    let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+    let light = 0.2126 * line(rgb.r) + 0.7152 * line(rgb.g) + 0.0722 * line(rgb.b);
+    // How much white stands out from it, as the web counts contrast. A picture
+    // is bold, so a little under what small print wants is enough.
+    if 1.05 / (light + 0.05) >= 2.4 { gpui_kit::white() } else { gpui_kit::rgb(0x14181d).into() }
+}
+
+/// The face of a colour that is filled: a little lighter above, a little
+/// deeper below, so that a disc is a thing and not a stain.
+pub fn tile(tint: gpui_kit::Hsla) -> gpui_kit::Background {
+    use crate::theme::mix;
+    gpui_kit::linear_gradient(
+        180.0,
+        gpui_kit::linear_color_stop(mix(tint, gpui_kit::white(), 0.16), 0.0),
+        gpui_kit::linear_color_stop(mix(tint, gpui_kit::black(), 0.14), 1.0),
+    )
+}
+
+/// The disc an agent is told by: its colour, filled, with its letters or the
+/// picture that was chosen for it drawn on it. A ring in the colour of how it
+/// stands goes round it when it is at work, wants something, or failed. It is
+/// not see-through, so that discs can lie over one another.
 pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
-    use crate::theme::{Appearance, mix};
+    use crate::theme::Appearance;
     let tint: gpui_kit::Hsla = gpui_kit::rgb(tint).into();
-    let fill = mix(theme.overlay, tint, if theme.appearance == Appearance::Dark { 0.30 } else { 0.24 });
+    let on = on_tint(tint);
+    // The rim that sets a disc off from what is under it.
+    let rim = match theme.appearance {
+        Appearance::Dark => gpui_kit::white().opacity(0.22),
+        Appearance::Light => gpui_kit::black().opacity(0.12),
+    };
     div()
         .size(px(size))
         .flex_none()
@@ -266,21 +406,21 @@ pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, them
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(fill)
+        .bg(tile(tint))
         .map(|disc| match ring {
             Some(ring) => disc.border_2().border_color(ring),
-            None => disc.border_1().border_color(mix(theme.overlay, tint, 0.55)),
+            None => disc.border_1().border_color(rim),
         })
         .child(match face {
             Face::Initials(letters) => div()
-                .text_size(px(size * 0.44))
+                .text_size(px(size * 0.42))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text)
+                .text_color(on)
                 .child(SharedString::from(letters))
                 .into_any_element(),
-            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.54, mix(theme.text, tint, 0.55)).into_any_element(),
-            // A logo fills more of its square than a picture does, and is drawn lighter.
-            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, mix(theme.text, tint, 0.3)).into_any_element(),
+            Face::Glyph(path) => crate::workspace::glyph(path, size * 0.56, on).into_any_element(),
+            // A logo fills more of its square than a picture does.
+            Face::Logo(path) => crate::workspace::glyph(path, size * 0.6, on).into_any_element(),
         })
 }
 
@@ -299,6 +439,28 @@ mod tests {
         // More than all of it, or less than none, is all, or none.
         assert!((mix(black, white, 3.0).to_rgb().r - 1.0).abs() < 1e-4);
         assert_eq!(mix(black, white, -2.0).to_rgb().r, 0.0);
+    }
+
+    #[test]
+    fn what_is_drawn_on_a_colour_can_be_read_on_it() {
+        use crate::mark::TINTS;
+        let white = gpui_kit::white().to_rgb();
+        let contrast = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+        let light = |hsla: gpui_kit::Hsla| {
+            let rgb = hsla.to_rgb();
+            0.2126 * line(rgb.r) + 0.7152 * line(rgb.g) + 0.0722 * line(rgb.b)
+        };
+        for (name, rgb) in TINTS {
+            let tint: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
+            let on = on_tint(tint);
+            // Whichever is drawn, it stands out from the colour.
+            let seen = contrast(light(tint), light(on));
+            assert!(seen >= 2.4, "{name}: {seen}");
+            // The pale ones carry the dark, the deep ones white.
+            let is_white = (on.to_rgb().r - white.r).abs() < 1e-3;
+            assert_eq!(is_white, !matches!(name, "amber" | "lime"), "{name}");
+        }
     }
 
     #[test]
