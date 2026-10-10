@@ -26,6 +26,7 @@
 //!                     some there (an offscreen build only: the real clipboard
 //!                     is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
+//! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
 //! resize 900 600      resize the window (points)
 //! hover 400 300       move the pointer without pressing (also takes `cmd`)
@@ -347,6 +348,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "describe" => {
                     if let Ok(text) = shell.read_with(cx, |shell, cx| shell.describe(cx)) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                // The conversation of the pane in front, when the agent in it tells one.
+                "chat" => {
+                    if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
+                        shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))
+                    }) {
                         let _ = std::fs::write(rest.trim(), text);
                     }
                 }

@@ -19,6 +19,7 @@ mod agent_sense;
 mod agents;
 mod ask;
 mod browser;
+mod chat;
 mod codex_hooks;
 mod complete;
 mod config;
@@ -56,6 +57,8 @@ mod wire;
 mod actions;
 #[cfg(feature = "gui")]
 mod app;
+#[cfg(feature = "gui")]
+mod chat_ui;
 #[cfg(feature = "gui")]
 mod assets;
 #[cfg(feature = "gui")]

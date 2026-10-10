@@ -107,6 +107,10 @@ pub enum Key {
     Alt(char),
     /// Text that was pasted, which is not to be taken for typing.
     Paste(String),
+    /// What a window that shows the conversation in its own way says: the
+    /// JSON of an `ESC ] 7701 ; … BEL` (see `chat`). It is not a key, and
+    /// comes this way for it comes where the keys come.
+    Chat(String),
 }
 
 /// Bytes from a terminal, made into keys. Pieces of a key that arrive apart
@@ -170,6 +174,11 @@ impl Decoder {
             self.pending.clear();
             return vec![Key::Esc];
         }
+        // Alt and `]`, and not the start of a command that is on its way.
+        if self.pending == b"\x1b]" {
+            self.pending.clear();
+            return vec![Key::Alt(']')];
+        }
         Vec::new()
     }
 
@@ -222,11 +231,37 @@ fn one(bytes: &[u8]) -> Step {
     }
 }
 
+/// The longest of what a window says to the program, which is a message to
+/// the agent, and may be a long one.
+const MOST_SAID: usize = 256 * 1024;
+
 fn escape(bytes: &[u8]) -> Step {
     if bytes.len() == 1 {
         return Step::Need;
     }
     match bytes[1] {
+        b']' => {
+            // An operating system command. Only the window's words are of
+            // use; the rest (a reply to a question of the terminal's) is
+            // let go of.
+            let body = &bytes[2..];
+            let end = body
+                .iter()
+                .position(|&byte| byte == 0x07)
+                .map(|at| (at, at + 1))
+                .or_else(|| find(body, b"\x1b\\").map(|at| (at, at + 2)));
+            match end {
+                Some((at, used)) => {
+                    let command = String::from_utf8_lossy(&body[..at]);
+                    let key = command
+                        .strip_prefix(concat!("7701", ";"))
+                        .map(|json| Key::Chat(json.to_string()));
+                    Step::Key(key, 2 + used)
+                }
+                None if bytes.len() > MOST_SAID => Step::Key(None, bytes.len()),
+                None => Step::Need,
+            }
+        }
         b'[' => {
             // A control sequence ends with a letter or a tilde.
             let Some(end) = bytes[2..].iter().position(|byte| (0x40..=0x7e).contains(byte)) else {
@@ -794,5 +829,35 @@ mod tests {
         assert!(choice.redraw().starts_with("\x1b[3A\r"));
         assert!(choice.erase().starts_with("\x1b[4A"));
         assert_eq!(choice.lines().len(), 4);
+    }
+
+    #[test]
+    fn what_a_window_says_is_a_key_that_is_not_one_and_comes_whole() {
+        let json = r#"{"t":"say","text":"a; b \u001b[A \n"}"#;
+        let mut decoder = Decoder::default();
+        for end in ["\x07", "\x1b\\"] {
+            let bytes = format!("a\x1b]7701;{json}{end}b");
+            assert_eq!(
+                decoder.feed(bytes.as_bytes()),
+                [Key::Char('a'), Key::Chat(json.to_string()), Key::Char('b')]
+            );
+        }
+        // In pieces, cut anywhere.
+        let bytes = format!("\x1b]7701;{json}\x07x");
+        let mut keys = Vec::new();
+        for byte in bytes.bytes() {
+            keys.extend(decoder.feed(&[byte]));
+        }
+        assert_eq!(keys, [Key::Chat(json.to_string()), Key::Char('x')]);
+        // A command of another kind is let go of, and what follows is not lost.
+        assert_eq!(decoder.feed(b"\x1b]11;rgb:0000/0000/0000\x07y"), [Key::Char('y')]);
+        // Alt and `]` typed are what they were, once nothing more comes.
+        assert_eq!(decoder.feed(b"\x1b]"), []);
+        assert_eq!(decoder.quiet(), [Key::Alt(']')]);
+        // A command that never ends is not kept for ever.
+        let mut endless = b"\x1b]7701;".to_vec();
+        endless.extend(std::iter::repeat_n(b'x', MOST_SAID + 10));
+        assert_eq!(decoder.feed(&endless), []);
+        assert_eq!(decoder.feed(b"z"), [Key::Char('z')]);
     }
 }

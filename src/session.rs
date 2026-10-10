@@ -8,7 +8,7 @@
 //! finds the one it knew, asks for every screen anew and goes on as if
 //! nothing had happened.
 
-use crate::osc::{Notice, Scanner};
+use crate::osc::{self, Heard, Notice, Scanner};
 use crate::theme::TermPalette;
 use crate::wire::{self, Outgoing, PaneInfo, PaneStatus, Reply, Request, Spawn};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
@@ -53,6 +53,9 @@ pub enum Incoming {
     Pty(PtyEvent),
     /// A program asked for a notification of its own.
     Notice(Notice),
+    /// What `cursio acp` says of its conversation, for a window that shows it
+    /// in its own way: JSON (see `chat`).
+    Chat(String),
     /// What is in the foreground of the pane now, and what an agent there
     /// last said about itself.
     Info {
@@ -136,7 +139,7 @@ impl Sink {
             term,
             proxy,
             parser: Mutex::new(Processor::new()),
-            scanner: Mutex::new(Scanner::default()),
+            scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
         })
     }
 
@@ -153,8 +156,13 @@ impl Sink {
         if held < bytes.len() {
             self.proxy.wake();
         }
-        for notice in lock(&self.scanner).feed(bytes) {
-            self.proxy.send(Incoming::Notice(notice));
+        for heard in lock(&self.scanner).hear(bytes) {
+            match heard {
+                Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
+                Heard::Chat(json) => self.proxy.send(Incoming::Chat(json)),
+                // What an agent reports is the server's to hear.
+                Heard::Report(_) => {}
+            }
         }
     }
 

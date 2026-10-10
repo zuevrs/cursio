@@ -321,6 +321,7 @@ fn field_keys() -> Vec<KeyBinding> {
     };
     use gpui_kit::{Action, Unbind};
     const IN: Option<&str> = Some("Input");
+    const COMPOSER: Option<&str> = Some("Composer > Input");
     let leave = |keys: &str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
     vec![
         leave("up", &MoveUp),
@@ -340,6 +341,13 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-h", Backspace, IN),
         KeyBinding::new("ctrl-b", MoveLeft, IN),
         KeyBinding::new("ctrl-f", MoveRight, IN),
+        // The chat composer is the one editor with more than a line: in it
+        // the arrows and the pages move between its lines again. The more
+        // specific context and the later place win over the unbinding above.
+        KeyBinding::new("up", MoveUp, COMPOSER),
+        KeyBinding::new("down", MoveDown, COMPOSER),
+        KeyBinding::new("pageup", MovePageUp, COMPOSER),
+        KeyBinding::new("pagedown", MovePageDown, COMPOSER),
     ]
 }
 

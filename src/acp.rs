@@ -22,8 +22,10 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::chat::{self, AskKind};
 use crate::hooks::Told;
 use crate::ttyio::{self, Choice, Decoder, Edit, Key, Line, Picked};
 use crate::wire::AgentState;
@@ -166,13 +168,18 @@ pub struct Options {
     pub interactive: bool,
     pub color: bool,
     pub width: usize,
+    /// Say what happens in words that a window can read (see `chat`), beside
+    /// the screen: for a pane of Cursio, which asks for them by being one.
+    pub chat: bool,
 }
 
 pub const USAGE: &str = "\
 usage: cursio acp [options] -- AGENT [ARGS…]
        runs an agent that speaks the Agent Client Protocol, and talks with it
        here (in a pane of Cursio, it is on the rail like the agents that have a
-       screen of their own)
+       screen of their own, and the window shows the conversation as one:
+       messages, cards for what the agent did, buttons for what it asks. The
+       pane's two words, Chat and Terminal, switch between that and this screen)
 
   --cwd DIR           the folder it works in (default: this one)
   --approve WHAT      what it may do without asking: ask (default), read
@@ -205,6 +212,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         interactive,
         color,
         width,
+        chat: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -268,15 +276,16 @@ pub enum Draw {
     /// A piece of what it thinks.
     Thought(String),
     /// It began something.
-    Began { title: String, kind: String },
+    Began { id: String, title: String, kind: String },
     /// It ended something.
-    Ended { title: String, ok: bool, details: Vec<Detail> },
+    Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
     /// What it means to do, as it is now.
     Plan(Vec<Step>),
 }
 
 /// A line of what a tool did.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Detail {
     Output(String),
     File(String),
@@ -285,13 +294,14 @@ pub enum Detail {
     More(usize),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub what: String,
     pub status: StepStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StepStatus {
     Pending,
     Doing,
@@ -525,11 +535,12 @@ impl Transcript {
         }
         if new {
             // What it is called on its first mention is what it is shown as.
-            draws.push(Draw::Began { title: tool.title.clone(), kind: tool.kind.clone() });
+            draws.push(Draw::Began { id: id.to_string(), title: tool.title.clone(), kind: tool.kind.clone() });
         }
         if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
             tool.ended = true;
             draws.push(Draw::Ended {
+                id: id.to_string(),
                 title: tool.title.clone(),
                 ok: tool.status == "completed",
                 details: details_of(&tool.content, tool.diff_shown),
@@ -556,14 +567,25 @@ impl Transcript {
         self.said.clear();
     }
 
-    /// Every call that is not ended is, now: a turn was cancelled.
-    fn cancel_all(&mut self) {
-        for tool in self.tools.values_mut() {
+    /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
+    /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
+    fn began_turn(&mut self) {
+        self.stepped();
+        self.tools.clear();
+    }
+
+    /// Every call that is not ended is, now: a turn was cancelled. Which they
+    /// were is given back, as `Draw::Ended` would have said it.
+    fn cancel_all(&mut self) -> Vec<Draw> {
+        let mut ended = Vec::new();
+        for (id, tool) in self.tools.iter_mut() {
             if !tool.ended {
                 tool.status = "cancelled".to_string();
                 tool.ended = true;
+                ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new() });
             }
         }
+        ended
     }
 }
 
@@ -715,8 +737,74 @@ pub enum Out {
     Agent(String),
     /// Tell the pane how this is.
     Told(Told),
+    /// Tell a window that shows the conversation in its own way (see `chat`).
+    Chat(chat::Event),
     /// End, with this code.
     Exit(i32),
+}
+
+/// What a window is told of the conversation, and what is kept of it, to tell
+/// it again to a window that comes later.
+#[derive(Default)]
+struct Telling {
+    on: bool,
+    hello: Option<chat::Event>,
+    kept: VecDeque<chat::Event>,
+    /// About how much is kept, in bytes.
+    size: usize,
+    /// What it is doing now, if it is at work.
+    working: Option<chat::Event>,
+    /// When a beat was last told.
+    beat: Duration,
+}
+
+/// How often a window is told that the program is there, which is how a window that comes later knows that it
+/// may ask it for all that was said.
+const BEAT: Duration = Duration::from_secs(1);
+
+/// The most that is kept to be told again: a conversation of a day is far
+/// less.
+const MOST_KEPT: usize = 1 << 20;
+const MOST_KEPT_EVENTS: usize = 4000;
+/// A message that is kept in one piece is at most so long, so that what is told
+/// again is never an event too long for a window to take.
+const MOST_PIECE: usize = 16 * 1024;
+
+impl Telling {
+    fn weight(event: &chat::Event) -> usize {
+        64 + match event {
+            chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } => text.len(),
+            chat::Event::ToolEnded { details, .. } => details.len() * 80,
+            chat::Event::Ask { details, .. } => details.len() * 80,
+            chat::Event::Plan { steps } => steps.len() * 80,
+            _ => 0,
+        }
+    }
+
+    /// Keeps an event to be told again. What is said in pieces is kept as
+    /// one, up to a size.
+    fn keep(&mut self, event: &chat::Event) {
+        match (self.kept.back_mut(), event) {
+            (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if kept.len() < MOST_PIECE => {
+                kept.push_str(text);
+                self.size += text.len();
+            }
+            (Some(chat::Event::Thought { text: kept }), chat::Event::Thought { text }) if kept.len() < MOST_PIECE => {
+                kept.push_str(text);
+                self.size += text.len();
+            }
+            _ => {
+                self.size += Self::weight(event);
+                self.kept.push_back(event.clone());
+            }
+        }
+        while self.size > MOST_KEPT || self.kept.len() > MOST_KEPT_EVENTS {
+            let Some(old) = self.kept.pop_front() else {
+                break;
+            };
+            self.size = self.size.saturating_sub(Self::weight(&old));
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -751,6 +839,8 @@ struct Pending {
     ask: Ask,
     choice: Choice,
     what: What,
+    /// What a window knows the question by.
+    chat_id: u64,
 }
 
 /// What an answer of the user is for.
@@ -952,11 +1042,15 @@ pub struct Engine {
     width: usize,
     /// Whether the agent's thoughts were being shown, in a line of their own.
     in_thought: bool,
+    /// What a window that shows the conversation is told.
+    chat: Telling,
+    ask_ids: u64,
 }
 
 impl Engine {
     pub fn new(opts: Options) -> Engine {
         let width = opts.width;
+        let chat = Telling { on: opts.chat, ..Telling::default() };
         let look = Look { color: opts.color };
         let who = opts
             .name
@@ -990,6 +1084,8 @@ impl Engine {
             no_return_until: None,
             width,
             in_thought: false,
+            chat,
+            ask_ids: 0,
         }
     }
 
@@ -1032,12 +1128,19 @@ impl Engine {
             out.push(Out::Screen("\n".to_string()));
             self.page.fresh = true;
         }
+        self.window(out, chat::Event::Over);
         out.push(Out::Exit(code));
     }
 
     fn next_id(&mut self) -> u64 {
         self.ids += 1;
         self.ids
+    }
+
+    /// What a window knows a question by.
+    fn next_ask(&mut self) -> u64 {
+        self.ask_ids += 1;
+        self.ask_ids
     }
 
     fn enter(&mut self, phase: Phase) {
@@ -1105,9 +1208,114 @@ impl Engine {
         out.push(Out::Told(told));
     }
 
+    // ---- what a window is told
+
+    /// Tells a window what happened, and keeps it to tell again to one that
+    /// comes later.
+    fn window(&mut self, out: &mut Vec<Out>, event: chat::Event) {
+        if !self.chat.on {
+            return;
+        }
+        match &event {
+            chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
+            chat::Event::Hello { .. } => self.chat.hello = Some(event.clone()),
+            chat::Event::Reset => {}
+            chat::Event::Done { .. } | chat::Event::Over => {
+                self.chat.working = None;
+                self.chat.keep(&event);
+            }
+            _ => self.chat.keep(&event),
+        }
+        out.push(Out::Chat(event));
+    }
+
+    /// What the agent is doing, and for how long it has been at work.
+    fn window_works(&mut self, out: &mut Vec<Out>, doing: Option<String>) {
+        let secs = self.now.saturating_sub(self.turn_began).as_secs();
+        self.window(out, chat::Event::Working { doing, secs });
+    }
+
+    /// What there is to show of what the agent said or did.
+    fn window_draws(&mut self, draw: &Draw, stopped: bool, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        let event = match draw {
+            Draw::Said { text, fresh } => chat::Event::Said { text: text.clone(), fresh: *fresh },
+            Draw::Thought(text) => chat::Event::Thought { text: text.clone() },
+            Draw::Began { id, title, kind } => {
+                chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: kind.clone() }
+            }
+            Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
+                id: id.clone(),
+                title: title.clone(),
+                ok: *ok,
+                details: details.clone(),
+                stopped,
+            },
+            Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
+        };
+        self.window(out, event);
+        // What it began is what it is doing.
+        if let Draw::Began { title, .. } = draw {
+            self.window_works(out, Some(title.clone()));
+        }
+    }
+
+    /// Says it all again, to a window that has none of it: from the beginning
+    /// to where the conversation is.
+    fn window_resend(&mut self, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        out.push(Out::Chat(chat::Event::Reset));
+        if let Some(hello) = self.chat.hello.clone() {
+            out.push(Out::Chat(hello));
+        }
+        for event in self.chat.kept.iter().cloned() {
+            out.push(Out::Chat(event));
+        }
+        if let (Phase::Turn(_), Some(chat::Event::Working { doing, .. })) = (self.phase, self.chat.working.clone()) {
+            let secs = self.now.saturating_sub(self.turn_began).as_secs();
+            out.push(Out::Chat(chat::Event::Working { doing, secs }));
+        }
+    }
+
+    /// What the window says: the program takes it as it takes what is typed.
+    fn window_says(&mut self, json: &str, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        let Ok(input) = serde_json::from_str::<chat::Input>(json) else {
+            return;
+        };
+        match input {
+            chat::Input::Say { text } => self.said(text, out),
+            chat::Input::Answer { ask, choice } => {
+                let Some(pending) = self.asks.front() else {
+                    return;
+                };
+                // An answer to what is no longer asked is not an answer to what is.
+                if pending.chat_id != ask {
+                    return;
+                }
+                match choice {
+                    Some(at) if at < pending.choice.options.len() => self.settle(Picked::Option(at), out),
+                    // What is not one of the offers is no answer, and not a no.
+                    Some(_) => {}
+                    None => self.settle(Picked::Dismissed, out),
+                }
+            }
+            chat::Input::Cancel => self.cancel(out),
+            chat::Input::Resend => self.window_resend(out),
+        }
+    }
+
     // ---- getting started
 
     fn start(&mut self, out: &mut Vec<Out>) {
+        let hello = chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: false };
+        self.window(out, hello);
         let id = self.next_id();
         self.enter(Phase::Init(id));
         out.push(Out::Agent(request(
@@ -1134,7 +1342,12 @@ impl Engine {
     fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words.clone(), bad: true });
         let log: Vec<String> = self.log.iter().rev().take(6).rev().cloned().collect();
+        if !log.is_empty() {
+            let lines = log.iter().map(|line| cut(line, 200)).collect::<Vec<_>>().join("\n");
+            self.window(out, chat::Event::Note { text: lines, bad: false });
+        }
         for line in log {
             let shown = self.look.dim(&format!("  {}", cut(&line, self.room())));
             self.note(out, &shown);
@@ -1202,6 +1415,7 @@ impl Engine {
         };
         self.session = Some(session.to_string());
         let folder = tidy_home(&self.opts.cwd);
+        self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true });
         let banner = format!("{} {}", self.look.bold(&self.who), self.look.dim(&format!("\u{b7} {folder}")));
         self.note(out, &banner);
         if self.opts.interactive {
@@ -1307,6 +1521,7 @@ impl Engine {
     }
 
     fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
+        self.window_draws(&draw, false, out);
         match draw {
             Draw::Said { text, fresh } => {
                 if self.page.last != Block::Words || self.in_thought || fresh {
@@ -1330,7 +1545,7 @@ impl Engine {
                     self.line(out, Block::Tool, &shown);
                 }
             }
-            Draw::Began { title, kind } => {
+            Draw::Began { title, kind, .. } => {
                 self.transcript.stepped();
                 let mut shown = format!("{} {}", self.look.cyan("\u{25cf}"), cut(&title, self.room()));
                 if kind != "other" && !kind.is_empty() {
@@ -1420,7 +1635,8 @@ impl Engine {
         }
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
         let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
-        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission });
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
@@ -1448,7 +1664,8 @@ impl Engine {
         let call = text(params, "toolCallId").unwrap_or_default();
         let ask = standing_in(call, &first.prompt);
         let choice = Choice::new(first.prompt.clone(), first.options.iter().map(|(_, words)| words.clone()).collect());
-        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() } });
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() }, chat_id });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
@@ -1458,6 +1675,16 @@ impl Engine {
     /// accepted. The agent does not go on before it is.
     fn plan(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         let name = text(params, "name").unwrap_or("The plan").to_string();
+        if self.chat.on {
+            let mut body = format!("**Plan: {name}**");
+            for part in [text(params, "overview"), text(params, "plan")].into_iter().flatten() {
+                if !part.trim().is_empty() {
+                    body.push_str("\n\n");
+                    body.push_str(part.trim_end());
+                }
+            }
+            self.window(out, chat::Event::Said { text: body, fresh: true });
+        }
         self.begin(out, Block::Plan, true);
         let heading = self.look.bold(&format!("Plan: {}", cut(&name, self.room())));
         self.put(out, &format!("{heading}\n"));
@@ -1498,7 +1725,8 @@ impl Engine {
             format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
             vec!["Accept the plan".to_string(), "Not this plan".to_string()],
         );
-        self.asks.push_back(Pending { id, ask, choice, what: What::Plan });
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
@@ -1522,6 +1750,8 @@ impl Engine {
         };
         let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("{kind}: {what}"), self.room()));
         let took = params.get("durationMs").and_then(Value::as_u64);
+        let call = text(params, "toolCallId").unwrap_or(what).to_string();
+        self.window(out, chat::Event::ToolEnded { id: call, title: format!("{kind}: {what}"), ok: true, details: Vec::new(), stopped: false });
         if let Some(took) = took {
             shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
         }
@@ -1540,9 +1770,13 @@ impl Engine {
     fn image(&mut self, params: &Value, out: &mut Vec<Out>) {
         let what = text(params, "description").unwrap_or("a picture");
         let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("picture: {what}"), self.room()));
+        let mut details = Vec::new();
         if let Some(path) = text(params, "filePath") {
             shown.push_str(&self.look.dim(&format!("  {path}")));
+            details.push(Detail::File(path.to_string()));
         }
+        let call = text(params, "toolCallId").unwrap_or(what).to_string();
+        self.window(out, chat::Event::ToolEnded { id: call, title: format!("picture: {what}"), ok: true, details, stopped: false });
         self.line(out, Block::Tool, &shown);
     }
 
@@ -1555,6 +1789,18 @@ impl Engine {
         let call = pending.ask.call.clone();
         let details: Vec<String> = pending.ask.details.iter().map(|detail| self.detail(detail)).collect();
         let lines = pending.choice.lines();
+        let asked = chat::Event::Ask {
+            id: pending.chat_id,
+            what: match pending.what {
+                What::Permission => AskKind::Permission,
+                What::Questions { .. } => AskKind::Question,
+                What::Plan => AskKind::Plan,
+            },
+            title: title.clone(),
+            details: pending.ask.details.clone(),
+            offers: pending.choice.options.clone(),
+        };
+        self.window(out, asked);
         self.transcript.shown_diff_of(&call);
         self.begin(out, Block::Tool, false);
         for line in details {
@@ -1610,7 +1856,23 @@ impl Engine {
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
-        let Pending { id, ask, choice, what } = pending;
+        let Pending { id, ask, choice, what, chat_id } = pending;
+        // What a window is told of how it was answered.
+        let answered = match (&what, &picked) {
+            (What::Permission, Picked::Option(at)) => (
+                Some(ask.offers[*at].name.clone()),
+                matches!(ask.offers[*at].way, Way::AllowOnce | Way::AllowAlways),
+            ),
+            (What::Permission, Picked::Dismissed) => (ask.rejecting().map(|at| ask.offers[at].name.clone()), false),
+            (What::Questions { queries, at, .. }, Picked::Option(chosen)) => {
+                (Some(queries[*at].options[*chosen].1.clone()), true)
+            }
+            (What::Questions { .. }, Picked::Dismissed) => (None, false),
+            (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
+            (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
+            (What::Plan, Picked::Dismissed) => (None, false),
+        };
+        self.window(out, chat::Event::Answered { id: chat_id, label: answered.0, ok: answered.1 });
         let (answer, shown) = match what {
             What::Permission => match picked {
                 Picked::Option(at) => {
@@ -1642,7 +1904,8 @@ impl Engine {
                         let choice = Choice::new(next.prompt.clone(), next.options.iter().map(|(_, words)| words.clone()).collect());
                         let ask = standing_in(&ask.call, &next.prompt);
                         self.line(out, Block::Tool, &shown);
-                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers } });
+                        let chat_id = self.next_ask();
+                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers }, chat_id });
                         self.draw_ask(out);
                         return;
                     }
@@ -1681,10 +1944,11 @@ impl Engine {
     /// What is done next, when nothing is being done.
     fn next(&mut self, out: &mut Vec<Out>) {
         if let Some(prompt) = self.opts.prompt.take() {
-            return self.begin_turn(prompt, true, out);
+            return self.begin_turn(prompt, true, true, out);
         }
+        // What waited was told of when it was said.
         if let Some(prompt) = self.queue.pop_front() {
-            return self.begin_turn(prompt, true, out);
+            return self.begin_turn(prompt, true, false, out);
         }
         if self.input_ended && !self.opts.interactive {
             self.leave(0, out);
@@ -1715,7 +1979,7 @@ impl Engine {
             Edit::Submit(prompt) => {
                 // The line stays as it was typed, and what follows is below.
                 self.put(out, "\n");
-                self.begin_turn(prompt, false, out);
+                self.begin_turn(prompt, false, true, out);
             }
             Edit::Changed => self.draw_prompt(out),
             Edit::End => self.leave(0, out),
@@ -1723,18 +1987,24 @@ impl Engine {
         }
     }
 
-    fn begin_turn(&mut self, prompt: String, echo: bool, out: &mut Vec<Out>) {
+    /// `echo`: the prompt is written on the screen (it was not typed there).
+    /// `announce`: a window is told what was said (it was not, as it was said).
+    fn begin_turn(&mut self, prompt: String, echo: bool, announce: bool, out: &mut Vec<Out>) {
         let Some(session) = self.session.clone() else {
             return;
         };
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
+        if announce {
+            self.window(out, chat::Event::User { text: prompt.clone(), queued: false });
+        }
+        self.window(out, chat::Event::Started);
         self.cancelling = None;
         self.cancel_said = false;
         self.thought_of = false;
         self.doing = None;
-        self.transcript.stepped();
+        self.transcript.began_turn();
         if echo {
             let shown = format!("{}{}", self.look.bold("\u{203a} "), prompt.replace('\n', " "));
             self.line(out, Block::Prompt, &shown);
@@ -1756,7 +2026,9 @@ impl Engine {
             self.put(out, &erase);
             self.page.fresh = true;
         }
-        self.asks.clear();
+        for pending in std::mem::take(&mut self.asks) {
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
         let took = self.now.saturating_sub(self.turn_began);
         let (reason, good) = match &result {
             Ok(value) => {
@@ -1808,6 +2080,14 @@ impl Engine {
                 format!("Stopped: {other}"),
             ),
         };
+        let how = if good {
+            chat::How::Fine
+        } else if state == AgentState::Error {
+            chat::How::Failed
+        } else {
+            chat::How::Stopped
+        };
+        self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         self.begin(out, Block::Footer, true);
         let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", took_words(took))));
         self.put(out, &format!("{footer}\n"));
@@ -1839,11 +2119,15 @@ impl Engine {
         }
         for pending in std::mem::take(&mut self.asks) {
             out.push(Out::Agent(reply(&pending.id, cancelled())));
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
-        self.transcript.cancel_all();
+        for draw in self.transcript.cancel_all() {
+            self.window_draws(&draw, true, out);
+        }
         if let Some(session) = &self.session {
             out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
         }
+        self.window_works(out, Some("cancelling\u{2026}".to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
     }
@@ -1851,6 +2135,11 @@ impl Engine {
     // ---- the user
 
     fn key(&mut self, key: Key, out: &mut Vec<Out>) {
+        // What a window says is not a key: it does not wait for the list to be
+        // looked at, and is not taken for an answer by being there.
+        if let Key::Chat(json) = &key {
+            return self.window_says(json, out);
+        }
         if !self.asks.is_empty() {
             return self.key_in_ask(key, out);
         }
@@ -1873,8 +2162,11 @@ impl Engine {
         if line.trim().is_empty() {
             return;
         }
-        if self.phase == Phase::Idle {
-            self.begin_turn(line, true, out);
+        // A window is told of it as it is said: what has to wait is shown waiting.
+        let waits = self.phase != Phase::Idle;
+        self.window(out, chat::Event::User { text: line.clone(), queued: waits });
+        if !waits {
+            self.begin_turn(line, true, false, out);
         } else {
             self.queue.push_back(line);
         }
@@ -1883,6 +2175,11 @@ impl Engine {
     // ---- time
 
     fn tick(&mut self, out: &mut Vec<Out>) {
+        if self.chat.on && self.now.saturating_sub(self.chat.beat) >= BEAT {
+            self.chat.beat = self.now;
+            // Not kept: it is not of the conversation.
+            out.push(Out::Chat(chat::Event::Beat));
+        }
         match self.phase {
             Phase::Init(_) if self.now.saturating_sub(self.since) > START_WITHIN => {
                 self.fatal(
@@ -2041,6 +2338,8 @@ fn run(mut options: Options) -> i32 {
     let raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
+    // In a pane of Cursio, which may show the conversation in its own way.
+    options.chat = interactive && chat::window_may_hear();
 
     let program = options.command[0].clone();
     let mut child = match Command::new(&program)
@@ -2159,6 +2458,10 @@ fn run(mut options: Options) -> i32 {
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
                 }
+                Out::Chat(event) => {
+                    let _ = stdout.write_all(chat::event_command(&event).as_bytes());
+                    let _ = stdout.flush();
+                }
                 Out::Exit(code) => break 'talk code,
             }
         }
@@ -2223,6 +2526,7 @@ mod tests {
             interactive,
             color: false,
             width: 80,
+            chat: false,
         }
     }
 
@@ -2233,6 +2537,7 @@ mod tests {
         screen: String,
         sent: Vec<Value>,
         told: Vec<Told>,
+        chat: Vec<chat::Event>,
         exit: Option<i32>,
     }
 
@@ -2244,6 +2549,7 @@ mod tests {
                 screen: String::new(),
                 sent: Vec::new(),
                 told: Vec::new(),
+                chat: Vec::new(),
                 exit: None,
             }
         }
@@ -2255,6 +2561,7 @@ mod tests {
                     Out::Screen(text) => self.screen.push_str(&text),
                     Out::Agent(line) => self.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
                     Out::Told(told) => self.told.push(told),
+                    Out::Chat(event) => self.chat.push(event),
                     Out::Exit(code) => self.exit = Some(code),
                 }
             }
@@ -3228,5 +3535,328 @@ mod tests {
         talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
         assert!(!talk.plain().contains("failed"));
         assert_eq!(talk.exit, None);
+    }
+
+    // ---- what a window is told
+
+    fn chatty() -> Options {
+        Options { chat: true, ..options(true) }
+    }
+
+    impl Talk {
+        /// What a window says, as it reaches the program.
+        fn says(&mut self, input: chat::Input) {
+            let json = serde_json::to_string(&input).expect("JSON");
+            self.ev(Ev::Key(Key::Chat(json)));
+        }
+
+        /// What it was told since it last looked.
+        fn heard(&mut self) -> Vec<chat::Event> {
+            std::mem::take(&mut self.chat)
+        }
+    }
+
+    fn ask_of(told: &[chat::Event]) -> (u64, chat::AskKind, String, Vec<String>) {
+        told.iter()
+            .rev()
+            .find_map(|event| match event {
+                chat::Event::Ask { id, what, title, offers, .. } => Some((*id, *what, title.clone(), offers.clone())),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a question in {told:?}"))
+    }
+
+    #[test]
+    fn a_window_is_told_how_the_conversation_goes() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        let told = talk.heard();
+        assert!(matches!(&told[0], chat::Event::Hello { ready: false, .. }), "{told:?}");
+        assert!(
+            told.iter().any(|event| matches!(event,
+                chat::Event::Hello { ready: true, who, cwd } if who == "Fake Agent 1.2" && cwd == "/work/project")),
+            "{told:?}"
+        );
+        // What it says is a prompt, and the window hears it was taken up.
+        talk.says(chat::Input::Say { text: "fix it".into() });
+        assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
+        assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "fix it");
+        assert_eq!(talk.heard(), [chat::Event::User { text: "fix it".into(), queued: false }, chat::Event::Started]);
+        talk.update(said("Looking "));
+        talk.update(said("now."));
+        talk.update(call("t1", "Read main.rs", "read", "in_progress"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        let told = talk.heard();
+        assert_eq!(told[0], chat::Event::Said { text: "Looking ".into(), fresh: false });
+        assert_eq!(told[1], chat::Event::Said { text: "now.".into(), fresh: false });
+        assert!(
+            matches!(&told[2], chat::Event::ToolBegan { id, title, kind } if id == "t1" && title == "Read main.rs" && kind == "read"),
+            "{told:?}"
+        );
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing == "Read main.rs")),
+            "{told:?}"
+        );
+        assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "t1")), "{told:?}");
+        assert!(matches!(told.last(), Some(chat::Event::Done { how: chat::How::Fine, .. })), "{told:?}");
+        // And the screen of the pane has it all the same.
+        assert!(talk.plain().contains("Looking now."), "{}", talk.plain());
+    }
+
+    #[test]
+    fn what_is_not_asked_for_is_not_said_and_what_a_window_says_is_not_heard() {
+        let mut talk = Talk::new(options(true));
+        talk.up();
+        talk.says(chat::Input::Say { text: "hello".into() });
+        talk.says(chat::Input::Resend);
+        talk.update(said("Hi"));
+        assert!(talk.chat.is_empty(), "{:?}", talk.chat);
+        assert!(!talk.sent_methods().contains(&"session/prompt".to_string()));
+        // Not typed either: the screen has nothing of it.
+        assert!(!talk.plain().contains("7701"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn a_permission_is_asked_of_a_window_and_answered_by_it() {
+        let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.update(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run cargo test", "kind": "execute",
+            "status": "pending", "rawInput": {"command": "cargo test"},
+        }));
+        talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+        let told = talk.heard();
+        let (ask, what, title, offers) = ask_of(&told);
+        assert_eq!(what, chat::AskKind::Permission);
+        assert_eq!(title, "Run cargo test");
+        assert_eq!(offers, ["Allow once", "Always allow", "Reject"]);
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::Ask { details, .. }
+                if details.contains(&Detail::Output("$ cargo test".into())))),
+            "{told:?}"
+        );
+        // An answer to something else is not the answer.
+        talk.says(chat::Input::Answer { ask: ask + 7, choice: Some(0) });
+        talk.says(chat::Input::Answer { ask, choice: Some(9) });
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "{:?}", talk.sent);
+        // The offer at 1 is a yes.
+        talk.says(chat::Input::Answer { ask, choice: Some(1) });
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 40);
+        assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "always"}));
+        assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Always allow".into()), ok: true }]);
+        assert!(talk.asks_is_empty());
+        // The screen of the pane has said so too.
+        assert!(strip_after_erase(&talk.screen).contains("\u{2713} Always allow"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn a_question_let_go_of_is_a_no() {
+        let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+        talk.up();
+        talk.update(call("t1", "Run it", "execute", "pending"));
+        talk.hears(permission_request(41, "t1", &ALLOW_OR_NOT));
+        let (ask, ..) = ask_of(&talk.heard());
+        talk.says(chat::Input::Answer { ask, choice: None });
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+        assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Reject".into()), ok: false }]);
+    }
+
+    #[test]
+    fn questions_come_to_a_window_one_after_the_other_each_with_an_id_of_its_own() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.hears(cursor_asks(50, two_questions()));
+        let (first, what, title, offers) = ask_of(&talk.heard());
+        assert_eq!((what, title.as_str()), (chat::AskKind::Question, "Which mode?"));
+        assert_eq!(offers, ["Agent", "Plan"]);
+        talk.says(chat::Input::Answer { ask: first, choice: Some(1) });
+        let told = talk.heard();
+        assert_eq!(told[0], chat::Event::Answered { id: first, label: Some("Plan".into()), ok: true });
+        let (second, _, title, offers) = ask_of(&told);
+        assert_ne!(first, second);
+        assert_eq!((title.as_str(), offers.as_slice()), ("Run the tests?", ["Yes".to_string(), "No".to_string()].as_slice()));
+        // What was answered before is no more to answer.
+        talk.says(chat::Input::Answer { ask: first, choice: Some(0) });
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+        talk.says(chat::Input::Answer { ask: second, choice: Some(0) });
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 50);
+        assert_eq!(
+            answer["result"]["outcome"]["answers"],
+            json!([
+                {"questionId": "mode", "selectedOptionIds": ["plan"]},
+                {"questionId": "tests", "selectedOptionIds": ["yes"]},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_plan_is_a_message_with_the_choices_of_what_to_do_with_it() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.hears(json!({"jsonrpc": "2.0", "id": 60, "method": "cursor/create_plan", "params": {
+            "toolCallId": "p1", "name": "Tidy up", "overview": "Two small steps.", "plan": "1. Look\n2. Change",
+        }}));
+        let told = talk.heard();
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::Said { text, fresh: true }
+                if text.contains("Plan: Tidy up") && text.contains("Two small steps.") && text.contains("2. Change"))),
+            "{told:?}"
+        );
+        let (ask, what, ..) = ask_of(&told);
+        assert_eq!(what, chat::AskKind::Plan);
+        talk.says(chat::Input::Answer { ask, choice: Some(0) });
+        assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Plan accepted".into()), ok: true }]);
+        assert_eq!(talk.sent.last().unwrap()["id"], 60);
+    }
+
+    #[test]
+    fn what_is_said_while_it_works_waits_and_is_taken_up_in_its_turn() {
+        let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.says(chat::Input::Say { text: "second".into() });
+        assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true }]);
+        assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 1);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        let told = talk.heard();
+        // One that waited is not told again as said: it is taken up.
+        assert!(matches!(&told[0], chat::Event::Done { how: chat::How::Fine, .. }), "{told:?}");
+        assert_eq!(told[1], chat::Event::Started);
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::User { .. })), "{told:?}");
+        assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 2);
+        assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "second");
+    }
+
+    #[test]
+    fn it_says_now_and_then_that_it_is_there_and_does_not_keep_what_it_says_so() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        talk.heard();
+        talk.ev(Ev::Tick);
+        assert!(talk.heard().is_empty(), "not yet");
+        talk.later(Duration::from_secs(2));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.heard(), [chat::Event::Beat]);
+        talk.ev(Ev::Tick);
+        assert!(talk.heard().is_empty(), "not again at once");
+        // What is told again to a window that comes later is the conversation, not this.
+        talk.says(chat::Input::Resend);
+        let told = talk.heard();
+        assert!(matches!(told.first(), Some(chat::Event::Reset)) && !told.contains(&chat::Event::Beat), "{told:?}");
+        // A program that has no window to tell says nothing of the kind.
+        let mut quiet = Talk::new(options(true));
+        quiet.up();
+        quiet.later(Duration::from_secs(5));
+        quiet.ev(Ev::Tick);
+        assert!(quiet.chat.is_empty(), "{:?}", quiet.chat);
+    }
+
+    #[test]
+    fn what_an_agent_numbers_its_tools_by_may_begin_again_in_the_next_turn() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        talk.says(chat::Input::Say { text: "one".into() });
+        talk.update(call("t1", "Read a", "read", "in_progress"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        talk.heard();
+        talk.says(chat::Input::Say { text: "two".into() });
+        talk.update(call("t1", "Read b", "read", "in_progress"));
+        let told = talk.heard();
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, title, .. } if id == "t1" && title == "Read b")),
+            "{told:?}"
+        );
+    }
+
+    #[test]
+    fn a_window_stops_the_agent_and_what_was_asked_is_let_go_of() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.update(call("t1", "Long", "execute", "in_progress"));
+        talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+        let (ask, ..) = ask_of(&talk.heard());
+        talk.says(chat::Input::Cancel);
+        assert!(talk.sent_methods().contains(&"session/cancel".to_string()), "{:?}", talk.sent_methods());
+        let told = talk.heard();
+        assert!(told.contains(&chat::Event::Answered { id: ask, label: None, ok: false }), "{told:?}");
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing.starts_with("cancelling"))),
+            "{told:?}"
+        );
+        // What it was in the middle of is not left running, and is not said to have failed: it was stopped.
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: false, stopped: true, .. } if id == "t1")),
+            "{told:?}"
+        );
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+        assert!(matches!(talk.heard().last(), Some(chat::Event::Done { how: chat::How::Stopped, .. })));
+    }
+
+    #[test]
+    fn a_window_that_comes_late_is_told_it_all_again() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.update(said("One "));
+        talk.update(said("two."));
+        talk.update(call("t1", "Read", "read", "in_progress"));
+        talk.heard();
+        talk.later(Duration::from_secs(5));
+        talk.says(chat::Input::Resend);
+        let told = talk.heard();
+        assert_eq!(told[0], chat::Event::Reset);
+        assert!(matches!(&told[1], chat::Event::Hello { ready: true, .. }), "{told:?}");
+        // What came in pieces is one message now.
+        assert!(told.contains(&chat::Event::Said { text: "One two.".into(), fresh: false }), "{told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, .. } if id == "t1")), "{told:?}");
+        // And it is at work still, for as long as it has been.
+        assert!(
+            matches!(told.last(), Some(chat::Event::Working { doing: Some(doing), secs: 5.. }) if doing == "Read"),
+            "{told:?}"
+        );
+        // Replayed on a model, it is what the first window saw.
+        let mut log = chat::ChatLog::default();
+        for event in told {
+            log.apply(event);
+        }
+        assert!(log.items.iter().any(|item| matches!(item, chat::Item::Said(text) if text == "One two.")));
+    }
+
+    #[test]
+    fn what_is_kept_for_a_window_that_comes_late_is_bounded() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        let piece = "x".repeat(1000);
+        for _ in 0..3000 {
+            talk.update(said(&piece));
+        }
+        // 3 MB of words are kept as a part of 1 MB: with the end of it.
+        assert!(talk.engine.chat.size <= MOST_KEPT + MOST_PIECE + 1000, "{}", talk.engine.chat.size);
+        assert!(talk.engine.chat.kept.iter().all(|event| match event {
+            chat::Event::Said { text, .. } => text.len() <= MOST_PIECE + 1000,
+            _ => true,
+        }));
+        for index in 0..5000 {
+            talk.update(call(&format!("t{index}"), "Step", "read", "in_progress"));
+        }
+        assert!(talk.engine.chat.kept.len() <= MOST_KEPT_EVENTS);
+    }
+
+    #[test]
+    fn an_agent_that_ends_says_so_to_the_window_too() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.ev(Ev::Gone(Some(3)));
+        let told = talk.heard();
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+        assert_eq!(told.last(), Some(&chat::Event::Over));
     }
 }

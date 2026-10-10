@@ -8,6 +8,7 @@ use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent};
 use crate::ask;
 use crate::assets;
+use crate::chat_ui::{ChatEvent, ChatView};
 use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change, Pick};
 use crate::far::{self, Far, Question};
@@ -33,6 +34,8 @@ use crate::view::{TerminalView, TerminalViewEvent};
 use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::tab::{Tab as ViewTab, TabBar};
+use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
@@ -135,6 +138,11 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
 
 struct Pane {
     view: Entity<TerminalView>,
+    /// The conversation, when the program in the pane tells one (`cursio acp`): it shows in the place of
+    /// the screen, which is one click away.
+    chat: Option<Entity<ChatView>>,
+    /// Whether it is the conversation that is shown, when there is one.
+    chat_shown: bool,
     terminal: Entity<Terminal>,
     started: Instant,
     /// A bell rang while nobody was looking: an agent finished, a build broke.
@@ -160,6 +168,21 @@ struct Pane {
     /// last looked at.
     project: Option<Found>,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Pane {
+    /// Whether what is shown is the conversation, and not the screen.
+    fn shows_chat(&self) -> bool {
+        self.chat_shown && self.chat.is_some()
+    }
+
+    /// Where the keyboard is when it is in this pane: in the field of the conversation, or on the screen.
+    fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        match &self.chat {
+            Some(chat) if self.chat_shown => chat.read(cx).focus.clone(),
+            _ => self.view.read(cx).focus.clone(),
+        }
+    }
 }
 
 /// The colour of the disc of a pane that has no agent in it and was not marked.
@@ -976,6 +999,7 @@ impl Workspace {
                     // Something to show, and the rail and the header are
                     // told that it changed.
                     TerminalEvent::Subagents => cx.notify(),
+                    TerminalEvent::Chat => this.chat_changed(id, window, cx),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
@@ -1000,6 +1024,8 @@ impl Workspace {
             id,
             Pane {
                 view,
+                chat: None,
+                chat_shown: true,
                 terminal,
                 started: Instant::now(),
                 attention: false,
@@ -2775,7 +2801,7 @@ impl Workspace {
     /// Moves the keyboard to the focused pane of the current tab.
     fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = self.focused_pane() {
-            let focus = pane.view.read(cx).focus.clone();
+            let focus = pane.focus_handle(cx);
             window.focus(&focus, cx);
         }
         // What is in front now has its history back at once.
@@ -2822,7 +2848,7 @@ impl Workspace {
         let focused = tab.root.leaves().into_iter().find(|id| {
             self.panes
                 .get(id)
-                .is_some_and(|pane| pane.view.read(cx).focus.is_focused(window))
+                .is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
         });
         match focused {
             Some(id) if self.tabs[self.active].focused != id => {
@@ -2840,6 +2866,54 @@ impl Workspace {
                 self.touch(cx);
                 cx.notify();
             }
+    }
+
+    /// A program in the pane began to tell a conversation, or stopped: the conversation is shown, or the
+    /// screen is back.
+    fn chat_changed(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let (has, had) = match self.panes.get(&id) {
+            Some(pane) => (pane.terminal.read(cx).chat().is_some(), pane.chat.is_some()),
+            None => return,
+        };
+        let here = self.tabs.get(self.active).is_some_and(|tab| tab.focused == id);
+        if has && !had {
+            let theme = self.theme;
+            let mono = SharedString::from(self.config.font.family.clone());
+            let terminal = self.panes[&id].terminal.clone();
+            let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, window, cx));
+            let focused = cx.subscribe(&chat, move |this, _, event: &ChatEvent, cx| match event {
+                ChatEvent::Focused => this.note_focus(id, cx),
+            });
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.chat = Some(chat);
+                pane.chat_shown = true;
+                pane._subscriptions.push(focused);
+            }
+            // The keyboard goes where it will be wanted: to say something to the agent.
+            if here {
+                self.focus_current(window, cx);
+            }
+        } else if !has && had {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.chat = None;
+            }
+            if here {
+                self.focus_current(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The conversation is shown, or the screen of the program: what the pane's two words at the top say.
+    fn show_chat(&mut self, id: PaneId, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        if pane.chat.is_none() || pane.chat_shown == chat {
+            return;
+        }
+        pane.chat_shown = chat;
+        self.focus_pane(id, window, cx);
     }
 
     pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -3967,6 +4041,9 @@ impl Workspace {
         let theme = self.theme;
         for pane in self.panes.values() {
             pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
+            if let Some(chat) = &pane.chat {
+                chat.update(cx, |chat, cx| chat.set_theme(theme, cx));
+            }
         }
         self.session.set_palette(&theme.term);
         if let Some(palette) = &self.palette {
@@ -4082,11 +4159,42 @@ impl Workspace {
         let Some(pane) = self.focused_pane() else {
             return;
         };
+        // The conversation, when that is what is shown, has the field to write to the agent in.
+        if let Some(chat) = pane.chat.clone().filter(|_| pane.shows_chat()) {
+            chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
+            return;
+        }
         let view = pane.view.clone();
         if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
             return;
         }
         view.update(cx, |view, cx| view.type_input(text, cx));
+    }
+
+    /// What the conversation of the pane in front is, for tests: which view is shown, what is written, and a
+    /// line for each thing said.
+    pub fn chat_report(&self, cx: &gpui_kit::App) -> String {
+        let Some(pane) = self.focused_pane() else {
+            return String::new();
+        };
+        let Some(log) = pane.terminal.read(cx).chat() else {
+            return "no conversation\n".to_string();
+        };
+        let mut out = format!(
+            "view: {}\nagent: {} in {}{}\n",
+            if pane.shows_chat() { "chat" } else { "screen" },
+            log.who,
+            log.cwd,
+            if log.ready { "" } else { " (starting)" },
+        );
+        if let Some(chat) = &pane.chat {
+            out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+        }
+        for line in log.describe() {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
     }
 
     /// Rings the bell in the focused pane, as a program would.
@@ -6248,6 +6356,8 @@ impl Workspace {
     ) -> impl IntoElement {
         let theme = self.theme;
         let pane = &self.panes[&id];
+        let shows_chat = pane.shows_chat();
+        let has_chat = pane.chat.is_some();
         let (heading, dir, exited, lost, reconnecting, status, process) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -6369,6 +6479,22 @@ impl Workspace {
                     .text_color(if focused { theme.text } else { theme.text_dim })
                     .child(SharedString::from(heading)),
             )
+            // A conversation that the agent tells is shown in its own way; its screen is the other choice.
+            .when(has_chat, |this| {
+                this.child(
+                    div().flex_none().child(
+                        TabBar::new(("pane-view", id))
+                            .segmented()
+                            .with_size(Size::XSmall)
+                            .selected_index(if shows_chat { 0 } else { 1 })
+                            .on_click(cx.listener(move |this, ix: &usize, window, cx| {
+                                this.show_chat(id, *ix == 0, window, cx);
+                            }))
+                            .child(probe::named(ViewTab::new().label("Chat"), move || format!("pane-chat-{id}")))
+                            .child(probe::named(ViewTab::new().label("Terminal"), move || format!("pane-screen-{id}"))),
+                    ),
+                )
+            })
             .when_some(branch, |this, branch| {
                 this.child(probe::named(
                     div()
@@ -6581,10 +6707,11 @@ impl Workspace {
                     .relative()
                     .px(px(12.0))
                     .pb(px(10.0))
-                    .child(pane.view.clone())
+                    .when(!shows_chat, |this| this.child(pane.view.clone()))
+                    .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(chat))
                     // Outside the terminal's own view, so that its keys (paste,
                     // select all) are not the find field's.
-                    .children(pane.view.read(cx).find.clone())
+                    .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
                     .when_some(pane.note.as_ref(), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
                     }),

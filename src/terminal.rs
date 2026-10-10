@@ -2,6 +2,7 @@
 //! The parsing and the screen are `alacritty_terminal`; this is the glue that
 //! runs it inside GPUI and talks to the server about it.
 
+use crate::chat::{self, ChatLog};
 use crate::notify::{self, Activity};
 use crate::osc::Notice;
 use crate::procinfo::{home, is_shell};
@@ -41,6 +42,9 @@ pub enum TerminalEvent {
     /// What the agent said is as it was, but for the helpers it has at work
     /// (its subagents): that is something to show, and not news to tell.
     Subagents,
+    /// The conversation of an agent that speaks ACP in the pane has begun,
+    /// changed, or ended: a window that knows how can show it as one.
+    Chat,
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}
@@ -97,6 +101,13 @@ pub struct Terminal {
     pub bell: Option<Instant>,
     /// What an agent in the pane last said about itself.
     pub status: Option<PaneStatus>,
+    /// What `cursio acp` in the pane says of its conversation, as it is told
+    /// (see `chat`): `None` when no such program runs there.
+    chat: Option<ChatLog>,
+    /// What this window knows of who tells it the conversation: whether
+    /// the program speaks, and whether what was heard is all of it (the
+    /// program keeps it, and says it again when it is asked).
+    chat_hearing: chat::Hearing,
     /// Since when it has been so.
     status_since: Option<Instant>,
     /// The last word the user has moved on from, by answering in the pane.
@@ -245,6 +256,8 @@ impl Terminal {
             reconnecting: false,
             bell: None,
             status: None,
+            chat: None,
+            chat_hearing: chat::Hearing::default(),
             status_since: None,
             settled: 0,
             running_since: None,
@@ -291,6 +304,7 @@ impl Terminal {
                     self.activity.said();
                     cx.emit(TerminalEvent::Notice(notice));
                 }
+                Incoming::Chat(json) => self.hear_chat(&json, cx),
                 Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
@@ -316,6 +330,10 @@ impl Terminal {
                     // What the server was told about the size may have been
                     // said to nobody: say it again at the next paint.
                     self.sent = None;
+                    // So may what the conversation said: it is asked for again, if there is one.
+                    if self.chat_hearing.reconnected() {
+                        self.write(chat::input_command(&chat::Input::Resend).into_bytes());
+                    }
                 }
                 Incoming::Lost => {
                     self.reconnecting = false;
@@ -325,6 +343,39 @@ impl Terminal {
             }
         }
         cx.notify();
+    }
+
+    /// What `cursio acp` said of its conversation. What a newer program says
+    /// that this does not know is let go of.
+    fn hear_chat(&mut self, json: &str, cx: &mut Context<Self>) {
+        let Ok(event) = serde_json::from_str::<chat::Event>(json) else {
+            return;
+        };
+        match self.chat_hearing.hear(&event) {
+            chat::Next::Skip => return,
+            // It was here before this window: it is asked to say all of it again.
+            chat::Next::Ask => {
+                self.write(chat::input_command(&chat::Input::Resend).into_bytes());
+                return;
+            }
+            chat::Next::Take => {}
+        }
+        let begins = self.chat.is_none();
+        self.chat.get_or_insert_with(ChatLog::default).apply(event);
+        if begins {
+            cx.emit(TerminalEvent::Chat);
+        }
+    }
+
+    /// The conversation, when a program in the pane tells it.
+    pub fn chat(&self) -> Option<&ChatLog> {
+        self.chat.as_ref()
+    }
+
+    /// Says something to the program that tells the conversation: a message
+    /// for the agent, the answer to what it asked, that it is to stop.
+    pub fn send_chat(&self, input: &chat::Input) {
+        self.write(chat::input_command(input).into_bytes());
     }
 
     /// Output inside a synchronized update waits for its end; this makes sure
@@ -442,9 +493,14 @@ impl Terminal {
                 self.running_since = Some(Instant::now());
             }
             // A title belongs to the program that set it; once the shell is
-            // back in front, whatever it said is out of date.
+            // back in front, whatever it said is out of date. So is a
+            // conversation that was shown for it.
             if finished.is_some() {
                 self.title = None;
+                self.chat_hearing = chat::Hearing::default();
+                if self.chat.take().is_some() {
+                    cx.emit(TerminalEvent::Chat);
+                }
             }
             self.process = Some(process);
             self.cwd = cwd;

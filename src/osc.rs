@@ -45,6 +45,9 @@ pub enum Heard {
     Notice(Notice),
     /// An agent's report of how it is: the JSON it was said in.
     Report(String),
+    /// What `cursio acp` says of the conversation, for a window that shows it
+    /// in its own way: the JSON it was said in (see `chat`).
+    Chat(String),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -86,12 +89,13 @@ impl Scanner {
 
     /// Looks through output for requests to tell the user something, which
     /// are handed back in order. What agents report is not one.
+    #[cfg(test)]
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Notice> {
         self.hear(bytes)
             .into_iter()
             .filter_map(|heard| match heard {
                 Heard::Notice(notice) => Some(notice),
-                Heard::Report(_) => None,
+                Heard::Report(_) | Heard::Chat(_) => None,
             })
             .collect()
     }
@@ -182,6 +186,7 @@ impl Scanner {
                 None => rxvt(rest).map(Heard::Notice),
             },
             "99" => self.kitty(rest).map(Heard::Notice),
+            crate::chat::EVENT_CODE => Some(Heard::Chat(rest.to_string())),
             _ => None,
         }
     }
@@ -492,5 +497,28 @@ mod tests {
         assert!(scanner.feed(&bytes).is_empty());
         // Debug builds are slow; what matters is that it is not absurd.
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn what_a_conversation_says_for_a_window_is_heard_by_the_window_alone() {
+        let json = r#"{"t":"said","text":"a; b\n```rust\nfn main() {}\n```","fresh":false}"#;
+        let mut bytes = b"before\r\n".to_vec();
+        bytes.extend(format!("\x1b]7700;{json}\x07").bytes());
+        bytes.extend(format!("\x1b]7700;{json}\x1b\\").bytes());
+        bytes.extend(b"\x1b]9;built\x07after");
+        // Nobody is shown it, and the notice beside it is not lost.
+        assert_eq!(scan(&bytes), vec![body("built")]);
+        let mut scanner = Scanner::with_limit(REPORT_LIMIT);
+        assert_eq!(
+            scanner.hear(&bytes),
+            vec![Heard::Chat(json.to_string()), Heard::Chat(json.to_string()), Heard::Notice(body("built"))]
+        );
+        // It comes in pieces like the rest.
+        let mut scanner = Scanner::with_limit(REPORT_LIMIT);
+        let mut heard = Vec::new();
+        for byte in &bytes {
+            heard.extend(scanner.hear(&[*byte]));
+        }
+        assert_eq!(heard.len(), 3, "{heard:?}");
     }
 }
