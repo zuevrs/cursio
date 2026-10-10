@@ -45,6 +45,20 @@ pub enum TerminalEvent {
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
+/// How many lines of its history a terminal keeps while it is in a tab that
+/// nobody is looking at. The server keeps all of it either way, and sends it
+/// again when the tab is come back to.
+pub const LIGHT_LINES: usize = 400;
+
+/// What the emulator is set to, for a terminal that keeps `scrollback` lines.
+fn emulator(scrollback: usize) -> Config {
+    Config {
+        scrolling_history: scrollback,
+        osc52: Osc52::OnlyCopy,
+        ..Config::default()
+    }
+}
+
 /// Whether the program is running yet.
 enum Link {
     /// Waiting to be told how big the pane is, so that the shell starts at
@@ -61,6 +75,9 @@ pub struct Terminal {
     link: Link,
     wake_pending: Arc<AtomicBool>,
     scrollback: usize,
+    /// Most of the history is let go of, for the time that the tab is in the
+    /// background (see `lighten`).
+    light: bool,
     /// Whether zsh is told to write each command to its history file as it is
     /// run, when this pane's shell is started.
     pub history_at_once: bool,
@@ -177,13 +194,8 @@ impl Terminal {
         let (tx, mut rx) = unbounded();
         let wake_pending = Arc::new(AtomicBool::new(false));
         let proxy = Proxy::new(tx, wake_pending.clone());
-        let config = Config {
-            scrolling_history: scrollback,
-            osc52: Osc52::OnlyCopy,
-            ..Config::default()
-        };
         let term = Term::new(
-            config,
+            emulator(scrollback),
             &GridSize {
                 cols: cols as usize,
                 rows: rows as usize,
@@ -222,6 +234,7 @@ impl Terminal {
             link: Link::Live,
             wake_pending,
             scrollback,
+            light: false,
             history_at_once: true,
             palette,
             title: None,
@@ -569,6 +582,58 @@ impl Terminal {
         self.term.lock().grid_mut().clear_history();
     }
 
+    /// Lets go of all but the last few lines of the history, for a terminal
+    /// in a tab that is in the background: each line of a wide terminal is
+    /// kilobytes, and ten thousand of them are tens of megabytes, twice over
+    /// (the server has its own). What is let go of is not lost: the server
+    /// has it, and `restore` brings it back. Whether anything was let go of.
+    pub fn lighten(&mut self) -> bool {
+        if self.light || self.scrollback <= LIGHT_LINES {
+            return false;
+        }
+        self.light = true;
+        self.term.lock().set_options(emulator(LIGHT_LINES));
+        true
+    }
+
+    /// Takes the history back, from the server, for a tab that is come back
+    /// to: the screen is asked for again, with all that is behind it.
+    pub fn restore(&mut self) {
+        if !self.light {
+            return;
+        }
+        self.light = false;
+        // Nothing is behind what is held while it is less than all that was kept: only a history that
+        // came up to it may have lost lines (and the server has them).
+        let cut = {
+            let mut term = self.term.lock();
+            let cut = term.history_size() >= LIGHT_LINES;
+            term.set_options(emulator(self.scrollback));
+            cut
+        };
+        // A terminal that is not up (still to start, or its server gone) has
+        // nothing to be asked; one that is being reconnected asks for itself.
+        if cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting {
+            self.session.request(&Request::Attach {
+                pane: self.id,
+                cols: 0,
+                rows: 0,
+                cell_w: 0,
+                cell_h: 0,
+            });
+        }
+    }
+
+    /// Whether most of the history is let go of at the moment.
+    pub fn is_light(&self) -> bool {
+        self.light
+    }
+
+    /// How many lines of history are held here.
+    pub fn history(&self) -> usize {
+        self.term.lock().history_size()
+    }
+
     /// Forgets the history and has the shell redraw its prompt at the top.
     pub fn clear_screen(&self) {
         self.clear_scrollback();
@@ -678,5 +743,71 @@ impl Drop for Terminal {
         if matches!(self.link, Link::Live) {
             self.session.request(&Request::Detach { pane: self.id });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::event::EventListener;
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+
+    struct Quiet;
+    impl EventListener for Quiet {}
+
+    fn terminal(scrollback: usize) -> Term<Quiet> {
+        Term::new(emulator(scrollback), &GridSize { cols: 40, rows: 10 }, Quiet)
+    }
+
+    fn print(term: &mut Term<Quiet>, from: usize, to: usize) {
+        let mut text = String::new();
+        for n in from..to {
+            text.push_str(&format!("line {n}\r\n"));
+        }
+        Processor::<StdSyncHandler>::new().advance(term, text.as_bytes());
+    }
+
+    /// The text of a line of the history, counted from the oldest one held.
+    fn oldest(term: &Term<Quiet>) -> String {
+        let grid = term.grid();
+        let top = Line(-(grid.history_size() as i32));
+        (0..grid.columns()).map(|column| grid[top][Column(column)].c).collect::<String>().trim_end().to_string()
+    }
+
+    #[test]
+    fn a_history_that_is_let_go_of_keeps_the_last_lines_and_what_comes_after_is_kept_as_far_as_it_goes() {
+        let mut term = terminal(10_000);
+        print(&mut term, 0, 3_000);
+        assert!(term.history_size() > 2_900, "{}", term.history_size());
+        assert_eq!(oldest(&term), "line 0");
+
+        // What a tab in the background is left with: the last of it, as it was.
+        term.set_options(emulator(LIGHT_LINES));
+        assert_eq!(term.history_size(), LIGHT_LINES);
+        let newest = 3_000 - 10 - 1; // the screen holds the last ten lines (and the one the cursor is on)
+        let kept = oldest(&term);
+        let number: usize = kept.trim_start_matches("line ").parse().unwrap();
+        assert!(number + LIGHT_LINES >= newest && number + LIGHT_LINES <= newest + 2, "{kept}");
+
+        // Output goes on to arrive, and the history does not grow past what is kept.
+        print(&mut term, 3_000, 4_000);
+        assert_eq!(term.history_size(), LIGHT_LINES);
+
+        // Taking the room back does not bring back what went; it is for what comes.
+        term.set_options(emulator(10_000));
+        assert_eq!(term.history_size(), LIGHT_LINES);
+        print(&mut term, 4_000, 4_500);
+        assert_eq!(term.history_size(), LIGHT_LINES + 500);
+    }
+
+    #[test]
+    fn a_history_shorter_than_what_is_kept_loses_nothing_by_being_let_go_of() {
+        let mut term = terminal(10_000);
+        print(&mut term, 0, 100);
+        let held = term.history_size();
+        assert!(held < LIGHT_LINES && held > 80, "{held}");
+        term.set_options(emulator(LIGHT_LINES));
+        assert_eq!(term.history_size(), held);
+        assert_eq!(oldest(&term), "line 0");
     }
 }

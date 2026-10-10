@@ -17,7 +17,7 @@ use crate::workspace::round_button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString, Stateful,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
@@ -278,7 +278,7 @@ impl WelcomeView {
         detail_color: gpui_kit::Hsla,
         on: bool,
         spec: &str,
-        button: Option<Stateful<Div>>,
+        button: Option<gpui_kit::AnyElement>,
     ) -> Div {
         let theme = self.theme;
         div()
@@ -383,6 +383,7 @@ impl Render for WelcomeView {
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::AllowVoice))),
                     || "welcome-allow".to_string(),
                 )
+                .into_any_element()
             }),
         );
         let voice_note =

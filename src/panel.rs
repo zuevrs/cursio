@@ -195,7 +195,7 @@ pub fn open<V: Render>(
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> Result<(AnyWindowHandle, Entity<V>)> {
     let shapes = shapes.to_vec();
-    gpui_kit::open_window(options, cx, move |window, cx| {
+    crate::theme::open_window(options, cx, move |window, cx| {
         #[cfg(target_os = "macos")]
         crate::macos::prepare_panel(
             window,

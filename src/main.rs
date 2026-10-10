@@ -91,6 +91,8 @@ mod machines;
 #[cfg(feature = "gui")]
 mod mark;
 #[cfg(feature = "gui")]
+mod memory;
+#[cfg(feature = "gui")]
 mod mouse;
 #[cfg(feature = "gui")]
 mod notify;

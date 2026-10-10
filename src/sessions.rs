@@ -493,7 +493,7 @@ fn omp_head(path: &Path) -> Option<OmpHead> {
 /// (`out`) are what a session is said to cost; what it read again from its
 /// cache (`cached`) is a much larger number, and is told apart so that it does
 /// not make the other look small.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
     pub fresh: u64,
     pub out: u64,
@@ -510,6 +510,74 @@ impl Usage {
         self.fresh = self.fresh.saturating_add(other.fresh);
         self.out = self.out.saturating_add(other.out);
         self.cached = self.cached.saturating_add(other.cached);
+    }
+}
+
+/// What a session used and how it ended, as one computer tells it to a window on another: how long ago
+/// it was last at work (and not when, for two computers do not keep one time), the project it was in,
+/// and what its file says of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsedTold {
+    pub root: String,
+    pub product: Product,
+    pub id: String,
+    pub secs_ago: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap: Option<String>,
+}
+
+impl UsedTold {
+    /// What was read of the session, as the card holds it.
+    pub fn digest(&self) -> Digest {
+        Digest { usage: self.usage, recap: self.recap.clone() }
+    }
+
+    /// The session as a row of what was used, at `now` by the clock of the one that hears it; none when
+    /// it used nothing.
+    pub fn used(&self, now: SystemTime) -> Option<Used> {
+        Some(Used {
+            product: self.product,
+            root: PathBuf::from(&self.root),
+            at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(UNIX_EPOCH),
+            usage: self.usage?,
+        })
+    }
+}
+
+/// What the sessions that are over used, in these projects: the newest `most` of each, and only those that
+/// were at work within `within` (any, when it is none). For a computer to tell another what its agents did.
+pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Duration>, now: SystemTime) -> Vec<UsedTold> {
+    let mut told = Vec::new();
+    for root in roots {
+        for past in earlier(root, homes, most, now) {
+            let ago = now.duration_since(past.at).unwrap_or_default();
+            if within.is_some_and(|within| ago > within) {
+                continue;
+            }
+            let Some(digest) = digest(&past) else { continue };
+            if digest.usage.is_none() && digest.recap.is_none() {
+                continue;
+            }
+            told.push(UsedTold {
+                root: root.to_string_lossy().into_owned(),
+                product: past.product,
+                id: past.id,
+                secs_ago: ago.as_secs(),
+                usage: digest.usage,
+                recap: digest.recap,
+            });
+        }
+    }
+    told
+}
+
+/// The same, for the sessions of this computer's own agents.
+pub fn used_here(roots: &[PathBuf], most: usize, within: Option<Duration>) -> Vec<UsedTold> {
+    match Homes::here() {
+        Some(homes) => used_in(&homes, roots, most, within, SystemTime::now()),
+        None => Vec::new(),
     }
 }
 
@@ -1592,6 +1660,73 @@ mod tests {
         write(&empty, &[r#"{"type":"session","id":"o2","cwd":"/w/app"}"#], 3600, now);
         let nothing = self::digest(&Past { file: Some(empty), ..past }).unwrap();
         assert_eq!(nothing, Digest::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_sessions_used_is_told_to_another_computer_by_how_long_ago_and_heard_by_its_clock() {
+        let dir = folder("used-told");
+        let now = SystemTime::now();
+        let (app, site) = (PathBuf::from("/w/app"), PathBuf::from("/w/site"));
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let session = |root: &Path, id: &str, age: u64, said: &str, out: u64| {
+            let cwd = root.to_str().unwrap();
+            let asked = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"do it"}}}}"#);
+            let answered = format!(
+                r#"{{"type":"assistant","cwd":"{cwd}","requestId":"r-{id}","message":{{"id":"m-{id}","role":"assistant","content":[{{"type":"text","text":"{said}"}}],"usage":{{"input_tokens":300,"output_tokens":{out},"cache_creation_input_tokens":0,"cache_read_input_tokens":5000}}}}}}"#
+            );
+            let file = homes.claude.join("projects").join(claude_folder(root)).join(format!("{id}.jsonl"));
+            write(&file, &[&asked, &answered], age, now);
+        };
+        session(&app, "aaaa-1", 3600, "Refactored the parser. Added three tests.", 2100);
+        session(&app, "bbbb-2", 3 * 86_400, "Renamed the thing everywhere.", 400);
+        session(&site, "cccc-3", 7200, "Fixed the build.", 50);
+        // A file that has nothing of the kind in it says nothing, and is left out.
+        write(
+            &homes.claude.join("projects").join(claude_folder(&app)).join("dddd-4.jsonl"),
+            &[r#"{"type":"user","cwd":"/w/app","message":{"role":"user","content":"hello"}}"#],
+            60,
+            now,
+        );
+
+        let told = used_in(&homes, &[app.clone(), site.clone()], 10, None, now);
+        let by_id = |id: &str| told.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} in {told:?}"));
+        assert_eq!(told.len(), 3, "{told:?}");
+        let first = by_id("aaaa-1");
+        assert_eq!((first.root.as_str(), first.product), ("/w/app", Product::Claude));
+        assert_eq!(first.usage, Some(Usage { fresh: 300, out: 2100, cached: 5000 }));
+        assert_eq!(first.recap.as_deref(), Some("Refactored the parser."));
+        assert!((3599..=3601).contains(&first.secs_ago), "{}", first.secs_ago);
+        assert_eq!(by_id("cccc-3").root, "/w/site");
+        // Only what was at work within a time.
+        let lately = used_in(&homes, &[app.clone(), site.clone()], 10, Some(Duration::from_secs(2 * 86_400)), now);
+        let ids: Vec<&str> = lately.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&"aaaa-1") && ids.contains(&"cccc-3"), "{ids:?}");
+        // The newest so many of a project are looked at: the newest of it has nothing in it, and is left out.
+        assert!(used_in(&homes, std::slice::from_ref(&app), 1, None, now).is_empty());
+        let newest_two: Vec<String> = used_in(&homes, std::slice::from_ref(&app), 2, None, now).into_iter().map(|row| row.id).collect();
+        assert_eq!(newest_two, ["aaaa-1"]);
+
+        // It goes over the wire as it is, and a row that says no more than that it is there is still one.
+        let line = serde_json::to_string(first).unwrap();
+        assert_eq!(serde_json::from_str::<UsedTold>(&line).unwrap(), *first);
+        let bare: UsedTold = serde_json::from_str(r#"{"root":"/w/app","product":"codex","id":"x","secs_ago":5}"#).unwrap();
+        assert_eq!((bare.usage, bare.recap.clone()), (None, None));
+        assert!(bare.used(now).is_none());
+
+        // Heard on another clock: how long ago it was is kept, and it is counted on the day that was.
+        let heard = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let rows: Vec<Used> = told.iter().filter_map(|row| row.used(heard)).collect();
+        assert_eq!(rows.len(), 3);
+        let spend = spend(&rows, heard, 0, 7);
+        assert_eq!(spend.sessions, 3);
+        // The two that ended an hour or two ago are today's, and the one of three days ago is not.
+        assert_eq!(spend.today().total(), 300 + 2100 + 300 + 50);
+        assert_eq!(spend.days[3].total(), 300 + 400);
+        assert_eq!(spend.projects[0].0, Path::new("/w/app"));
+        // What was read of it is what the card holds of a session.
+        assert_eq!(first.digest(), Digest { usage: first.usage, recap: first.recap.clone() });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

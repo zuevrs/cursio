@@ -207,9 +207,27 @@ impl Theme {
     }
 }
 
-/// Points the component library at the matching theme and makes the window
-/// root see-through: `Root` paints `theme.background` over the whole window,
-/// which would hide the glass.
+/// Opens a window the way the library has it opened (its `Root` is what the
+/// dialogs, the tooltips and the focus keys hang from), with the root see-through:
+/// `Root` paints `theme.background` over the whole window, which would hide the glass.
+pub fn open_window<V: gpui_kit::Render>(
+    options: gpui_kit::WindowOptions,
+    cx: &mut gpui_kit::App,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::Entity<V>,
+) -> gpui_kit::Result<(gpui_kit::AnyWindowHandle, gpui_kit::Entity<V>)> {
+    use gpui_kit::{AppContext as _, Styled as _};
+    let mut built = None;
+    let window = cx.open_window(options, |window, cx| {
+        let view = build(window, cx);
+        built = Some(view.clone());
+        cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(gpui_kit::transparent_black()))
+    })?;
+    Ok((window.into(), built.expect("open_window ran its build closure")))
+}
+
+/// Points the component library at the matching theme, painted in the colours
+/// of Cursio's own, so that a switch, a button or a menu of the library is not
+/// of another make than the card it is on.
 pub fn apply_component_theme(appearance: Appearance, cx: &mut gpui_kit::App) {
     use gpui_kit::component::{Theme as ComponentTheme, ThemeMode};
     let mode = match appearance {
@@ -217,9 +235,107 @@ pub fn apply_component_theme(appearance: Appearance, cx: &mut gpui_kit::App) {
         Appearance::Dark => ThemeMode::Dark,
     };
     ComponentTheme::change(mode, None, cx);
+    let ours = Theme::new(appearance);
     ComponentTheme::update(cx, |theme| {
-        theme.colors.background = gpui_kit::transparent_black();
+        paint_component_theme(theme, &ours);
     });
+}
+
+/// What the library paints with, said in the colours of Cursio's theme: the text
+/// and its dimmer kinds, the chip a button or a field is made of, the accent for
+/// what is the one thing to do, the overlay for what floats.
+fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
+    use gpui_kit::{px, transparent_black};
+    let dark = ours.appearance == Appearance::Dark;
+    // Something a little more or less lit than a chip: what a chip is when it is pointed at, and pressed.
+    let lit = |amount: f32| if dark { white().opacity(0.08 + amount) } else { black().opacity(0.05 + amount) };
+    let (hover, press) = (lit(0.05), lit(0.10));
+    let colors = &mut theme.colors;
+    // What the library calls the background is a surface it paints on top of what is
+    // there (the raised choice of a row of choices, the cap of a key): a little more lit
+    // than the card that floats. The window is see-through all the same: see `open_window`.
+    colors.background = mix(ours.overlay, white(), if dark { 0.14 } else { 1.0 });
+    colors.foreground = ours.text;
+    colors.muted = ours.chip;
+    colors.muted_foreground = ours.text_dim;
+    colors.border = ours.card_border;
+    colors.input = ours.chip;
+    colors.ring = ours.accent;
+    colors.caret = ours.text;
+    colors.selection = ours.term.selection;
+    colors.link = ours.accent;
+    colors.link_hover = ours.accent;
+    colors.link_active = ours.accent;
+    colors.overlay = ours.scrim;
+    colors.popover = ours.overlay;
+    colors.popover_foreground = ours.text;
+    // What is pointed at in a menu or a list.
+    colors.accent = ours.pill_hover;
+    colors.accent_foreground = ours.text;
+    colors.list = transparent_black();
+    colors.list_hover = ours.pill_hover;
+    colors.list_active = ours.row_selected;
+    colors.list_active_border = transparent_black();
+    colors.list_even = transparent_black();
+    colors.list_head = transparent_black();
+    // The one thing to do.
+    colors.primary = ours.accent;
+    colors.primary_hover = ours.accent.opacity(0.88);
+    colors.primary_active = ours.accent.opacity(0.74);
+    colors.primary_foreground = ours.on_fill;
+    colors.button_primary = ours.accent;
+    colors.button_primary_hover = ours.accent.opacity(0.88);
+    colors.button_primary_active = ours.accent.opacity(0.74);
+    colors.button_primary_foreground = ours.on_fill;
+    // Something else that can be done: a chip.
+    colors.secondary = ours.chip;
+    colors.secondary_hover = hover;
+    colors.secondary_active = press;
+    colors.secondary_foreground = ours.text;
+    colors.button = ours.chip;
+    colors.button_hover = hover;
+    colors.button_active = press;
+    colors.button_foreground = ours.text;
+    colors.button_secondary = ours.chip;
+    colors.button_secondary_hover = hover;
+    colors.button_secondary_active = press;
+    colors.button_secondary_foreground = ours.text;
+    // What is dangerous, and what went well or needs a look.
+    colors.danger = ours.danger;
+    colors.danger_hover = ours.danger.opacity(0.88);
+    colors.danger_active = ours.danger.opacity(0.74);
+    colors.danger_foreground = ours.on_fill;
+    colors.button_danger = ours.danger;
+    colors.button_danger_hover = ours.danger.opacity(0.88);
+    colors.button_danger_active = ours.danger.opacity(0.74);
+    colors.button_danger_foreground = ours.on_fill;
+    colors.success = ours.done;
+    colors.success_foreground = ours.on_fill;
+    colors.warning = ours.waiting;
+    colors.warning_foreground = ours.on_fill;
+    // A switch is the accent when it is on, and a grey when it is not.
+    colors.switch = ours.text_faint;
+    colors.switch_thumb = white();
+    colors.scrollbar = transparent_black();
+    colors.scrollbar_thumb = ours.text_faint;
+    colors.scrollbar_thumb_hover = ours.text_dim;
+    // The row of choices: a pill, and the choice that is chosen is raised in it.
+    colors.tab_bar = transparent_black();
+    colors.tab_bar_segmented = ours.chip;
+    colors.tab = transparent_black();
+    colors.tab_active = ours.pill_active;
+    colors.tab_active_foreground = ours.text;
+    colors.tab_foreground = ours.text_dim;
+    colors.sidebar = ours.sidebar;
+    colors.sidebar_foreground = ours.text;
+    colors.sidebar_border = ours.card_border;
+    colors.sidebar_accent = ours.pill_hover;
+    colors.sidebar_accent_foreground = ours.text;
+    colors.sidebar_primary = ours.accent;
+    colors.sidebar_primary_foreground = ours.on_fill;
+    theme.radius = px(crate::widgets::RADIUS);
+    theme.radius_lg = px(crate::widgets::CARD_RADIUS);
+    theme.shadow = false;
 }
 
 pub fn to_hsla(color: Rgb) -> Hsla {

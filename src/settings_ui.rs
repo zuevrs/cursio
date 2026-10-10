@@ -18,15 +18,18 @@ use crate::speech::{self, Access};
 use crate::theme::Theme;
 use crate::welcome;
 use crate::widgets::{self, Kind};
-use crate::workspace::{glyph, round_button, soft_shadow};
+use crate::workspace::{glyph, round_button};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{Disableable as _, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, div, point, px, white,
+    Window, div, point, px,
 };
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 /// What the settings ask of the window.
@@ -363,9 +366,6 @@ pub struct SettingsView {
     /// Whether the user's shell was asked for them, which it is once.
     acp_asked: bool,
     _acp_look: Option<Task<()>>,
-    /// For each switch: which way it was last drawn, and how many times it was
-    /// flipped since the page came up (a switch that is flipped glides).
-    knobs: RefCell<HashMap<String, (bool, u32)>>,
 }
 
 impl SettingsView {
@@ -396,7 +396,6 @@ impl SettingsView {
             root_note: None,
             roots_found: None,
             roots_looking: None,
-            knobs: RefCell::default(),
             agent_name,
             agent_command,
             agent_note: None,
@@ -1258,51 +1257,17 @@ impl SettingsView {
         pick: impl Fn(bool) -> Pick + 'static,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let theme = self.theme;
-        // A switch that was flipped glides to its other end; one that is shown for the
-        // first time is where it is.
-        let flips = {
-            let mut knobs = self.knobs.borrow_mut();
-            let seen = knobs.entry(name.clone()).or_insert((on, 0));
-            if seen.0 != on {
-                *seen = (on, seen.1 + 1);
-            }
-            seen.1
-        };
-        const NEAR: f32 = 2.0;
-        const FAR: f32 = 18.0;
-        let knob = div()
-            .absolute()
-            .top(px(2.0))
-            .size(px(18.0))
-            .rounded_full()
-            .bg(white())
-            .shadow(soft_shadow(gpui_kit::black().opacity(0.25), 3.0));
-        let knob = if flips > 0 && widgets::moves() {
-            knob.with_animation(
-                SharedString::from(format!("knob-{name}-{flips}")),
-                Animation::new(widgets::MOTION),
-                move |knob, done| {
-                    let way = widgets::settle(done);
-                    knob.left(px(if on { NEAR + (FAR - NEAR) * way } else { FAR - (FAR - NEAR) * way }))
-                },
-            )
-            .into_any_element()
-        } else {
-            knob.left(px(if on { FAR } else { NEAR })).into_any_element()
-        };
+        // The library's switch: it glides to its other end by itself, takes the keyboard
+        // (Tab to it, Space flips it) and shows where the keyboard is.
+        let id: ElementId = id.into();
         named(
-            div()
-                .id(id)
-                .relative()
-                .w(px(38.0))
-                .h(px(22.0))
-                .flex_none()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(if on { theme.accent } else { theme.text_faint })
-                .child(knob)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(!on), cx))),
+            // A flex box, so that the mark of its name (which is out of the flow) is at its
+            // start, and not after the switch.
+            div().id(id.clone()).flex().flex_none().child(
+                Switch::new((id, "switch"))
+                    .checked(on)
+                    .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.pick(pick(*flipped), cx))),
+            ),
             move || name.clone(),
         )
     }
@@ -1329,16 +1294,26 @@ impl SettingsView {
         pick: fn(T) -> Pick,
         cx: &mut Context<Self>,
     ) -> Div {
-        let theme = self.theme;
-        widgets::segments().bg(theme.chip).children(options.into_iter().enumerate().map(|(ix, (label, value))| {
-            let active = value == current;
+        // The library's row of choices: the chosen one is raised, and the raising glides
+        // from one to the next.
+        let chosen = options.iter().position(|(_, value)| *value == current);
+        let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
+        let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
-            named(
-                widgets::segment((id, ix), label, active, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick(value.clone()), cx))),
-                move || format!("{id}-{slug}"),
-            )
-        }))
+            named(Tab::new().label(label), move || format!("{id}-{slug}"))
+        });
+        div().flex_none().child(
+            TabBar::new(id)
+                .segmented()
+                .with_size(Size::Small)
+                .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
+                .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                    if let Some(value) = values.get(*ix) {
+                        this.pick(pick(value.clone()), cx);
+                    }
+                }))
+                .children(tabs),
+        )
     }
 
     /// A number that goes up and down by a step.
@@ -1352,21 +1327,13 @@ impl SettingsView {
     ) -> Div {
         let theme = self.theme;
         let button = |which: usize, label: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
-            let live = pick.is_some();
             named(
-                div()
-                    .id((id, which))
+                Button::new((id, which))
+                    .label(label)
+                    .with_size(Size::Small)
                     .size(px(28.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(widgets::RADIUS))
-                    .bg(theme.chip)
                     .text_size(px(15.0))
-                    .text_color(if live { theme.text } else { theme.text_faint })
-                    .when(live, |button| button.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
-                    .child(label)
+                    .disabled(pick.is_none())
                     .when_some(pick, |button, pick| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
                     }),
@@ -2120,23 +2087,7 @@ impl SettingsView {
                 let pointed = alias.clone();
                 let label = alias.clone();
                 named(
-                    div()
-                        .id(SharedString::from(format!("ssh-host-{alias}")))
-                        .h(px(26.0))
-                        .px(px(10.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .rounded(px(widgets::RADIUS))
-                        .cursor_pointer()
-                        .border_1()
-                        .border_color(if chosen { theme.accent } else { gpui_kit::transparent_black() })
-                        .bg(theme.chip)
-                        .text_size(px(12.5))
-                        .text_color(if chosen { theme.accent } else { theme.text })
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
-                        .child(SharedString::from(alias.clone()))
+                    widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.suggest_machine(&pointed, cx))),
                     move || format!("ssh-host-{label}"),
                 )
@@ -2898,24 +2849,9 @@ impl SettingsView {
             .map(|(ix, (shown, _))| {
                 let take = shown.clone();
                 named(
-                    div()
-                        .id(("root-suggest", ix))
-                        .h(px(26.0))
-                        .px(px(10.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .rounded(px(widgets::RADIUS))
-                        .cursor_pointer()
-                        .bg(theme.chip)
-                        .text_size(px(12.5))
-                        .text_color(theme.text)
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
-                        .child(SharedString::from(shown))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.add_root_named(take.clone(), window, cx)
-                        })),
+                    widgets::chip(("root-suggest", ix), SharedString::from(shown), false, theme).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.add_root_named(take.clone(), window, cx),
+                    )),
                     move || format!("root-suggest-{ix}"),
                 )
                 .into_any_element()

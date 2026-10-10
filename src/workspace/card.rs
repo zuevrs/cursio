@@ -124,6 +124,9 @@ pub(super) struct Card {
 struct Spent {
     spend: sessions::Spend,
     at: Instant,
+    /// Why what another computer's agents used is not told, when it is not: that Cursio over there is
+    /// older than this one, and does not know the question.
+    trouble: Option<String>,
 }
 
 /// What is being given a name in the card.
@@ -319,6 +322,28 @@ fn spend_read(roots: &[PathBuf]) -> sessions::Spend {
         }
     }
     sessions::spend(&rows, now, sessions::utc_offset(now), SPEND_DAYS)
+}
+
+/// What the agents used in the last days in these projects, where the projects are: on this computer, or
+/// on the one that `far` is the way to. The days are those of this computer's clock, for it is what the
+/// user reads the days by: the other computer tells how long ago each session was at work.
+fn spend_in(far: Option<&Arc<Far>>, roots: &[PathBuf]) -> Result<sessions::Spend, String> {
+    match far {
+        None => Ok(spend_read(roots)),
+        Some(far) => {
+            let told = far
+                .ask(Question::Used {
+                    roots: roots.iter().map(|root| far::text_of(root)).collect(),
+                    most: SPEND_SESSIONS,
+                    // A day more than are told of: where the day ends depends on the clock.
+                    days: SPEND_DAYS as u32 + 1,
+                })
+                .map_err(|why| far::explained(&why, far.host()))?;
+            let now = SystemTime::now();
+            let rows: Vec<sessions::Used> = told.used.iter().filter_map(|row| row.used(now)).collect();
+            Ok(sessions::spend(&rows, now, sessions::utc_offset(now), SPEND_DAYS))
+        }
+    }
 }
 
 /// The sessions of a project that are over, where the project is: on this
@@ -583,10 +608,10 @@ impl Workspace {
 
     // ---- sessions ----------------------------------------------------------
 
-    /// Has what the agents used lately read, out of the way of the window, now and then. It is for this
-    /// computer's own agents: what another computer's used is not read yet.
+    /// Has what the agents used lately read, out of the way of the window, now and then: the files of this
+    /// computer's agents, or what another computer says of the files it has.
     fn card_read_spend(&mut self, root: &Path, cx: &mut Context<Self>) {
-        if self.machine.is_some() || self.files.card.spending.is_some() {
+        if self.files.card.spending.is_some() || (self.machine.is_some() && self.far.is_none()) {
             return;
         }
         if self.files.card.spend.as_ref().is_some_and(|spent| spent.at.elapsed() < SPEND_FOR) {
@@ -596,12 +621,24 @@ impl Workspace {
         if !roots.iter().any(|known| known == root) {
             roots.push(root.to_path_buf());
         }
+        let far = self.far.clone();
         self.files.card.spending = Some(cx.spawn(async move |this, cx| {
-            let spend = cx.background_executor().spawn(async move { spend_read(&roots) }).await;
+            let read = cx.background_executor().spawn(async move { spend_in(far.as_ref(), &roots) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.spending = None;
-                let changed = this.files.card.spend.as_ref().map(|spent| &spent.spend) != Some(&spend);
-                this.files.card.spend = Some(Spent { spend, at: Instant::now() });
+                let (spend, trouble) = match read {
+                    Ok(spend) => (spend, None),
+                    // A Cursio over there that is older does not know the question, and that is said. Any
+                    // other trouble (it is not reached) is told by the sessions, which ask it as well; what
+                    // was known stays.
+                    Err(why) if why.contains("older than this one") => (sessions::Spend::default(), Some(why)),
+                    Err(_) => match this.files.card.spend.take() {
+                        Some(known) => (known.spend, known.trouble),
+                        None => (sessions::Spend::default(), None),
+                    },
+                };
+                let changed = this.files.card.spend.as_ref().map(|spent| (&spent.spend, &spent.trouble)) != Some((&spend, &trouble));
+                this.files.card.spend = Some(Spent { spend, at: Instant::now(), trouble });
                 if changed {
                     cx.notify();
                 }
@@ -670,17 +707,27 @@ impl Workspace {
         let Some(earlier) = self.files.card.earlier.as_ref() else { return };
         let root = earlier.root.clone();
         let asked: Vec<sessions::Past> = earlier.list.iter().filter(|past| past.file.is_some()).cloned().collect();
-        if asked.is_empty() {
+        // The files of another computer are read there: it is asked what each session used and how it ended.
+        let far = self.far.clone().filter(|_| !earlier.list.is_empty());
+        if asked.is_empty() && far.is_none() {
             return;
         }
         self.files.card.digesting = Some(cx.spawn(async move |this, cx| {
+            let asked_of = root.clone();
             let read = cx
                 .background_executor()
                 .spawn(async move {
-                    asked
-                        .into_iter()
-                        .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
-                        .collect::<Vec<_>>()
+                    match far {
+                        Some(far) => far
+                            .ask(Question::Used { roots: vec![far::text_of(&asked_of)], most: MOST_EARLIER, days: 0 })
+                            .map(|told| told.used.into_iter().map(|row| (row.id.clone(), row.digest())).collect::<Vec<_>>())
+                            // An older Cursio there says what it cannot tell in the foot of the sessions.
+                            .unwrap_or_default(),
+                        None => asked
+                            .into_iter()
+                            .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
+                            .collect::<Vec<_>>(),
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -922,11 +969,27 @@ impl Workspace {
     /// The foot of the sessions: what the agents used today and in the last days, which opens to each day
     /// and each project. Not there for another computer, or when nothing was used.
     fn usage_foot(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if self.machine.is_some() {
+        if self.machine.is_some() && self.far.is_none() {
             return None;
         }
         let theme = self.theme;
-        let spend = &self.files.card.spend.as_ref()?.spend;
+        let spent = self.files.card.spend.as_ref()?;
+        // Another computer's Cursio that cannot tell it says so, in a line.
+        if let Some(trouble) = &spent.trouble {
+            return Some(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .px(px(12.0))
+                    .pt(px(6.0))
+                    .pb(px(8.0))
+                    .border_t_1()
+                    .border_color(theme.card_border)
+                    .child(said(trouble.clone(), theme))
+                    .into_any_element(),
+            );
+        }
+        let spend = &spent.spend;
         let all = spend.all();
         if all.total() == 0 {
             return None;
@@ -2329,11 +2392,11 @@ impl Workspace {
                         running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
                 }
-                if self.machine.is_none()
-                    && let Some(spent) = &self.files.card.spend
-                {
+                if let Some(spent) = &self.files.card.spend {
                     let spend = &spent.spend;
-                    if spend.all().total() > 0 {
+                    if let Some(trouble) = &spent.trouble {
+                        out.push_str(&format!("usage: not told: {trouble}\n"));
+                    } else if spend.all().total() > 0 {
                         out.push_str(&format!(
                             "usage: {} today, {} in {} days ({} sessions){}\n",
                             sessions::tokens_said(spend.today().total()),

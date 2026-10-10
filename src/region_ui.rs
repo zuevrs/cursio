@@ -11,7 +11,7 @@ use crate::widgets::{self, Kind};
 use gpui_kit::{
     ClickEvent, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, black, div, px, white,
+    SharedString, Styled, Window, black, div, px, white,
 };
 
 /// What the user did in the overlay.

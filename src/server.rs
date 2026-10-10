@@ -1033,8 +1033,12 @@ impl Server {
                 }
                 Ok(Incoming::Input { pane, data }) => {
                     if let Some(pane) = self.pane(pane) {
-                        pane.write(data);
+                        // The screen is looked at before the keys reach the program, not
+                        // after: one that answers at once (a menu that is answered is gone
+                        // from the screen in a moment) would else have changed it already,
+                        // and what it was before the answer would not be known.
                         self.after_input(&pane);
+                        pane.write(data);
                     }
                 }
                 Err(_) => break,
