@@ -7,7 +7,7 @@ use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::{self, Appearance};
-use crate::{assets, harness, rail_ui, summon};
+use crate::{assets, harness, rail_ui, summon, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, TitlebarOptions,
@@ -83,6 +83,8 @@ pub fn run() {
     application.on_reopen(|_| summon::send(summon::Command::Show));
     application.run(move |cx| {
         gpui_kit::init(cx);
+        // What the system says of motion has been read into the app by now.
+        widgets::follow_the_system(cx);
 
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &About, _| {

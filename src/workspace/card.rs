@@ -951,6 +951,7 @@ impl Workspace {
             }
         }
         list = list.child(self.new_session_row(cx));
+        let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
         match self.usage_foot(cx) {
             Some(foot) => div().flex_1().min_h_0().flex().flex_col().child(list).child(foot).into_any_element(),
             None => list.into_any_element(),
@@ -1374,7 +1375,7 @@ impl Workspace {
             let more = diff::thousands(changes.len() - MOST_LISTED);
             list = list.child(said(format!("and {more} more: the list is cut here"), theme));
         }
-        list.into_any_element()
+        widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element()
     }
 
     fn change_row(
@@ -2004,17 +2005,20 @@ impl Workspace {
                 widgets::card(theme)
                     .size_full()
                     .child(header)
-                    .child(probe::named(
-                        div()
-                            .id("peek-body")
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .track_scroll(&peek.scroll)
-                            .child(body),
-                        || "peek-body".to_string(),
+                    .child(widgets::scrolling(
+                        probe::named(
+                            div()
+                                .id("peek-body")
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .overflow_y_scroll()
+                                .track_scroll(&peek.scroll)
+                                .child(body),
+                            || "peek-body".to_string(),
+                        ),
+                        &peek.scroll,
                     )),
                 "peek-card",
             ))

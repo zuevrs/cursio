@@ -4,13 +4,12 @@
 
 use crate::assets;
 use crate::theme::Theme;
+use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, App, ClickEvent, Context, Entity, EventEmitter, Hsla,
-    InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement,
-    Styled, div, px, svg,
+    App, ClickEvent, Context, Entity, EventEmitter, Hsla, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, px, svg,
 };
-use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -219,17 +218,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             let remote = chip.is_remote();
             let group = SharedString::from(format!("machine-{ix}"));
             let marker = match (chip.status, chip.attention > 0 && !active) {
-                (Status::Connecting, _) => Some(
-                    dot(theme.accent)
-                        .with_animation(
-                            ("machine-connecting", ix),
-                            Animation::new(Duration::from_millis(900)).repeat(),
-                            |dot, delta| {
-                                dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
-                            },
-                        )
-                        .into_any_element(),
-                ),
+                (Status::Connecting, _) => Some(widgets::breathing(dot(theme.accent), ("machine-connecting", ix))),
                 (Status::Failed, _) => Some(dot(theme.danger).into_any_element()),
                 (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),
                 _ => None,

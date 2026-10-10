@@ -32,10 +32,11 @@ use crate::theme::{Appearance, Theme};
 use crate::view::{TerminalView, TerminalViewEvent};
 use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, ElementId,
-    Entity, EventEmitter, FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
+    Entity, EventEmitter, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Render, SharedString, ScrollHandle, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     canvas, point, px, svg,
@@ -399,16 +400,11 @@ struct FilesIndex {
 
 /// The menu of a file or a folder of the files, open where it was asked for.
 struct FilesMenu {
-    path: PathBuf,
-    dir: bool,
-    /// It is on another computer: what is done with a file on this Mac is not for it.
-    far: bool,
-    /// How git says it stands, when it is not as it was committed.
-    mark: Option<files::Mark>,
-    /// Which agent its name could go to, apart from the pane the keyboard is in.
-    agent: Who,
     /// Where, across the window and down it.
     at: (f32, f32),
+    /// The menu itself, the library's: it has the keys, and says when it is let go.
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
 }
 
 /// The menu of a pane, open where the right button was pressed in it.
@@ -420,6 +416,9 @@ struct PaneMenu {
     selected: bool,
     /// Which agent would be asked about the selection.
     ask: Who,
+    /// The menu itself, the library's: it has the keys, and says when it is let go.
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
 }
 
 /// What the menu of a pane does.
@@ -586,10 +585,10 @@ pub struct Workspace {
     files: FilesPanel,
     projects: Projects,
     files_menu: Option<FilesMenu>,
-    /// Where the keyboard is while that menu is open, so that Esc closes it.
-    files_menu_focus: FocusHandle,
+    /// Where the keyboard was put while that menu was open, to be taken out of it if the menu goes without being closed.
+    files_menu_focus: Option<FocusHandle>,
     pane_menu: Option<PaneMenu>,
-    pane_menu_focus: FocusHandle,
+    pane_menu_focus: Option<FocusHandle>,
     /// The list of agents that something is to be sent to one of.
     pick: Option<AgentPick>,
     pick_focus: FocusHandle,
@@ -750,9 +749,9 @@ impl Workspace {
             },
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
             files_menu: None,
-            files_menu_focus: cx.focus_handle(),
+            files_menu_focus: None,
             pane_menu: None,
-            pane_menu_focus: cx.focus_handle(),
+            pane_menu_focus: None,
             pick: None,
             pick_focus: cx.focus_handle(),
             ask_hints: 0,
@@ -2057,11 +2056,39 @@ impl Workspace {
         self.note_focus(id, cx);
         let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
         let (ask, _) = self.who(cx);
-        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask });
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let items = Self::pane_menu_items(selected, &ask);
+        // A line sets the ask, and the rest of the screen, apart.
+        let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(268.0));
+            for (label, key, shortcut, what, enabled) in items {
+                if apart(what) {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        probe::named(widgets::menu_line(label.clone(), Some(shortcut.into()), enabled, theme), move || {
+                            format!("pane-menu-{key}")
+                        })
+                    })
+                    .disabled(!enabled)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.pane_menu_do(what, id, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        self.pane_menu_focus = Some(focus);
+        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, popup, _let_go: let_go });
         self.files_menu = None;
         self.mark_menu = None;
         self.rail_menu = false;
-        window.focus(&self.pane_menu_focus, cx);
         cx.notify();
     }
 
@@ -2075,14 +2102,14 @@ impl Workspace {
     /// What the menu of a pane has, in the order it is shown: the label, the
     /// name the probes know it by, the keys that do the same, what it does, and
     /// whether it can be done now.
-    fn pane_menu_items(menu: &PaneMenu) -> Vec<(String, &'static str, &'static str, PaneDo, bool)> {
+    fn pane_menu_items(selected: bool, ask: &Who) -> Vec<(String, &'static str, &'static str, PaneDo, bool)> {
         let mut items = Vec::new();
-        if menu.selected {
+        if selected {
             items.push(("Copy".to_string(), "copy", "\u{2318}C", PaneDo::Copy, true));
         }
         items.push(("Paste".to_string(), "paste", "\u{2318}V", PaneDo::Paste, true));
         // Which agent is asked: the one in front, the only one, or one that is picked from a list.
-        match (&menu.ask, menu.selected) {
+        match (ask, selected) {
             (Who::Here(name) | Who::One(name), true) => {
                 items.push((format!("Ask {name} about this"), "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, true));
             }
@@ -2129,11 +2156,37 @@ impl Workspace {
             who @ (Who::One(_) | Who::Many) => who,
             _ => Who::Nobody,
         };
-        self.files_menu =
-            Some(FilesMenu { path, dir, far: self.far.is_some(), mark, agent, at: (f32::from(at.x), f32::from(at.y)) });
+        let far = self.far.is_some();
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let items = Self::files_menu_items(dir, far, mark.is_some(), &agent);
+        let popup = PopupMenu::build(window, cx, {
+            let path = path.clone();
+            move |mut menu, _, _| {
+                menu = menu.min_w(px(252.0));
+                for (label, key, what) in items {
+                    let (this, path) = (this.clone(), path.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            probe::named(widgets::menu_line(label.clone(), None, true, theme), {
+                                let key = key.clone();
+                                move || format!("files-menu-{key}")
+                            })
+                        })
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| this.files_menu_do(what, path.clone(), window, cx)).ok();
+                        }),
+                    );
+                }
+                menu
+            }
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_files_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        self.files_menu_focus = Some(focus);
+        self.files_menu = Some(FilesMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.mark_menu = None;
         self.rail_menu = false;
-        window.focus(&self.files_menu_focus, cx);
         cx.notify();
     }
 
@@ -2146,10 +2199,10 @@ impl Workspace {
 
     /// What the menu of a file has, in the order it is shown: the label, the
     /// name the probes know it by, and what it does.
-    fn files_menu_items(menu: &FilesMenu) -> Vec<(String, String, FilesDo)> {
+    fn files_menu_items(dir: bool, far: bool, changed: bool, agent: &Who) -> Vec<(String, String, FilesDo)> {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
         let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
-        match &menu.agent {
+        match agent {
             Who::One(name) => {
                 items.push((format!("Put its name in {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
             }
@@ -2158,15 +2211,15 @@ impl Workspace {
             }
             Who::Here(_) | Who::Nobody => {}
         }
-        if !menu.dir && menu.mark.is_some() {
+        if !dir && changed {
             items.push(item("Show what changed", "diff", FilesDo::Diff));
         }
-        if menu.far {
+        if far {
             // What is on another computer is not for the Finder or the apps of this Mac.
-            if menu.dir {
+            if dir {
                 items.push(item("Open a tab here", "tab", FilesDo::Tab));
             }
-        } else if menu.dir {
+        } else if dir {
             items.push(item("Open a tab here", "tab", FilesDo::Tab));
             items.push(item("Show in Finder", "show", FilesDo::Show));
         } else {
@@ -4252,7 +4305,7 @@ impl Workspace {
             out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
         }
         if let Some(menu) = &self.pane_menu {
-            let items: Vec<String> = Self::pane_menu_items(menu)
+            let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
                 .into_iter()
                 .map(|(label, _, _, _, enabled)| if enabled { label } else { format!("{label} (not now)") })
                 .collect();
@@ -6790,7 +6843,7 @@ impl Workspace {
                                     list = list.child(self.found_row(ix, relative, tree.root(), cx));
                                 }
                             }
-                            list.into_any_element()
+                            widgets::scrolling(list, &self.files.results).into_any_element()
                         }
                     }
                     _ => said("Reading the files\u{2026}".to_string()),
@@ -6829,7 +6882,7 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .children(trouble)
-                        .child(list)
+                        .child(widgets::scrolling(list, &self.files.scroll))
                         .child(footer("Click a file to put its name in the prompt"))
                         .into_any_element()
                 }
@@ -6949,64 +7002,21 @@ impl Workspace {
     }
 
     /// The menu of a pane: what the right button brings up in it.
-    fn render_pane_menu(&self, menu: &PaneMenu, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let items = Self::pane_menu_items(menu);
-        // A line sets the ask, and the rest of the screen, apart.
-        let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
-        let height = widgets::menu_height(items.len(), items.iter().filter(|item| apart(item.3)).count());
-        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
-        for (ix, (label, key, shortcut, what, enabled)) in items.into_iter().enumerate() {
-            let pane = menu.pane;
-            if apart(what) {
-                rows.push(widgets::menu_rule(theme).into_any_element());
-            }
-            rows.push(
-                probe::named(
-                    widgets::menu_row(("pane-menu-item", ix), label, Some(shortcut.into()), None, enabled, false, theme).on_click(
-                        cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.pane_menu_do(what, pane, window, cx);
-                        }),
-                    ),
-                    move || format!("pane-menu-{key}"),
-                )
-                .into_any_element(),
-            );
-        }
+    fn render_pane_menu(&self, menu: &PaneMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let this = cx.entity();
-        let dismiss: widgets::MenuDismiss = Rc::new(move |window, cx| {
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_pane_menu(window, cx));
         });
-        widgets::menu_overlay("pane-menu", &self.pane_menu_focus, menu.at, window_size, 268.0, height, rows, None, dismiss, theme)
+        widgets::popup_layer("pane-menu", &menu.popup, menu.at, away)
     }
 
     /// The menu of a file or a folder of the files.
-    fn render_files_menu(&self, menu: &FilesMenu, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let items = Self::files_menu_items(menu);
-        let height = widgets::menu_height(items.len(), 0);
-        let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
-        for (ix, (label, key, what)) in items.into_iter().enumerate() {
-            let path = menu.path.clone();
-            rows.push(
-                probe::named(
-                    widgets::menu_row(("files-menu-item", ix), label, None, None, true, false, theme).on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.files_menu_do(what, path.clone(), window, cx);
-                        },
-                    )),
-                    move || format!("files-menu-{key}"),
-                )
-                .into_any_element(),
-            );
-        }
+    fn render_files_menu(&self, menu: &FilesMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let this = cx.entity();
-        let dismiss: widgets::MenuDismiss = Rc::new(move |window, cx| {
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_files_menu(window, cx));
         });
-        widgets::menu_overlay("files-menu", &self.files_menu_focus, menu.at, window_size, 252.0, height, rows, None, dismiss, theme)
+        widgets::popup_layer("files-menu", &menu.popup, menu.at, away)
     }
 
     /// The list of agents that something is to be sent to one of: each with its
@@ -7344,14 +7354,14 @@ impl Render for Workspace {
         if self.mark_menu.is_none() && self.mark_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
-        if self.files_menu.is_none() && self.files_menu_focus.is_focused(window) {
+        if self.files_menu.is_none() && self.files_menu_focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
             self.focus_current(window, cx);
         }
         // The pane that was asked of may have gone away since.
         if self.pane_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
             self.pane_menu = None;
         }
-        if self.pane_menu.is_none() && self.pane_menu_focus.is_focused(window) {
+        if self.pane_menu.is_none() && self.pane_menu_focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
             self.focus_current(window, cx);
         }
         // The agents that were to be picked from may have gone away since.
@@ -7498,13 +7508,13 @@ impl Render for Workspace {
             root = root.child(card);
         }
         if let Some(menu) = &self.files_menu {
-            root = root.child(self.render_files_menu(menu, (f32::from(viewport.width), f32::from(viewport.height)), cx));
+            root = root.child(self.render_files_menu(menu, cx));
         }
         if let Some(pick) = &self.pick {
             root = root.child(self.render_pick(pick, (f32::from(viewport.width), f32::from(viewport.height)), cx));
         }
         if let Some(menu) = &self.pane_menu {
-            root = root.child(self.render_pane_menu(menu, (f32::from(viewport.width), f32::from(viewport.height)), cx));
+            root = root.child(self.render_pane_menu(menu, cx));
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());
@@ -7520,5 +7530,47 @@ fn start_directory() -> Option<PathBuf> {
     match current {
         Some(dir) if dir != std::path::Path::new("/") => Some(dir),
         _ => std::env::var_os("HOME").map(PathBuf::from).or(current),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the menu of a pane has: the name each line is known by, and whether it can be done now.
+    fn pane_lines(selected: bool, ask: &Who) -> Vec<(&'static str, bool)> {
+        Workspace::pane_menu_items(selected, ask).into_iter().map(|(_, key, _, _, enabled)| (key, enabled)).collect()
+    }
+
+    #[test]
+    fn the_menu_of_a_pane_has_what_can_be_done_with_what_is_selected() {
+        // Nothing is selected: there is nothing to copy, and the ask is there as what it will be, not for now.
+        assert_eq!(pane_lines(false, &Who::Nobody), [("paste", true), ("ask", false), ("select-all", true), ("clear", true)]);
+        // Something is, and an agent could be asked: Copy is there, and so is the ask, which can be done.
+        assert_eq!(
+            pane_lines(true, &Who::One("Claude Code".into())),
+            [("copy", true), ("paste", true), ("ask", true), ("select-all", true), ("clear", true)]
+        );
+        // With several agents, one is picked from a list, and the line says so.
+        let several = Workspace::pane_menu_items(true, &Who::Many);
+        assert_eq!(several[2].0, "Ask an agent about this\u{2026}");
+        assert_eq!(several[2].3, PaneDo::AskWhich);
+        // Something selected and nobody to ask: the line is there, and cannot be taken.
+        assert_eq!(pane_lines(true, &Who::Nobody)[2], ("ask", false));
+    }
+
+    #[test]
+    fn the_menu_of_a_file_is_for_the_computer_it_is_on() {
+        let keys = |dir: bool, far: bool, changed: bool, agent: &Who| -> Vec<String> {
+            Workspace::files_menu_items(dir, far, changed, agent).into_iter().map(|(_, key, _)| key).collect()
+        };
+        // A folder on another computer has no Finder in its menu; one on this Mac has.
+        assert_eq!(keys(true, true, false, &Who::Nobody), ["mention", "tab", "copy", "copy-relative"]);
+        assert_eq!(keys(true, false, false, &Who::Nobody), ["mention", "tab", "show", "copy", "copy-relative"]);
+        // A file that git says changed can be shown as it changed; a folder cannot.
+        assert!(keys(false, true, true, &Who::Nobody).contains(&"diff".to_string()));
+        assert!(!keys(true, false, true, &Who::Nobody).contains(&"diff".to_string()));
+        // An agent that is not in front is another place its name can go.
+        assert_eq!(keys(true, true, false, &Who::Many)[1], "mention-agent");
     }
 }

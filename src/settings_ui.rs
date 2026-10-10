@@ -3529,7 +3529,7 @@ impl Render for SettingsView {
                                         || "settings-close".to_string(),
                                     )),
                             )
-                            .child(body)
+                            .child(widgets::scrolling(body, &self.scroll))
                             .when_some(self.problem.clone(), |column, problem| {
                                 column.child(
                                     div()

@@ -17,7 +17,7 @@ use crate::workspace::round_button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
@@ -44,6 +44,7 @@ pub struct WelcomeView {
     said: Vec<(Agent, Vec<String>, bool)>,
     /// Whether macOS lets Cursio listen.
     access: Access,
+    scroll: ScrollHandle,
 }
 
 impl WelcomeView {
@@ -55,6 +56,7 @@ impl WelcomeView {
             entries: welcome::look(),
             said: Vec::new(),
             access: speech::access(),
+            scroll: ScrollHandle::new(),
         };
         window.focus(&view.focus, cx);
         view
@@ -394,6 +396,7 @@ impl Render for WelcomeView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .px(px(28.0))
             .pb(px(12.0))
             .flex()
@@ -500,7 +503,7 @@ impl Render for WelcomeView {
                             )),
                     )
                     .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
-                    .child(body)
+                    .child(widgets::scrolling(body, &self.scroll))
                     .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
                     .child(
                         div()
