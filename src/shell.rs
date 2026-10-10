@@ -27,9 +27,9 @@ use crate::workspace::{
 use crate::{assets, theme};
 use futures::StreamExt as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
-    FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    SharedString, Styled, Subscription, Task, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString, Styled,
+    Subscription, Task, Window, div, px,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
@@ -1381,6 +1381,11 @@ impl Shell {
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = true;
         self.shown_at = Instant::now();
+        // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
+        if !self.scripted {
+            gpui_kit::base::apply_system_reduce_motion(cx);
+            widgets::follow_the_system(cx);
+        }
         // Whoever has the keyboard now is to have it back when the window goes.
         #[cfg(target_os = "macos")]
         if !self.scripted {
@@ -2785,17 +2790,7 @@ impl Shell {
             .child(if failure.is_some() {
                 glyph(assets::ALERT, 18.0, theme.danger).into_any_element()
             } else {
-                div()
-                    .size(px(9.0))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(theme.accent)
-                    .with_animation(
-                        ("connecting-dot", ix),
-                        Animation::new(std::time::Duration::from_millis(900)).repeat(),
-                        |dot, delta| dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs())),
-                    )
-                    .into_any_element()
+                widgets::breathing(div().size(px(9.0)).flex_none().rounded_full().bg(theme.accent), ("connecting-dot", ix))
             })
             .child(
                 div()

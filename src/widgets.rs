@@ -4,15 +4,18 @@
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle,
+    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Window, anchored, div, point, px,
 };
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The corners of what is clicked or typed in.
@@ -64,14 +67,49 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bo
     if chosen { chip.outline().text_color(theme.accent).border_color(theme.accent) } else { chip }
 }
 
-/// Whether what comes up on the screen moves as it does. A scripted run takes
-/// its pictures a moment after, and wants them of how things end up, so there
-/// it does not, unless `CURSIO_MOTION` is set to see the motion itself.
+/// What scrolls, with the library's scrollbar at its edge: the bar shows while the content moves or is pointed
+/// at, and can be taken and dragged. `area` is the element that scrolls and tracks `handle`; what comes out takes
+/// the room in a column that `area` would have taken.
+pub fn scrolling(area: impl IntoElement, handle: &ScrollHandle) -> Div {
+    div().relative().flex_1().min_h_0().flex().flex_col().child(area).vertical_scrollbar(handle)
+}
+
+/// Whether the system was asked for less motion ("Reduce motion", under Accessibility, Display).
+static ASKED_FOR_LESS: AtomicBool = AtomicBool::new(false);
+
+/// Takes what the system says of motion, which the library has read into the app: at the start, and each time the
+/// window is brought up, since macOS tells no one when it is switched.
+pub fn follow_the_system(cx: &App) {
+    ASKED_FOR_LESS.store(cx.reduce_motion(), Ordering::Relaxed);
+}
+
+/// Whether what comes up on the screen moves as it does. It does not for someone who asked the system for less
+/// motion. A scripted run takes its pictures a moment after, and wants them of how things end up, so there it
+/// does not either, unless `CURSIO_MOTION` is set to see the motion itself.
 pub fn moves() -> bool {
-    static MOVES: OnceLock<bool> = OnceLock::new();
-    *MOVES.get_or_init(|| {
-        std::env::var_os("CURSIO_SCRIPT").is_none() || std::env::var_os("CURSIO_MOTION").is_some_and(|value| !value.is_empty())
+    static SHOWN: OnceLock<bool> = OnceLock::new();
+    let shown = *SHOWN.get_or_init(|| {
+        let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
+        let wanted = std::env::var_os("CURSIO_MOTION").is_some_and(|value| !value.is_empty());
+        shows_motion(scripted, wanted)
+    });
+    shown && !ASKED_FOR_LESS.load(Ordering::Relaxed)
+}
+
+/// Whether a run shows motion at all: a scripted one does not, unless it was asked to.
+fn shows_motion(scripted: bool, wanted: bool) -> bool {
+    !scripted || wanted
+}
+
+/// A dot that breathes while something is going on, and sits still where motion is not wanted.
+pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
+    if !moves() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), |dot, delta| {
+        dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
     })
+    .into_any_element()
 }
 
 /// How far into its way something is, from how far into its time: quick at
@@ -159,9 +197,44 @@ pub fn menu_row(
         .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
 }
 
-/// The line that sets the rows of a menu apart from the rest.
-pub fn menu_rule(theme: Theme) -> Div {
-    div().h(px(1.0)).mx(px(8.0)).my(px(4.0)).bg(theme.card_border)
+/// What a line of a menu of the library holds: the words, and at the end what else says it (the keys). The menu
+/// lights it when it is pointed at or reached by the keys, and takes the click.
+pub fn menu_line(label: impl Into<SharedString>, hint: Option<SharedString>, enabled: bool, theme: Theme) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .text_size(px(12.5))
+        .text_color(if enabled { theme.text } else { theme.text_faint })
+        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
+}
+
+/// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a
+/// click on the layer is a click "anywhere else" (`away`). The menu lets itself go when Esc is pressed, a line is
+/// taken or a click lands outside it, and says so (`DismissEvent`); where it opens is kept inside the window.
+pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
+    let (away_left, away_right) = (away.clone(), away);
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
+        .child(arrive(
+            div().child(
+                anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(8.0)).child(
+                    // The library keeps its menu flat (see `apply_component_theme`): this one floats like the rest.
+                    div().rounded(px(CARD_RADIUS)).shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0)).child(menu.clone()),
+                ),
+            ),
+            id,
+        ))
+        .into_any_element()
 }
 
 /// How tall a menu is with this many rows and rules between them.
@@ -470,6 +543,13 @@ mod tests {
             let is_white = (on.to_rgb().r - white.r).abs() < 1e-3;
             assert_eq!(is_white, !matches!(name, "amber" | "lime"), "{name}");
         }
+    }
+
+    #[test]
+    fn a_scripted_run_shows_no_motion_unless_it_was_asked_to() {
+        assert!(shows_motion(false, false));
+        assert!(!shows_motion(true, false));
+        assert!(shows_motion(true, true));
     }
 
     #[test]
