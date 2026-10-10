@@ -332,6 +332,9 @@ impl Server {
         // Agents that report how they are in Warp's way (omp does, by itself)
         // do so where this says that it is heard: it is, in `read_pane`.
         extra.push(("WARP_CLI_AGENT_PROTOCOL_VERSION", "1".to_string()));
+        // `cursio acp` in the pane may tell the window of its conversation, which
+        // shows it as one (see `chat`): it is told that the window hears.
+        extra.push((crate::chat::PANE_VARIABLE, "1".to_string()));
         if self.standalone {
             extra.push(("CURSIO_PANE", spec.pane.to_string()));
             extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
