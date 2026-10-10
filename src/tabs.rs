@@ -80,6 +80,33 @@ pub fn place_for(projects: &[Option<&Path>], project: Option<&Path>) -> usize {
     projects.iter().rposition(|other| *other == Some(project)).map_or(projects.len(), |last| last + 1)
 }
 
+/// The project a tab is grouped under: the one it was pinned to, or else the one it is in.
+pub fn group_of<'a>(pinned: Option<&'a Path>, natural: Option<&'a Path>) -> Option<&'a Path> {
+    pinned.or(natural)
+}
+
+/// What a tab is pinned to once it was carried onto a tab of `target`'s project. A tab that was dropped among the
+/// tabs of its own project is only moved. Among those of another it is pinned to that one, so that it stays there
+/// whatever its shell does: unless that is the project it is in anyway, when it is let go of, being at home. And among
+/// tabs that are in no project it is let go of too: there is nothing to be pinned to.
+pub fn pin_after_drop(pinned: Option<&Path>, natural: Option<&Path>, target: Option<&Path>) -> Option<PathBuf> {
+    if group_of(pinned, natural) == target {
+        return pinned.map(Path::to_path_buf);
+    }
+    match target {
+        Some(target) if Some(target) != natural => Some(target.to_path_buf()),
+        _ => None,
+    }
+}
+
+/// Where the tab `carried` goes when it is carried to the chip of the folded tabs of `project`, and not to a tab of
+/// it: after the last tab of that project among the others (the place it is moved to, as `move_item` has it).
+pub fn place_in(projects: &[Option<&Path>], carried: usize, project: &Path) -> usize {
+    let others: Vec<Option<&Path>> =
+        projects.iter().enumerate().filter(|(ix, _)| *ix != carried).map(|(_, project)| *project).collect();
+    place_for(&others, Some(project))
+}
+
 /// The order the tabs of these projects would have with the tabs of each
 /// project together: the projects in the order their first tab is in, the
 /// tabs of one in the order they were in; a tab without a project stays
@@ -333,6 +360,45 @@ mod tests {
         let alone = project_tints(&[Path::new("/w/cursio")]);
         assert_eq!(alone[Path::new("/w/cursio")], fnv("/w/cursio") as usize % crate::mark::TINTS.len());
         assert!(project_tints(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_tab_that_is_carried_among_the_tabs_of_another_project_is_pinned_to_it() {
+        let (a, b, c) = (Path::new("/w/a"), Path::new("/w/b"), Path::new("/w/c"));
+        // Among its own: only moved, and a pin is kept as it was.
+        assert_eq!(pin_after_drop(None, Some(a), Some(a)), None);
+        assert_eq!(pin_after_drop(Some(b), Some(a), Some(b)), Some(b.to_path_buf()));
+        // Among another's: it stays there, whatever its shell does from now.
+        assert_eq!(pin_after_drop(None, Some(a), Some(b)), Some(b.to_path_buf()));
+        // …and again to a third.
+        assert_eq!(pin_after_drop(Some(b), Some(a), Some(c)), Some(c.to_path_buf()));
+        // Back to the one it is in: it is let go of.
+        assert_eq!(pin_after_drop(Some(b), Some(a), Some(a)), None);
+        // Among tabs that are in no project: nothing to be pinned to.
+        assert_eq!(pin_after_drop(Some(b), Some(a), None), None);
+        assert_eq!(pin_after_drop(None, Some(a), None), None);
+        // A tab that is in none is pinned to a project when it is carried to it.
+        assert_eq!(pin_after_drop(None, None, Some(a)), Some(a.to_path_buf()));
+        // What a tab is grouped under: the pin before the folder.
+        assert_eq!(group_of(Some(b), Some(a)), Some(b));
+        assert_eq!(group_of(None, Some(a)), Some(a));
+        assert_eq!(group_of(None, None), None);
+    }
+
+    #[test]
+    fn a_tab_carried_to_a_project_goes_after_its_last_tab() {
+        let tabs = paths(&["/a", "/b", "/a", "", "/b"]);
+        // The first tab, of /a, to /b: after the last of /b (the end), the others having closed the gap.
+        assert_eq!(place_in(&tabs, 0, Path::new("/b")), 4);
+        let mut moved: Vec<usize> = (0..tabs.len()).collect();
+        assert!(move_item(&mut moved, 0, 4));
+        assert_eq!(moved, [1, 2, 3, 4, 0]);
+        // The last one, of /b, to /a: after the last tab of /a.
+        assert_eq!(place_in(&tabs, 4, Path::new("/a")), 3);
+        // The other /b tab to /a, which stands before it: it is moved back to just after /a.
+        assert_eq!(place_in(&tabs, 1, Path::new("/a")), 2);
+        // A project that has no tab: the end.
+        assert_eq!(place_in(&tabs, 2, Path::new("/c")), 4);
     }
 
     #[test]

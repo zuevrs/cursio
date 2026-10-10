@@ -94,9 +94,30 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 # Signed as a whole, so that the system sees the bundle, with its identifier
 # and Info.plist, as one thing: notifications are given to the bundle, and
-# need it. Ad hoc unless CURSIO_SIGN names a certificate from the keychain (a
-# self-signed one will do). What the system lets an ad-hoc signed app do (the
-# microphone, speech recognition) is remembered for that one build and has to
-# be allowed again after the next; with a certificate it is kept.
-codesign --force --sign "${CURSIO_SIGN:--}" "$app" >/dev/null 2>&1 || echo "note: the bundle could not be signed"
+# need it. What the system lets an ad-hoc signed app do (the microphone,
+# speech recognition, the screen) is remembered for that one build and has to
+# be allowed again after the next; with a certificate it is kept. So the
+# certificate that ./sign-dev.sh makes (once, in a keychain file of its own) is
+# used when it is there and trusted; CURSIO_SIGN names another one from the
+# keychain (a self-signed one will do); without either the signature is ad hoc.
+sign="${CURSIO_SIGN:-}"
+keychain=""
+dev_keychain="${CURSIO_DEV_KEYCHAIN:-$HOME/Library/Keychains/cursio-dev.keychain-db}"
+if [ -z "$sign" ] && [ -f "$dev_keychain" ]; then
+    security unlock-keychain -p "" "$dev_keychain" >/dev/null 2>&1 || true
+    if security find-identity -v -p codesigning "$dev_keychain" 2>/dev/null | grep -q '"Cursio Dev Signing"'; then
+        sign="Cursio Dev Signing"
+        keychain="$dev_keychain"
+    else
+        echo "note: the certificate of ./sign-dev.sh is not trusted yet (./sign-dev.sh --trust); the bundle is signed ad hoc"
+    fi
+fi
+if [ -n "$keychain" ]; then
+    if ! codesign --force --sign "$sign" --keychain "$keychain" "$app" >/dev/null 2>&1; then
+        echo "note: the bundle could not be signed with the certificate; it is signed ad hoc"
+        codesign --force --sign - "$app" >/dev/null 2>&1 || echo "note: the bundle could not be signed"
+    fi
+else
+    codesign --force --sign "${sign:--}" "$app" >/dev/null 2>&1 || echo "note: the bundle could not be signed"
+fi
 echo "built $app"

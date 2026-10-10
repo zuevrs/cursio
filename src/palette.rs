@@ -35,6 +35,10 @@ pub enum Command {
     FoldProject,
     /// The tabs of every project that is folded, back in the strip.
     UnfoldProjects,
+    /// The tab in front kept among the tabs of its project, whatever its shell does.
+    PinTab,
+    /// The tab in front let go of the project it was pinned to.
+    UnpinTab,
     /// A colour and a picture for the agent in the pane in front, to tell it
     /// by in the tabs and the rail.
     MarkAgent,
@@ -97,6 +101,8 @@ impl Command {
         Command::GroupTabs,
         Command::FoldProject,
         Command::UnfoldProjects,
+        Command::PinTab,
+        Command::UnpinTab,
         Command::MarkAgent,
         Command::NextTab,
         Command::PreviousTab,
@@ -141,6 +147,8 @@ impl Command {
             Command::GroupTabs => "Group Tabs by Project",
             Command::FoldProject => "Fold This Project's Tabs into One",
             Command::UnfoldProjects => "Unfold the Projects' Tabs",
+            Command::PinTab => "Pin This Tab to Its Project",
+            Command::UnpinTab => "Unpin This Tab",
             Command::MarkAgent => "Mark This Agent",
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
@@ -207,6 +215,8 @@ impl Command {
             | Command::GroupTabs
             | Command::FoldProject
             | Command::UnfoldProjects
+            | Command::PinTab
+            | Command::UnpinTab
             | Command::GoToTab
             | Command::MarkAgent
             | Command::OpenSettings
@@ -232,6 +242,8 @@ impl Command {
             Command::GroupTabs => "tabs projects together order sort arrange organise organize colour color workspace group side by side",
             Command::FoldProject => "collapse hide tabs project group one chip fold shrink fewer less clutter many",
             Command::UnfoldProjects => "expand show tabs project group fold collapse open all back",
+            Command::PinTab => "keep stay tab project group fixed lock anchor attach sticky cd away drift moves",
+            Command::UnpinTab => "release unlock detach free tab project group let go loose",
             Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",

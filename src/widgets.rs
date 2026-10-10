@@ -3,6 +3,8 @@
 
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, FocusHandle, FontWeight,
@@ -29,30 +31,37 @@ pub enum Kind {
     Quiet,
 }
 
-/// A button with a word on it. What it does is for the caller to add.
-pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: Theme) -> Stateful<Div> {
-    div()
-        .id(id)
+/// A button with a word on it. What it does is for the caller to add. It is the
+/// library's button, in the colours the theme gave it (`theme::apply_component_theme`):
+/// it has what a button of the library has, a ring where the keyboard is, and
+/// that a key presses it.
+pub fn button(id: impl Into<ElementId>, label: &'static str, kind: Kind, theme: Theme) -> Button {
+    let button = Button::new(id)
+        .label(label)
+        .with_size(Size::Small)
         .h(px(28.0))
         .px(px(14.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS))
-        .cursor_pointer()
         .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .map(|this| match kind {
-            Kind::Primary => this.bg(theme.accent).text_color(theme.on_fill).hover(|style| style.opacity(0.88)).active(|style| style.opacity(0.74)),
-            Kind::Secondary => this
-                .bg(theme.chip)
-                .text_color(theme.text)
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active)),
-            Kind::Quiet => this.text_color(theme.accent).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)),
-        })
-        .child(label)
+        .font_weight(FontWeight::MEDIUM);
+    match kind {
+        Kind::Primary => button.primary(),
+        Kind::Secondary => button,
+        // A word that is a button: the accent's colour, and nothing round it until it is pointed at.
+        Kind::Quiet => button.ghost().text_color(theme.accent),
+    }
+}
+
+/// A word on a small chip, to pick one of a few: the one that is chosen has the accent round it. It is the
+/// library's button as well, a little smaller than the rest.
+pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, theme: Theme) -> Button {
+    let chip = Button::new(id)
+        .label(label)
+        .with_size(Size::Small)
+        .h(px(26.0))
+        .px(px(10.0))
+        .flex_none()
+        .text_size(px(12.5));
+    if chosen { chip.outline().text_color(theme.accent).border_color(theme.accent) } else { chip }
 }
 
 /// Whether what comes up on the screen moves as it does. A scripted run takes

@@ -29,7 +29,7 @@ use futures::StreamExt as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
     FocusHandle, Focusable, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
+    SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};

@@ -143,7 +143,7 @@ pub fn run() {
             ..Default::default()
         };
 
-        let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        let opened = theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
             macos::prepare_window(window, appearance);
             let shell =

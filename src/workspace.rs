@@ -147,6 +147,9 @@ struct Pane {
     /// What the pane has looked like, to tell an agent that is not known by
     /// name.
     sense: Sense,
+    /// Since when the pane has been in a tab that is not in front, if it is
+    /// in one: after a while it lets go of most of its history.
+    hidden_since: Option<Instant>,
     /// What the screen of an agent that says nothing shows of how it is.
     seen: Option<Seen>,
     /// What the user marked the pane with: a colour and a picture to tell
@@ -184,6 +187,8 @@ struct Tab {
     focused: PaneId,
     /// The name the user gave it; without one it shows what runs in it.
     name: Option<String>,
+    /// The project the user pinned it to: it stays among that project's tabs, whatever its shell does.
+    pinned: Option<PathBuf>,
 }
 
 /// A tab's name being typed, in the place of the name.
@@ -216,6 +221,19 @@ const ASK_HINTS: u8 = 4;
 /// How long a word about the whole window stays, and one about a trouble.
 const SETTLED: Duration = Duration::from_millis(2600);
 const TROUBLED: Duration = Duration::from_secs(7);
+
+/// How long the terminals of a tab are in the background before they let go
+/// of most of their history (the server has it, and gives it back).
+const LIGHT_AFTER: Duration = Duration::from_secs(45);
+
+/// The same, for a test, which cannot wait that long.
+fn light_after() -> Duration {
+    std::env::var("CURSIO_LIGHT_AFTER_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(LIGHT_AFTER)
+}
 
 /// How long a program has to have run before it is looked at for being an
 /// agent: a command that is over in a moment is not one.
@@ -829,6 +847,7 @@ impl Workspace {
                 root,
                 focused,
                 name: tab.name.clone(),
+                pinned: tab.pinned.as_ref().map(PathBuf::from),
             });
         }
         self.active = state.active.min(self.tabs.len().saturating_sub(1));
@@ -852,6 +871,7 @@ impl Workspace {
                 root: Node::Leaf(pane),
                 focused: pane,
                 name: info.name.clone(),
+                pinned: None,
             });
         }
 
@@ -987,6 +1007,7 @@ impl Workspace {
                 flash: None,
                 note: None,
                 sense: Sense::default(),
+                hidden_since: None,
                 seen: None,
                 mark: Mark::default(),
                 project: None,
@@ -1010,7 +1031,7 @@ impl Workspace {
         };
         let at = {
             let others: Vec<Option<&Path>> =
-                self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+                self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
             tabs::place_for(&others, project.as_ref().map(|found| found.root.as_path()))
         };
         let pane = self.spawn_pane(cwd, input, window, cx);
@@ -1027,6 +1048,7 @@ impl Workspace {
                 root: Node::Leaf(pane),
                 focused: pane,
                 name: None,
+                pinned: None,
             },
         );
         self.active = at;
@@ -2703,6 +2725,33 @@ impl Workspace {
             let focus = pane.view.read(cx).focus.clone();
             window.focus(&focus, cx);
         }
+        // What is in front now has its history back at once.
+        self.tune_history(cx);
+    }
+
+    /// Has the terminals of tabs that were in the background for a while let
+    /// go of most of their history (a wide terminal's ten thousand lines are
+    /// tens of megabytes, and the server holds them as well), and gives it
+    /// back to the ones that are in front.
+    fn tune_history(&mut self, cx: &mut Context<Self>) {
+        let shown = self.tabs.get(self.active).map(|tab| tab.root.leaves()).unwrap_or_default();
+        let after = light_after();
+        let now = Instant::now();
+        let mut let_go = false;
+        for (id, pane) in self.panes.iter_mut() {
+            if shown.contains(id) {
+                pane.hidden_since = None;
+                pane.terminal.update(cx, |terminal, _| terminal.restore());
+            } else {
+                let since = *pane.hidden_since.get_or_insert(now);
+                if now.duration_since(since) >= after {
+                    let_go |= pane.terminal.update(cx, |terminal, _| terminal.lighten());
+                }
+            }
+        }
+        if let_go {
+            crate::memory::give_back();
+        }
     }
 
     /// Notices which pane the keyboard is really in: a click focuses a
@@ -3077,6 +3126,7 @@ impl Workspace {
             root: Node::Leaf(pane),
             focused: pane,
             name: info.name.clone(),
+            pinned: None,
         });
         self.touch(cx);
         cx.notify();
@@ -3085,6 +3135,7 @@ impl Workspace {
     /// An agent that worked for a while and has stopped printing is done, or
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.tune_history(cx);
         self.look_for_unknown_agents(cx);
         if self.look_at_silent_agents(cx) {
             cx.notify();
@@ -3499,7 +3550,7 @@ impl Workspace {
     fn group_tabs(&mut self, cx: &mut Context<Self>) {
         let order = {
             let projects: Vec<Option<&Path>> =
-                self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+                self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
             tabs::grouped_order(&projects)
         };
         if order.iter().enumerate().all(|(now, was)| now == *was) {
@@ -3526,6 +3577,82 @@ impl Workspace {
             self.touch(cx);
             cx.notify();
         }
+    }
+
+    /// Pins the tab with this id to a project (or lets it go): the project it is grouped under, whatever its
+    /// shell does.
+    fn set_pin(&mut self, id: u64, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        if tab.pinned != root {
+            tab.pinned = root;
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// A tab carried onto the tab at `to`: it goes there, and among the tabs of another project it is pinned to
+    /// that one (carried back to its own, or to tabs that are in none, it is let go of).
+    fn drop_tab_on(&mut self, id: u64, to: usize, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let pin = {
+            let carried = &self.tabs[from];
+            let natural = self.tab_project(carried).map(|found| found.root.as_path());
+            let target = self.tabs.get(to).and_then(|tab| self.tab_group(tab));
+            tabs::pin_after_drop(carried.pinned.as_deref(), natural, target)
+        };
+        self.move_tab(id, to, cx);
+        self.set_pin(id, pin, cx);
+    }
+
+    /// A tab carried onto the chip of a project's folded tabs: it joins them, after the last of them, pinned to
+    /// the project.
+    fn drop_tab_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let (at, pin) = {
+            let groups: Vec<Option<&Path>> = self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+            let carried = &self.tabs[from];
+            let natural = self.tab_project(carried).map(|found| found.root.as_path());
+            (tabs::place_in(&groups, from, root), tabs::pin_after_drop(carried.pinned.as_deref(), natural, Some(root)))
+        };
+        self.move_tab(id, at, cx);
+        self.set_pin(id, pin, cx);
+    }
+
+    /// Pins the tab in front to the project it is grouped under: it stays among that project's tabs when its
+    /// shell goes to another folder.
+    fn pin_front_tab(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let id = tab.id;
+        match self.tab_group(tab).map(Path::to_path_buf) {
+            Some(root) => {
+                let name = projects::name_of(&root);
+                self.set_pin(id, Some(root), cx);
+                self.say_here(format!("Pinned to {name}: it stays among that project's tabs"), false, cx);
+            }
+            None => self.say_here("This tab is not in a project: there is nothing to pin it to".to_string(), true, cx),
+        }
+    }
+
+    /// Lets the tab in front go of the project it was pinned to: it goes with the project its shell is in.
+    fn unpin_front_tab(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let id = tab.id;
+        if tab.pinned.is_none() {
+            self.say_here("This tab is not pinned".to_string(), true, cx);
+            return;
+        }
+        self.set_pin(id, None, cx);
+        self.say_here("Unpinned: it goes with the project its shell is in".to_string(), false, cx);
     }
 
     // ---- what is kept for next time -----------------------------------------
@@ -3560,6 +3687,7 @@ impl Workspace {
                     root: tab.root.to_state(&cwd_of),
                     focused: tab.focused,
                     name: tab.name.clone(),
+                    pinned: tab.pinned.as_ref().map(|root| root.to_string_lossy().into_owned()),
                     marks: tab
                         .root
                         .leaves()
@@ -3930,13 +4058,32 @@ impl Workspace {
         self.focused_pane()?.terminal.read(cx).selection_text()
     }
 
+    /// How much of its history each terminal holds, and whether it has let go of most of it: a line
+    /// for each pane, for tests.
+    pub fn history_report(&self, cx: &gpui_kit::App) -> String {
+        let mut out = String::new();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            for id in tab.root.leaves() {
+                if let Some(pane) = self.panes.get(&id) {
+                    let terminal = pane.terminal.read(cx);
+                    out.push_str(&format!(
+                        "tab {ix} pane {id}: {} lines{}\n",
+                        terminal.history(),
+                        if terminal.is_light() { ", let go of" } else { "" }
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     /// One line per tab and pane, for tests.
     pub fn describe(&self, cx: &gpui_kit::App) -> String {
         let mut out = String::new();
         let tints = self.tab_tints();
         for (ix, tab) in self.tabs.iter().enumerate() {
             out.push_str(&format!(
-                "{} tab {ix}{}{}{}\n",
+                "{} tab {ix}{}{}{}{}\n",
                 if ix == self.active { ">" } else { " " },
                 if ix == self.active { " (active)" } else { "" },
                 tab.name
@@ -3949,6 +4096,11 @@ impl Workspace {
                     .copied()
                     .flatten()
                     .map(|tint| format!(" [colour: {}]", mark::TINTS[tint].0))
+                    .unwrap_or_default(),
+                // The project it was pinned to.
+                tab.pinned
+                    .as_deref()
+                    .map(|root| format!(" [pinned: {}]", projects::name_of(root)))
                     .unwrap_or_default(),
             ));
             for id in tab.root.leaves() {
@@ -3991,6 +4143,9 @@ impl Workspace {
                         }
                         if let Some(list) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).offer_text()) {
                             link.push_str(&format!(" [tab menu: {list}]"));
+                        }
+                        if terminal.is_light() {
+                            link.push_str(&format!(" [light: {} lines held]", terminal.history()));
                         }
                         if let Some(mark) = self.panes.get(&id).map(|pane| pane.mark).filter(|mark| !mark.is_empty()) {
                             link.push_str(&format!(" [mark: {}]", mark.words()));
@@ -4142,6 +4297,8 @@ impl Workspace {
             Command::GroupTabs => self.group_tabs(cx),
             Command::FoldProject => self.fold_front_project(window, cx),
             Command::UnfoldProjects => self.unfold_all(cx),
+            Command::PinTab => self.pin_front_tab(cx),
+            Command::UnpinTab => self.unpin_front_tab(cx),
             Command::GoToTab => self.open_tabs(window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
             Command::MarkAgent => {
@@ -4528,7 +4685,7 @@ impl Workspace {
         let agents = self.agents(cx);
         let tints = self.tab_tints();
         let roots: Vec<Option<&Path>> =
-            self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+            self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
         // (asks, where its project first has a tab, the row)
         let mut rows: Vec<(bool, usize, Entry)> = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
@@ -4876,6 +5033,7 @@ impl Workspace {
         let names: Vec<String> = members.iter().map(|ix| self.tab_label(*ix, cx).0).collect();
         let tip = if asking > 0 { format!("{} tabs, {asking} ask something of you", members.len()) } else { names.join(", ") };
         let root = root.to_path_buf();
+        let join = root.clone();
         let chip = div()
             .id(("tab-folded", id))
             .h(px(28.0))
@@ -4898,6 +5056,12 @@ impl Workspace {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.unfold_project(&root, cx);
+            }))
+            // A tab carried here joins the project, pinned to it.
+            .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(colour.opacity(0.34)).border_color(colour))
+            .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
+                cx.stop_propagation();
+                this.drop_tab_on_project(carried.id, &join, cx);
             }))
             .child(div().size(px(6.0)).flex_none().rounded_full().bg(colour))
             .child(
@@ -4970,7 +5134,7 @@ impl Workspace {
             let roots: Vec<Option<&Path>> = items
                 .iter()
                 .map(|item| match item {
-                    tabs::Item::Tab(ix) => self.tabs.get(*ix).and_then(|tab| self.tab_project(tab)).map(|found| found.root.as_path()),
+                    tabs::Item::Tab(ix) => self.tabs.get(*ix).and_then(|tab| self.tab_group(tab)),
                     tabs::Item::Folded { root, .. } => Some(root.as_path()),
                 })
                 .collect();
@@ -5151,7 +5315,7 @@ impl Workspace {
                 })
                 .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                     cx.stop_propagation();
-                    this.move_tab(carried.id, ix, cx);
+                    this.drop_tab_on(carried.id, ix, cx);
                 }))
                 // A right click marks the pane that is in front in it.
                 .when(!renaming, |this| {
@@ -5201,6 +5365,38 @@ impl Workspace {
                     ))
                 })
                 .when_some(stack, |this, stack| this.child(stack))
+                // A tab that was pinned to a project says so, and a click on it lets it go.
+                .when_some(tab.pinned.as_deref().map(projects::name_of), |this, pinned_to| {
+                    let colour: Hsla = tints
+                        .get(ix)
+                        .copied()
+                        .flatten()
+                        .map_or(theme.text_dim, |tint| gpui_kit::rgb(mark::TINTS[tint].1).into());
+                    let id = tab.id;
+                    this.child(probe::named(
+                        div()
+                            .id(("tab-pin", id))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(16.0))
+                            .rounded_full()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colour.opacity(0.24)))
+                            .tooltip(widgets::tip_of(
+                                format!("Pinned to {pinned_to}"),
+                                Some("It stays among that project's tabs. A click lets it go"),
+                                theme,
+                            ))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.set_pin(id, None, cx);
+                            }))
+                            .child(glyph(assets::PIN, 10.0, colour)),
+                        move || format!("tab-pin-{ix}"),
+                    ))
+                })
                 .child(match field {
                     Some(field) => div()
                         .flex_1()
@@ -5493,10 +5689,15 @@ impl Workspace {
         of(&tab.focused).or_else(|| tab.root.leaves().iter().find_map(of))
     }
 
-    /// The folder of the project the tab at `ix` is in, when it is in one.
+    /// The folder of the project a tab is grouped under: the one it was pinned to, or else the one it is in.
+    fn tab_group<'a>(&'a self, tab: &'a Tab) -> Option<&'a Path> {
+        tabs::group_of(tab.pinned.as_deref(), self.tab_project(tab).map(|found| found.root.as_path()))
+    }
+
+    /// The folder of the project the tab at `ix` is grouped under, when it is in one.
     fn tab_root_at(&self, ix: usize) -> Option<PathBuf> {
         let tab = self.tabs.get(ix)?;
-        self.tab_project(tab).map(|found| found.root.clone())
+        self.tab_group(tab).map(Path::to_path_buf)
     }
 
     /// Whether the tab at `ix` is folded away: its project is folded, and it is not the one in front.
@@ -5507,7 +5708,7 @@ impl Workspace {
     /// What the strip shows: each tab, or one chip for the tabs of a folded project that stand together.
     fn strip_items(&self) -> Vec<tabs::Item> {
         let roots: Vec<Option<&Path>> =
-            self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+            self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
         tabs::strip_items(&roots, self.active, |root| self.folded.contains(root))
     }
 
@@ -5580,7 +5781,7 @@ impl Workspace {
     /// nothing is left out.
     fn tab_tints(&self) -> Vec<Option<usize>> {
         let roots: Vec<Option<&Path>> =
-            self.tabs.iter().map(|tab| self.tab_project(tab).map(|found| found.root.as_path())).collect();
+            self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
         let mut distinct: Vec<&Path> = roots.iter().flatten().copied().collect();
         distinct.sort();
         distinct.dedup();

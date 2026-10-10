@@ -71,6 +71,15 @@ pub enum Question {
     /// The sessions that agents had in a project and that are over, the
     /// newest first: `earlier`.
     Earlier { root: String, most: usize },
+    /// What the sessions that agents had in these projects used, and how each
+    /// ended (the last thing the agent said), the newest `most` of each, and
+    /// only those at work within `days` days (any, when it is none): `used`.
+    Used {
+        roots: Vec<String>,
+        most: usize,
+        #[serde(default)]
+        days: u32,
+    },
     /// Where home is: `home`.
     Home,
 }
@@ -124,6 +133,8 @@ pub struct Told {
     pub counts: HashMap<String, crate::diff::Count>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub earlier: Vec<crate::sessions::Told>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used: Vec<crate::sessions::UsedTold>,
 }
 
 impl Told {
@@ -181,6 +192,11 @@ pub fn answer(question: &Question) -> Told {
             told.counts = disk::counts(root, &disk::status(root).unwrap_or_default());
         }
         Question::Earlier { root, most } => told.earlier = crate::sessions::earlier_here(Path::new(root), (*most).min(MOST_EARLIER)),
+        Question::Used { roots, most, days } => {
+            let roots: Vec<std::path::PathBuf> = roots.iter().take(MOST_ROOTS).map(std::path::PathBuf::from).collect();
+            let within = (*days > 0).then(|| Duration::from_secs(u64::from(*days) * 86_400));
+            told.used = crate::sessions::used_here(&roots, (*most).min(MOST_EARLIER), within);
+        }
         Question::Complete { dir, line, shell } => {
             let kind = shell.as_deref().and_then(crate::history::Kind::of).unwrap_or(crate::history::Kind::Zsh);
             // The aliases of the user's own zsh are asked for once, as they are
@@ -202,6 +218,9 @@ const AT_ONCE: usize = 8;
 
 /// The most sessions that are told of at once.
 const MOST_EARLIER: usize = 40;
+
+/// The most projects whose sessions are asked about in one question.
+const MOST_ROOTS: usize = 16;
 
 /// Answers the questions that come, a line each, in lines of its own: not in
 /// the order they were asked, for a long one (every file of a project) should
@@ -842,6 +861,33 @@ mod tests {
         assert!(line.contains(r#""counts":{"a.rs":{"added":3,"removed":1,"binary":false}}"#), "{line}");
         assert!(line.contains(r#""product":"omp""#) && line.contains(r#""secs_ago":90"#), "{line}");
         assert_eq!(serde_json::from_str::<Told>(&line).unwrap(), told);
+        // What the sessions used, asked of a computer and told by how long ago; an answer without it (from a
+        // Cursio that is older and did not know to say it) is no trouble to read, and a question that has no
+        // days asks for sessions of any age.
+        let used = Asked { id: 9, question: Question::Used { roots: vec!["/work/app".into()], most: 30, days: 8 } };
+        assert_eq!(
+            serde_json::to_string(&used).unwrap(),
+            r#"{"id":9,"op":"used","roots":["/work/app"],"most":30,"days":8}"#
+        );
+        let any_age: Asked = serde_json::from_str(r#"{"id":9,"op":"used","roots":["/a","/b"],"most":5}"#).unwrap();
+        assert_eq!(any_age.question, Question::Used { roots: vec!["/a".into(), "/b".into()], most: 5, days: 0 });
+        let spent = Told {
+            id: 9,
+            used: vec![crate::sessions::UsedTold {
+                root: "/work/app".into(),
+                product: crate::sessions::Product::Claude,
+                id: "cc-1".into(),
+                secs_ago: 120,
+                usage: Some(crate::sessions::Usage { fresh: 5, out: 6, cached: 7 }),
+                recap: Some("Done it.".into()),
+            }],
+            ..Told::default()
+        };
+        let line = serde_json::to_string(&spent).unwrap();
+        assert!(line.contains(r#""used":[{"root":"/work/app","product":"claude","id":"cc-1","secs_ago":120"#), "{line}");
+        assert_eq!(serde_json::from_str::<Told>(&line).unwrap(), spent);
+        assert!(serde_json::from_str::<Told>(r#"{"id":9}"#).unwrap().used.is_empty());
+        assert!(!serde_json::to_string(&Told::default()).unwrap().contains("used"));
         // A program that is older than this does not know the words, and says so: it is told in words.
         let older = explained("this program does not know that question", "work-box");
         assert!(older.contains("work-box") && older.contains("older"), "{older}");

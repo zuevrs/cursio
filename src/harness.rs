@@ -16,9 +16,11 @@
 //! ctl theme-1         click the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are)
 //! ctlr tab-disc-0-0   the same with the right button
+//! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 //! dump /tmp/s.txt     the visible screen as text
+//! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
 //! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
 //!                     some there (an offscreen build only: the real clipboard
@@ -276,6 +278,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         None => eprintln!("cursio: there is no control called {name:?}"),
                     }
                 }
+                // One control taken by hand to another: pressed at the middle of the first, moved to the middle of the
+                // second, let go there.
+                #[cfg(feature = "offscreen")]
+                "ctldrag" => {
+                    let mut names = rest.split_whitespace();
+                    let (from, to) = (names.next().unwrap_or(""), names.next().unwrap_or(""));
+                    match (crate::probe::centre(from), crate::probe::centre(to)) {
+                        (Some(from), Some(to)) => mouse_drag(&window, cx, from, to, true).await,
+                        _ => eprintln!("cursio: there is no control called {rest:?}"),
+                    }
+                }
                 #[cfg(feature = "offscreen")]
                 "ctlr" => {
                     let name = rest.split_whitespace().next().unwrap_or("");
@@ -320,6 +333,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "dump" => {
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))
+                    }) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                // How much history each terminal holds (a tab in the background lets go of most of it).
+                "history" => {
+                    if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
+                        shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))
                     }) {
                         let _ = std::fs::write(rest.trim(), text);
                     }

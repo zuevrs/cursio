@@ -982,6 +982,10 @@ pub struct TabState {
     /// The name the user gave the tab; without one it shows what runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The folder of the project the user pinned the tab to: it stays among that project's tabs, whatever
+    /// its shell does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<String>,
     /// What the user marked the panes with (a colour, a picture), by the number
     /// of the pane: `coral:rocket`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1409,6 +1413,7 @@ mod tests {
                 },
                 focused: 2,
                 name: Some("build".into()),
+                pinned: Some("/Users/me/code/app".into()),
                 marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
             }],
             appearance: Some("dark".into()),
@@ -1440,6 +1445,11 @@ mod tests {
         assert!(serde_json::from_str::<State>(old).unwrap().tabs[0].marks.is_empty());
         let plain = State { tabs: vec![TabState { marks: Default::default(), ..state.tabs[0].clone() }], ..state.clone() };
         assert!(!serde_json::to_string(&plain).unwrap().contains("marks"));
+        // The project a tab is pinned to is written, and a tab that is pinned to none writes none.
+        assert!(text.contains(r#""pinned":"/Users/me/code/app""#));
+        let free = State { tabs: vec![TabState { pinned: None, ..state.tabs[0].clone() }], ..state.clone() };
+        assert!(!serde_json::to_string(&free).unwrap().contains("pinned"));
+        assert_eq!(serde_json::from_str::<State>(old).unwrap().tabs[0].pinned, None);
         assert!(text.contains(r#""name":"build""#));
         assert!(text.contains(r#""style":"dropdown""#));
         assert!(text.contains(r#""fullscreen":true"#));
