@@ -76,6 +76,11 @@ impl Tree {
         self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if entry.path == path))
     }
 
+    /// Whether a folder is open.
+    pub fn is_open(&self, dir: &Path) -> bool {
+        self.open.contains(dir)
+    }
+
     /// Opens a folder, or closes it if it is open.
     pub fn toggle(&mut self, dir: &Path) {
         if self.open.remove(dir) {

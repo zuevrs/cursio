@@ -46,6 +46,66 @@ pub enum AskKind {
     Plan,
 }
 
+/// How a question is answered, beyond choosing one of what it offers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Shape {
+    /// More words about the question: a heading, or what it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// Words that go with each of the offers, in step with them (empty where there are none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// The offer that the agent recommends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<usize>,
+    /// Any number of the offers may be chosen, and are sent together.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
+    /// The answer may be written instead of chosen: the words that say so ("Other (type your own)").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free: Option<String>,
+    /// Which of how many questions of one set this is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<(usize, usize)>,
+}
+
+impl Shape {
+    fn is_plain(&self) -> bool {
+        *self == Shape::default()
+    }
+}
+
+/// One of the things of a session that the user may change: the model, the mode, how hard it thinks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setting {
+    /// What the agent calls it.
+    pub id: String,
+    pub name: String,
+    /// What it is for, when the agent says: `mode`, `model`, `thought_level`.
+    #[serde(default)]
+    pub category: String,
+    /// The value that is chosen now.
+    pub current: String,
+    pub choices: Vec<Choose>,
+}
+
+impl Setting {
+    /// The words of the value that is chosen now.
+    pub fn current_name(&self) -> &str {
+        self.choices.iter().find(|choice| choice.value == self.current).map_or(self.current.as_str(), |choice| choice.name.as_str())
+    }
+}
+
+/// One value that a setting may have.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Choose {
+    pub value: String,
+    pub name: String,
+    /// What it means, when the agent says.
+    #[serde(default)]
+    pub note: String,
+}
+
 /// How a turn ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,11 +137,14 @@ pub enum Event {
         #[serde(default = "yes")]
         ready: bool,
     },
-    /// What the user said. `queued` when the agent was busy, and it waits.
+    /// What the user said. `queued` when the agent was busy, and it waits. `files` are what went along with it
+    /// (their paths, on the computer the agent is on).
     User {
         text: String,
         #[serde(default)]
         queued: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
     },
     /// A piece of what the agent says, in Markdown; `fresh` when a new
     /// message begins with it.
@@ -111,6 +174,8 @@ pub enum Event {
         #[serde(default)]
         details: Vec<Detail>,
         offers: Vec<String>,
+        #[serde(default, skip_serializing_if = "Shape::is_plain")]
+        shape: Shape,
     },
     /// What was asked is answered, by someone: with this (nothing, when it
     /// was let go of).
@@ -137,6 +202,9 @@ pub enum Event {
         #[serde(default)]
         bad: bool,
     },
+    /// What can be changed in the session, and what it is now: the whole of it, each time. It is no part of the
+    /// conversation, and what is told last is what is.
+    Settings { items: Vec<Setting> },
     /// The program has ended: nothing more will be said.
     Over,
     /// The program is there, and speaks these words: said now and then, even when there is nothing to tell, so that
@@ -149,8 +217,13 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Input {
-    /// Something for the agent: as if it was typed and ended with Return.
-    Say { text: String },
+    /// Something for the agent: as if it was typed and ended with Return. `files` go along with it: their paths,
+    /// on the computer that the agent is on.
+    Say {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
     /// The answer to what was asked (`Event::Ask::id`): one of the offers, or
     /// none, which is saying no.
     Answer {
@@ -158,6 +231,19 @@ pub enum Input {
         #[serde(default)]
         choice: Option<usize>,
     },
+    /// The answer to a question in which any of the offers may be chosen (`Shape::multi`): which are chosen, and
+    /// words of the user's own besides, where the question lets them.
+    Pick {
+        ask: u64,
+        chosen: Vec<usize>,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// The answer to what was asked (`Event::Ask::id`), written: where the question lets it be (`Shape::free`),
+    /// or asks for words and no choice.
+    Reply { ask: u64, text: String },
+    /// Change a setting of the session (`Setting::id`) to one of its values.
+    Set { id: String, value: String },
     /// Stop what it is doing.
     Cancel,
     /// Tell all of it again.
@@ -273,13 +359,14 @@ pub struct Ask {
     pub title: String,
     pub details: Vec<Detail>,
     pub offers: Vec<String>,
+    pub shape: Shape,
     pub answer: Option<Answer>,
 }
 
 /// One thing in the conversation, as it is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    User { text: String, queued: bool },
+    User { text: String, queued: bool, files: Vec<String> },
     /// What the agent says, in Markdown.
     Said(String),
     Thought(String),
@@ -315,6 +402,8 @@ pub struct ChatLog {
     pub working: Option<Working>,
     /// The program ended: nothing more is said, and nothing can be asked.
     pub over: bool,
+    /// What can be changed in the session.
+    pub settings: Vec<Setting>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
 }
@@ -335,11 +424,12 @@ impl ChatLog {
                 self.cwd = cwd;
                 self.ready = ready;
             }
-            Event::User { text, queued: true } => {
+            Event::Settings { items } => self.settings = items,
+            Event::User { text, queued: true, files } => {
                 // It waits at the end, behind what the agent is still saying.
-                self.items.push(Item::User { text, queued: true });
+                self.items.push(Item::User { text, queued: true, files });
             }
-            Event::User { text, queued: false } => self.add(Item::User { text, queued: false }),
+            Event::User { text, queued: false, files } => self.add(Item::User { text, queued: false, files }),
             Event::Said { text, fresh } => match self.last_mut() {
                 Some(Item::Said(said)) if !fresh => said.push_str(&text),
                 _ => self.add(Item::Said(text)),
@@ -381,9 +471,9 @@ impl ChatLog {
                     None => self.add(Item::Plan(steps)),
                 }
             }
-            Event::Ask { id, what, title, details, offers } => {
+            Event::Ask { id, what, title, details, offers, shape } => {
                 if self.ask_mut(id).is_none() {
-                    self.add(Item::Ask(Ask { id, what, title, details, offers, answer: None }));
+                    self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None }));
                 }
             }
             Event::Answered { id, label, ok } => {
@@ -485,7 +575,12 @@ impl ChatLog {
         let mut lines = Vec::new();
         for item in &self.items {
             lines.push(match item {
-                Item::User { text, queued } => format!("user{}: {}", if *queued { " (queued)" } else { "" }, one_line(text)),
+                Item::User { text, queued, files } => format!(
+                    "user{}: {}{}",
+                    if *queued { " (queued)" } else { "" },
+                    one_line(text),
+                    if files.is_empty() { String::new() } else { format!(" [{}]", files.join(", ")) },
+                ),
                 Item::Said(said) => format!("said: {}", one_line(said)),
                 Item::Thought(thought) => format!("thought: {}", one_line(thought)),
                 Item::Tool(tool) => format!(
@@ -514,7 +609,19 @@ impl ChatLog {
                         AskKind::Plan => "plan",
                     },
                     ask.title,
-                    ask.offers.join(" | "),
+                    {
+                        let mut offers = ask.offers.join(" | ");
+                        if ask.shape.multi {
+                            offers.push_str(" (any)");
+                        }
+                        if let Some(free) = &ask.shape.free {
+                            offers.push_str(&format!(" +writes: {free}"));
+                        }
+                        if let Some((at, of)) = ask.shape.step {
+                            offers.push_str(&format!(" ({}/{of})", at + 1));
+                        }
+                        offers
+                    },
                     match &ask.answer {
                         None => String::new(),
                         Some(answer) => format!(" => {}", answer.label.as_deref().unwrap_or("(none)")),
@@ -530,6 +637,9 @@ impl ChatLog {
                 ),
                 Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(text)),
             });
+        }
+        for setting in &self.settings {
+            lines.push(format!("setting {}={} of {}", setting.id, setting.current, setting.choices.len()));
         }
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
@@ -607,10 +717,10 @@ mod tests {
     #[test]
     fn a_tool_of_the_same_name_in_the_next_turn_is_another_tool() {
         let log = log(vec![
-            Event::User { text: "one".into(), queued: false },
+            Event::User { text: "one".into(), queued: false, files: vec![] },
             Event::ToolBegan { id: "s1".into(), title: "Think hard".into(), kind: "think".into() },
             Event::ToolEnded { id: "s1".into(), title: "Think hard".into(), ok: true, details: vec![], stopped: false },
-            Event::User { text: "two".into(), queued: false },
+            Event::User { text: "two".into(), queued: false, files: vec![] },
             Event::ToolBegan { id: "s1".into(), title: "Think harder".into(), kind: "think".into() },
         ]);
         let tools: Vec<_> = log.items.iter().filter_map(|item| if let Item::Tool(tool) = item { Some(tool) } else { None }).collect();
@@ -621,9 +731,9 @@ mod tests {
     #[test]
     fn what_is_said_while_the_agent_works_does_not_begin_a_turn_before_it_is_taken_up() {
         let log = log(vec![
-            Event::User { text: "one".into(), queued: false },
+            Event::User { text: "one".into(), queued: false, files: vec![] },
             Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into() },
-            Event::User { text: "two".into(), queued: true },
+            Event::User { text: "two".into(), queued: true, files: vec![] },
             Event::ToolEnded { id: "t".into(), title: "Run it".into(), ok: true, details: vec![], stopped: false },
         ]);
         let tools = log.items.iter().filter(|item| matches!(item, Item::Tool(_))).count();
@@ -633,9 +743,9 @@ mod tests {
     #[test]
     fn what_waits_for_its_turn_stays_at_the_end_while_the_turn_goes_on() {
         let log = log(vec![
-            Event::User { text: "one".into(), queued: false },
+            Event::User { text: "one".into(), queued: false, files: vec![] },
             Event::Said { text: "a ".into(), fresh: true },
-            Event::User { text: "two".into(), queued: true },
+            Event::User { text: "two".into(), queued: true, files: vec![] },
             Event::Said { text: "b".into(), fresh: false },
             Event::ToolBegan { id: "t".into(), title: "Run it".into(), kind: "execute".into() },
             Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
@@ -705,11 +815,11 @@ mod tests {
     fn a_plan_that_is_told_again_is_one_plan_in_its_turn_and_the_next_turn_has_its_own() {
         let step = |what: &str, status| Step { what: what.to_string(), status };
         let log = log(vec![
-            Event::User { text: "do it".into(), queued: false },
+            Event::User { text: "do it".into(), queued: false, files: vec![] },
             Event::Plan { steps: vec![step("a", StepStatus::Doing), step("b", StepStatus::Pending)] },
             said("working", true),
             Event::Plan { steps: vec![step("a", StepStatus::Done), step("b", StepStatus::Doing)] },
-            Event::User { text: "again".into(), queued: false },
+            Event::User { text: "again".into(), queued: false, files: vec![] },
             Event::Plan { steps: vec![step("c", StepStatus::Pending)] },
         ]);
         let plans: Vec<&Item> = log.items.iter().filter(|item| matches!(item, Item::Plan(_))).collect();
@@ -731,6 +841,7 @@ mod tests {
             title: "Edit src/main.rs".into(),
             details: vec![],
             offers: vec!["Allow once".into(), "Reject".into()],
+            shape: Shape::default(),
         });
         assert_eq!(log.asked().map(|ask| ask.id), Some(4));
         assert!(log.waits_for_the_user());
@@ -746,10 +857,10 @@ mod tests {
     #[test]
     fn what_waited_is_taken_up_in_the_order_it_was_said() {
         let mut log = ChatLog::default();
-        log.apply(Event::User { text: "first".into(), queued: false });
+        log.apply(Event::User { text: "first".into(), queued: false, files: vec![] });
         log.apply(Event::Started);
-        log.apply(Event::User { text: "second".into(), queued: true });
-        log.apply(Event::User { text: "third".into(), queued: true });
+        log.apply(Event::User { text: "second".into(), queued: true, files: vec![] });
+        log.apply(Event::User { text: "third".into(), queued: true, files: vec![] });
         assert_eq!(log.describe()[1], "user (queued): second");
         log.apply(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
         log.apply(Event::Started);
@@ -760,7 +871,7 @@ mod tests {
 
     #[test]
     fn a_question_told_again_is_not_asked_twice() {
-        let ask = Event::Ask { id: 1, what: AskKind::Plan, title: "p".into(), details: vec![], offers: vec!["Accept".into()] };
+        let ask = Event::Ask { id: 1, what: AskKind::Plan, title: "p".into(), details: vec![], offers: vec!["Accept".into()], shape: Shape::default() };
         let log = log(vec![ask.clone(), ask]);
         assert_eq!(log.items.len(), 1);
     }
@@ -794,11 +905,35 @@ mod tests {
     fn events_and_inputs_go_through_the_command_and_back() {
         let events = vec![
             Event::Said { text: "a \"quoted\"\nline with \u{1b} and \u{7} and Привет".into(), fresh: true },
-            Event::Ask { id: 2, what: AskKind::Question, title: "t".into(), details: vec![Detail::Added("+".into()), Detail::More(3)], offers: vec!["x".into()] },
+            Event::Ask { id: 2, what: AskKind::Question, title: "t".into(), details: vec![Detail::Added("+".into()), Detail::More(3)], offers: vec!["x".into()], shape: Shape::default() },
             Event::Plan { steps: vec![Step { what: "w".into(), status: StepStatus::Doing }] },
             Event::Done { how: How::Stopped, words: "cancelled".into(), secs: 2 },
             Event::Hello { who: "A".into(), cwd: "/a".into(), ready: false },
             Event::Started,
+            Event::Settings {
+                items: vec![Setting {
+                    id: "model".into(),
+                    name: "Model".into(),
+                    category: "model".into(),
+                    current: "a".into(),
+                    choices: vec![Choose { value: "a".into(), name: "A".into(), note: String::new() }],
+                }],
+            },
+            Event::Ask {
+                id: 5,
+                what: AskKind::Question,
+                title: "Which?".into(),
+                details: vec![],
+                offers: vec!["Docs".into(), "Tests".into()],
+                shape: Shape {
+                    head: Some("About it".into()),
+                    notes: vec!["the words".into(), String::new()],
+                    pick: Some(1),
+                    multi: true,
+                    free: Some("Other (type your own)".into()),
+                    step: Some((1, 2)),
+                },
+            },
             Event::Over,
         ];
         for event in events {
@@ -811,9 +946,12 @@ mod tests {
             assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
         }
         for input in [
-            Input::Say { text: "hello\nthere".into() },
+            Input::Say { text: "hello\nthere".into(), files: vec![] },
             Input::Answer { ask: 3, choice: Some(1) },
             Input::Answer { ask: 3, choice: None },
+            Input::Pick { ask: 3, chosen: vec![0, 2], text: Some("and more".into()) },
+            Input::Reply { ask: 3, text: "mine".into() },
+            Input::Set { id: "model".into(), value: "a".into() },
             Input::Cancel,
             Input::Resend,
         ] {
@@ -824,10 +962,25 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_question_is_told_as_it_was_before_there_were_shapes() {
+        let plain = Event::Ask {
+            id: 1,
+            what: AskKind::Permission,
+            title: "t".into(),
+            details: vec![],
+            offers: vec!["Allow".into()],
+            shape: Shape::default(),
+        };
+        let written = serde_json::to_string(&plain).unwrap();
+        assert!(!written.contains("shape"), "{written}");
+        assert_eq!(serde_json::from_str::<Event>(&written).unwrap(), plain);
+    }
+
+    #[test]
     fn what_a_newer_program_adds_is_not_a_reason_to_fail() {
         // Fields that are not there are what they were before they existed.
         let user: Event = serde_json::from_str(r#"{"t":"user","text":"hi"}"#).unwrap();
-        assert_eq!(user, Event::User { text: "hi".into(), queued: false });
+        assert_eq!(user, Event::User { text: "hi".into(), queued: false, files: vec![] });
         // An agent that says nothing of being ready is ready.
         let hello: Event = serde_json::from_str(r#"{"t":"hello","who":"A","cwd":"/"}"#).unwrap();
         assert_eq!(hello, Event::Hello { who: "A".into(), cwd: "/".into(), ready: true });

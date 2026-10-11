@@ -546,25 +546,74 @@ pub enum Picked {
     Option(usize),
     /// Escape, or Control-C.
     Dismissed,
+    /// What was written, where a line of text is what is asked for.
+    Text(String),
+}
+
+/// What a `Choice` asks for.
+enum Asks {
+    /// One of the rows.
+    One,
+    /// Any of the rows: they are marked and unmarked, and the last row sends them.
+    Some(Vec<bool>),
+    /// A line of text, in the place of rows.
+    Text(Line),
 }
 
 /// A numbered list with a cursor, as the agents of the terminal draw theirs:
 /// something else that reads a screen (the rail's card) can then answer it
-/// with the keys that answer any of them.
+/// with the keys that answer any of them. It can also be a list in which any
+/// number are marked, or a line of text to write.
 pub struct Choice {
     pub question: String,
     pub options: Vec<String>,
     pub cursor: usize,
+    asks: Asks,
+    /// Something that shows differently now than when it was last drawn.
+    changed: bool,
 }
 
 impl Choice {
     pub fn new(question: String, options: Vec<String>) -> Choice {
-        Choice { question, options, cursor: 0 }
+        Choice { question, options, cursor: 0, asks: Asks::One, changed: false }
     }
 
-    /// The lines of the list, from the question to the hint.
+    /// A list in which any of `options` are marked; one more row, `send`, sends what is marked.
+    pub fn some(question: String, mut options: Vec<String>, send: String) -> Choice {
+        let marks = vec![false; options.len()];
+        options.push(send);
+        Choice { question, options, cursor: 0, asks: Asks::Some(marks), changed: false }
+    }
+
+    /// A line of text to write, in the place of a list.
+    pub fn text(question: String) -> Choice {
+        Choice { question, options: Vec::new(), cursor: 0, asks: Asks::Text(Line::default()), changed: false }
+    }
+
+    /// Whether it is a line of text that is asked for.
+    pub fn is_text(&self) -> bool {
+        matches!(self.asks, Asks::Text(_))
+    }
+
+    /// Which rows are marked, where the list is one to mark in (without the row that sends them).
+    pub fn marked(&self) -> Option<&[bool]> {
+        match &self.asks {
+            Asks::Some(marks) => Some(marks),
+            _ => None,
+        }
+    }
+
+    /// Whether what is shown is not what was last drawn; taking it says that it is drawn now.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// The lines of the list, from the question (which may be of more than one line) to the hint.
     pub fn lines(&self) -> Vec<String> {
-        let mut lines = vec![self.question.clone()];
+        let mut lines: Vec<String> = self.question.lines().map(str::to_string).collect();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
         lines.extend(self.option_lines());
         lines.push(self.hint());
         lines
@@ -576,38 +625,94 @@ impl Choice {
             .enumerate()
             .map(|(at, name)| {
                 let mark = if at == self.cursor { "\u{276f}" } else { " " };
-                format!(" {mark} {}. {name}", at + 1)
+                let ticked = match &self.asks {
+                    Asks::Some(marks) => match marks.get(at) {
+                        Some(true) => "[x] ",
+                        Some(false) => "[ ] ",
+                        None => "",
+                    },
+                    _ => "",
+                };
+                format!(" {mark} {}. {ticked}{name}", at + 1)
             })
             .collect()
     }
 
     fn hint(&self) -> String {
-        "   \u{2191}/\u{2193} to select \u{b7} Enter to confirm \u{b7} Esc to cancel".to_string()
+        match &self.asks {
+            Asks::One => "   \u{2191}/\u{2193} to select \u{b7} Enter to confirm \u{b7} Esc to cancel".to_string(),
+            Asks::Some(_) => {
+                "   \u{2191}/\u{2193} to select \u{b7} Enter marks or unmarks \u{b7} the last row sends \u{b7} Esc to cancel"
+                    .to_string()
+            }
+            Asks::Text(_) => "   Type the answer \u{b7} Enter to send \u{b7} Esc to cancel".to_string(),
+        }
     }
 
     pub fn apply(&mut self, key: &Key) -> Option<Picked> {
+        if let Asks::Text(line) = &mut self.asks {
+            return match key {
+                Key::Esc | Key::Ctrl('c') => Some(Picked::Dismissed),
+                key => match line.apply(key) {
+                    Edit::Submit(text) => Some(Picked::Text(text)),
+                    Edit::Changed => {
+                        self.changed = true;
+                        None
+                    }
+                    _ => None,
+                },
+            };
+        }
         match key {
             Key::Up | Key::Ctrl('p') | Key::Char('k') => {
+                let before = self.cursor;
                 self.cursor = self.cursor.saturating_sub(1);
+                self.changed |= self.cursor != before;
                 None
             }
             Key::Down | Key::Ctrl('n') | Key::Char('j') => {
+                let before = self.cursor;
                 self.cursor = (self.cursor + 1).min(self.options.len().saturating_sub(1));
+                self.changed |= self.cursor != before;
                 None
             }
-            Key::Enter => Some(Picked::Option(self.cursor)),
+            Key::Enter | Key::Char(' ') if matches!(key, Key::Enter) || matches!(self.asks, Asks::Some(_)) => {
+                self.choose(self.cursor)
+            }
             Key::Char(digit) if digit.is_ascii_digit() => {
                 let number = digit.to_digit(10)? as usize;
-                (number >= 1 && number <= self.options.len()).then(|| Picked::Option(number - 1))
+                if number >= 1 && number <= self.options.len() {
+                    self.cursor = number - 1;
+                    self.choose(number - 1)
+                } else {
+                    None
+                }
             }
             Key::Esc | Key::Ctrl('c') => Some(Picked::Dismissed),
             _ => None,
         }
     }
 
+    /// A row is chosen: it is the answer, or it is marked, or unmarked, when it is a list to mark in.
+    fn choose(&mut self, at: usize) -> Option<Picked> {
+        match &mut self.asks {
+            Asks::Some(marks) if at < marks.len() => {
+                marks[at] = !marks[at];
+                self.changed = true;
+                None
+            }
+            _ => Some(Picked::Option(at)),
+        }
+    }
+
     /// What to write to draw the options again, over where they were: the
-    /// cursor is on the line below the hint.
-    pub fn redraw(&self) -> String {
+    /// cursor is on the line below the hint. For a line of text, that line is
+    /// where the text is, as far as `room` columns of it can be.
+    pub fn redraw(&self, room: usize) -> String {
+        if let Asks::Text(line) = &self.asks {
+            let (shown, column) = line.view(room.saturating_sub(4));
+            return format!("\r\x1b[K   \u{203a} {shown}\r\x1b[{}C", column + 5);
+        }
         let mut out = format!("\x1b[{}A\r", self.options.len() + 1);
         for line in self.option_lines() {
             out.push_str("\x1b[K");
@@ -622,7 +727,8 @@ impl Choice {
 
     /// What to write to take the whole list off the screen.
     pub fn erase(&self) -> String {
-        format!("\x1b[{}A\r\x1b[J", self.options.len() + 2)
+        let more = self.question.lines().count().max(1) - 1;
+        format!("\x1b[{}A\r\x1b[J", self.options.len() + 2 + more)
     }
 }
 
@@ -826,9 +932,73 @@ mod tests {
     #[test]
     fn a_choice_redraws_over_itself() {
         let choice = Choice::new("Q?".into(), vec!["A".into(), "B".into()]);
-        assert!(choice.redraw().starts_with("\x1b[3A\r"));
+        assert!(choice.redraw(80).starts_with("\x1b[3A\r"));
         assert!(choice.erase().starts_with("\x1b[4A"));
         assert_eq!(choice.lines().len(), 4);
+    }
+
+    #[test]
+    fn a_question_of_more_lines_is_erased_with_all_of_them() {
+        let choice = Choice::new("Q?\nwhat it is about".into(), vec!["A".into(), "B".into()]);
+        assert_eq!(choice.lines().len(), 5);
+        // Two options, the hint, and the line under it, and two lines of the question.
+        assert!(choice.erase().starts_with("\x1b[5A"), "{:?}", choice.erase());
+    }
+
+    fn press(choice: &mut Choice, keys: &[Key]) -> Option<Picked> {
+        let mut got = None;
+        for key in keys {
+            got = choice.apply(key).or(got);
+        }
+        got
+    }
+
+    #[test]
+    fn a_list_to_mark_in_marks_and_unmarks_and_the_last_row_sends() {
+        let mut choice = Choice::some("Which?".into(), vec!["Docs".into(), "Tests".into()], "Send".into());
+        assert_eq!(choice.options.len(), 3);
+        assert!(!choice.take_changed());
+        // Enter marks the row the cursor is on, a digit marks that row, and neither answers.
+        assert_eq!(press(&mut choice, &[Key::Enter]), None);
+        assert!(choice.take_changed());
+        assert_eq!(press(&mut choice, &[Key::Char('2')]), None);
+        assert_eq!(choice.marked(), Some(&[true, true][..]));
+        assert_eq!(press(&mut choice, &[Key::Char('2')]), None);
+        assert_eq!(choice.marked(), Some(&[true, false][..]));
+        // Space marks too.
+        assert_eq!(press(&mut choice, &[Key::Char(' ')]), None);
+        assert_eq!(choice.marked(), Some(&[true, true][..]));
+        let shown = choice.lines().join("\n");
+        assert!(shown.contains("1. [x] Docs") && shown.contains("2. [x] Tests") && shown.contains("3. Send"), "{shown}");
+        // The row that sends is what answers.
+        assert_eq!(press(&mut choice, &[Key::Char('3')]), Some(Picked::Option(2)));
+        assert_eq!(press(&mut choice, &[Key::Up, Key::Enter]), None, "Enter on the second row marks it");
+        assert_eq!(press(&mut choice, &[Key::Esc]), Some(Picked::Dismissed));
+        // The rail reads it as it reads any list, and presses the number of a row.
+        let menu = crate::menu::find(&choice.lines().join("\n")).expect("the rail can read it");
+        assert_eq!(menu.options.len(), 3, "{:?}", menu.options);
+    }
+
+    #[test]
+    fn a_line_of_text_is_written_where_a_list_would_be() {
+        let mut choice = Choice::text("Name?".into());
+        assert!(choice.is_text());
+        assert_eq!(choice.lines().len(), 2);
+        assert!(choice.erase().starts_with("\x1b[2A"));
+        for ch in "ab".chars() {
+            assert_eq!(choice.apply(&Key::Char(ch)), None);
+        }
+        assert!(choice.take_changed());
+        // Digits and letters that move a list are only letters here.
+        assert_eq!(press(&mut choice, &[Key::Char('1'), Key::Char('j')]), None);
+        assert!(choice.redraw(40).contains("ab1j"), "{:?}", choice.redraw(40));
+        assert_eq!(choice.apply(&Key::Enter), Some(Picked::Text("ab1j".to_string())));
+        // Nothing written is not sent; Escape lets go.
+        assert_eq!(choice.apply(&Key::Enter), None);
+        assert_eq!(choice.apply(&Key::Esc), Some(Picked::Dismissed));
+        // A paste is words.
+        assert_eq!(choice.apply(&Key::Paste("one two".to_string())), None);
+        assert_eq!(choice.apply(&Key::Enter), Some(Picked::Text("one two".to_string())));
     }
 
     #[test]

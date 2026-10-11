@@ -16,7 +16,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc;
@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::chat::{self, AskKind};
+use crate::elicit::{self, Kind};
 use crate::hooks::Told;
 use crate::ttyio::{self, Choice, Decoder, Edit, Key, Line, Picked};
 use crate::wire::AgentState;
@@ -116,6 +117,46 @@ fn reply(id: &Value, result: Value) -> String {
     json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
 }
 
+/// A picture that is sent in itself is at most so large.
+const MOST_IMAGE: u64 = 6 << 20;
+
+/// What a file is called, without where it is.
+fn file_name_of(path: &str) -> String {
+    Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+fn file_names(paths: &[String]) -> String {
+    paths.iter().map(|path| file_name_of(path)).collect::<Vec<_>>().join(", ")
+}
+
+/// What kind of file a name says, for the few kinds an agent is told of.
+fn mime_of(name: &str) -> Option<&'static str> {
+    let extension = Path::new(name).extension()?.to_string_lossy().to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "md" | "markdown" => "text/markdown",
+        "txt" | "log" | "rs" | "toml" | "py" | "js" | "ts" | "tsx" | "swift" | "go" | "c" | "h" | "cpp" | "sh" | "yaml" | "yml" | "html" | "css" => "text/plain",
+        _ => return None,
+    })
+}
+
+/// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes.
+fn file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => uri.push(*byte as char),
+            other => uri.push_str(&format!("%{other:02X}")),
+        }
+    }
+    uri
+}
+
 fn refuse(id: &Value, code: i64, message: &str) -> String {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
 }
@@ -171,6 +212,8 @@ pub struct Options {
     /// Say what happens in words that a window can read (see `chat`), beside
     /// the screen: for a pane of Cursio, which asks for them by being one.
     pub chat: bool,
+    /// A session of the agent's to go back to, by the id the agent gave it, instead of beginning one.
+    pub resume: Option<String>,
 }
 
 pub const USAGE: &str = "\
@@ -192,6 +235,9 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --name NAME         what it is called on the rail (default: what the agent
                       says it is called)
   --thoughts          show what it thinks as it goes
+  --resume ID         go back to a session the agent had (by the id it gave
+                      it), with what was said in it shown again, instead of
+                      beginning one; for the agents that can (`loadSession`)
   --no-color
 
   cursio acp -- gemini --experimental-acp
@@ -213,6 +259,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         color,
         width,
         chat: false,
+        resume: None,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -244,6 +291,13 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     return Err("--name wants a name".to_string());
                 }
                 options.name = Some(name.trim().to_string());
+            }
+            "--resume" => {
+                let id = value("--resume")?;
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':')) {
+                    return Err(format!("`{id}` is not an id of a session"));
+                }
+                options.resume = Some(id);
             }
             "--once" => options.once = true,
             "--thoughts" => options.thoughts = true,
@@ -281,6 +335,8 @@ pub enum Draw {
     Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
     /// What it means to do, as it is now.
     Plan(Vec<Step>),
+    /// What the user said, told again: when a session is gone back to, the agent says what was said in it.
+    Asked(String),
 }
 
 /// A line of what a tool did.
@@ -330,9 +386,13 @@ pub struct Transcript {
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
     said: String,
+    /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole.
+    asked: Option<(Option<String>, String)>,
 }
 
 const MOST_DETAIL: usize = 8;
+/// A message of the user's that is told again is at most so long: what is asked of the agent can be a whole file.
+const MOST_ASKED: usize = 6000;
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 const MOST_PLAN: usize = 40;
 const MOST_LINE: usize = 160;
@@ -453,6 +513,47 @@ fn command_of(input: &Value) -> Option<String> {
 impl Transcript {
     /// What a `session/update` is to show.
     pub fn update(&mut self, update: &Value) -> Vec<Draw> {
+        if text(update, "sessionUpdate") == Some("user_message_chunk") {
+            return self.user_chunk(update);
+        }
+        // What the user said is whole when something else is told.
+        let mut draws = self.whole_asked();
+        draws.extend(self.told(update));
+        draws
+    }
+
+    /// A piece of what the user said, told again.
+    fn user_chunk(&mut self, update: &Value) -> Vec<Draw> {
+        let id = text(update, "messageId").map(str::to_string);
+        // Another message than the one that was told: that one is whole.
+        let mut draws = Vec::new();
+        if self.asked.as_ref().is_some_and(|(was, _)| id.is_some() && was.is_some() && *was != id) {
+            draws = self.whole_asked();
+        }
+        let content = update.get("content");
+        let piece = block_text(content);
+        if piece.is_empty() {
+            return draws;
+        }
+        let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
+        let (_, said) = self.asked.get_or_insert((id, String::new()));
+        // What is not words (a picture, a file) is on a line of its own.
+        if !said.is_empty() && !words {
+            said.push('\n');
+        }
+        said.push_str(&piece);
+        draws
+    }
+
+    /// What the user said, as far as it was told, as one message.
+    pub fn whole_asked(&mut self) -> Vec<Draw> {
+        match self.asked.take() {
+            Some((_, said)) if !said.trim().is_empty() => vec![Draw::Asked(cut(&said, MOST_ASKED))],
+            _ => Vec::new(),
+        }
+    }
+
+    fn told(&mut self, update: &Value) -> Vec<Draw> {
         match text(update, "sessionUpdate") {
             Some("agent_message_chunk") => {
                 let piece = block_text(update.get("content"));
@@ -749,6 +850,8 @@ pub enum Out {
 struct Telling {
     on: bool,
     hello: Option<chat::Event>,
+    /// What can be changed in the session, as it is now (no part of the conversation).
+    settings: Option<chat::Event>,
     kept: VecDeque<chat::Event>,
     /// About how much is kept, in bytes.
     size: usize,
@@ -834,6 +937,19 @@ struct Page {
     last: Block,
 }
 
+/// What the user says to the agent: words, and files that go along.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Saying {
+    text: String,
+    files: Vec<String>,
+}
+
+impl Saying {
+    fn words(text: String) -> Saying {
+        Saying { text, files: Vec::new() }
+    }
+}
+
 struct Pending {
     id: Value,
     ask: Ask,
@@ -841,6 +957,19 @@ struct Pending {
     what: What,
     /// What a window knows the question by.
     chat_id: u64,
+    /// What a window is told of the offers when it is not what the list says (the list has a row for words of the
+    /// user's own, which a window has its own way to take), and how the answer may be given.
+    window: Option<(Vec<String>, chat::Shape)>,
+}
+
+impl Pending {
+    /// What the agent is answered when the user gives the question up.
+    fn given_up(&self) -> Value {
+        match self.what {
+            What::Form { .. } => elicit::cancelled(),
+            _ => cancelled(),
+        }
+    }
 }
 
 /// What an answer of the user is for.
@@ -852,6 +981,41 @@ enum What {
     Questions { queries: Vec<Query>, at: usize, answers: Vec<Value> },
     /// A plan of Cursor's (`cursor/create_plan`) to be accepted or not.
     Plan,
+    /// A form that the agent asks to have filled in (`elicitation/create`), a field after the other: the field that
+    /// is asked, and what was filled in of those before.
+    Form { form: elicit::Form, at: usize, content: serde_json::Map<String, Value>, stage: Stage },
+}
+
+/// How far the user is in filling in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The list, or the line of text, that the field is.
+    Field,
+    /// Words of their own, where none of the list is what they mean.
+    Own,
+}
+
+/// What the user gave to the field that is asked.
+#[derive(Debug)]
+enum Given {
+    /// A row of the list.
+    Row(usize),
+    /// Words that were written.
+    Words(String),
+    /// Some of the rows, and perhaps words of their own with them (what a window says).
+    Several { rows: Vec<usize>, words: Option<String> },
+    /// Nothing: it was let go of.
+    Nothing,
+}
+
+impl From<Picked> for Given {
+    fn from(picked: Picked) -> Given {
+        match picked {
+            Picked::Option(row) => Given::Row(row),
+            Picked::Text(words) => Given::Words(words),
+            Picked::Dismissed => Given::Nothing,
+        }
+    }
 }
 
 /// One of the questions that Cursor's agent asks: what it asks, and the
@@ -885,6 +1049,51 @@ fn queries_of(params: &Value) -> Vec<Query> {
                 id: text(question, "id").unwrap_or_default().to_string(),
                 prompt: text(question, "prompt").unwrap_or("?").to_string(),
                 options,
+            })
+        })
+        .collect()
+}
+
+/// A value that a setting may have, as the agent says it: by which of its fields.
+fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
+    let own = text(value, id)?;
+    Some(chat::Choose {
+        value: own.to_string(),
+        name: text(value, name).unwrap_or(own).to_string(),
+        note: text(value, "description").unwrap_or_default().to_string(),
+    })
+}
+
+/// The options of the configuration of a session that are a choice among values (a select), with the values in
+/// groups made one list.
+fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
+    let Some(options) = options.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    options
+        .iter()
+        .filter_map(|option| {
+            let id = text(option, "id")?;
+            if text(option, "type").is_some_and(|kind| kind != "select") {
+                return None;
+            }
+            let mut choices = Vec::new();
+            let mut take = |list: &Vec<Value>| {
+                for value in list {
+                    if let Some(inner) = value.get("options").and_then(Value::as_array) {
+                        choices.extend(inner.iter().filter_map(|value| choose_of(value, "value", "name")));
+                    } else if let Some(choice) = choose_of(value, "value", "name") {
+                        choices.push(choice);
+                    }
+                }
+            };
+            take(option.get("options")?.as_array()?);
+            (!choices.is_empty()).then(|| chat::Setting {
+                id: id.to_string(),
+                name: text(option, "name").unwrap_or(id).to_string(),
+                category: text(option, "category").unwrap_or_default().to_string(),
+                current: text(option, "currentValue").unwrap_or_default().to_string(),
+                choices,
             })
         })
         .collect()
@@ -1027,7 +1236,7 @@ pub struct Engine {
     asks: VecDeque<Pending>,
     page: Page,
     /// What was said while it was busy, to be said when it is not.
-    queue: VecDeque<String>,
+    queue: VecDeque<Saying>,
     input_ended: bool,
     log: VecDeque<String>,
     told: Option<Told>,
@@ -1045,6 +1254,18 @@ pub struct Engine {
     /// What a window that shows the conversation is told.
     chat: Telling,
     ask_ids: u64,
+    /// What can be changed in the session, as the agent said.
+    settings: Vec<chat::Setting>,
+    /// Which of them the agent has a method of its own for (the older way to say modes and models), by id.
+    older: Vec<(String, &'static str)>,
+    /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be.
+    changes: HashMap<u64, (String, String, String)>,
+    /// What the agent can do with a session of an earlier time, and with a picture, as it said.
+    can_load: bool,
+    can_resume: bool,
+    can_image: bool,
+    /// What a session that was gone back to said is being told again: it is not the agent at work.
+    replaying: bool,
 }
 
 impl Engine {
@@ -1086,6 +1307,13 @@ impl Engine {
             in_thought: false,
             chat,
             ask_ids: 0,
+            settings: Vec::new(),
+            older: Vec::new(),
+            changes: HashMap::new(),
+            can_load: false,
+            can_resume: false,
+            can_image: false,
+            replaying: false,
         }
     }
 
@@ -1105,7 +1333,7 @@ impl Engine {
             }
             Ev::Gone(code) => self.gone(code, &mut out),
             Ev::Key(key) => self.key(key, &mut out),
-            Ev::Said(line) => self.said(line, &mut out),
+            Ev::Said(line) => self.said(line, Vec::new(), &mut out),
             Ev::InputEnd => {
                 self.input_ended = true;
                 if self.phase == Phase::Idle && self.queue.is_empty() {
@@ -1219,6 +1447,7 @@ impl Engine {
         match &event {
             chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
             chat::Event::Hello { .. } => self.chat.hello = Some(event.clone()),
+            chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Reset => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
@@ -1254,10 +1483,13 @@ impl Engine {
                 stopped,
             },
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
+            Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
         };
         self.window(out, event);
-        // What it began is what it is doing.
-        if let Draw::Began { title, .. } = draw {
+        // What it began is what it is doing: unless that was long ago, and is only told again.
+        if let Draw::Began { title, .. } = draw
+            && !self.replaying
+        {
             self.window_works(out, Some(title.clone()));
         }
     }
@@ -1271,6 +1503,9 @@ impl Engine {
         out.push(Out::Chat(chat::Event::Reset));
         if let Some(hello) = self.chat.hello.clone() {
             out.push(Out::Chat(hello));
+        }
+        if let Some(settings) = self.chat.settings.clone() {
+            out.push(Out::Chat(settings));
         }
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));
@@ -1290,7 +1525,7 @@ impl Engine {
             return;
         };
         match input {
-            chat::Input::Say { text } => self.said(text, out),
+            chat::Input::Say { text, files } => self.said(text, files, out),
             chat::Input::Answer { ask, choice } => {
                 let Some(pending) = self.asks.front() else {
                     return;
@@ -1306,12 +1541,42 @@ impl Engine {
                     None => self.settle(Picked::Dismissed, out),
                 }
             }
+            chat::Input::Pick { ask, chosen, text } => {
+                if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Form { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_form(pending, Given::Several { rows: chosen, words: text }, out);
+                }
+            }
+            chat::Input::Reply { ask, text } => {
+                if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Form { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_form(pending, Given::Words(text), out);
+                }
+            }
+            chat::Input::Set { id, value } => self.change(&id, &value, out),
             chat::Input::Cancel => self.cancel(out),
             chat::Input::Resend => self.window_resend(out),
         }
     }
 
     // ---- getting started
+
+    /// What this can do for an agent: little, besides asking the user.
+    fn capabilities(&self) -> Value {
+        let mut capabilities = json!({
+            "fs": {"readTextFile": false, "writeTextFile": false},
+            "terminal": false,
+        });
+        if self.opts.interactive {
+            // The agent may ask the user for words, and for choices.
+            capabilities["elicitation"] = json!({"form": {}});
+        }
+        capabilities
+    }
 
     fn start(&mut self, out: &mut Vec<Out>) {
         let hello = chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: false };
@@ -1323,10 +1588,7 @@ impl Engine {
             "initialize",
             json!({
                 "protocolVersion": PROTOCOL,
-                "clientCapabilities": {
-                    "fs": {"readTextFile": false, "writeTextFile": false},
-                    "terminal": false,
-                },
+                "clientCapabilities": self.capabilities(),
                 "clientInfo": {
                     "name": "cursio",
                     "title": "Cursio",
@@ -1375,6 +1637,10 @@ impl Engine {
                 };
             }
         }
+        let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
+        self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
+        self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
+        self.can_image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
         self.methods = result
             .get("authMethods")
             .and_then(Value::as_array)
@@ -1400,20 +1666,41 @@ impl Engine {
 
     fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
+        let cwd = self.opts.cwd.to_string_lossy().into_owned();
+        let Some(earlier) = self.opts.resume.clone() else {
+            self.enter(Phase::Session(id));
+            out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": []}))));
+            return;
+        };
+        // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
+        // cannot, only goes on from it (`session/resume`), and what was said is not shown.
+        let method = if self.can_load {
+            "session/load"
+        } else if self.can_resume {
+            "session/resume"
+        } else {
+            self.fatal("this agent cannot go back to a session of an earlier time".to_string(), out);
+            return;
+        };
+        self.session = Some(earlier.clone());
+        self.replaying = method == "session/load";
         self.enter(Phase::Session(id));
-        out.push(Out::Agent(request(
-            id,
-            "session/new",
-            json!({"cwd": self.opts.cwd.to_string_lossy(), "mcpServers": []}),
-        )));
+        out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": []}))));
     }
 
     fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
-        let Some(session) = text(&result, "sessionId") else {
+        // A session that was gone back to is not told of again: it is the one that was asked for.
+        let Some(session) = text(&result, "sessionId").map(str::to_string).or_else(|| self.opts.resume.clone()) else {
             self.fatal("the agent began no session".to_string(), out);
             return;
         };
-        self.session = Some(session.to_string());
+        // The last of what the user said that was told again is whole now.
+        for draw in self.transcript.whole_asked() {
+            self.show(draw, out);
+        }
+        self.replaying = false;
+        self.session = Some(session);
+        self.learn_settings(&result, out);
         let folder = tidy_home(&self.opts.cwd);
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true });
         let banner = format!("{} {}", self.look.bold(&self.who), self.look.dim(&format!("\u{b7} {folder}")));
@@ -1443,6 +1730,126 @@ impl Engine {
         self.fatal(words, out);
     }
 
+    // ---- what can be changed in the session
+
+    /// What the agent says can be changed: the options of its configuration (`configOptions`), or, in the
+    /// older way of saying it, its modes and its models. A window is told all of it each time it changes.
+    fn learn_settings(&mut self, said: &Value, out: &mut Vec<Out>) {
+        let mut settings = settings_of(said.get("configOptions"));
+        let mut older = Vec::new();
+        if settings.is_empty() {
+            if let Some(modes) = said.get("modes") {
+                let choices = modes
+                    .get("availableModes")
+                    .and_then(Value::as_array)
+                    .map(|modes| modes.iter().filter_map(|mode| choose_of(mode, "id", "name")).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if let (Some(current), false) = (text(modes, "currentModeId"), choices.is_empty()) {
+                    settings.push(chat::Setting {
+                        id: "mode".into(),
+                        name: "Mode".into(),
+                        category: "mode".into(),
+                        current: current.to_string(),
+                        choices,
+                    });
+                    older.push(("mode".to_string(), "session/set_mode"));
+                }
+            }
+            if let Some(models) = said.get("models") {
+                let choices = models
+                    .get("availableModels")
+                    .and_then(Value::as_array)
+                    .map(|models| models.iter().filter_map(|model| choose_of(model, "modelId", "name")).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if let (Some(current), false) = (text(models, "currentModelId"), choices.is_empty()) {
+                    settings.push(chat::Setting {
+                        id: "model".into(),
+                        name: "Model".into(),
+                        category: "model".into(),
+                        current: current.to_string(),
+                        choices,
+                    });
+                    older.push(("model".to_string(), "session/set_model"));
+                }
+            }
+        }
+        if settings.is_empty() && self.settings.is_empty() {
+            return;
+        }
+        if !older.is_empty() || said.get("configOptions").is_some() {
+            self.older = older;
+        }
+        self.settings = settings;
+        self.told_settings(out);
+    }
+
+    fn told_settings(&mut self, out: &mut Vec<Out>) {
+        let items = self.settings.clone();
+        self.window(out, chat::Event::Settings { items });
+    }
+
+    /// The value of a setting is what the agent says now.
+    fn set_current(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
+        let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) else {
+            return;
+        };
+        if setting.current == value {
+            return;
+        }
+        setting.current = value.to_string();
+        self.told_settings(out);
+    }
+
+    /// The user changes a setting: the agent is asked to, and what it will say is what it is; until it says, the
+    /// window is told that it is.
+    fn change(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
+        let Some(setting) = self.settings.iter().find(|setting| setting.id == id) else {
+            return;
+        };
+        if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let before = setting.current.clone();
+        let call = self.next_id();
+        let (method, params) = match self.older.iter().find(|(own, _)| own == id) {
+            Some((_, "session/set_mode")) => ("session/set_mode", json!({"sessionId": session, "modeId": value})),
+            Some((_, method)) => (*method, json!({"sessionId": session, "modelId": value})),
+            None => ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value})),
+        };
+        out.push(Out::Agent(request(call, method, params)));
+        self.changes.insert(call, (id.to_string(), before, value.to_string()));
+        self.set_current(id, value, out);
+    }
+
+    /// The agent answered a change: what it says is what the settings are, or it did not, and they are what they were.
+    fn changed(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        match result {
+            Ok(result) => {
+                if result.get("configOptions").is_some() {
+                    self.learn_settings(&result, out);
+                }
+                let name = self
+                    .settings
+                    .iter()
+                    .find(|setting| setting.id == id)
+                    .map(|setting| format!("{}: {}", setting.name.to_lowercase(), setting.current_name()))
+                    .unwrap_or_else(|| format!("{id}: {value}"));
+                let shown = self.look.dim(&format!("\u{b7} {name}"));
+                self.line(out, Block::Tool, &shown);
+            }
+            Err(failure) => {
+                self.set_current(id, before, out);
+                let words = format!("could not change {id} to {value}: {}", failure.said());
+                let shown = format!("{} {}", self.look.red("\u{2717}"), words);
+                self.line(out, Block::Tool, &shown);
+                self.window(out, chat::Event::Note { text: words, bad: true });
+            }
+        }
+    }
+
     // ---- what the agent sends
 
     fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
@@ -1462,6 +1869,8 @@ impl Engine {
                 // for each, and the pane says it does.
                 "cursor/ask_question" => self.questions(id, &params, out),
                 "cursor/create_plan" => self.plan(id, &params, out),
+                // What agents ask by the standard way of asking a user for words: a form.
+                "elicitation/create" => self.elicit(id, &params, out),
                 // The same that are told, when they come as requests: answered
                 // as it takes them.
                 "cursor/update_todos" => {
@@ -1491,6 +1900,10 @@ impl Engine {
         let Some(id) = id.as_u64() else {
             return;
         };
+        if let Some((setting, before, value)) = self.changes.remove(&id) {
+            self.changed(&setting, &before, &value, result, out);
+            return;
+        }
         match (self.phase, result) {
             (Phase::Init(mine), Ok(result)) if mine == id => self.initialized(result, out),
             (Phase::Init(mine), Err(failure)) if mine == id => {
@@ -1515,6 +1928,19 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
+        match text(update, "sessionUpdate") {
+            Some("config_option_update") => {
+                self.learn_settings(update, out);
+                return;
+            }
+            Some("current_mode_update") => {
+                if let Some(mode) = text(update, "currentModeId") {
+                    self.set_current("mode", mode, out);
+                }
+                return;
+            }
+            _ => {}
+        }
         for draw in self.transcript.update(update) {
             self.show(draw, out);
         }
@@ -1546,17 +1972,24 @@ impl Engine {
                 }
             }
             Draw::Began { title, kind, .. } => {
-                self.transcript.stepped();
                 let mut shown = format!("{} {}", self.look.cyan("\u{25cf}"), cut(&title, self.room()));
                 if kind != "other" && !kind.is_empty() {
                     shown.push_str(&self.look.dim(&format!("  {kind}")));
                 }
                 self.line(out, Block::Tool, &shown);
-                self.doing = Some(title.clone());
-                self.tell(
-                    Told { state: Some(AgentState::Working), activity: Some(title), ..Told::default() },
-                    out,
-                );
+                // What was done long ago is not what is being done: the rail is told of the latter.
+                if !self.replaying {
+                    self.transcript.stepped();
+                    self.doing = Some(title.clone());
+                    self.tell(
+                        Told { state: Some(AgentState::Working), activity: Some(title), ..Told::default() },
+                        out,
+                    );
+                }
+            }
+            Draw::Asked(words) => {
+                let shown = format!("{}{}", self.look.bold("\u{203a} "), cut(&words.replace('\n', " "), self.room()));
+                self.line(out, Block::Prompt, &shown);
             }
             Draw::Ended { ok, details, .. } => {
                 if !ok {
@@ -1636,7 +2069,7 @@ impl Engine {
         let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
         let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
         let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id });
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id, window: None });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
@@ -1665,10 +2098,130 @@ impl Engine {
         let ask = standing_in(call, &first.prompt);
         let choice = Choice::new(first.prompt.clone(), first.options.iter().map(|(_, words)| words.clone()).collect());
         let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() }, chat_id });
+        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() }, chat_id, window: None });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
+    }
+
+    // ---- what agents ask by elicitation
+
+    /// `elicitation/create`: a form for the user to fill in, a field after the other (a choice, some choices, a
+    /// yes or no, a line of text). What was filled in is sent back when all of it is. Where nobody is, the agent
+    /// is told that it was declined.
+    fn elicit(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let Some(form) = elicit::form_of(params) else {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            return;
+        };
+        if !self.opts.interactive {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
+            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&what, self.room()))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let chat_id = self.next_ask();
+        let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
+        self.asks.push_back(pending);
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told.
+    fn field_pending(
+        &self,
+        id: Value,
+        form: elicit::Form,
+        at: usize,
+        content: serde_json::Map<String, Value>,
+        stage: Stage,
+        chat_id: u64,
+    ) -> Pending {
+        let room = self.room();
+        let field = form.fields[at].clone();
+        let asking = elicit::asking(&form, at);
+        let ask = standing_in("", &asking);
+        // What it asks, a line of it each; and what the field says of itself, dimmed, after.
+        let mut lines: Vec<String> = asking.lines().map(|line| cut(line, room.saturating_sub(4))).collect();
+        if form.fields.len() > 1
+            && let Some(first) = lines.first_mut()
+        {
+            // Which of how many, for a form of more than one field.
+            first.push_str(&format!(" ({}/{})", at + 1, form.fields.len()));
+        }
+        if let Some(note) = field.note.as_deref().and_then(|note| note.lines().find(|line| !line.trim().is_empty())) {
+            lines.push(self.look.dim(&cut(note.trim(), room.saturating_sub(4))));
+        }
+        let question = lines.join("\n");
+        let rows = |options: &[(String, String)]| -> Vec<String> {
+            options
+                .iter()
+                .enumerate()
+                .map(|(at, (_, words))| {
+                    let note = field.notes.get(at).map(String::as_str).unwrap_or_default();
+                    cut(&elicit::worded(words, note), room.saturating_sub(12))
+                })
+                .collect()
+        };
+        let own = field.other.as_ref().map(|(_, words)| words.clone());
+        let base = chat::Shape {
+            head: field.note.clone(),
+            step: (form.fields.len() > 1).then_some((at, form.fields.len())),
+            ..chat::Shape::default()
+        };
+        let line_of = |words: Option<String>| chat::Shape {
+            free: Some(words.unwrap_or_else(|| "Type the answer\u{2026}".to_string())),
+            ..base.clone()
+        };
+        let (mut choice, window) = match &field.kind {
+            Kind::One { options, default } => {
+                let mut shown = rows(options);
+                if let Some(own) = &own {
+                    shown.push(format!("{own}\u{2026}"));
+                }
+                let mut choice = Choice::new(question.clone(), shown);
+                choice.cursor = default.unwrap_or(0);
+                let offers = options.iter().map(|(_, words)| words.clone()).collect();
+                let shape = chat::Shape { notes: field.notes.clone(), pick: *default, free: own.clone(), ..base.clone() };
+                (choice, (offers, shape))
+            }
+            Kind::Many { options } => {
+                let mut shown = rows(options);
+                if let Some(own) = &own {
+                    shown.push(format!("{own}\u{2026}"));
+                }
+                let choice = Choice::some(question.clone(), shown, "Send".to_string());
+                let offers = options.iter().map(|(_, words)| words.clone()).collect();
+                let shape = chat::Shape { notes: field.notes.clone(), multi: true, free: own.clone(), ..base.clone() };
+                (choice, (offers, shape))
+            }
+            Kind::Yes => {
+                let choice = Choice::new(question.clone(), vec![elicit::YES.to_string(), elicit::NO.to_string()]);
+                let shape = chat::Shape { pick: Some(0), ..base.clone() };
+                (choice, (vec![elicit::YES.to_string(), elicit::NO.to_string()], shape))
+            }
+            Kind::Text { default } => {
+                let mut choice = Choice::text(question.clone());
+                if let Some(default) = default {
+                    choice.apply(&Key::Paste(default.clone()));
+                    choice.take_changed();
+                }
+                (choice, (Vec::new(), line_of(None)))
+            }
+            Kind::Number { whole } => {
+                let choice = Choice::text(question.clone());
+                let words = if *whole { "Type a whole number\u{2026}" } else { "Type a number\u{2026}" };
+                (choice, (Vec::new(), line_of(Some(words.to_string()))))
+            }
+        };
+        if stage == Stage::Own {
+            // Words of their own are asked in the place of the list.
+            let words = own.clone().unwrap_or_else(|| "Other".to_string());
+            choice = Choice::text(format!("{question}\n{}", self.look.dim(&cut(&words, room.saturating_sub(4)))));
+        }
+        Pending { id, ask, choice, what: What::Form { form, at, content, stage }, chat_id, window: Some(window) }
     }
 
     /// `cursor/create_plan`: the plan is shown, and it is asked whether it is
@@ -1726,7 +2279,7 @@ impl Engine {
             vec!["Accept the plan".to_string(), "Not this plan".to_string()],
         );
         let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id });
+        self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id, window: None });
         if self.asks.len() == 1 {
             self.draw_ask(out);
         }
@@ -1789,17 +2342,25 @@ impl Engine {
         let call = pending.ask.call.clone();
         let details: Vec<String> = pending.ask.details.iter().map(|detail| self.detail(detail)).collect();
         let lines = pending.choice.lines();
+        let (offers, shape) = match &pending.window {
+            Some((offers, shape)) => (offers.clone(), shape.clone()),
+            None => (pending.choice.options.clone(), chat::Shape::default()),
+        };
         let asked = chat::Event::Ask {
             id: pending.chat_id,
             what: match pending.what {
                 What::Permission => AskKind::Permission,
-                What::Questions { .. } => AskKind::Question,
+                What::Questions { .. } | What::Form { .. } => AskKind::Question,
                 What::Plan => AskKind::Plan,
             },
             title: title.clone(),
             details: pending.ask.details.clone(),
-            offers: pending.choice.options.clone(),
+            offers,
+            shape,
         };
+        let writes = pending.choice.is_text();
+        let room = self.room();
+        let writing = pending.choice.redraw(room);
         self.window(out, asked);
         self.transcript.shown_diff_of(&call);
         self.begin(out, Block::Tool, false);
@@ -1816,32 +2377,39 @@ impl Engine {
             };
             self.put(out, &format!("{shown}\n"));
         }
+        if writes {
+            // The line to write on, under the hint.
+            self.put(out, &writing);
+        }
+        let what = first_line(&title).unwrap_or_default();
         let message = match self.asks.front().map(|pending| &pending.what) {
-            Some(What::Questions { .. }) => format!("Question: {title}"),
-            Some(What::Plan) => format!("Plan: {title}"),
-            _ => format!("Permission: {title}"),
+            Some(What::Questions { .. } | What::Form { .. }) => format!("Question: {what}"),
+            Some(What::Plan) => format!("Plan: {what}"),
+            _ => format!("Permission: {what}"),
         };
         self.tell(Told { state: Some(AgentState::Waiting), message: Some(message), ..Told::default() }, out);
     }
 
     fn key_in_ask(&mut self, key: Key, out: &mut Vec<Out>) {
+        let writes = self.asks.front().is_some_and(|pending| pending.choice.is_text());
         match key {
             Key::Ctrl('c') => return self.cancel(out),
-            Key::Paste(_) => {
+            // A paste is not an answer to a list; into a line of text it goes.
+            Key::Paste(_) if !writes => {
                 self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
                 return;
             }
             Key::Enter if self.no_return_until.is_some_and(|until| self.now < until) => return,
             _ => {}
         }
+        let room = self.room();
         let Some(pending) = self.asks.front_mut() else {
             return;
         };
-        let before = pending.choice.cursor;
         match pending.choice.apply(&key) {
             Some(picked) => self.settle(picked, out),
-            None if pending.choice.cursor != before => {
-                let redraw = pending.choice.redraw();
+            None if pending.choice.take_changed() => {
+                let redraw = pending.choice.redraw(room);
                 self.put(out, &redraw);
             }
             None => {}
@@ -1853,10 +2421,13 @@ impl Engine {
         let Some(pending) = self.asks.pop_front() else {
             return;
         };
+        if matches!(pending.what, What::Form { .. }) {
+            return self.settle_form(pending, picked.into(), out);
+        }
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
-        let Pending { id, ask, choice, what, chat_id } = pending;
+        let Pending { id, ask, choice, what, chat_id, window: _ } = pending;
         // What a window is told of how it was answered.
         let answered = match (&what, &picked) {
             (What::Permission, Picked::Option(at)) => (
@@ -1871,6 +2442,8 @@ impl Engine {
             (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
             (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
             (What::Plan, Picked::Dismissed) => (None, false),
+            (What::Form { .. }, _) => (None, false),
+            (What::Permission, _) | (What::Questions { .. }, _) | (What::Plan, _) => (None, false),
         };
         self.window(out, chat::Event::Answered { id: chat_id, label: answered.0, ok: answered.1 });
         let (answer, shown) = match what {
@@ -1881,7 +2454,7 @@ impl Engine {
                     let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
                     (selected(&ask, at), format!("  {mark} {}", offer.name))
                 }
-                Picked::Dismissed => match ask.rejecting() {
+                Picked::Dismissed | Picked::Text(_) => match ask.rejecting() {
                     Some(at) => (
                         selected(&ask, at),
                         format!("  {} {}", self.look.red("\u{2717}"), ask.offers[at].name),
@@ -1905,13 +2478,13 @@ impl Engine {
                         let ask = standing_in(&ask.call, &next.prompt);
                         self.line(out, Block::Tool, &shown);
                         let chat_id = self.next_ask();
-                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers }, chat_id });
+                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers }, chat_id, window: None });
                         self.draw_ask(out);
                         return;
                     }
                     (json!({"outcome": {"outcome": "answered", "answers": answers}}), shown)
                 }
-                Picked::Dismissed => (
+                Picked::Dismissed | Picked::Text(_) => (
                     json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
                     format!("  {}", self.look.dim("\u{b7} not answered")),
                 ),
@@ -1925,12 +2498,19 @@ impl Engine {
                     json!({"outcome": {"outcome": "rejected", "reason": "the user did not accept it"}}),
                     format!("  {} {}", self.look.red("\u{2717}"), "Plan not accepted"),
                 ),
-                Picked::Dismissed => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+                Picked::Dismissed | Picked::Text(_) => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
             },
+            // A form is settled where it is (`settle_form`).
+            What::Form { .. } => (elicit::cancelled(), String::new()),
         };
         let _ = choice;
         out.push(Out::Agent(reply(&id, answer)));
         self.line(out, Block::Tool, &shown);
+        self.on_to_the_next_ask(out);
+    }
+
+    /// What is done when a question is answered: the next that waits is asked, or the work goes on.
+    fn on_to_the_next_ask(&mut self, out: &mut Vec<Out>) {
         if self.asks.is_empty() {
             let doing = self.doing.clone();
             self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
@@ -1939,12 +2519,181 @@ impl Engine {
         }
     }
 
+    /// The user gave something to the field of a form that was asked: the next field is asked, or all of it is
+    /// sent, or it is asked again when what was given does not do.
+    fn settle_form(&mut self, pending: Pending, given: Given, out: &mut Vec<Out>) {
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, ask, choice, what, chat_id, window } = pending;
+        let What::Form { form, at, mut content, stage } = what else {
+            return;
+        };
+        let field = form.fields[at].clone();
+        let other = field.other.as_ref().map(|(key, _)| key.clone());
+        /// What came of what was given.
+        enum Step {
+            /// The field is filled in, and this is how it is told.
+            Filled(String),
+            /// It is asked as it was: nothing that was given fits it.
+            Same,
+            /// It is asked again, with this typed in.
+            Retry(String),
+            /// It is asked again, in this stage.
+            Again(Stage),
+            /// The form is let go of.
+            GiveUp,
+        }
+        // What is chosen of a list that has any number of rows, put as the words that were chosen.
+        let chosen = |options: &[(String, String)], rows: &[usize]| -> (Vec<Value>, Vec<String>) {
+            let mut seen = Vec::new();
+            let (mut values, mut words) = (Vec::new(), Vec::new());
+            for &row in rows {
+                if row < options.len() && !seen.contains(&row) {
+                    seen.push(row);
+                    values.push(json!(options[row].0));
+                    words.push(options[row].1.clone());
+                }
+            }
+            (values, words)
+        };
+        let step = match (&field.kind, given, stage) {
+            (Kind::Text { .. } | Kind::Number { .. }, Given::Nothing, _) => Step::GiveUp,
+            (_, Given::Nothing, Stage::Own) => Step::Again(Stage::Field),
+            (_, Given::Nothing, _) => Step::GiveUp,
+            (Kind::One { options, .. }, Given::Row(row), _) if row < options.len() => {
+                content.insert(field.key.clone(), json!(options[row].0));
+                Step::Filled(options[row].1.clone())
+            }
+            // The row that is for words of their own: they are asked for.
+            (Kind::One { options, .. }, Given::Row(row), Stage::Field) if field.other.is_some() && row == options.len() => {
+                Step::Again(Stage::Own)
+            }
+            (Kind::One { .. }, Given::Words(words), _) if other.is_some() && !words.trim().is_empty() => {
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                }
+                Step::Filled(words.trim().to_string())
+            }
+            (Kind::Yes, Given::Row(row), _) if row < 2 => {
+                content.insert(field.key.clone(), json!(row == 0));
+                Step::Filled(if row == 0 { elicit::YES } else { elicit::NO }.to_string())
+            }
+            (Kind::Many { options }, Given::Row(row), Stage::Field) if row == options.len() + usize::from(other.is_some()) => {
+                // The row that sends what is marked.
+                let marks = choice.marked().unwrap_or(&[]).to_vec();
+                let rows: Vec<usize> = (0..options.len()).filter(|row| marks.get(*row) == Some(&true)).collect();
+                let (values, words) = chosen(options, &rows);
+                content.insert(field.key.clone(), Value::Array(values));
+                if other.is_some() && marks.get(options.len()) == Some(&true) {
+                    Step::Again(Stage::Own)
+                } else if words.is_empty() {
+                    Step::Filled("nothing".to_string())
+                } else {
+                    Step::Filled(words.join(", "))
+                }
+            }
+            (Kind::Many { options }, Given::Several { rows, words }, _) => {
+                let (values, mut said) = chosen(options, &rows);
+                content.insert(field.key.clone(), Value::Array(values));
+                if let (Some(key), Some(words)) = (&other, words.as_deref().map(str::trim).filter(|words| !words.is_empty())) {
+                    content.insert(key.clone(), json!(words));
+                    said.push(words.to_string());
+                }
+                Step::Filled(if said.is_empty() { "nothing".to_string() } else { said.join(", ") })
+            }
+            (Kind::Many { options }, Given::Words(words), Stage::Own) if other.is_some() && !words.trim().is_empty() => {
+                // What was marked is in, already; words of their own are with it.
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                }
+                let marked: Vec<String> = match content.get(&field.key) {
+                    Some(Value::Array(values)) => values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|value| options.iter().find(|(v, _)| v == value).map(|(_, words)| words.clone()).unwrap_or_else(|| value.to_string()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let mut said = marked;
+                said.push(words.trim().to_string());
+                Step::Filled(said.join(", "))
+            }
+            (Kind::Many { .. }, Given::Words(words), Stage::Field) if other.is_some() && !words.trim().is_empty() => {
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                    content.entry(field.key.clone()).or_insert_with(|| json!([]));
+                }
+                Step::Filled(words.trim().to_string())
+            }
+            (Kind::Text { .. }, Given::Words(words), _) if !words.trim().is_empty() => {
+                content.insert(field.key.clone(), json!(words));
+                Step::Filled(words)
+            }
+            (Kind::Number { whole }, Given::Words(words), _) => match elicit::number_of(&words, *whole) {
+                Some(number) => {
+                    content.insert(field.key.clone(), number);
+                    Step::Filled(words.trim().to_string())
+                }
+                None => Step::Retry(words),
+            },
+            _ => Step::Same,
+        };
+        let in_form = |content, stage| What::Form { form: form.clone(), at, content, stage };
+        match step {
+            Step::Same => {
+                self.asks.push_front(Pending { id, ask, choice, what: in_form(content, stage), chat_id, window });
+                self.draw_ask(out);
+            }
+            Step::Retry(words) => {
+                let mut again = self.field_pending(id, form.clone(), at, content, stage, chat_id);
+                again.choice.apply(&Key::Paste(words));
+                again.choice.take_changed();
+                self.asks.push_front(again);
+                self.draw_ask(out);
+            }
+            Step::Again(stage) => {
+                let again = self.field_pending(id, form.clone(), at, content, stage, chat_id);
+                self.asks.push_front(again);
+                self.draw_ask(out);
+            }
+            Step::GiveUp => {
+                self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
+                out.push(Out::Agent(reply(&id, elicit::cancelled())));
+                let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
+                self.line(out, Block::Tool, &shown);
+                self.on_to_the_next_ask(out);
+            }
+            Step::Filled(words) => {
+                self.window(out, chat::Event::Answered { id: chat_id, label: Some(words.clone()), ok: true });
+                let what = first_line(&ask.title).unwrap_or_default();
+                let shown = format!(
+                    "  {} {}",
+                    self.look.green("\u{2713}"),
+                    self.look.dim(&format!("{}: {}", cut(&what, self.room() / 2), cut(&words, self.room() / 2)))
+                );
+                if at + 1 < form.fields.len() {
+                    // The next field is asked, and the agent waits for all of them.
+                    self.line(out, Block::Tool, &shown);
+                    let chat_id = self.next_ask();
+                    let next = self.field_pending(id, form, at + 1, content, Stage::Field, chat_id);
+                    self.asks.push_front(next);
+                    self.draw_ask(out);
+                    return;
+                }
+                out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                self.line(out, Block::Tool, &shown);
+                self.on_to_the_next_ask(out);
+            }
+        }
+    }
+
     // ---- turns
 
     /// What is done next, when nothing is being done.
     fn next(&mut self, out: &mut Vec<Out>) {
         if let Some(prompt) = self.opts.prompt.take() {
-            return self.begin_turn(prompt, true, true, out);
+            return self.begin_turn(Saying::words(prompt), true, true, out);
         }
         // What waited was told of when it was said.
         if let Some(prompt) = self.queue.pop_front() {
@@ -1979,7 +2728,7 @@ impl Engine {
             Edit::Submit(prompt) => {
                 // The line stays as it was typed, and what follows is below.
                 self.put(out, "\n");
-                self.begin_turn(prompt, false, true, out);
+                self.begin_turn(Saying::words(prompt), false, true, out);
             }
             Edit::Changed => self.draw_prompt(out),
             Edit::End => self.leave(0, out),
@@ -1989,7 +2738,7 @@ impl Engine {
 
     /// `echo`: the prompt is written on the screen (it was not typed there).
     /// `announce`: a window is told what was said (it was not, as it was said).
-    fn begin_turn(&mut self, prompt: String, echo: bool, announce: bool, out: &mut Vec<Out>) {
+    fn begin_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
         let Some(session) = self.session.clone() else {
             return;
         };
@@ -1997,7 +2746,7 @@ impl Engine {
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
         if announce {
-            self.window(out, chat::Event::User { text: prompt.clone(), queued: false });
+            self.window(out, chat::Event::User { text: prompt.text.clone(), queued: false, files: prompt.files.clone() });
         }
         self.window(out, chat::Event::Started);
         self.cancelling = None;
@@ -2005,18 +2754,24 @@ impl Engine {
         self.thought_of = false;
         self.doing = None;
         self.transcript.began_turn();
+        let attached = if prompt.files.is_empty() {
+            String::new()
+        } else {
+            self.look.dim(&format!("  [{}]", file_names(&prompt.files)))
+        };
         if echo {
-            let shown = format!("{}{}", self.look.bold("\u{203a} "), prompt.replace('\n', " "));
+            let shown = format!("{}{}{attached}", self.look.bold("\u{203a} "), prompt.text.replace('\n', " "));
             self.line(out, Block::Prompt, &shown);
         } else {
             self.page.last = Block::Prompt;
+            if !attached.is_empty() {
+                self.line(out, Block::Prompt, attached.trim_start());
+            }
         }
-        out.push(Out::Agent(request(
-            id,
-            "session/prompt",
-            json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt}]}),
-        )));
-        self.tell(Told { state: Some(AgentState::Working), task: Some(prompt), ..Told::default() }, out);
+        let content = self.prompt_of(&prompt);
+        out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
+        let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text };
+        self.tell(Told { state: Some(AgentState::Working), task: Some(task), ..Told::default() }, out);
     }
 
     fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
@@ -2118,7 +2873,7 @@ impl Engine {
             self.page.fresh = true;
         }
         for pending in std::mem::take(&mut self.asks) {
-            out.push(Out::Agent(reply(&pending.id, cancelled())));
+            out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
         for draw in self.transcript.cancel_all() {
@@ -2158,18 +2913,53 @@ impl Engine {
         }
     }
 
-    fn said(&mut self, line: String, out: &mut Vec<Out>) {
-        if line.trim().is_empty() {
+    fn said(&mut self, line: String, files: Vec<String>, out: &mut Vec<Out>) {
+        if line.trim().is_empty() && files.is_empty() {
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting.
         let waits = self.phase != Phase::Idle;
-        self.window(out, chat::Event::User { text: line.clone(), queued: waits });
+        self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
+        let message = Saying { text: line, files };
         if !waits {
-            self.begin_turn(line, true, false, out);
+            self.begin_turn(message, true, false, out);
         } else {
-            self.queue.push_back(line);
+            self.queue.push_back(message);
         }
+    }
+
+    /// What goes to the agent of what the user said: the words, and each file as the agent can take it. A picture
+    /// goes in itself where the agent takes pictures; any other file, and a picture that is too large, goes as a
+    /// link to it, which every agent takes, and the agent opens as it opens any file.
+    fn prompt_of(&self, message: &Saying) -> Value {
+        let mut blocks = Vec::new();
+        if !message.text.trim().is_empty() {
+            blocks.push(json!({"type": "text", "text": message.text}));
+        }
+        for path in &message.files {
+            blocks.extend(self.file_block(path));
+        }
+        if blocks.is_empty() {
+            blocks.push(json!({"type": "text", "text": message.text}));
+        }
+        Value::Array(blocks)
+    }
+
+    fn file_block(&self, path: &str) -> Option<Value> {
+        let file = Path::new(path);
+        let name = file.file_name()?.to_string_lossy().into_owned();
+        let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
+        let mime = mime_of(&name);
+        if let Some(mime) = mime.filter(|mime| mime.starts_with("image/") && self.can_image && size <= MOST_IMAGE)
+            && let Ok(bytes) = std::fs::read(file)
+        {
+            return Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime}));
+        }
+        let mut link = json!({"type": "resource_link", "uri": file_uri(file), "name": name, "size": size});
+        if let Some(mime) = mime {
+            link["mimeType"] = json!(mime);
+        }
+        Some(link)
     }
 
     // ---- time
@@ -2527,6 +3317,7 @@ mod tests {
             color: false,
             width: 80,
             chat: false,
+            resume: None,
         }
     }
 
@@ -3537,6 +4328,355 @@ mod tests {
         assert_eq!(talk.exit, None);
     }
 
+    // ---- what is asked by elicitation
+
+    fn elicits(id: u64, message: &str, properties: Value) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+            "mode": "form", "sessionId": "s1", "message": message,
+            "requestedSchema": {"type": "object", "properties": properties},
+        }})
+    }
+
+    /// What omp sends for a question that has answers to choose from, and one with answers of which any may be chosen.
+    fn dialog_of_two() -> Value {
+        elicits(
+            60,
+            "Answer 2 questions",
+            json!({
+                "q0": {"type": "string", "title": "What to work on?", "description": "mp-skills",
+                       "oneOf": [{"const": "Clean", "title": "Clean", "description": "Check what is in progress"},
+                                 {"const": "Review", "title": "Review"}],
+                       "default": "Review"},
+                "q0__other": {"type": "string", "title": "Other (type your own)"},
+                "q1": {"type": "array", "title": "Which parts?",
+                       "items": {"anyOf": [{"const": "docs", "title": "Docs"}, {"const": "tests", "title": "Tests"}]}},
+                "q1__other": {"type": "string", "title": "Other (type your own)"},
+            }),
+        )
+    }
+
+    #[test]
+    fn what_is_said_of_the_client_has_the_form_only_where_somebody_can_fill_it_in() {
+        let mut talk = Talk::new(options(true));
+        talk.ev(Ev::Start);
+        assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}}));
+        let mut talk = Talk::new(Options { once: true, prompt: Some("go".into()), ..options(false) });
+        talk.ev(Ev::Start);
+        assert!(talk.sent[0]["params"]["clientCapabilities"].get("elicitation").is_none());
+    }
+
+    #[test]
+    fn a_select_is_a_list_and_a_number_answers_it() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(elicits(61, "Pick one", json!({"value": {"type": "string", "enum": ["alpha", "beta"]}})));
+        let told = talk.told.last().unwrap();
+        assert_eq!(told.state, Some(AgentState::Waiting));
+        assert_eq!(told.message.as_deref(), Some("Question: Pick one"));
+        let menu = menu::find(&talk.plain()).expect("a list to choose from");
+        assert_eq!(menu.options, ["alpha", "beta"]);
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "nothing is answered yet");
+        // The rail answers it as it answers any list.
+        for press in menu::answer(&menu, 1) {
+            talk.types(&press.bytes(false));
+        }
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 61);
+        assert_eq!(answer["result"], json!({"action": "accept", "content": {"value": "beta"}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+        assert!(talk.asks_is_empty());
+        assert!(talk.plain().contains("Pick one: beta"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn a_confirmation_is_a_yes_or_a_no_and_a_line_is_written() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(elicits(62, "Delete it?\n\nIt cannot be undone.", json!({"value": {"type": "boolean"}})));
+        let shown = talk.plain();
+        assert!(shown.contains("Delete it?") && shown.contains("It cannot be undone.") && shown.contains("1. Yes"), "{shown}");
+        talk.types(b"2");
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": false}}));
+        assert!(talk.plain().contains("Delete it?: No"), "{}", talk.plain());
+
+        // A line of text: typed, and sent with Return; what is typed is not taken for choosing.
+        talk.hears(elicits(63, "What name?", json!({"value": {"type": "string", "description": "for the branch"}})));
+        assert!(talk.plain().contains("Type the answer"), "{}", talk.plain());
+        talk.types(b"12 j");
+        assert!(!talk.asks_is_empty(), "typing is not answering");
+        talk.types(b"\r");
+        assert_eq!(talk.sent.last().unwrap()["id"], 63);
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": "12 j"}}));
+
+        // Escape lets go of it, and the agent is told so.
+        talk.hears(elicits(64, "What name?", json!({"value": {"type": "string"}})));
+        talk.ev(Ev::Key(Key::Esc));
+        assert_eq!(talk.sent.last().unwrap()["id"], 64);
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "cancel"}));
+        assert!(talk.asks_is_empty());
+    }
+
+    #[test]
+    fn a_number_that_is_not_one_is_asked_again_with_what_was_typed() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(elicits(65, "How many?", json!({"value": {"type": "integer"}})));
+        talk.types(b"1.5\r");
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "1.5 is not a whole number");
+        assert!(!talk.asks_is_empty());
+        // What was typed is there to be mended.
+        talk.types(b"\x7f\x7f");
+        talk.types(b"\r");
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": 1}}));
+    }
+
+    #[test]
+    fn the_questions_of_omp_are_asked_one_after_the_other_and_answered_together() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(dialog_of_two());
+        let shown = talk.plain();
+        assert!(shown.contains("What to work on? (1/2)") && shown.contains("mp-skills"), "{shown}");
+        assert!(shown.contains("1. Clean \u{2014} Check what is in progress") && shown.contains("3. Other (type your own)"), "{shown}");
+        assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Question: What to work on?"));
+        // The recommended one is where the cursor is.
+        assert!(shown.contains("\u{276f} 2. Review"), "{shown}");
+        talk.types(b"1");
+        // The next, a list in which more than one can be marked.
+        let shown = strip_after_erase(&talk.screen);
+        assert!(shown.contains("Which parts? (2/2)") && shown.contains("1. [ ] Docs") && shown.contains("4. Send"), "{shown}");
+        assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Question: Which parts?"));
+        talk.types(b"1");
+        talk.types(b"2");
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "marking is not answering");
+        talk.types(b"4");
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 60);
+        assert_eq!(answer["result"], json!({"action": "accept", "content": {"q0": "Clean", "q1": ["docs", "tests"]}}));
+        assert!(talk.asks_is_empty());
+        assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    }
+
+    #[test]
+    fn words_of_the_users_own_stand_beside_the_choices() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(dialog_of_two());
+        // The row that is for them asks for the words, and Escape goes back to the list.
+        talk.types(b"3");
+        assert!(talk.plain().contains("Type the answer"), "{}", talk.plain());
+        talk.ev(Ev::Key(Key::Esc));
+        assert!(!talk.asks_is_empty());
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "Escape in the words goes back to the list");
+        talk.types(b"3");
+        talk.types(b"tidy up\r");
+        // Docs is marked; the row for their own words is marked, then what is marked is sent.
+        talk.types(b"1");
+        talk.types(b"3");
+        talk.types(b"4");
+        talk.types(b"and more\r");
+        let answer = talk.sent.last().unwrap();
+        // What they wrote is sent beside the field, and the field has no choice in it.
+        assert_eq!(
+            answer["result"],
+            json!({"action": "accept", "content": {"q0__other": "tidy up", "q1": ["docs"], "q1__other": "and more"}})
+        );
+    }
+
+    #[test]
+    fn a_window_answers_a_form_by_clicking_by_picking_and_by_writing() {
+        let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.heard();
+        talk.hears(dialog_of_two());
+        let told = talk.heard();
+        let Some(chat::Event::Ask { id, what, title, offers, shape, .. }) = told.iter().rev().find(|event| matches!(event, chat::Event::Ask { .. })) else {
+            panic!("a question in {told:?}");
+        };
+        assert_eq!((*what, title.as_str()), (chat::AskKind::Question, "What to work on?"));
+        // The offers are the choices, with the words that go with them, and no row for words of their own.
+        assert_eq!(offers, &["Clean", "Review"]);
+        assert_eq!(shape.notes, ["Check what is in progress", ""]);
+        assert_eq!((shape.pick, shape.head.as_deref(), shape.step), (Some(1), Some("mp-skills"), Some((0, 2))));
+        assert_eq!(shape.free.as_deref(), Some("Other (type your own)"));
+        assert!(!shape.multi);
+        let first = *id;
+        // Words are the answer, where the field lets them be.
+        talk.says(chat::Input::Reply { ask: first, text: "something else".into() });
+        let told = talk.heard();
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id: answered, label: Some(label), ok: true } if *answered == first && label == "something else")), "{told:?}");
+        let (second, _, title, offers) = ask_of(&told);
+        assert_ne!(second, first);
+        assert_eq!((title.as_str(), offers.as_slice()), ("Which parts?", &["Docs".to_string(), "Tests".to_string()][..]));
+        let Some(chat::Event::Ask { shape, .. }) = told.iter().rev().find(|event| matches!(event, chat::Event::Ask { .. })) else {
+            panic!("a question");
+        };
+        assert!(shape.multi);
+        assert_eq!(shape.step, Some((1, 2)));
+        // An answer to what is not asked any more is nothing.
+        talk.says(chat::Input::Pick { ask: first, chosen: vec![0], text: None });
+        assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+        talk.says(chat::Input::Pick { ask: second, chosen: vec![1, 0, 1, 9], text: Some("  and docs  ".into()) });
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(
+            answer["result"],
+            json!({"action": "accept", "content": {"q0__other": "something else", "q1": ["tests", "docs"], "q1__other": "and docs"}})
+        );
+        assert!(talk.asks_is_empty());
+        // A question of one choice is answered by a click on it, and one that is let go of is let go of.
+        talk.hears(elicits(66, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+        let told = talk.heard();
+        let (id, _, _, _) = ask_of(&told);
+        talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": "b"}}));
+        talk.hears(elicits(67, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+        let told = talk.heard();
+        let (id, _, _, _) = ask_of(&told);
+        talk.says(chat::Input::Answer { ask: id, choice: None });
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "cancel"}));
+        // Words to a question that wants a choice and has no place for words are not an answer.
+        talk.hears(elicits(68, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+        let told = talk.heard();
+        let (id, _, _, _) = ask_of(&told);
+        talk.says(chat::Input::Reply { ask: id, text: "c".into() });
+        assert!(!talk.asks_is_empty());
+        assert_eq!(talk.sent.last().unwrap()["id"], 67);
+    }
+
+    #[test]
+    fn a_form_is_given_up_with_the_turn_and_declined_where_nobody_is_or_it_is_not_one() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+        talk.up();
+        talk.hears(dialog_of_two());
+        talk.types(&[0x03]);
+        let answers: Vec<&Value> = talk.sent.iter().filter(|value| value["id"] == 60).collect();
+        assert_eq!(answers[0]["result"], json!({"action": "cancel"}));
+        assert!(talk.sent_methods().contains(&"session/cancel".to_string()));
+        // Nobody to ask: it is declined, and said.
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.hears(elicits(69, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+        assert!(talk.plain().contains("not answered: Pick one (nobody to ask)"), "{}", talk.plain());
+        // What is not a form is declined.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "elicitation/create",
+            "params": {"mode": "url", "message": "Sign in", "url": "https://example.com"}}));
+        assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+    }
+
+    // ---- what can be changed in the session
+
+    impl Talk {
+        /// Up to the point where it can be asked something, with what the agent says of its session.
+        fn up_saying(&mut self, session: Value) {
+            self.ev(Ev::Start);
+            self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+                "protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {}, "authMethods": [],
+            }}));
+            let mut result = json!({"sessionId": "s1"});
+            for (key, value) in session.as_object().expect("an object") {
+                result[key] = value.clone();
+            }
+            self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": result}));
+        }
+    }
+
+    fn omps_options() -> Value {
+        json!({"configOptions": [
+            {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default",
+             "options": [{"value": "default", "name": "Default", "description": "Standard"},
+                         {"value": "plan", "name": "Plan", "description": "Read-only planning"}]},
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "m1",
+             "options": [{"group": "g", "name": "Group", "options": [{"value": "m1", "name": "Model One"}, {"value": "m2", "name": "Model Two"}]}]},
+            {"id": "verbose", "name": "Verbose", "type": "boolean", "currentValue": true},
+        ]})
+    }
+
+    fn settings_told(told: &[chat::Event]) -> Vec<chat::Setting> {
+        told.iter()
+            .rev()
+            .find_map(|event| match event {
+                chat::Event::Settings { items } => Some(items.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("settings in {told:?}"))
+    }
+
+    #[test]
+    fn what_can_be_changed_is_told_to_a_window_and_the_user_changes_it() {
+        let mut talk = Talk::new(chatty());
+        talk.up_saying(omps_options());
+        let items = settings_told(&talk.heard());
+        // What is a choice among values; the values of a group are in one list; what is a switch is not here.
+        assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["mode", "model"]);
+        assert_eq!(items[0].current_name(), "Default");
+        assert_eq!(items[1].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["m1", "m2"]);
+        assert_eq!(items[0].choices[1].note, "Read-only planning");
+        // A change is asked of the agent, and the window is told that it is so at once.
+        talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+        let asked = talk.sent.last().unwrap().clone();
+        assert_eq!(asked["method"], "session/set_config_option");
+        assert_eq!(asked["params"], json!({"sessionId": "s1", "configId": "model", "value": "m2"}));
+        assert_eq!(settings_told(&talk.heard())[1].current, "m2");
+        // What the agent answers is what the settings are.
+        let call = asked["id"].clone();
+        let mut after = omps_options();
+        after["configOptions"][1]["currentValue"] = json!("m2");
+        talk.hears(json!({"jsonrpc": "2.0", "id": call, "result": {"configOptions": after["configOptions"]}}));
+        assert!(talk.plain().contains("model: Model Two"), "{}", talk.plain());
+        // A value that is none of the values, and the one that is, are no change.
+        let sent = talk.sent.len();
+        talk.says(chat::Input::Set { id: "model".into(), value: "nope".into() });
+        talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+        talk.says(chat::Input::Set { id: "unknown".into(), value: "x".into() });
+        assert_eq!(talk.sent.len(), sent);
+        // A window that comes later is told what it is now, with the rest.
+        talk.heard();
+        talk.says(chat::Input::Resend);
+        let told = talk.heard();
+        assert_eq!(settings_told(&told)[1].current, "m2");
+        assert!(matches!(told[0], chat::Event::Reset), "{told:?}");
+    }
+
+    #[test]
+    fn a_change_that_the_agent_refuses_is_undone_and_said() {
+        let mut talk = Talk::new(chatty());
+        talk.up_saying(omps_options());
+        talk.heard();
+        talk.says(chat::Input::Set { id: "mode".into(), value: "plan".into() });
+        assert_eq!(settings_told(&talk.heard())[0].current, "plan");
+        let call = talk.sent.last().unwrap()["id"].clone();
+        talk.hears(json!({"jsonrpc": "2.0", "id": call, "error": {"code": -32602, "message": "no such mode"}}));
+        let told = talk.heard();
+        assert_eq!(settings_told(&told)[0].current, "default");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("no such mode"))), "{told:?}");
+    }
+
+    #[test]
+    fn the_older_ways_of_saying_modes_and_models_are_changed_the_older_ways() {
+        let mut talk = Talk::new(chatty());
+        talk.up_saying(json!({
+            "modes": {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]},
+            "models": {"currentModelId": "a", "availableModels": [{"modelId": "a", "name": "A"}, {"modelId": "b", "name": "B"}]},
+        }));
+        let items = settings_told(&talk.heard());
+        assert_eq!(items.iter().map(|item| (item.id.as_str(), item.current.as_str())).collect::<Vec<_>>(), [("mode", "ask"), ("model", "a")]);
+        talk.says(chat::Input::Set { id: "mode".into(), value: "code".into() });
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/set_mode");
+        assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modeId": "code"}));
+        talk.says(chat::Input::Set { id: "model".into(), value: "b".into() });
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/set_model");
+        assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modelId": "b"}));
+        // What the agent says of itself changes them too.
+        talk.heard();
+        talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "ask"}));
+        assert_eq!(settings_told(&talk.heard())[0].current, "ask");
+        // An agent that says nothing has nothing to change, and a window is told nothing of it.
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Settings { .. })));
+    }
+
     // ---- what a window is told
 
     fn chatty() -> Options {
@@ -3578,10 +4718,10 @@ mod tests {
             "{told:?}"
         );
         // What it says is a prompt, and the window hears it was taken up.
-        talk.says(chat::Input::Say { text: "fix it".into() });
+        talk.says(chat::Input::Say { text: "fix it".into(), files: vec![] });
         assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
         assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "fix it");
-        assert_eq!(talk.heard(), [chat::Event::User { text: "fix it".into(), queued: false }, chat::Event::Started]);
+        assert_eq!(talk.heard(), [chat::Event::User { text: "fix it".into(), queued: false, files: vec![] }, chat::Event::Started]);
         talk.update(said("Looking "));
         talk.update(said("now."));
         talk.update(call("t1", "Read main.rs", "read", "in_progress"));
@@ -3608,7 +4748,7 @@ mod tests {
     fn what_is_not_asked_for_is_not_said_and_what_a_window_says_is_not_heard() {
         let mut talk = Talk::new(options(true));
         talk.up();
-        talk.says(chat::Input::Say { text: "hello".into() });
+        talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
         talk.says(chat::Input::Resend);
         talk.update(said("Hi"));
         assert!(talk.chat.is_empty(), "{:?}", talk.chat);
@@ -3721,8 +4861,8 @@ mod tests {
         let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
         talk.up();
         talk.heard();
-        talk.says(chat::Input::Say { text: "second".into() });
-        assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true }]);
+        talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+        assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true, files: vec![] }]);
         assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 1);
         talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
         let told = talk.heard();
@@ -3762,12 +4902,12 @@ mod tests {
     fn what_an_agent_numbers_its_tools_by_may_begin_again_in_the_next_turn() {
         let mut talk = Talk::new(chatty());
         talk.up();
-        talk.says(chat::Input::Say { text: "one".into() });
+        talk.says(chat::Input::Say { text: "one".into(), files: vec![] });
         talk.update(call("t1", "Read a", "read", "in_progress"));
         talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
         talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
         talk.heard();
-        talk.says(chat::Input::Say { text: "two".into() });
+        talk.says(chat::Input::Say { text: "two".into(), files: vec![] });
         talk.update(call("t1", "Read b", "read", "in_progress"));
         let told = talk.heard();
         assert!(
@@ -3858,5 +4998,138 @@ mod tests {
         let told = talk.heard();
         assert!(told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
         assert_eq!(told.last(), Some(&chat::Event::Over));
+    }
+
+    // ---- going back to a session, and files that go along
+
+    /// An agent that has said what it can do, and is asked for nothing yet.
+    fn up_with(talk: &mut Talk, capabilities: Value) {
+        talk.ev(Ev::Start);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+            "agentCapabilities": capabilities,
+            "authMethods": [],
+        }}));
+    }
+
+    /// What an agent tells of a session it was asked to load.
+    fn in_session(talk: &mut Talk, session: &str, update: Value) {
+        talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
+    }
+
+    fn user_said(id: &str, text: &str) -> Value {
+        json!({"sessionUpdate": "user_message_chunk", "messageId": id, "content": {"type": "text", "text": text}})
+    }
+
+    #[test]
+    fn a_session_that_is_gone_back_to_is_loaded_and_what_was_said_in_it_is_shown_again() {
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+        up_with(&mut talk, json!({"loadSession": true}));
+        assert_eq!(talk.sent[1]["method"], "session/load");
+        assert_eq!((&talk.sent[1]["params"]["sessionId"], &talk.sent[1]["params"]["cwd"]), (&json!("sess-9"), &json!("/work/project")));
+        // It tells what was said in it: the user's words in pieces of a message, what it said, what it did.
+        in_session(&mut talk, "sess-9", user_said("m1", "fix the "));
+        in_session(&mut talk, "sess-9", user_said("m1", "build"));
+        in_session(&mut talk, "sess-9", said("Looking."));
+        in_session(&mut talk, "sess-9", call("t1", "Read main.rs", "read", "completed"));
+        in_session(&mut talk, "sess-9", user_said("m2", "thanks"));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+        let told = talk.heard();
+        let users: Vec<&str> = told
+            .iter()
+            .filter_map(|event| match event {
+                chat::Event::User { text, queued: false, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(users, ["fix the build", "thanks"], "{told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "Looking.")), "{told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, .. } if id == "t1")), "{told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{told:?}");
+        // What was done long ago is not what is being done: no turn, and the rail is not told it works.
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Working { .. } | chat::Event::Started)), "{told:?}");
+        assert!(talk.told.iter().all(|told| told.state != Some(AgentState::Working)), "{:?}", talk.told);
+        // What is said next goes to that session.
+        talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+        let prompt = talk.sent.last().unwrap();
+        assert_eq!((&prompt["method"], &prompt["params"]["sessionId"]), (&json!("session/prompt"), &json!("sess-9")));
+        let screen = talk.plain();
+        assert!(screen.contains("\u{203a} fix the build") && screen.contains("Looking.") && screen.contains("thanks"), "{screen}");
+    }
+
+    #[test]
+    fn a_session_is_resumed_where_it_cannot_be_loaded_and_not_at_all_where_it_can_be_neither() {
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+        up_with(&mut talk, json!({"sessionCapabilities": {"resume": {}}}));
+        assert_eq!(talk.sent[1]["method"], "session/resume");
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+        assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+        talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "sess-9");
+
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+        up_with(&mut talk, json!({}));
+        assert_eq!(talk.sent.len(), 1, "{:?}", talk.sent);
+        assert_eq!(talk.exit, Some(1));
+        assert!(talk.plain().contains("cannot go back to a session"), "{}", talk.plain());
+    }
+
+    #[test]
+    fn a_session_to_go_back_to_is_named_on_the_command_line() {
+        let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+        let options = parse_args(&words("--resume 0f5c-12ab_9 -- agent"), false, false, 80).unwrap();
+        assert_eq!(options.resume.as_deref(), Some("0f5c-12ab_9"));
+        assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().resume, None);
+        for bad in ["--resume", "--resume a;b -- agent", "--resume $(x) -- agent"] {
+            assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_link() {
+        let dir = std::env::temp_dir().join(format!("cursio-acp-files-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (picture, note, gone) = (dir.join("shot one.png"), dir.join("note.md"), dir.join("gone.txt"));
+        std::fs::write(&picture, [0x89, b'P', b'N', b'G']).unwrap();
+        std::fs::write(&note, "# hello").unwrap();
+        let named = |path: &std::path::Path| path.to_string_lossy().into_owned();
+        let files = vec![named(&picture), named(&note), named(&gone)];
+
+        // An agent that takes pictures is given the picture.
+        let mut talk = Talk::new(chatty());
+        up_with(&mut talk, json!({"promptCapabilities": {"image": true}}));
+        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+        talk.heard();
+        talk.says(chat::Input::Say { text: "what is this".into(), files: files.clone() });
+        let prompt = talk.sent.last().unwrap()["params"]["prompt"].clone();
+        assert_eq!(prompt[0], json!({"type": "text", "text": "what is this"}));
+        assert_eq!((&prompt[1]["type"], &prompt[1]["mimeType"]), (&json!("image"), &json!("image/png")));
+        assert_eq!(prompt[1]["data"], crate::mcp::base64(&[0x89, b'P', b'N', b'G']));
+        assert_eq!((&prompt[2]["type"], &prompt[2]["name"], &prompt[2]["mimeType"]), (&json!("resource_link"), &json!("note.md"), &json!("text/markdown")));
+        assert_eq!(prompt[2]["uri"], format!("file://{}/note.md", dir.display()));
+        // A file that is not there is not sent.
+        assert_eq!(prompt.as_array().unwrap().len(), 3, "{prompt}");
+        // A window is told of it, files and all.
+        let told = talk.heard();
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::User { text, files: sent, .. } if text == "what is this" && sent == &files)),
+            "{told:?}"
+        );
+        assert!(talk.plain().contains("[shot one.png, note.md, gone.txt]"), "{}", talk.plain());
+
+        // An agent that does not is given a link to it, which every agent takes; the address is written out.
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        talk.says(chat::Input::Say { text: String::new(), files: vec![named(&picture)] });
+        let prompt = talk.sent.last().unwrap()["params"]["prompt"].clone();
+        assert_eq!(prompt.as_array().unwrap().len(), 1, "{prompt}");
+        assert_eq!((&prompt[0]["type"], &prompt[0]["mimeType"]), (&json!("resource_link"), &json!("image/png")));
+        assert!(prompt[0]["uri"].as_str().unwrap().ends_with("/shot%20one.png"), "{prompt}");
+        // Nothing at all is not a message.
+        let before = talk.sent.len();
+        talk.says(chat::Input::Say { text: "  ".into(), files: Vec::new() });
+        assert_eq!(talk.sent.len(), before);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

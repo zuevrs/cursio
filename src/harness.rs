@@ -154,6 +154,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     });
                 }
+                // Files put on the message being written to the agent in front, as if they were dropped there.
+                "attach" => {
+                    let paths: Vec<std::path::PathBuf> = split_words(rest).into_iter().map(std::path::PathBuf::from).collect();
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.attach_files(&paths, cx));
+                        }
+                    });
+                }
                 "key" => match Keystroke::parse(rest.trim()) {
                     Ok(keystroke) => {
                         let _ = window.update(cx, |_, window, cx| {

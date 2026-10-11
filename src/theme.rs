@@ -329,7 +329,7 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.sidebar = ours.sidebar;
     colors.sidebar_foreground = ours.text;
     colors.sidebar_border = ours.card_border;
-    colors.sidebar_accent = ours.pill_hover;
+    colors.sidebar_accent = ours.row_selected;
     colors.sidebar_accent_foreground = ours.text;
     colors.sidebar_primary = ours.accent;
     colors.sidebar_primary_foreground = ours.on_fill;

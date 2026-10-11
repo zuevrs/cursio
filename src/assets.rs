@@ -64,8 +64,17 @@ pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
 pub const SETTINGS: &str = "cursio/settings.svg";
 pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
+pub const CHAT: &str = "cursio/chat.svg";
+pub const CLIP: &str = "cursio/clip.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    // A speech bubble: the conversation, as against the screen.
+    icon!("chat", r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#),
+    // A paper clip: a file that goes along.
+    icon!(
+        "clip",
+        r#"<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>"#
+    ),
     // A window with the rail at its edge: a short bar, apart from the border.
     icon!("rail", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M16.5 9.5v5"/>"#),
     // Four corners: a frame to be drawn round part of the screen.
