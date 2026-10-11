@@ -36,7 +36,11 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
             },
             |_, _, _, _| {},
         )
+        // At the corner of what it is in, whatever is in front of it: a parent that is not a row or a column would
+        // put it where it would have been if it were a child like the others, after them.
         .absolute()
+        .top_0()
+        .left_0()
         .size_full()
         .into_any_element(),
     )

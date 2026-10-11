@@ -6,12 +6,13 @@ use crate::assets;
 use crate::field::{Field, FieldEvent};
 use crate::theme::Theme;
 use crate::widgets;
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Render, ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement,
-    Styled, StyledText, Subscription, Window, div, point, px, svg,
+    App, AppContext as _, BoxShadow, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
+    ScrollStrategy, SharedString, Styled, StyledText, Subscription, WeakEntity, Window, div, point, px, svg,
 };
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -513,8 +514,12 @@ pub struct Palette {
     entries: Vec<Entry>,
     hits: Vec<Hit>,
     selected: usize,
-    /// The first row shown.
-    top: usize,
+    /// The list of the component library that draws the rows that are in sight, and scrolls them.
+    list: Entity<ListState<Rows>>,
+    /// The rows are to be made again from the hits, and the list is to be taken to the row that is chosen,
+    /// the next time it is drawn.
+    remake: bool,
+    reveal: bool,
     theme: Theme,
     /// Set when the entries are the commands that were run before.
     past: Option<Past>,
@@ -578,12 +583,22 @@ impl Palette {
         let subscription = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
             this.refilter(cx);
         });
+        let rows = Rows {
+            lines: Vec::new(),
+            selected: 0,
+            theme,
+            mono: past.as_ref().map(|past| past.mono.clone()),
+            palette: cx.weak_entity(),
+        };
+        let list = cx.new(|cx| ListState::new(rows, window, cx));
         let mut palette = Palette {
             field,
             entries,
             hits: Vec::new(),
             selected: 0,
-            top: 0,
+            list,
+            remake: true,
+            reveal: true,
             theme,
             past,
             note,
@@ -694,7 +709,7 @@ impl Palette {
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.rank_with(&self.query(cx));
         self.selected = 0;
-        self.top = 0;
+        self.reveal = true;
         cx.notify();
     }
 
@@ -704,18 +719,43 @@ impl Palette {
 
     fn rank_with(&mut self, query: &str) {
         self.hits = rank(&self.entries, query);
+        self.remake = true;
     }
 
+    /// The chosen row is one of the rows, and the list is taken to it when it is next drawn.
     fn keep_selected_in_view(&mut self) {
         if self.selected >= self.hits.len() {
             self.selected = self.hits.len().saturating_sub(1);
         }
-        if self.selected < self.top {
-            self.top = self.selected;
-        } else if self.selected >= self.top + ROWS {
-            self.top = self.selected + 1 - ROWS;
-        }
-        self.top = self.top.min(self.hits.len().saturating_sub(ROWS));
+        self.reveal = true;
+    }
+
+    /// The rows as the list is given them: everything that is drawn of a row, ready.
+    fn lines(&self) -> Vec<Line> {
+        self.hits
+            .iter()
+            .map(|hit| {
+                let entry = &self.entries[hit.entry];
+                let trailing = match &entry.choice {
+                    Choice::Command(command) => command.shortcut().map_or(Trailing::None, |keys| Trailing::Keys(keys.to_string())),
+                    Choice::Agent(_) => Trailing::Agent,
+                    Choice::History(_) => Trailing::History,
+                    Choice::Project(_) => Trailing::Project,
+                    Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
+                    _ => Trailing::None,
+                };
+                Line {
+                    title: SharedString::from(entry.title.clone()),
+                    ranges: highlight_ranges(&entry.title, &hit.matched),
+                    detail: entry.detail.clone().map(SharedString::from),
+                    icon: icon_for(&entry.choice),
+                    urgent: entry.urgent,
+                    tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
+                    agent: matches!(entry.choice, Choice::Agent(_)),
+                    trailing,
+                }
+            })
+            .collect()
     }
 
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -758,20 +798,6 @@ impl Palette {
             ("pageup", ..) => self.page(-(ROWS as isize), cx),
             ("pagedown", ..) => self.page(ROWS as isize, cx),
             _ => return,
-        }
-        cx.stop_propagation();
-    }
-
-    fn scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
-        let lines = match event.delta {
-            ScrollDelta::Lines(delta) => delta.y,
-            ScrollDelta::Pixels(delta) => f32::from(delta.y) / ROW_HEIGHT,
-        };
-        let room = self.hits.len().saturating_sub(ROWS);
-        let top = (self.top as f32 - lines.signum() * lines.abs().ceil()).clamp(0.0, room as f32);
-        if top as usize != self.top {
-            self.top = top as usize;
-            cx.notify();
         }
         cx.stop_propagation();
     }
@@ -994,17 +1020,58 @@ fn highlight_ranges(text: &str, matched: &[usize]) -> Vec<Range<usize>> {
     ranges
 }
 
-impl Render for Palette {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let viewport = window.viewport_size();
-        let shown = self.hits.len().min(ROWS);
-        let rows = self.hits.iter().enumerate().skip(self.top).take(ROWS).map(|(ix, hit)| {
-            let entry = &self.entries[hit.entry];
-            let selected = ix == self.selected;
-            let title = SharedString::from(entry.title.clone());
-            let ranges = highlight_ranges(&entry.title, &hit.matched);
-            let highlights = ranges.into_iter().map(|range| {
+/// What a row of the palette is, ready to be drawn.
+struct Line {
+    title: SharedString,
+    /// Which pieces of the title are what was typed, as byte ranges.
+    ranges: Vec<Range<usize>>,
+    detail: Option<SharedString>,
+    icon: &'static str,
+    /// It asks something of the user.
+    urgent: bool,
+    /// The colour of its project.
+    tint: Option<Hsla>,
+    agent: bool,
+    trailing: Trailing,
+}
+
+/// What stands at the end of a row: the keys of a command, or, for the row that is chosen, what the keys do with it.
+enum Trailing {
+    None,
+    Keys(String),
+    Agent,
+    History,
+    Project,
+    Tab(usize),
+}
+
+/// The rows, for the list of the component library to draw. The list keeps the rows that are in sight and no
+/// others, scrolls, and has the scrollbar; which row is chosen, and what the rows are, the palette says.
+struct Rows {
+    lines: Vec<Line>,
+    selected: usize,
+    theme: Theme,
+    /// The font the commands are written in, when the commands that were run before are listed.
+    mono: Option<SharedString>,
+    palette: WeakEntity<Palette>,
+}
+
+impl ListDelegate for Rows {
+    type Item = ListItem;
+
+    fn items_count(&self, _: usize, _: &App) -> usize {
+        self.lines.len()
+    }
+
+    fn render_item(&mut self, ix: IndexPath, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<ListItem> {
+        let line = self.lines.get(ix.row)?;
+        let (theme, row) = (self.theme, ix.row);
+        let chosen = row == self.selected;
+        let highlights = line
+            .ranges
+            .iter()
+            .cloned()
+            .map(|range| {
                 (
                     range,
                     HighlightStyle {
@@ -1013,151 +1080,144 @@ impl Render for Palette {
                         ..Default::default()
                     },
                 )
-            });
-
-            let trailing = match &entry.choice {
-                Choice::Command(command) => command.shortcut().map(|keys| {
-                    div()
-                        .flex()
-                        .gap(px(3.0))
-                        .children(keys.chars().map(|key| keycap(key.to_string(), theme)))
-                        .into_any_element()
-                }),
-                Choice::Agent(_) if selected => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .text_size(px(11.5))
-                        .text_color(theme.text_faint)
-                        .child(keycap("↵", theme))
-                        .child("new tab")
-                        .child(keycap("⌘↵", theme))
-                        .child("split")
-                        .into_any_element(),
-                ),
-                Choice::History(_) if selected => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .text_size(px(11.5))
-                        .text_color(theme.text_faint)
-                        .child(keycap("↵", theme))
-                        .child("on the line")
-                        .child(keycap("⌘↵", theme))
-                        .child("run")
-                        .into_any_element(),
-                ),
-                Choice::Project(_) if selected => Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .text_size(px(11.5))
-                        .text_color(theme.text_faint)
-                        .child(keycap("↵", theme))
-                        .child("go there")
-                        .child(keycap("⌘↵", theme))
-                        .child("new tab")
-                        .into_any_element(),
-                ),
-                Choice::Tab(index) if *index < 9 => Some(
-                    div()
-                        .flex()
-                        .gap(px(3.0))
-                        .child(keycap("⌘", theme))
-                        .child(keycap((index + 1).to_string(), theme))
-                        .into_any_element(),
-                ),
-                _ => None,
-            };
-
-            // What it asks of the user, or the colour of its project, tints its icon.
-            let hue: Option<gpui_kit::Hsla> = if entry.urgent {
-                Some(theme.waiting)
-            } else {
-                entry.tint.map(|rgb| gpui_kit::rgb(rgb).into())
-            };
-
-            div()
-                .id(("palette-row", ix))
-                .h(px(ROW_HEIGHT))
-                .mx(px(8.0))
-                .px(px(10.0))
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                .rounded(px(11.0))
-                .cursor_pointer()
-                .when(selected, |row| row.bg(theme.row_selected))
-                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                    if this.selected != ix {
-                        this.selected = ix;
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                    this.run(ix, event.modifiers().platform, cx);
-                }))
-                .child(
-                    div()
-                        .size(px(28.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.0))
-                        .bg(hue.map_or(theme.chip, |hue| hue.opacity(0.16)))
-                        .child(
-                            svg()
-                                .path(icon_for(&entry.choice))
-                                .size(px(15.0))
-                                .flex_none()
-                                .text_color(hue.unwrap_or(if matches!(entry.choice, Choice::Agent(_)) {
-                                    theme.accent
-                                } else {
-                                    theme.text_dim
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .overflow_hidden()
-                        .child(
+            })
+            .collect::<Vec<_>>();
+        let hints = |hints: Vec<(&'static str, &'static str)>| {
+            let mut row = div().flex().items_center().gap(px(5.0)).text_size(px(11.5)).text_color(theme.text_faint);
+            for (keys, what) in hints {
+                row = row.child(keycap(keys, theme)).child(what);
+            }
+            row.into_any_element()
+        };
+        let trailing = match &line.trailing {
+            Trailing::Keys(keys) => Some(
+                div().flex().gap(px(3.0)).children(keys.chars().map(|key| keycap(key.to_string(), theme))).into_any_element(),
+            ),
+            Trailing::Agent if chosen => Some(hints(vec![("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split")])),
+            Trailing::History if chosen => Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run")])),
+            Trailing::Project if chosen => Some(hints(vec![("\u{21b5}", "go there"), ("\u{2318}\u{21b5}", "new tab")])),
+            Trailing::Tab(index) => Some(
+                div().flex().gap(px(3.0)).child(keycap("\u{2318}", theme)).child(keycap((index + 1).to_string(), theme)).into_any_element(),
+            ),
+            _ => None,
+        };
+        // What it asks of the user, or the colour of its project, tints its icon.
+        let hue: Option<Hsla> = if line.urgent { Some(theme.waiting) } else { line.tint };
+        let palette = self.palette.clone();
+        let content = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .size(px(28.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.0))
+                    .bg(hue.map_or(theme.chip, |hue| hue.opacity(0.16)))
+                    .child(
+                        svg()
+                            .path(line.icon)
+                            .size(px(15.0))
+                            .flex_none()
+                            .text_color(hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .when_some(self.mono.clone(), |title, mono| title.font_family(mono).text_size(px(13.0)))
+                            .when(self.mono.is_none(), |title| title.text_size(px(14.0)).font_weight(gpui_kit::FontWeight::MEDIUM))
+                            .text_color(theme.text)
+                            .child(StyledText::new(line.title.clone()).with_highlights(highlights)),
+                    )
+                    .when_some(line.detail.clone(), |column, detail| {
+                        column.child(
                             div()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .when_some(self.past.as_ref(), |title, past| {
-                                    title.font_family(past.mono.clone()).text_size(px(13.0))
-                                })
-                                .when(self.past.is_none(), |title| {
-                                    title.text_size(px(14.0)).font_weight(gpui_kit::FontWeight::MEDIUM)
-                                })
-                                .text_color(theme.text)
-                                .child(StyledText::new(title).with_highlights(highlights)),
+                                .text_size(px(11.5))
+                                .text_color(theme.text_faint)
+                                .child(detail),
                         )
-                        .when_some(entry.detail.clone(), |column, detail| {
-                            column.child(
-                                div()
-                                    .whitespace_nowrap()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(detail)),
-                            )
-                        }),
-                )
-                .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)))
-        });
+                    }),
+            )
+            .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)));
+        Some(
+            ListItem::new(("palette-row", row))
+                .h(px(ROW_HEIGHT))
+                .mx(px(8.0))
+                .px(px(10.0))
+                .py(px(0.0))
+                .rounded(px(11.0))
+                .cursor_pointer()
+                // Pointing at a row chooses it, as the keys do.
+                .on_mouse_enter(move |_, _, cx| {
+                    palette
+                        .update(cx, |palette, cx| {
+                            if palette.selected != row {
+                                palette.selected = row;
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                })
+                .child(content),
+        )
+    }
 
+    fn set_selected_index(&mut self, ix: Option<IndexPath>, _: &mut Window, _: &mut Context<ListState<Self>>) {
+        if let Some(ix) = ix {
+            self.selected = ix.row;
+        }
+    }
+
+    /// A row was clicked: it is run, the second way when the second key was down.
+    fn confirm(&mut self, secondary: bool, _: &mut Window, cx: &mut Context<ListState<Self>>) {
+        let row = self.selected;
+        self.palette.update(cx, |palette, cx| palette.run(row, secondary, cx)).ok();
+    }
+}
+
+impl Render for Palette {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let viewport = window.viewport_size();
+        let shown = self.hits.len().min(ROWS);
+        // The list of the library is given the rows when they are not the ones it has, and told which is chosen.
+        if std::mem::take(&mut self.remake) {
+            let lines = self.lines();
+            self.list.update(cx, |list, cx| {
+                list.delegate_mut().lines = lines;
+                cx.notify();
+            });
+        }
+        let (selected, any) = (self.selected, !self.hits.is_empty());
+        self.list.update(cx, |list, cx| {
+            let rows = list.delegate_mut();
+            rows.theme = theme;
+            rows.selected = selected;
+            if any && list.selected_index().map(|ix| ix.row) != Some(selected) {
+                list.set_selected_index(Some(IndexPath::new(selected)), window, cx);
+            }
+        });
+        if std::mem::take(&mut self.reveal) && any {
+            self.list.update(cx, |list, cx| list.scroll_to_item(IndexPath::new(selected), ScrollStrategy::Nearest, window, cx));
+        }
         let empty = self.hits.is_empty();
         // Why there is nothing: no commands at all, or none like the query.
         let nothing = match (&self.past, &self.note) {
@@ -1168,14 +1228,8 @@ impl Render for Palette {
         let past = self.past.is_some();
         let list = div()
             .id("palette-list")
-            .flex()
-            .flex_col()
-            .py(px(6.0))
             .h(px(shown as f32 * ROW_HEIGHT + 12.0))
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
-                this.scroll(event, cx);
-            }))
-            .children(rows);
+            .child(List::new(&self.list).py(px(6.0)));
 
         div()
             .id("palette")

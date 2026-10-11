@@ -13,7 +13,8 @@ use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, Th
 use crate::config_edit::{self, Change, Pick};
 use crate::far::{self, Far, Question};
 use crate::field::{Field, FieldEvent};
-use crate::files::{self, Row};
+use crate::files;
+use crate::files_list;
 use crate::history;
 use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
@@ -35,12 +36,13 @@ use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tab::{Tab as ViewTab, TabBar};
+use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
     Entity, EventEmitter, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Render, SharedString, ScrollHandle, Stateful,
+    MouseMoveEvent, ParentElement, Render, ScrollHandle, ScrollStrategy, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     canvas, point, px, svg,
 };
@@ -378,7 +380,13 @@ struct FilesPanel {
     /// The folder of the pane it follows, as it was last looked at.
     following: Option<PathBuf>,
     tree: Option<files::Tree>,
-    scroll: ScrollHandle,
+    /// The tree of the library that draws the rows of it, made when the files are first shown; what its rows were
+    /// last made of (a summary), the folder of the pane at the time, how many there were, and what git marks them with.
+    list: Option<Entity<TreeState>>,
+    list_made: u64,
+    list_here: Option<PathBuf>,
+    list_rows: usize,
+    looks: files_list::Looks,
     /// Reads the open folders again now and then, for as long as they are shown.
     watch: Option<Task<()>>,
     /// How wide it is, once it was taken by its edge.
@@ -621,6 +629,8 @@ pub struct Workspace {
     peek_focus: FocusHandle,
 
     /// Whether the arrangement of the window is kept for next time.
+    /// Whether the screen is what a pane shows when its program tells a conversation, as the user last chose.
+    screen_first: bool,
     persist: bool,
     /// The user picked light or dark with the keyboard, and means it.
     appearance_chosen: bool,
@@ -780,6 +790,7 @@ impl Workspace {
             ask_hints: 0,
             peek_focus: cx.focus_handle(),
             persist,
+            screen_first: persist && state.screen_first,
             appearance_chosen,
             save_task: None,
             last_saved: String::new(),
@@ -1177,6 +1188,7 @@ impl Workspace {
     /// something only when something is different.
     fn follow_files(&mut self, cx: &mut Context<Self>) {
         self.follow_files_tree(cx);
+        self.sync_files_list(cx);
         if self.files.open {
             self.card_follow(cx);
         }
@@ -1240,8 +1252,82 @@ impl Workspace {
         }
         // Where the pane is should be in view.
         if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(&cwd)) {
-            self.files.scroll.scroll_to_item(line);
+            self.scroll_files_to(line, cx);
         }
+    }
+
+    /// The tree of the library the rows of the files are drawn by, made the first time it is wanted. When one of
+    /// its folders is opened or shut (by a click, or by the keys) the files are told, and open or shut it.
+    fn files_list(&mut self, cx: &mut Context<Self>) -> Entity<TreeState> {
+        if let Some(list) = &self.files.list {
+            return list.clone();
+        }
+        let list = cx.new(|cx| TreeState::new(cx));
+        cx.subscribe(&list, |this, _, event: &TreeEvent, cx| this.files_list_event(event, cx)).detach();
+        self.files.list = Some(list.clone());
+        list
+    }
+
+    /// A folder was opened or shut in the tree of the library: the files are told, which read what is in it, here
+    /// or over there, and the rows are made again from them.
+    fn files_list_event(&mut self, event: &TreeEvent, cx: &mut Context<Self>) {
+        let (id, open) = match event {
+            TreeEvent::Expanded(id) => (id, true),
+            TreeEvent::Collapsed(id) => (id, false),
+        };
+        if !files_list::is_path(id) {
+            return;
+        }
+        let path = PathBuf::from(id.as_ref());
+        if let Some(tree) = self.files.tree.as_mut()
+            && tree.is_open(&path) != open
+        {
+            tree.toggle(&path);
+        }
+        // What is over there is asked for now, and the folder says so until it has come.
+        self.read_far(cx);
+        self.sync_files_list(cx);
+        cx.notify();
+    }
+
+    /// Has the tree of the library show the rows of the files as they are now, when they are not as they were:
+    /// the row that is picked is the folder of the pane, and stays where a click put it until that moves.
+    fn sync_files_list(&mut self, cx: &mut Context<Self>) {
+        if !self.files.open || self.files.card.view != card::View::Files {
+            return;
+        }
+        let Some(tree) = self.files.tree.as_ref() else {
+            return;
+        };
+        let only = self.files.changed_only && tree.changed() > 0;
+        let rows = if only { tree.changed_rows() } else { tree.rows() };
+        let here = self.files.following.clone();
+        let signature = files_list::signature(tree, &rows, here.as_deref(), only);
+        if self.files.list.is_some() && signature == self.files.list_made {
+            return;
+        }
+        let items = files_list::items(&rows, tree.root());
+        *self.files.looks.borrow_mut() = files_list::looks(tree, &rows);
+        self.files.list_rows = rows.len();
+        self.files.list_made = signature;
+        let moved = here != self.files.list_here;
+        let here_id = here.as_ref().map(|path| SharedString::from(path.to_string_lossy().into_owned()));
+        self.files.list_here = here;
+        let list = self.files_list(cx);
+        list.update(cx, |list, cx| {
+            let kept = list.selected_item().map(|item| item.id.clone());
+            list.set_items(items, cx);
+            let picked = if moved { here_id.clone().or(kept) } else { kept.or(here_id.clone()) };
+            if let Some(id) = picked {
+                list.set_selected_item(Some(&TreeItem::new(id, "")), cx);
+            }
+        });
+    }
+
+    /// Takes the tree of the files to a row, the least that shows it.
+    fn scroll_files_to(&mut self, line: usize, cx: &mut Context<Self>) {
+        let list = self.files_list(cx);
+        list.update(cx, |list, _| list.scroll_to_item(line, ScrollStrategy::Nearest));
     }
 
     /// What is done every little while for the files that are shown: the open
@@ -1299,8 +1385,9 @@ impl Workspace {
             && cwd.starts_with(tree.root())
         {
             tree.reveal(&cwd);
-            if let Some(line) = tree.line_of(&cwd) {
-                self.files.scroll.scroll_to_item(line);
+            let line = tree.line_of(&cwd);
+            if let Some(line) = line {
+                self.scroll_files_to(line, cx);
             }
             self.read_far(cx);
             return;
@@ -2208,7 +2295,12 @@ impl Workspace {
         });
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_files_menu(window, cx));
         let focus = popup.focus_handle(cx);
-        window.focus(&focus, cx);
+        // When the press is over: the tree of the files takes the keyboard on a press that is on it, after the row has
+        // had it, and the menu is to have it, for Esc and the arrows.
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| window.focus(&focus, cx)
+        });
         self.files_menu_focus = Some(focus);
         self.files_menu = Some(FilesMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.mark_menu = None;
@@ -2218,6 +2310,8 @@ impl Workspace {
 
     fn close_files_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files_menu.take().is_some() {
+            // The row the menu was of is outlined by the tree until its rows are made again.
+            self.files.list_made = 0;
             self.focus_current(window, cx);
             cx.notify();
         }
@@ -2880,13 +2974,14 @@ impl Workspace {
             let theme = self.theme;
             let mono = SharedString::from(self.config.font.family.clone());
             let terminal = self.panes[&id].terminal.clone();
-            let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, window, cx));
+            let local = self.machine.is_none();
+            let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             let focused = cx.subscribe(&chat, move |this, _, event: &ChatEvent, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
-                pane.chat_shown = true;
+                pane.chat_shown = !self.screen_first;
                 pane._subscriptions.push(focused);
             }
             // The keyboard goes where it will be wanted: to say something to the agent.
@@ -2913,6 +3008,9 @@ impl Workspace {
             return;
         }
         pane.chat_shown = chat;
+        // What was chosen is what the next pane that tells a conversation will show.
+        self.screen_first = !chat;
+        self.touch(cx);
         self.focus_pane(id, window, cx);
     }
 
@@ -3841,6 +3939,7 @@ impl Workspace {
             files_view: self.files.card.view.saved(),
             projects: self.projects.recents.list().to_vec(),
             session_names: self.files.card.names.clone(),
+            screen_first: self.screen_first,
             folded: {
                 let mut open: Vec<PathBuf> = self
                     .folded
@@ -4171,6 +4270,14 @@ impl Workspace {
         view.update(cx, |view, cx| view.type_input(text, cx));
     }
 
+    /// Puts files on the message being written in the conversation of the pane in front, as if they were dropped
+    /// there.
+    pub fn attach_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.attach(paths, cx));
+        }
+    }
+
     /// What the conversation of the pane in front is, for tests: which view is shown, what is written, and a
     /// line for each thing said.
     pub fn chat_report(&self, cx: &gpui_kit::App) -> String {
@@ -4189,6 +4296,10 @@ impl Workspace {
         );
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            let attached = chat.read(cx).attached();
+            if !attached.is_empty() {
+                out.push_str(&format!("attached: {attached:?}\n"));
+            }
         }
         for line in log.describe() {
             out.push_str(&line);
@@ -5483,23 +5594,20 @@ impl Workspace {
                     let named = projects::name_of(root.as_deref().unwrap_or(Path::new("")));
                     // The name of the project, which is also what folds its tabs into one chip.
                     this.child(probe::named(
-                        div()
-                            .id(("tab-fold", tab.id))
-                            .flex_none()
-                            .h(px(18.0))
+                        widgets::pill(
+                            ("tab-fold", tab.id),
+                            18.0,
+                            widgets::Colours {
+                                fill: colour.opacity(0.16),
+                                text: colour,
+                                hover: colour.opacity(0.3),
+                                press: colour.opacity(0.42),
+                            },
+                        )
                             .pl(px(7.0))
                             .pr(px(5.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.0))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .bg(colour.opacity(0.16))
-                            .hover(|style| style.bg(colour.opacity(0.3)))
-                            .active(|style| style.bg(colour.opacity(0.42)))
                             .text_size(px(11.0))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(colour)
                             .tooltip(widgets::tip_of(format!("Fold {named}"), Some("Its tabs become one chip: click that to unfold"), theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
@@ -5523,16 +5631,18 @@ impl Workspace {
                         .map_or(theme.text_dim, |tint| gpui_kit::rgb(mark::TINTS[tint].1).into());
                     let id = tab.id;
                     this.child(probe::named(
-                        div()
-                            .id(("tab-pin", id))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                        widgets::pill(
+                            ("tab-pin", id),
+                            16.0,
+                            widgets::Colours {
+                                fill: gpui_kit::transparent_black(),
+                                text: colour,
+                                hover: colour.opacity(0.24),
+                                press: colour.opacity(0.34),
+                            },
+                        )
                             .size(px(16.0))
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(colour.opacity(0.24)))
+                            .justify_center()
                             .tooltip(widgets::tip_of(
                                 format!("Pinned to {pinned_to}"),
                                 Some("It stays among that project's tabs. A click lets it go"),
@@ -6565,18 +6675,19 @@ impl Workspace {
                         })
                         .when(matches!(silence, rail::Silence::SetUp(_)), |this| {
                             this.child(
-                                div()
-                                    .id(("pane-set-up", id))
-                                    .h(px(15.0))
+                                widgets::pill(
+                                    ("pane-set-up", id),
+                                    15.0,
+                                    widgets::Colours {
+                                        fill: theme.warn,
+                                        text: theme.on_fill,
+                                        hover: theme.warn.opacity(0.85),
+                                        press: theme.warn.opacity(0.7),
+                                    },
+                                )
                                     .px(px(7.0))
-                                    .flex()
-                                    .items_center()
-                                    .rounded_full()
-                                    .cursor_pointer()
-                                    .bg(theme.warn)
-                                    .text_color(theme.on_fill)
-                                    .hover(|style| style.opacity(0.85))
-                                    .active(|style| style.opacity(0.7))
+                                    .text_size(px(11.0))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .child(SharedString::from(format!("Set up {}", which.title())))
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
@@ -6605,18 +6716,19 @@ impl Workspace {
                         .text_color(theme.accent)
                         .child("Looks like an agent")
                         .child(
-                            div()
-                                .id(("pane-track", id))
-                                .h(px(15.0))
+                            widgets::pill(
+                                ("pane-track", id),
+                                15.0,
+                                widgets::Colours {
+                                    fill: theme.accent,
+                                    text: theme.on_fill,
+                                    hover: theme.accent.opacity(0.85),
+                                    press: theme.accent.opacity(0.7),
+                                },
+                            )
                                 .px(px(7.0))
-                                .flex()
-                                .items_center()
-                                .rounded_full()
-                                .cursor_pointer()
-                                .bg(theme.accent)
-                                .text_color(theme.on_fill)
-                                .hover(|style| style.opacity(0.85))
-                                .active(|style| style.opacity(0.7))
+                                .text_size(px(11.0))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .child("Track")
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
@@ -6737,24 +6849,21 @@ impl Workspace {
         let only = self.files.changed_only && changed > 0;
         let changes_chip = (changed > 0 && self.files.card.view == card::View::Files).then(|| {
             probe::named(
-                div()
-                    .id("files-changes")
-                    .h(px(22.0))
+                widgets::pill(
+                    "files-changes",
+                    22.0,
+                    widgets::Colours {
+                        fill: if only { theme.warn.opacity(0.16) } else { theme.chip },
+                        text: if only { theme.text } else { theme.text_dim },
+                        hover: if only { theme.warn.opacity(0.26) } else { theme.pill_hover },
+                        press: if only { theme.warn.opacity(0.34) } else { theme.pill_active },
+                    },
+                )
                     .px(px(8.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .rounded_full()
-                    .cursor_pointer()
                     .border_1()
                     .border_color(if only { theme.warn.opacity(0.45) } else { gpui_kit::transparent_black() })
-                    .bg(if only { theme.warn.opacity(0.16) } else { theme.chip })
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
                     .text_size(px(11.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(if only { theme.text } else { theme.text_dim })
                     .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
                     .child(SharedString::from(changed.to_string()))
                     .tooltip(widgets::tip(
@@ -6972,36 +7081,37 @@ impl Workspace {
                     .child(footer("\u{21b5} puts it in the prompt \u{b7} esc back"))
                     .into_any_element()
             }
-            Some(tree) => {
-                let rows = if only { tree.changed_rows() } else { tree.rows() };
-                if rows.is_empty() {
-                    said("Nothing in this folder.".to_string())
-                } else {
-                    let here = self.files.following.as_deref();
-                    let mut list = div()
-                        .id("files-list")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.files.scroll)
-                        .px(px(6.0))
-                        .pb(px(8.0))
-                        .flex()
-                        .flex_col();
-                    for (index, row) in rows.iter().enumerate() {
-                        list = list.child(self.file_row(index, row, tree.root(), here, cx));
-                    }
+            Some(tree) => match self.files.list.clone() {
+                Some(list) if self.files.list_rows > 0 => {
+                    let this = cx.entity();
+                    let shown = files_list::Shown {
+                        theme,
+                        root: tree.root().to_path_buf(),
+                        listed: only,
+                        looks: self.files.looks.clone(),
+                        clicked: Rc::new({
+                            let this = this.clone();
+                            move |path, window, cx| {
+                                let path = path.to_path_buf();
+                                this.update(cx, |this, cx| this.file_clicked(&path, false, window, cx));
+                            }
+                        }),
+                        menu: Rc::new(move |path, dir, at, window, cx| {
+                            this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx));
+                        }),
+                    };
                     div()
                         .flex_1()
                         .min_h_0()
                         .flex()
                         .flex_col()
                         .children(trouble)
-                        .child(widgets::scrolling(list, &self.files.scroll))
+                        .child(div().flex_1().min_h_0().px(px(6.0)).pb(px(8.0)).child(files_list::view(&list, shown, cx)))
                         .child(footer("Click a file to put its name in the prompt"))
                         .into_any_element()
                 }
-            }
+                _ => said("Nothing in this folder.".to_string()),
+            },
         };
         div()
             .id("files")
@@ -7189,160 +7299,6 @@ impl Workspace {
         let keys: widgets::MenuKeys =
             Rc::new(move |event, window, cx| this.update(cx, |this, cx| this.pick_key(event, window, cx)));
         widgets::menu_overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(keys), dismiss, theme)
-    }
-
-    /// One line of the files: a folder, which opens and closes, or a file.
-    fn file_row(
-        &self,
-        index: usize,
-        row: &Row,
-        root: &std::path::Path,
-        here: Option<&std::path::Path>,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let indent = |depth: usize| 6.0 + depth as f32 * 14.0;
-        match row {
-            Row::Waiting { depth } => div()
-                .h(px(22.0))
-                .flex_none()
-                .pl(px(indent(*depth) + 15.0))
-                .flex()
-                .items_center()
-                .text_size(px(11.5))
-                .text_color(theme.text_faint)
-                .child("Reading\u{2026}")
-                .into_any_element(),
-            Row::More { count, depth } => div()
-                .h(px(22.0))
-                .flex_none()
-                .pl(px(indent(*depth) + 15.0))
-                .flex()
-                .items_center()
-                .text_size(px(11.5))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(format!("and {count} more")))
-                .into_any_element(),
-            Row::Item { entry, depth, open } => {
-                let (path, dir) = (entry.path.clone(), entry.dir);
-                let menu = entry.path.clone();
-                // The folder the pane is in.
-                let current = dir && here == Some(entry.path.as_path());
-                let relative = entry.path.strip_prefix(root).unwrap_or(&entry.path).to_string_lossy().into_owned();
-                // How git says it stands: a letter after the name, and a dot on a folder with such files in it.
-                let (mark, below) = match self.files.tree.as_ref() {
-                    Some(tree) => (tree.mark_of(&entry.path), if dir { tree.changed_under(&entry.path) } else { 0 }),
-                    None => (None, 0),
-                };
-                let tint = mark.map(|mark| match mark {
-                    files::Mark::Modified => theme.warn,
-                    files::Mark::Added | files::Mark::Untracked => theme.ok,
-                    files::Mark::Deleted | files::Mark::Conflict => theme.danger,
-                    files::Mark::Renamed => theme.accent,
-                });
-                // The files that have changed are listed by themselves: the name, and the folders it is in after it.
-                let listed = self.files.changed_only && !dir;
-                let (folders, shown) = if listed {
-                    let plain = entry.name.trim_end_matches('/');
-                    let slash = if entry.name.ends_with('/') { "/" } else { "" };
-                    match plain.rsplit_once('/') {
-                        Some((folders, name)) => (folders.to_string(), format!("{name}{slash}")),
-                        None => (String::new(), format!("{plain}{slash}")),
-                    }
-                } else {
-                    (String::new(), entry.name.clone())
-                };
-                let line = div()
-                    .id(("file", index))
-                    .w_full()
-                    .h(px(24.0))
-                    .flex_none()
-                    .pl(px(indent(*depth)))
-                    .pr(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .rounded(px(7.0))
-                    .cursor_pointer()
-                    .when(current, |this| this.bg(theme.row_selected))
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
-                    .child(if dir {
-                        glyph(
-                            if *open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
-                            11.0,
-                            theme.text_faint,
-                        )
-                        .into_any_element()
-                    } else {
-                        div().size(px(11.0)).flex_none().into_any_element()
-                    })
-                    .child(glyph(
-                        match (dir, *open) {
-                            (false, _) => assets::FILE,
-                            (true, true) => assets::FOLDER_OPEN,
-                            (true, false) => assets::FOLDER,
-                        },
-                        14.0,
-                        if dir { theme.accent.opacity(0.8) } else { theme.text_faint },
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .when(listed, |this| this.flex_none().max_w(px(150.0)))
-                            .when(!listed, |this| this.flex_1())
-                            .text_color(match tint {
-                                Some(tint) => tint,
-                                None if entry.name.starts_with('.') => theme.text_faint,
-                                None if dir => theme.text,
-                                None => theme.text_dim,
-                            })
-                            .child(SharedString::from(shown)),
-                    )
-                    .when(listed, |this| {
-                        this.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(11.0))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(folders)),
-                        )
-                    })
-                    .when_some(mark, |this, mark| {
-                        this.child(
-                            div()
-                                .id(("mark", index))
-                                .flex_none()
-                                .w(px(14.0))
-                                .flex()
-                                .justify_center()
-                                .text_size(px(10.5))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(tint.unwrap_or(theme.warn))
-                                .tooltip(widgets::tip(mark.title(), None, None, theme))
-                                .child(mark.letter()),
-                        )
-                    })
-                    .when(mark.is_none() && below > 0, |this| {
-                        this.child(div().flex_none().size(px(6.0)).mr(px(4.0)).rounded_full().bg(theme.warn.opacity(0.85)))
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.file_clicked(&path, dir, window, cx);
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            this.open_files_menu(menu.clone(), dir, event.position, window, cx);
-                        }),
-                    );
-                probe::named(line, || format!("file-{}", probe::slug(&relative, || index.to_string())))
-                    .into_any_element()
-            }
-        }
     }
 
     fn render_divider(

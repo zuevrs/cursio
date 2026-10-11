@@ -1076,6 +1076,10 @@ pub struct State {
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folded: Vec<std::path::PathBuf>,
+    /// Whether it was the screen, and not the conversation, that a pane showed when its program tells one:
+    /// what the user chose last with the two words at the top of a pane.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub screen_first: bool,
 }
 
 impl State {
@@ -1436,6 +1440,7 @@ mod tests {
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
             folded: vec!["/Users/me/code/other".into()],
+            screen_first: true,
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);

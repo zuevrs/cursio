@@ -28,6 +28,7 @@ mod control;
 mod diff;
 mod disk;
 mod doctor;
+mod elicit;
 mod far;
 mod history;
 mod hooks;
@@ -71,6 +72,8 @@ mod element;
 mod field;
 #[cfg(feature = "gui")]
 mod files;
+#[cfg(feature = "gui")]
+mod files_list;
 #[cfg(feature = "gui")]
 mod findbar;
 #[cfg(feature = "gui")]

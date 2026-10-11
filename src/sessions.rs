@@ -73,6 +73,19 @@ impl Product {
     }
 }
 
+impl Product {
+    /// What is typed in a shell to go back to a session as a conversation: `cursio acp` runs the agent over the
+    /// Agent Client Protocol, where it tells what was said in the session, and the window shows it as a chat.
+    /// Only for the agents that can be run so, and can go back to a session of their own (`loadSession`).
+    pub fn resume_as_chat(self, id: &str) -> Option<String> {
+        self.resume(id)?;
+        match self {
+            Product::Omp => Some(format!("\"$CURSIO_BIN\" acp --name \"omp\" --resume {id} -- omp acp")),
+            Product::Claude | Product::Codex => None,
+        }
+    }
+}
+
 /// What a session is kept under among the names the user gave to sessions: the
 /// agent, and the id that the agent wrote. Ids of different agents do not
 /// meet, but the agent is in the key all the same.

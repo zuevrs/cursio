@@ -20,6 +20,7 @@ use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::{glyph, round_button};
 use gpui_kit::component::button::Button;
+use gpui_kit::component::sidebar::{SidebarItem as _, SidebarMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Disableable as _, Sizable as _, Size};
@@ -3267,7 +3268,7 @@ impl SettingsView {
     }
 
     /// The side of the card: what is looked for, the pages, and the file.
-    fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let place = crate::install::shown(&config::config_path());
@@ -3320,32 +3321,19 @@ impl SettingsView {
             .border_color(theme.card_border)
             .child(search)
             .child(div().h(px(8.0)).flex_none())
+            // The pages are the library's menu items: it draws the one that is open and the one that is pointed at,
+            // and says which is which to what reads the screen aloud.
             .children(Page::ALL.map(|page| {
                 let active = page == self.page && !searching;
-                named(
-                    div()
-                        .id(SharedString::from(format!("page-{}", page.name())))
-                        .h(px(32.0))
-                        .px(px(10.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .rounded(px(widgets::RADIUS))
-                        .cursor_pointer()
-                        .text_size(px(13.0))
-                        .when(active, |item| {
-                            item.bg(theme.row_selected).text_color(theme.text).font_weight(gpui_kit::FontWeight::MEDIUM)
-                        })
-                        .when(!active, |item| {
-                            item.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active))
-                        })
-                        .child(page.title())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.go(page, window, cx);
-                            window.focus(&this.focus, cx);
-                        })),
-                    move || format!("page-{}", page.name()),
-                )
+                let item = SidebarMenuItem::new(page.title())
+                    .active(active)
+                    .text_size(px(13.0))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.go(page, window, cx);
+                        window.focus(&this.focus, cx);
+                    }))
+                    .render(SharedString::from(format!("page-item-{}", page.name())), window, cx);
+                named(div().relative().w_full().flex_none().child(item), move || format!("page-{}", page.name()))
             }))
             .child(div().flex_1())
             .child(named(

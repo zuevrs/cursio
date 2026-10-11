@@ -477,6 +477,17 @@ fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widget
         .group_hover(group, |style| style.opacity(1.0))
 }
 
+/// The button next to the pencil that goes back to a session as a conversation (the pencil is at the end).
+fn chat_button(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widgets::RoundButton {
+    round_button(id, assets::CHAT, theme, 22.0)
+        .absolute()
+        .top(px(4.0))
+        .right(px(32.0))
+        .bg(theme.chip)
+        .opacity(0.0)
+        .group_hover(group, |style| style.opacity(1.0))
+}
+
 /// Two lines in a row: what it is, and a word more.
 fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
     two_lines_and(top, below, None, theme)
@@ -751,8 +762,10 @@ impl Workspace {
 
     /// Goes back to a session that an agent had: a tab in the folder it was
     /// in, which says to the agent to carry on from it.
-    fn resume_session(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(command) = past.product.resume(&past.id) else { return };
+    fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation.
+        let command = if as_chat { past.product.resume_as_chat(&past.id) } else { past.product.resume(&past.id) };
+        let Some(command) = command else { return };
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_some() && self.far.is_none() {
             return;
@@ -1230,13 +1243,30 @@ impl Workspace {
             )
         });
         let group: SharedString = format!("earlier-row-{ix}").into();
-        let (tooltip, resume_from) = (widgets::tip_with(tip, hint, theme), past.clone());
+        let (tooltip, resume_from, chat_from) = (widgets::tip_with(tip, hint, theme), past.clone(), past.clone());
+        let as_chat = past.product.resume_as_chat(&past.id).is_some();
         probe::named(
             row(("session-earlier", ix), theme)
                 .relative()
                 .group(group.clone())
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
                 .child(lines)
+                .when(!naming && as_chat, |this| {
+                    this.child(probe::named(
+                        chat_button(("session-chat", ix), group.clone(), theme)
+                            .tooltip(widgets::tip(
+                                "Resume as a chat",
+                                Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
+                                None,
+                                theme,
+                            ))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.resume_session(&chat_from, true, window, cx);
+                            })),
+                        move || format!("session-chat-{ix}"),
+                    ))
+                })
                 .when(!naming, |this| {
                     let current = given.clone().unwrap_or_default();
                     this.child(probe::named(
@@ -1251,7 +1281,7 @@ impl Workspace {
                 })
                 .when(!naming, |this| {
                     this.tooltip(tooltip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.resume_session(&resume_from, window, cx);
+                        this.resume_session(&resume_from, false, window, cx);
                     }))
                 }),
             move || format!("session-earlier-{ix}"),

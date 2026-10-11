@@ -89,6 +89,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("siGit Code", "sigit"),
     ("Harn", "harn"),
     ("DeepAgents", "deepagents"),
+    ("omp (ACP)", acp!("omp", "omp acp")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
     ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),

@@ -11,7 +11,7 @@ use gpui_kit::component::{Icon, Selectable as _, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
-    FocusHandle, FontWeight, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
+    FocusHandle, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
     Render, RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     anchored, div, point, px,
 };
@@ -140,6 +140,84 @@ impl RenderOnce for RoundButton {
             .foreground(theme.text_dim)
             .hover(theme.pill_hover)
             .active(theme.pill_active);
+        self.button.custom(look)
+    }
+}
+
+/// The colours of a pill: what it is filled with, what is written on it, and what the fill is when it is pointed at
+/// and when it is pressed.
+#[derive(Clone, Copy, Debug)]
+pub struct Colours {
+    pub fill: Hsla,
+    pub text: Hsla,
+    pub hover: Hsla,
+    pub press: Hsla,
+}
+
+/// A small button painted in colours of its own: the pills that say something (the project a tab belongs to, how
+/// much has changed, what is to be set up). It is the library's button, so it has what a button of the library has:
+/// the pointer, the press, a label that a screen reader reads. It is not reached with the Tab key: Tab belongs to the
+/// terminal. What it holds (a word, a dot, a picture) is the caller's to add, and so is what it does (`on_click`).
+#[derive(IntoElement)]
+pub struct Pill {
+    button: Button,
+    colours: Colours,
+}
+
+/// A pill of this height, with its colours.
+pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
+    let button = Button::new(id)
+        .with_size(Size::XSmall)
+        .h(px(height))
+        .p_0()
+        .gap(px(5.0))
+        .rounded(px(height / 2.0))
+        .flex_none()
+        .cursor_pointer()
+        .tab_stop(false);
+    Pill { button, colours }
+}
+
+impl Pill {
+    /// What is done when it is clicked.
+    pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.button = self.button.on_click(handler);
+        self
+    }
+
+    /// What shows beside the pointer when it rests on the pill.
+    pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.button.interactivity().tooltip(build);
+        self
+    }
+}
+
+impl Styled for Pill {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.button.style()
+    }
+}
+
+impl InteractiveElement for Pill {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.button.interactivity()
+    }
+}
+
+impl ParentElement for Pill {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.button.extend(elements)
+    }
+}
+
+impl RenderOnce for Pill {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colours = self.colours;
+        let look = ButtonCustomVariant::new(cx)
+            .color(colours.fill)
+            .foreground(colours.text)
+            .hover(colours.hover)
+            .active(colours.press);
         self.button.custom(look)
     }
 }

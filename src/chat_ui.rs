@@ -22,9 +22,12 @@ use crate::terminal::Terminal;
 use crate::theme::Theme;
 use crate::widgets::{self, round_button};
 use crate::workspace::glyph;
+use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle};
 use gpui_kit::component::bubble::{Bubble, BubbleVariant};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::message::{Message, MessageAlignment, MessageContent};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::shimmer::ShimmerText;
@@ -32,11 +35,12 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, StyleRefinement,
-    Subscription, WeakEntity, Window, div, px, relative,
+    Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
+    StyleRefinement, Subscription, WeakEntity, Window, div, px, relative,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
@@ -46,6 +50,14 @@ const TEXT: f32 = 13.5;
 const SMALL: f32 = 12.0;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 40;
+/// The most files that go along with one message.
+const MOST_FILES: usize = 8;
+
+/// A file that goes along with the message that is being written.
+struct Attached {
+    path: String,
+    size: u64,
+}
 
 /// What the conversation asks of the window.
 pub enum ChatEvent {
@@ -73,13 +85,21 @@ pub struct ChatView {
     flipped: HashSet<String>,
     /// Whether there is nothing written yet.
     empty: bool,
-    /// Who the field speaks to, as it says to someone who has written nothing.
-    who: String,
+    /// What the field says when nothing is written: whom it speaks to, or what it is wanted for.
+    says: String,
+    /// Which of the offers of a question in which any may be chosen are chosen, by the question.
+    picks: HashMap<u64, Vec<usize>>,
+    /// The question that the keyboard was last turned to the field for.
+    turned: Option<u64>,
+    /// The files that go along with the message that is being written.
+    files: Vec<Attached>,
+    /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
+    local: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ChatView {
-    pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 8)
@@ -138,22 +158,46 @@ impl ChatView {
             told,
             flipped: HashSet::new(),
             empty: true,
-            who: String::new(),
+            says: String::new(),
+            picks: HashMap::new(),
+            turned: None,
+            files: Vec::new(),
+            local,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
         view
     }
 
-    /// What the empty field says: whom it is that is written to.
+    /// What the empty field says: whom it is that is written to, or, when a question waits that can be answered
+    /// in words, that it is for that. A question that can only be answered in words has the keyboard.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        if who == self.who {
-            return;
+        let (who, free, words_only) = match self.terminal.read(cx).chat() {
+            Some(log) => {
+                let asked = log.asked().filter(|ask| ask.shape.free.is_some());
+                (
+                    log.who.clone(),
+                    asked.and_then(|ask| ask.shape.free.clone()),
+                    asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id),
+                )
+            }
+            None => Default::default(),
+        };
+        let placeholder = match (free, who.is_empty()) {
+            (Some(words), _) => words,
+            (None, true) => "Message\u{2026}".to_string(),
+            (None, false) => format!("Message {who}\u{2026}"),
+        };
+        if placeholder != self.says {
+            self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
+            self.says = placeholder;
         }
-        let placeholder = if who.is_empty() { "Message\u{2026}".to_string() } else { format!("Message {who}\u{2026}") };
-        self.composer.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
-        self.who = who;
+        if let Some(ask) = words_only
+            && self.turned != Some(ask)
+        {
+            self.turned = Some(ask);
+            window.focus(&self.focus, cx);
+        }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -209,13 +253,25 @@ impl ChatView {
         }
     }
 
-    /// Sends what is written.
+    /// Sends what is written: to the agent, or, when a question waits that can be answered in words, as the answer.
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
-        if text.is_empty() || !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+        if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
             return;
         }
-        self.terminal.read(cx).send_chat(&chat::Input::Say { text });
+        let asked = self.terminal.read(cx).chat().and_then(|log| log.asked().filter(|ask| ask.shape.free.is_some()).cloned());
+        // Files alone can be sent; an answer is words.
+        if text.is_empty() && (asked.is_some() || self.files.is_empty()) {
+            return;
+        }
+        match asked {
+            Some(ask) if ask.shape.multi => self.submit_pick(ask.id, Some(text), cx),
+            Some(ask) => self.terminal.read(cx).send_chat(&chat::Input::Reply { ask: ask.id, text }),
+            None => {
+                let files = std::mem::take(&mut self.files).into_iter().map(|file| file.path).collect();
+                self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
+            }
+        }
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         // What was said is at the end of it.
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
@@ -223,8 +279,182 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Asks which files are to go along with the next message.
+    fn pick_files(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await {
+                this.update(cx, |this, cx| this.attach(&paths, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Files that go along with the next message: only files, each once, and not so many.
+    pub fn attach(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if !self.local {
+            return;
+        }
+        for path in paths {
+            let (Some(text), Ok(meta)) = (path.to_str(), std::fs::metadata(path)) else {
+                continue;
+            };
+            if meta.is_file() && self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
+                self.files.push(Attached { path: text.to_string(), size: meta.len() });
+            }
+        }
+        cx.notify();
+    }
+
+    /// A file is not to go along after all.
+    fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
+        if at < self.files.len() {
+            self.files.remove(at);
+            cx.notify();
+        }
+    }
+
+    /// What goes along, for a test to read.
+    pub fn attached(&self) -> Vec<String> {
+        self.files.iter().map(|file| file.path.clone()).collect()
+    }
+
+    /// The files that go along with what is being written, as cards above the field, each with a way to take it
+    /// back.
+    fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.files.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let cards = self.files.iter().enumerate().map(|(at, file)| {
+            let view = view.clone();
+            let card = file_card(&file.path, Some(file.size), ("chat-file", at), theme).on_remove(move |_, _, cx| {
+                view.update(cx, |this, cx| this.detach(at, cx)).ok();
+            });
+            named(div().flex_none().child(card), move || format!("chat-file-{at}"))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.0))
+                .pt(px(4.0))
+                .pb(px(8.0))
+                .pr(px(6.0))
+                .children(cards)
+                .into_any_element(),
+        )
+    }
+
     fn answer(&mut self, ask: u64, choice: Option<usize>, cx: &mut Context<Self>) {
         self.terminal.read(cx).send_chat(&chat::Input::Answer { ask, choice });
+    }
+
+    /// Which of the offers of a question are chosen, in the order they were.
+    fn picks_of(&self, ask: u64) -> Vec<usize> {
+        self.picks.get(&ask).cloned().unwrap_or_default()
+    }
+
+    /// An offer of a question in which any may be chosen is chosen, or is not any more.
+    fn toggle_pick(&mut self, ask: u64, offer: usize, row: usize, cx: &mut Context<Self>) {
+        let picks = self.picks.entry(ask).or_default();
+        match picks.iter().position(|chosen| *chosen == offer) {
+            Some(at) => {
+                picks.remove(at);
+            }
+            None => picks.push(offer),
+        }
+        self.list.update(cx, |list, cx| {
+            list.remeasure_items(row..row + 1, cx);
+        });
+        cx.notify();
+    }
+
+    /// What is chosen is the answer, and words of the user's own with it where there are some.
+    fn submit_pick(&mut self, ask: u64, text: Option<String>, cx: &mut Context<Self>) {
+        let chosen = self.picks_of(ask);
+        self.terminal.read(cx).send_chat(&chat::Input::Pick { ask, chosen, text });
+        self.picks.remove(&ask);
+    }
+
+    /// Changes a setting of the session: the agent is asked, and what it says is what it is.
+    fn set(&mut self, id: String, value: String, cx: &mut Context<Self>) {
+        self.terminal.read(cx).send_chat(&chat::Input::Set { id, value });
+    }
+
+    // ---- what can be changed
+
+    /// What can be changed in the session (the mode, the model, how hard it thinks), as chips under the field,
+    /// each of which opens a menu of its values.
+    fn settings_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let log = self.terminal.read(cx).chat()?;
+        if log.settings.is_empty() || !log.ready || log.over {
+            return None;
+        }
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let chips = log.settings.iter().enumerate().map(|(at, setting)| {
+            let (id, name, current) = (setting.id.clone(), setting.name.clone(), setting.current.clone());
+            let choices = setting.choices.clone();
+            let view = view.clone();
+            let label = chip_label(setting);
+            let button = Button::new(("setting", at))
+                .label(SharedString::from(label))
+                .ghost()
+                .compact()
+                .with_size(Size::XSmall)
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .dropdown_caret(true)
+                .tab_stop(false);
+            // No tip on the chip: it would be drawn over the menu, which has the name of the setting at its head.
+            let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, {
+                let (id, current) = (id.clone(), current.clone());
+                move |mut menu, _, _| {
+                    menu = menu.min_w(px(250.0)).max_h(px(340.0)).scrollable(true);
+                    menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
+                    for choice in &choices {
+                        let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
+                        let (title, note) = (choice.name.clone(), choice.note.clone());
+                        let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                named(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(1.0))
+                                        .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+                                        .when(!note.is_empty() && note != title, |this| {
+                                            this.child(
+                                                div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())),
+                                            )
+                                        }),
+                                    {
+                                        let key = key.clone();
+                                        move || key.clone()
+                                    },
+                                )
+                            })
+                            .checked(choice.value == current)
+                            .on_click(move |_, _, cx| {
+                                view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+                            }),
+                        );
+                    }
+                    menu
+                }
+            });
+            named(div().flex_none().child(chip), move || format!("chat-setting-{id}"))
+        });
+        Some(div().flex().items_center().gap(px(2.0)).ml(px(-6.0)).children(chips).into_any_element())
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -286,7 +516,9 @@ impl ChatView {
             return Some(
                 line.child(widgets::dot(theme.warn, 6.0))
                     .child(div().text_color(theme.warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
-                    .child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(ask.title.clone())))
+                    .child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(
+                        ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string(),
+                    )))
                     .into_any_element(),
             );
         }
@@ -343,7 +575,20 @@ impl Render for ChatView {
             .with_jump_button_label("Latest")
         };
 
-        let sending = !self.empty && usable;
+        let sending = (!self.empty || !self.files.is_empty()) && usable;
+        let clip = (self.local && usable).then(|| {
+            named(
+                round_button("chat-attach", assets::CLIP, theme, 24.0)
+                    .tooltip(widgets::tip("Attach files", Some("Or drop them on the field"), None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
+                || "chat-attach".to_string(),
+            )
+        });
+        let chips = self.settings_row(cx);
+        let settings = (clip.is_some() || chips.is_some()).then(|| {
+            div().flex().items_center().gap(px(2.0)).ml(px(-6.0)).children(clip).children(chips).into_any_element()
+        });
+        let files = self.files_row(cx);
         let composer = div()
             .flex_none()
             .px(px(2.0))
@@ -351,36 +596,48 @@ impl Render for ChatView {
             .child(
                 div()
                     .flex()
-                    .items_end()
-                    .gap(px(6.0))
+                    .flex_col()
                     .pl(px(12.0))
                     .pr(px(6.0))
-                    .py(px(6.0))
+                    .pt(px(6.0))
+                    .pb(if settings.is_some() { px(4.0) } else { px(6.0) })
                     .rounded(px(12.0))
                     .bg(theme.chip)
                     .border_1()
                     .border_color(if self.focus.is_focused(window) { theme.card_focus_border } else { theme.card_border })
+                    .when(self.local, |this| {
+                        this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent))
+                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.attach(dropped.paths(), cx)))
+                    })
+                    .children(files)
                     .child(
-                        div().flex_1().min_w_0().py(px(2.0)).key_context("Composer").child(
-                            Textarea::new(&self.composer)
-                                .appearance(false)
-                                .bordered(false)
-                                .disabled(!usable)
-                                .text_size(px(TEXT)),
-                        ),
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(px(6.0))
+                            .child(
+                                div().flex_1().min_w_0().py(px(2.0)).key_context("Composer").child(
+                                    Textarea::new(&self.composer)
+                                        .appearance(false)
+                                        .bordered(false)
+                                        .disabled(!usable)
+                                        .text_size(px(TEXT)),
+                                ),
+                            )
+                            .child(named(
+                                round_button("chat-send", assets::SEND, theme, 28.0)
+                                    .selected(sending)
+                                    .tooltip(widgets::tip(
+                                        "Send",
+                                        Some("Enter sends, Shift and Enter begin a new line"),
+                                        Some("\u{21a9}".to_string()),
+                                        theme,
+                                    ))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))),
+                                || "chat-send".to_string(),
+                            )),
                     )
-                    .child(named(
-                        round_button("chat-send", assets::SEND, theme, 28.0)
-                            .selected(sending)
-                            .tooltip(widgets::tip(
-                                "Send",
-                                Some("Enter sends, Shift and Enter begin a new line"),
-                                Some("\u{21a9}".to_string()),
-                                theme,
-                            ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))),
-                        || "chat-send".to_string(),
-                    )),
+                    .children(settings),
             );
 
         let status = self.status(cx);
@@ -394,7 +651,11 @@ impl Render for ChatView {
                 // Ctrl-C stops the agent, as it does on the screen of the program; the field has no use for it.
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                     let keys = &event.keystroke;
-                    if keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt {
+                    let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+                    // Escape stops it too, when there is nothing written that it would be taken for.
+                    let escape = keys.key == "escape" && plain && this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
+                    let interrupt = keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
+                    if escape || interrupt {
                         this.stop(cx);
                         cx.stop_propagation();
                     }
@@ -434,13 +695,31 @@ fn greeting(who: &str, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// What a chip says of a setting: its value, with what it is when that is not plain from the value.
+fn chip_label(setting: &chat::Setting) -> String {
+    let value = setting.current_name();
+    let short: String = if value.chars().count() > 34 {
+        let mut cut: String = value.chars().take(33).collect();
+        cut.push('\u{2026}');
+        cut
+    } else {
+        value.to_string()
+    };
+    match setting.category.as_str() {
+        "model" => short,
+        "thought_level" => format!("Thinking: {short}"),
+        "mode" => format!("Mode: {short}"),
+        _ => format!("{}: {short}", setting.name),
+    }
+}
+
 // ---- what a row is --------------------------------------------------------------------------
 
 /// What tells a row apart from what it was: when it is different, it is measured again.
 fn signature(item: &Item) -> u64 {
     let mut hasher = DefaultHasher::new();
     match item {
-        Item::User { text, queued } => (0u8, text, queued).hash(&mut hasher),
+        Item::User { text, queued, files } => (0u8, text, queued, files).hash(&mut hasher),
         Item::Said(text) => (1u8, text).hash(&mut hasher),
         Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
         Item::Tool(tool) => (
@@ -461,7 +740,18 @@ fn signature(item: &Item) -> u64 {
                 (&step.what, step.status as u8).hash(&mut hasher);
             }
         }
-        Item::Ask(ask) => (5u8, ask.id, ask.answer.is_some(), ask.details.len(), ask.offers.len()).hash(&mut hasher),
+        Item::Ask(ask) => (
+            5u8,
+            ask.id,
+            ask.answer.is_some(),
+            ask.details.len(),
+            ask.offers.len(),
+            ask.title.len(),
+            ask.shape.multi,
+            ask.shape.notes.len(),
+            ask.shape.free.is_some(),
+        )
+            .hash(&mut hasher),
         Item::Footer { how, words, secs } => (6u8, *how as u8, words, secs).hash(&mut hasher),
         Item::Note { text, bad } => (7u8, text, bad).hash(&mut hasher),
     }
@@ -480,14 +770,8 @@ fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
 /// One thing of the conversation, as a row of the list.
 fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
     match item {
-        Item::User { text, queued } => user_row(text, *queued, ix, theme),
-        Item::Said(text) => div()
-            .w_full()
-            .text_size(px(TEXT))
-            .text_color(theme.text)
-            .line_height(relative(1.55))
-            .child(TextView::markdown(("said", ix), text.clone()))
-            .into_any_element(),
+        Item::User { text, queued, files } => user_row(text, files, *queued, ix, theme),
+        Item::Said(text) => said_row(text, ix, theme),
         Item::Thought(text) => thought_row(text, ix, theme, view, cx),
         Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
         Item::Plan(steps) => plan_row(steps, theme),
@@ -523,12 +807,86 @@ fn seconds(secs: u64) -> String {
     }
 }
 
-fn user_row(text: &str, queued: bool, ix: usize, theme: Theme) -> AnyElement {
+/// What the agent says: Markdown, with a way to copy what it said, all of it or the code in it, that shows where
+/// the pointer is.
+fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
+    let group: SharedString = format!("said-{ix}").into();
+    div()
+        .w_full()
+        .relative()
+        .group(group.clone())
+        .text_size(px(TEXT))
+        .text_color(theme.text)
+        .line_height(relative(1.55))
+        .child(TextView::markdown(("said", ix), text.to_string()).code_block_actions(move |block, _, _| {
+            let code = block.code();
+            let mut hasher = DefaultHasher::new();
+            code.hash(&mut hasher);
+            Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish())))
+                .value(code)
+                .tooltip("Copy the code")
+        }))
+        .child(
+            div()
+                .absolute()
+                .top(px(-8.0))
+                .right(px(0.0))
+                .rounded(px(widgets::RADIUS))
+                .bg(theme.chip)
+                .border_1()
+                .border_color(theme.card_border)
+                .opacity(0.0)
+                .group_hover(group, |style| style.opacity(1.0))
+                .child(named(
+                    div().child(Clipboard::new(("copy-said", ix)).value(SharedString::from(text.to_string())).tooltip("Copy the message")),
+                    move || format!("chat-copy-{ix}"),
+                )),
+        )
+        .into_any_element()
+}
+
+/// A file, as a card: a picture of it when it is one, else what kind it is.
+fn file_card(path: &str, size: Option<u64>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned());
+    let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
+    let media = if image {
+        AttachmentMedia::new().src(PathBuf::from(path))
+    } else {
+        AttachmentMedia::new().child(glyph(assets::FILE, 14.0, theme.text_dim))
+    };
+    let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
+    let about = match size {
+        Some(bytes) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
+        None => kind,
+    };
+    Attachment::new()
+        .id(id)
+        .with_size(Size::XSmall)
+        .tooltip(SharedString::from(path.to_string()))
+        .media(media)
+        .content(
+            AttachmentContent::new()
+                .title(AttachmentTitle::new(SharedString::from(name)))
+                .description(AttachmentDescription::new(SharedString::from(about))),
+        )
+}
+
+/// How big a file is, in the words of the one who looks at it.
+fn bytes_shown(bytes: u64) -> String {
+    match bytes {
+        0..=1023 => format!("{bytes} B"),
+        1024..=1_048_575 => format!("{:.0} KB", bytes as f64 / 1024.0),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
+
+fn user_row(text: &str, files: &[String], queued: bool, ix: usize, theme: Theme) -> AnyElement {
     let bubble = Bubble::new()
         .alignment(MessageAlignment::End)
         .with_variant(BubbleVariant::Tinted)
         .child(div().text_size(px(TEXT)).text_color(theme.text).whitespace_normal().child(SharedString::from(text.to_string())));
-    Message::new()
+    let message = Message::new()
         .id(("user", ix))
         .alignment(MessageAlignment::End)
         .content(MessageContent::new().bubble(bubble))
@@ -538,8 +896,17 @@ fn user_row(text: &str, queued: bool, ix: usize, theme: Theme) -> AnyElement {
                     .content_inset(false)
                     .child("Waits until the agent is free"),
             )
-        })
+        });
+    // What went along is above the words, at the same edge.
+    let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, ("user-file", ix * 100 + at), theme)));
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
         .opacity(if queued { 0.7 } else { 1.0 })
+        .when(!files.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().justify_end().gap(px(6.0)).children(cards)))
+        .when(!text.trim().is_empty() || queued, |this| this.child(message))
         .into_any_element()
 }
 
@@ -812,6 +1179,10 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
 }
 
 /// What the agent asks: what it wants to do, and the buttons to answer with. Once it is answered it is a line.
+///
+/// A question that has more to say of its choices (words that go with them), or many of them, or that may take
+/// more than one, shows them as rows to choose from; a few short ones are buttons. A question that may be answered
+/// in words says that the field below is where.
 fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (kind, tone) = match ask.what {
         AskKind::Permission => ("Permission", theme.warn),
@@ -821,33 +1192,201 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
     if let Some(answer) = &ask.answer {
         return answered_row(ask, answer, ix, theme, mono, view, cx);
     }
-    let buttons = ask.offers.iter().enumerate().map(|(at, offer)| {
-        let id = ask.id;
-        let lowered = offer.to_lowercase();
-        let rejects = ["reject", "deny", "no", "don't", "do not", "cancel", "skip"].iter().any(|word| lowered == *word || lowered.starts_with(&format!("{word} ")));
-        let answer = view.clone();
-        let button = Button::new(("ask", id as usize * 64 + at))
-            .label(SharedString::from(offer.clone()))
-            .with_size(Size::Small)
-            .h(px(28.0))
-            .px(px(12.0))
-            .text_size(px(12.5))
-            .font_weight(FontWeight::MEDIUM)
-            .tab_stop(false)
-            .map(|button| {
-                if rejects {
-                    button.ghost()
-                } else if at == 0 && ask.what != AskKind::Question {
-                    button.primary()
+    let id = ask.id;
+    let shape = &ask.shape;
+    let picks = view.read_with(cx, |this, _| this.picks_of(id)).unwrap_or_default();
+    let as_rows = ask.what == AskKind::Question
+        && (shape.multi
+            || shape.notes.iter().any(|note| !note.is_empty())
+            || ask.offers.len() > 3
+            || ask.offers.iter().any(|offer| offer.chars().count() > 26));
+
+    let options: AnyElement = if as_rows {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .children(ask.offers.iter().enumerate().map(|(at, offer)| {
+                let note = shape.notes.get(at).filter(|note| !note.is_empty()).cloned();
+                let chosen = picks.contains(&at);
+                let recommended = shape.pick == Some(at);
+                let multi = shape.multi;
+                let answer = view.clone();
+                let mark: AnyElement = if multi {
+                    div()
+                        .mt(px(1.0))
+                        .size(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.0))
+                        .border_1()
+                        .border_color(if chosen { tone } else { theme.text_faint })
+                        .when(chosen, |this| this.bg(tone).child(glyph(assets::CHECK, 11.0, theme.on_fill)))
+                        .into_any_element()
                 } else {
-                    button.outline()
-                }
-            })
-            .on_click(move |_: &ClickEvent, _, cx| {
-                answer.update(cx, |this, cx| this.answer(id, Some(at), cx)).ok();
-            });
-        named(button, move || format!("chat-ask-{id}-{at}"))
+                    div()
+                        .mt(px(1.0))
+                        .size(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if recommended { tone } else { theme.text_faint })
+                        .when(recommended, |this| this.child(div().size(px(6.0)).rounded_full().bg(tone)))
+                        .into_any_element()
+                };
+                let option = div()
+                    .id(("ask-option", id as usize * 64 + at))
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(7.0))
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(if chosen { tone.opacity(0.7) } else { theme.card_border })
+                    .bg(if chosen { tone.opacity(0.12) } else { theme.chip })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .child(mark)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.0))
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(div().min_w_0().child(SharedString::from(offer.clone())))
+                                    .when(recommended, |this| {
+                                        this.child(
+                                            div()
+                                                .flex_none()
+                                                .px(px(6.0))
+                                                .rounded(px(4.0))
+                                                .bg(tone.opacity(0.16))
+                                                .text_size(px(10.5))
+                                                .text_color(tone)
+                                                .child("Recommended"),
+                                        )
+                                    }),
+                            )
+                            .when_some(note, |this, note| {
+                                this.child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .line_height(relative(1.45))
+                                        .text_color(theme.text_dim)
+                                        .child(SharedString::from(note)),
+                                )
+                            }),
+                    )
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        answer
+                            .update(cx, |this, cx| {
+                                if multi {
+                                    this.toggle_pick(id, at, ix, cx);
+                                } else {
+                                    this.answer(id, Some(at), cx);
+                                }
+                            })
+                            .ok();
+                    });
+                named(option, move || format!("chat-ask-{id}-{at}"))
+            }))
+            .into_any_element()
+    } else {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .children(ask.offers.iter().enumerate().map(|(at, offer)| {
+                let lowered = offer.to_lowercase();
+                let rejects = ["reject", "deny", "no", "don't", "do not", "cancel", "skip"]
+                    .iter()
+                    .any(|word| lowered == *word || lowered.starts_with(&format!("{word} ")));
+                let answer = view.clone();
+                let button = Button::new(("ask", id as usize * 64 + at))
+                    .label(SharedString::from(offer.clone()))
+                    .with_size(Size::Small)
+                    .h(px(28.0))
+                    .px(px(12.0))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .tab_stop(false)
+                    .map(|button| {
+                        if rejects {
+                            button.ghost()
+                        } else if shape.pick == Some(at) || (shape.pick.is_none() && at == 0 && ask.what != AskKind::Question) {
+                            button.primary()
+                        } else {
+                            button.outline()
+                        }
+                    })
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        answer.update(cx, |this, cx| this.answer(id, Some(at), cx)).ok();
+                    });
+                named(button, move || format!("chat-ask-{id}-{at}"))
+            }))
+            .into_any_element()
+    };
+
+    // What it asks: the first paragraph is the question, the others are what is to be known to answer it.
+    let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
+    let question = paragraphs.next().unwrap_or_default().to_string();
+    let more: Vec<String> = paragraphs.map(str::to_string).collect();
+
+    // What the card has below the choices: sending what is chosen, and letting go.
+    let skip = {
+        let answer = view.clone();
+        named(
+            Button::new(("ask-skip", id as usize))
+                .label("Skip")
+                .with_size(Size::Small)
+                .h(px(28.0))
+                .px(px(12.0))
+                .text_size(px(12.5))
+                .ghost()
+                .tab_stop(false)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    answer.update(cx, |this, cx| this.answer(id, None, cx)).ok();
+                }),
+            move || format!("chat-ask-{id}-skip"),
+        )
+    };
+    let send = shape.multi.then(|| {
+        let answer = view.clone();
+        let count = picks.len();
+        named(
+            Button::new(("ask-send", id as usize))
+                .label(SharedString::from(if count == 0 { "Send".to_string() } else { format!("Send {count}") }))
+                .with_size(Size::Small)
+                .h(px(28.0))
+                .px(px(14.0))
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .primary()
+                .tab_stop(false)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    answer.update(cx, |this, cx| this.submit_pick(id, None, cx)).ok();
+                }),
+            move || format!("chat-ask-{id}-send"),
+        )
     });
+    let has_choices = !ask.offers.is_empty();
+
     div()
         .id(("ask", ix))
         .w_full()
@@ -866,16 +1405,47 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 .items_center()
                 .gap(px(8.0))
                 .child(div().flex_none().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(tone).child(kind))
+                .when_some(shape.step, |this, (at, of)| {
+                    this.child(
+                        div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} of {of}", at + 1))),
+                    )
+                })
+                .when_some(shape.head.clone(), |this, head| {
+                    this.child(
+                        div()
+                            .ml_auto()
+                            .max_w(px(200.0))
+                            .truncate()
+                            .px(px(7.0))
+                            .py(px(1.0))
+                            .rounded(px(5.0))
+                            .bg(theme.card_border)
+                            .text_size(px(11.0))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(head)),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
                 .child(
                     div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .text_size(px(13.0))
+                        .text_size(px(13.5))
+                        .line_height(relative(1.4))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text)
-                        .child(SharedString::from(ask.title.clone())),
-                ),
+                        .child(SharedString::from(question)),
+                )
+                .children(more.into_iter().map(|part| {
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(relative(1.45))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(part))
+                })),
         )
         .when(!ask.details.is_empty(), |this| {
             this.child(
@@ -885,7 +1455,27 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                     .child(details(&ask.details, theme, mono).border_t_0()),
             )
         })
-        .child(div().flex().flex_wrap().gap(px(6.0)).children(buttons))
+        .when(has_choices, |this| this.child(options))
+        .when_some(shape.free.clone().filter(|_| true), |this, words| {
+            this.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))
+                    .child(SharedString::from(if has_choices { format!("Or write your own below \u{b7} {words}") } else { "Write the answer below".to_string() })),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .children(send)
+                .when(ask.what == AskKind::Question, |this| this.child(skip)),
+        )
         .into_any_element()
 }
 
