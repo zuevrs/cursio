@@ -27,6 +27,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod gh;
+pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
+
 /// A commit's name: its hash, in full.
 pub type Oid = String;
 
@@ -1255,19 +1258,29 @@ mod tests {
         ENV.with(|env| env.borrow().clone())
     }
 
+    thread_local! {
+        /// The `gh` that the calls of a test of this thread run: `None` is the one that is first on the path, and
+        /// `Some(None)` is that there is no `gh`.
+        static GH: RefCell<Option<Option<PathBuf>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn gh() -> Option<Option<PathBuf>> {
+        GH.with(|gh| gh.borrow().clone())
+    }
+
     fn test_name() -> String {
         std::thread::current().name().unwrap_or("a test").to_string()
     }
 
     /// A place of a test's own: a folder with a home in it (a git config of a person, and hooks), and the repositories
     /// the test makes. Nothing of the real home is read.
-    struct Place {
-        dir: PathBuf,
+    pub(super) struct Place {
+        pub(super) dir: PathBuf,
     }
 
     impl Place {
         /// None, with the reason said, where there is no git or it is refused its folders.
-        fn new(name: &str) -> Option<Place> {
+        pub(super) fn new(name: &str) -> Option<Place> {
             if disk::git().is_none() {
                 println!("SKIPPED: {}: git is not installed here", test_name());
                 return None;
@@ -1365,8 +1378,57 @@ mod tests {
             path
         }
 
-        fn repo(&self, name: &str) -> PathBuf {
+        pub(super) fn repo(&self, name: &str) -> PathBuf {
             self.init(name, false)
+        }
+
+        /// A `gh` of the test's own in the place of the real one. It says what `gh_says` set, and keeps the arguments
+        /// it was run with and what was written to it.
+        pub(super) fn fake_gh(&self) {
+            let bin = self.dir.join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let path = bin.join("gh");
+            let script = [
+                "#!/bin/sh",
+                "D=\"$(dirname \"$0\")/..\"",
+                "{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; echo ---; } >> \"$D/gh-args\"",
+                "cat > \"$D/gh-stdin\"",
+                "cat \"$D/gh-out\" 2>/dev/null",
+                "cat \"$D/gh-err\" >&2 2>/dev/null",
+                "exit \"$(cat \"$D/gh-code\" 2>/dev/null || echo 0)\"",
+                "",
+            ]
+            .join("\n");
+            fs::write(&path, script).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            GH.with(|gh| *gh.borrow_mut() = Some(Some(path)));
+        }
+
+        /// What the stand-in `gh` prints, what it complains of, and how it ends, from now on.
+        pub(super) fn gh_says(&self, out: &str, err: &str, code: i32) {
+            fs::write(self.dir.join("gh-out"), out).unwrap();
+            fs::write(self.dir.join("gh-err"), err).unwrap();
+            fs::write(self.dir.join("gh-code"), code.to_string()).unwrap();
+        }
+
+        /// The arguments of each time the stand-in was run, since `gh_forget`.
+        pub(super) fn gh_args(&self) -> Vec<Vec<String>> {
+            let text = fs::read_to_string(self.dir.join("gh-args")).unwrap_or_default();
+            text.split("---\n").filter(|call| !call.is_empty()).map(|call| call.lines().map(str::to_string).collect()).collect()
+        }
+
+        pub(super) fn gh_forget(&self) {
+            let _ = fs::remove_file(self.dir.join("gh-args"));
+        }
+
+        /// What was written to the stand-in the last time.
+        pub(super) fn gh_stdin(&self) -> String {
+            fs::read_to_string(self.dir.join("gh-stdin")).unwrap_or_default()
+        }
+
+        /// There is no `gh` at all.
+        pub(super) fn no_gh(&self) {
+            GH.with(|gh| *gh.borrow_mut() = Some(None));
         }
 
         fn bare(&self, name: &str) -> PathBuf {
@@ -1396,6 +1458,7 @@ mod tests {
     impl Drop for Place {
         fn drop(&mut self) {
             ENV.with(|slot| slot.borrow_mut().clear());
+            GH.with(|gh| *gh.borrow_mut() = None);
             let _ = fs::remove_dir_all(&self.dir);
         }
     }
