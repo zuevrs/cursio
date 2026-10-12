@@ -102,9 +102,10 @@ fn common_dir(git: &Path) -> PathBuf {
 /// root are not read: what they leave out is heard, and git says that nothing changed.
 fn ignore_of(root: &Path, common: &Path) -> Gitignore {
     let mut builder = GitignoreBuilder::new(root);
-    // Not there is the usual.
-    let _ = builder.add(root.join(".gitignore"));
+    // What is added last wins, and in git the `.gitignore` has the say over the exclude file (a `!keep.log` in the one
+    // takes back what the other leaves out), so the exclude file is first. Not there is the usual.
     let _ = builder.add(common.join("info").join("exclude"));
+    let _ = builder.add(root.join(".gitignore"));
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
@@ -437,6 +438,21 @@ mod tests {
         assert!(relevant(&wt, &git, &wt.join("src/lib.rs"), &ignore));
         // The file that stands for the git folder in the worktree does not change.
         assert!(!relevant(&wt, &git, &wt.join(".git"), &ignore));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_gitignore_has_the_say_over_the_exclude_file_as_it_does_in_git() {
+        let root = project("order");
+        // The exclude file leaves out every log, and the project's own file says that this one is not left out.
+        fs::write(root.join(".git/info/exclude"), "*.log\n").unwrap();
+        fs::write(root.join(".gitignore"), "!keep.log\n").unwrap();
+        assert!(!matters_to(&root, "a.log"));
+        assert!(matters_to(&root, "keep.log"), "git lists keep.log, so a change to it is news");
+        // And the other way round: what the .gitignore leaves out is not taken back by the exclude file.
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        fs::write(root.join(".git/info/exclude"), "!keep.tmp\n").unwrap();
+        assert!(!matters_to(&root, "keep.tmp"), "git does not list keep.tmp");
         let _ = fs::remove_dir_all(&root);
     }
 
