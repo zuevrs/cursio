@@ -23,10 +23,11 @@ pub enum Agent {
     Pi,
     OpenCode,
     Omp,
+    Dsh,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 8] = [
+    pub const ALL: [Agent; 9] = [
         Agent::Claude,
         Agent::Codex,
         Agent::Gemini,
@@ -35,6 +36,7 @@ impl Agent {
         Agent::Pi,
         Agent::OpenCode,
         Agent::Omp,
+        Agent::Dsh,
     ];
 
     /// The agent that a program is, by what it is called on the command line.
@@ -53,6 +55,7 @@ impl Agent {
             Agent::Pi => "pi",
             Agent::OpenCode => "opencode",
             Agent::Omp => "omp",
+            Agent::Dsh => "dsh",
         }
     }
 
@@ -66,6 +69,7 @@ impl Agent {
             Agent::Pi => "pi",
             Agent::OpenCode => "OpenCode",
             Agent::Omp => "omp",
+            Agent::Dsh => "dsh",
         }
     }
 
@@ -79,6 +83,7 @@ impl Agent {
             Agent::Grok => "Shows when it works, waits for you or asks, and its subagents: a file of its own in Grok's hooks folder",
             Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks: an extension in its folder",
             Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
+            Agent::Dsh => "Shows when it works, waits for you or asks, and what it answered: a plugin in its home, named in its cordis.patch.yml",
         }
     }
 
@@ -157,6 +162,7 @@ fn hooked_of(agent: Agent) -> (Hooked, String) {
         Agent::Pi => plugins::hooked(plugins::Which::Pi),
         Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
         Agent::Omp => (Hooked::NotHere, String::new()),
+        Agent::Dsh => install::hooked("dsh"),
     }
 }
 
@@ -329,7 +335,7 @@ mod tests {
         // The words are what `cursio hooks install` is given.
         assert_eq!(
             Agent::ALL.map(Agent::word),
-            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp"]
+            ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh"]
         );
         for agent in Agent::ALL {
             assert_eq!(Agent::of_program(agent.word()), Some(agent));
@@ -376,12 +382,14 @@ mod tests {
             Entry { agent: Agent::Pi, standing: Standing::Old, place: "~/.pi/agent/extensions/cursio.ts".into() },
             Entry { agent: Agent::OpenCode, standing: Standing::Untrusted, place: "x".into() },
             Entry { agent: Agent::Omp, standing: Standing::Itself, place: String::new() },
+            Entry { agent: Agent::Dsh, standing: Standing::Some(1, 2), place: "~/.dsh/cordis.patch.yml".into() },
         ];
         let text = look_lines(&entries);
-        assert_eq!(text.lines().count(), 8, "a line each: {text}");
+        assert_eq!(text.lines().count(), 9, "a line each: {text}");
+        assert!(text.contains("dsh\tsome 1 2\t~/.dsh/cordis.patch.yml\n"), "{text}");
         assert!(text.contains("codex\tsome 2 7\t~/.codex/hooks.json\n"), "{text}");
         let back = parse_lines(&text);
-        assert_eq!(back.len(), 8);
+        assert_eq!(back.len(), 9);
         for (said, read) in entries.iter().zip(&back) {
             assert_eq!((said.agent, said.place.as_str()), (read.agent, read.place.as_str()));
         }

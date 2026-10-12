@@ -7,7 +7,10 @@
 //! A file is Cursio's if it says so on its first line, and nothing else is
 //! touched: a file of that name that is somebody else's is left where it is.
 //! omp has nothing to install. It says how it is by itself, where it is told
-//! that it is heard, and Cursio's panes tell it.
+//! that it is heard, and Cursio's panes tell it. dsh's plugin is a file and a
+//! row in the patch file that dsh reads, which is `plugins/dsh.rs`.
+
+pub mod dsh;
 
 use crate::install::{Hooked, shown};
 use crate::procinfo;

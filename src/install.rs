@@ -1,6 +1,6 @@
 //! Putting Cursio's hooks into the settings of Claude Code, Codex, Gemini CLI,
-//! Cursor Agent and Grok, and taking them out again (and its extensions into pi
-//! and OpenCode: see `plugins`).
+//! Cursor Agent and Grok, and taking them out again (and its extensions into pi,
+//! OpenCode and dsh: see `plugins`).
 //!
 //! Those are files that people have written by hand and keep, so this is
 //! careful: nothing is changed that is not Cursio's, an entry that is already
@@ -521,7 +521,7 @@ fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> String {
 /// something did.
 type Told = (Vec<String>, Option<String>);
 
-/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode]`.
+/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode|dsh]`.
 /// Without an agent named, the ones that are installed on this computer.
 pub fn command(verb: &str, args: &[String]) -> i32 {
     let which = args.iter().find(|arg| !arg.starts_with('-')).map(String::as_str);
@@ -532,7 +532,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
     // omp is not in the usage: it has nothing to be given, which is said if it is named.
     let understood = which.is_none_or(|word| {
-        matches!(word, "claude" | "codex" | "gemini" | "cursor" | "grok" | "omp") || plugins::Which::from_word(word).is_some()
+        matches!(word, "claude" | "codex" | "gemini" | "cursor" | "grok" | "omp" | "dsh") || plugins::Which::from_word(word).is_some()
     });
     if !understood || args.iter().any(|arg| arg.starts_with('-') && !known(arg)) {
         let flags = match verb {
@@ -540,7 +540,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
             "install" => " [--dry-run] [--no-trust]",
             _ => " [--dry-run]",
         };
-        eprintln!("usage: cursio hooks {verb} [claude|codex|gemini|cursor|grok|pi|opencode]{flags}");
+        eprintln!("usage: cursio hooks {verb} [claude|codex|gemini|cursor|grok|pi|opencode|dsh]{flags}");
         return 2;
     }
     let mut failed = false;
@@ -588,6 +588,15 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
         let (lines, problem) = plugins::command(verb, kind, dry);
         failed |= tell(kind.title(), lines, problem);
     }
+    if which.is_none_or(|wanted| wanted == "dsh") {
+        let folder = plugins::dsh::folder();
+        if which.is_none() && !folder.exists() {
+            println!("dsh: not found ({} does not exist)", shown(&folder));
+        } else {
+            let (lines, problem) = dsh_command_in(&folder, verb, dry);
+            failed |= tell("dsh", lines, problem);
+        }
+    }
     if which == Some("omp") {
         println!("omp: nothing to {verb}: omp tells Cursio how it is by itself, in a pane of Cursio");
     }
@@ -605,6 +614,7 @@ pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
         "gemini" => gemini_command(verb, false),
         "cursor" | "cursor-agent" => cursor_command(verb, false),
         "grok" => grok_command(verb, false),
+        "dsh" => dsh_command_in(&plugins::dsh::folder(), verb, false),
         other => match plugins::Which::from_word(other) {
             Some(which) => plugins::command(verb, which, false),
             None => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
@@ -886,6 +896,9 @@ pub enum Hooked {
 /// Whether Claude Code (`"claude"`) or Codex has Cursio's hooks, and where
 /// they are, as it is shown. Changes nothing.
 pub fn hooked(agent: &str) -> (Hooked, String) {
+    if agent == "dsh" {
+        return dsh_hooked_in(&plugins::dsh::folder());
+    }
     let folder = match agent {
         "claude" => claude_folder(),
         "gemini" => gemini_folder(),
@@ -989,6 +1002,148 @@ fn status_codex(hooks: &Path, config: &Path) -> Result<String, String> {
     } else {
         format!("installed in {}, and Codex trusts them{old}", shown(hooks))
     })
+}
+
+// ---- dsh: a plugin file, and a block in the patch file that names it ----------------------
+
+/// How dsh stands with Cursio's plugin, and the file that names it: two things are in its home, the plugin and the
+/// block in `cordis.patch.yml` that names it, and one of the two is `Partly`.
+fn dsh_hooked_in(folder: &Path) -> (Hooked, String) {
+    let (patch, plugin) = (folder.join(plugins::dsh::PATCH_FILE), folder.join(plugins::dsh::PLUGIN_FILE));
+    let place = shown(&patch);
+    if !folder.exists() {
+        return (Hooked::NotHere, place);
+    }
+    let (patch_text, plugin_text) = match (read_for_status(&patch), read_for_status(&plugin)) {
+        (Ok(patch_text), Ok(plugin_text)) => (patch_text, plugin_text),
+        (Err(problem), _) | (_, Err(problem)) => return (Hooked::Unreadable(problem), place),
+    };
+    let named = match plugins::dsh::has(patch_text.as_deref()) {
+        Ok(named) => named,
+        Err(problem) => return (Hooked::Unreadable(format!("{place} {problem}")), place),
+    };
+    let state = match plugin_text.as_deref() {
+        None if !named => Hooked::No,
+        None => Hooked::Partly(1, 2),
+        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
+            Hooked::Unreadable(format!("{} is somebody else's file, not Cursio's", shown(&plugin)))
+        }
+        Some(_) if !named => Hooked::Partly(1, 2),
+        Some(text) if text == plugins::dsh::PLUGIN => Hooked::Yes,
+        Some(_) => Hooked::Old,
+    };
+    (state, place)
+}
+
+/// What the verb comes to for dsh, whose home is `folder`.
+fn dsh_command_in(folder: &Path, verb: &str, dry: bool) -> Told {
+    let (patch, plugin) = (folder.join(plugins::dsh::PATCH_FILE), folder.join(plugins::dsh::PLUGIN_FILE));
+    match verb {
+        "status" => {
+            let (state, place) = dsh_hooked_in(folder);
+            let said = match state {
+                Hooked::NotHere | Hooked::No => format!("no plugin in {place}"),
+                Hooked::Yes => format!("installed in {place}, and the plugin is {}", shown(&plugin)),
+                Hooked::Old => format!(
+                    "{place} names an older Cursio's plugin ({}); `cursio hooks install dsh` brings it up to date",
+                    shown(&plugin)
+                ),
+                Hooked::Partly(..) | Hooked::Untrusted(_) => format!(
+                    "only half of it is there (the block in {place}, and the plugin file {}); `cursio hooks install dsh` puts the rest",
+                    shown(&plugin)
+                ),
+                Hooked::Unreadable(problem) => return (Vec::new(), Some(problem)),
+            };
+            (vec![said], None)
+        }
+        "install" => dsh_install(&patch, &plugin, dry),
+        _ => dsh_uninstall(&patch, &plugin, dry),
+    }
+}
+
+/// The plugin goes in first, so that the patch file never names a file that is not there (dsh does not start with a
+/// plugin it cannot load), and nothing is written at all when the patch file cannot be added to.
+fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> Told {
+    let fit = read_for_status(patch)
+        .and_then(|text| plugins::dsh::add(text.as_deref()).map_err(|problem| format!("{} {problem}", patch.display())));
+    if let Err(problem) = fit {
+        return (Vec::new(), Some(problem));
+    }
+    let plugin_done = change(plugin, dry, |text| match text {
+        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
+            Err("is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)".into())
+        }
+        Some(text) if text == plugins::dsh::PLUGIN => Ok(None),
+        _ => Ok(Some(plugins::dsh::PLUGIN.to_string())),
+    });
+    let plugin_done = match plugin_done {
+        Ok(done) => done,
+        Err(problem) => return (Vec::new(), Some(problem)),
+    };
+    let patch_done = match change(patch, dry, plugins::dsh::add) {
+        Ok(done) => done,
+        Err(problem) => return (Vec::new(), Some(problem)),
+    };
+    let mut lines = vec![
+        plugin_done.says(plugin, "put Cursio's plugin in", "has Cursio's plugin already"),
+        patch_done.says(patch, "added Cursio's plugin to", "already names Cursio's plugin"),
+    ];
+    if !dry && !(plugin_done.nothing() && patch_done.nothing()) {
+        lines.push("(a dsh that is running reads its patches when it starts: it counts from its next start)".to_string());
+    }
+    (lines, None)
+}
+
+/// The block goes out of the patch file first, so that it never names a plugin that is gone. A plugin file that is
+/// not Cursio's is left where it is.
+fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> Told {
+    let unpatched = match dsh_unpatch(patch, dry) {
+        Ok(said) => said,
+        Err(problem) => return (Vec::new(), Some(problem)),
+    };
+    let unplugged = match read_for_status(plugin) {
+        Err(problem) => return (vec![unpatched], Some(problem)),
+        Ok(None) => format!("{} has none of Cursio's plugin: no file", shown(plugin)),
+        Ok(Some(text)) if !plugins::dsh::plugin_is_ours(&text) => {
+            format!("{} is somebody else's file, not Cursio's; it is left as it is", shown(plugin))
+        }
+        Ok(Some(_)) if dry => format!("would remove {} (nothing was removed)", shown(plugin)),
+        Ok(Some(_)) => match std::fs::remove_file(plugin) {
+            Ok(()) => format!("took Cursio's plugin out of {}: the file is gone", shown(plugin)),
+            Err(error) => return (vec![unpatched], Some(format!("cannot remove {}: {error}", plugin.display()))),
+        },
+    };
+    (vec![unpatched, unplugged], None)
+}
+
+/// Takes Cursio's block out of the patch file. A file that has nothing else in it was Cursio's to make, and is removed
+/// (as it was, it is kept beside); a link is not removed, but left a list of nothing, which dsh starts with and an
+/// empty file it does not.
+fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
+    let is_link = std::fs::symlink_metadata(patch).is_ok_and(|metadata| metadata.file_type().is_symlink());
+    let before = read_for_status(patch)?;
+    let after = plugins::dsh::remove(before.as_deref()).map_err(|problem| format!("{} {problem}", patch.display()))?;
+    if !is_link && after.as_deref().is_some_and(|after| after.trim().is_empty()) {
+        if dry {
+            return Ok(format!(
+                "would take Cursio's plugin out of {}: nothing else is in it, so the file would go (nothing was removed)",
+                shown(patch)
+            ));
+        }
+        let backup = backup_path(patch);
+        std::fs::copy(patch, &backup)
+            .and_then(|_| std::fs::remove_file(patch))
+            .map_err(|error| format!("cannot remove {}: {error}", patch.display()))?;
+        return Ok(format!(
+            "took Cursio's plugin out of {}: nothing else was in it, so the file is gone (as it was, it is kept in {})",
+            shown(patch),
+            shown(&backup)
+        ));
+    }
+    let done = change(patch, dry, |text| {
+        plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
+    })?;
+    Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))
 }
 
 #[cfg(test)]
@@ -1562,6 +1717,146 @@ mod tests {
         assert!(grok_command_at(&path, "uninstall", false).1.is_none());
         let kept = std::fs::read_to_string(&path).unwrap();
         assert!(kept.contains("mine.sh") && !kept.contains("CURSIO_BIN"), "{kept}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- dsh -----------------------------------------------------------------------------
+
+    const DSH_THEIRS: &str = "# my patches\n- insert:\n    - id: mine\n      name: ./mine.mjs\n\n# and this\n- remove: [other]\n";
+
+    #[test]
+    fn dsh_gets_a_plugin_and_a_block_in_its_patch_file_and_loses_both_again() {
+        let dir = folder("dsh-cycle");
+        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
+        std::fs::write(&patch, DSH_THEIRS).unwrap();
+        let (lines, problem) = dsh_command_in(&dir, "status", false);
+        assert!(problem.is_none() && lines[0].starts_with("no plugin in "), "{lines:?}");
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::No);
+
+        // A dry run says what would be done to each of the two, and does nothing.
+        let (lines, problem) = dsh_command_in(&dir, "install", true);
+        assert!(problem.is_none(), "{problem:?}");
+        assert!(lines[0].starts_with("would change ") && lines[0].contains("cursio-status.mjs"), "{lines:?}");
+        assert!(lines[1].starts_with("would change ") && lines[1].contains("cordis.patch.yml: 7 lines become 13"), "{lines:?}");
+        assert_eq!(lines.len(), 2, "nothing to count from next start: nothing was written");
+        assert_eq!(read(&patch), DSH_THEIRS);
+        assert!(!plugin.exists());
+
+        // It goes in: the plugin whole, and the patch file as it was with a block after it; his file is kept beside.
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(problem.is_none(), "{problem:?}");
+        assert!(lines[0].starts_with("put Cursio's plugin in ") && lines[0].ends_with("(a new file)"), "{lines:?}");
+        assert!(lines[1].starts_with("added Cursio's plugin to ") && lines[1].contains("it is kept in"), "{lines:?}");
+        assert!(lines[2].contains("next start"), "{lines:?}");
+        assert_eq!(read(&plugin), plugins::dsh::PLUGIN);
+        let patched = read(&patch);
+        assert!(patched.starts_with(DSH_THEIRS), "what he wrote is kept to the byte: {patched}");
+        assert!(patched.contains("- id: cursio-status") && patched.contains("name: ./cursio-status.mjs"), "{patched}");
+        assert_eq!(read(&backup_path(&patch)), DSH_THEIRS);
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Yes);
+        assert!(dsh_command_in(&dir, "status", false).0[0].starts_with("installed in "));
+
+        // Again: nothing is changed.
+        let (lines, _) = dsh_command_in(&dir, "install", false);
+        assert!(lines[0].ends_with("has Cursio's plugin already") && lines[1].ends_with("already names Cursio's plugin"), "{lines:?}");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(read(&patch), patched);
+
+        // A dry uninstall leaves both; the real one gives him his file back as it was.
+        let (lines, _) = dsh_command_in(&dir, "uninstall", true);
+        assert!(lines[0].starts_with("would change ") && lines[1].starts_with("would remove "), "{lines:?}");
+        assert!(plugin.exists() && read(&patch) == patched);
+        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+        assert!(problem.is_none(), "{problem:?}");
+        assert!(lines[0].starts_with("took Cursio's plugin out of ") && lines[1].contains("the file is gone"), "{lines:?}");
+        assert_eq!(read(&patch), DSH_THEIRS, "the file is as he had it");
+        assert!(!plugin.exists());
+        let (lines, _) = dsh_command_in(&dir, "uninstall", false);
+        assert!(lines[0].ends_with("has none of Cursio's plugin") && lines[1].contains("no file"), "{lines:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_with_no_patch_file_is_given_one_and_it_goes_again_when_nothing_else_is_in_it() {
+        let dir = folder("dsh-fresh");
+        let patch = dir.join("cordis.patch.yml");
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(problem.is_none(), "{problem:?}");
+        assert!(lines[1].starts_with("added Cursio's plugin to ") && lines[1].ends_with("(a new file)"), "{lines:?}");
+        assert_eq!(read(&patch), plugins::dsh::block());
+        // Taking it out leaves no file dsh could not start with (an empty one is not a list): the file is gone, and kept.
+        let (lines, _) = dsh_command_in(&dir, "uninstall", false);
+        assert!(lines[0].contains("nothing else was in it, so the file is gone"), "{lines:?}");
+        assert!(!patch.exists());
+        assert_eq!(read(&backup_path(&patch)), plugins::dsh::block());
+        // A dry one says so too.
+        dsh_command_in(&dir, "install", false);
+        let (lines, _) = dsh_command_in(&dir, "uninstall", true);
+        assert!(lines[0].contains("so the file would go"), "{lines:?}");
+        assert!(patch.exists());
+        // A link is not removed: it is left a list of nothing.
+        std::fs::remove_file(&patch).unwrap();
+        let real = dir.join("dotfiles/dsh.yml");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, plugins::dsh::block()).unwrap();
+        std::os::unix::fs::symlink(&real, &patch).unwrap();
+        let (_, problem) = dsh_command_in(&dir, "uninstall", false);
+        assert!(problem.is_none(), "{problem:?}");
+        assert!(std::fs::symlink_metadata(&patch).unwrap().file_type().is_symlink());
+        assert_eq!(read(&real), "[]\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_leaves_a_patch_file_it_cannot_add_to_and_a_plugin_that_is_not_cursios_alone() {
+        let dir = folder("dsh-odd");
+        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
+        // Not a list: nothing is written, not even the plugin, and what to do is said.
+        std::fs::write(&patch, "insert: []\n").unwrap();
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(lines.is_empty() && problem.as_deref().is_some_and(|problem| problem.contains("cordis.patch.yml") && problem.contains("cursio hooks dsh")), "{problem:?}");
+        assert!(!plugin.exists());
+        assert_eq!(read(&patch), "insert: []\n");
+        assert!(matches!(dsh_hooked_in(&dir).0, Hooked::No), "no block, no plugin: not yet");
+        // Somebody else's plugin of that name: neither file is touched.
+        std::fs::write(&patch, DSH_THEIRS).unwrap();
+        std::fs::write(&plugin, "export const name = 'mine'\n").unwrap();
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(lines.is_empty() && problem.is_some_and(|problem| problem.contains("somebody else's")));
+        assert_eq!(read(&patch), DSH_THEIRS);
+        assert!(matches!(dsh_hooked_in(&dir).0, Hooked::Unreadable(why) if why.contains("somebody else's")));
+        assert!(dsh_command_in(&dir, "status", false).1.is_some());
+        // Uninstalling leaves it where it is, and says so, though the block (there is none here) goes.
+        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+        assert!(problem.is_none() && lines[1].contains("somebody else's file"), "{lines:?}");
+        assert_eq!(read(&plugin), "export const name = 'mine'\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_that_is_half_set_up_is_said_and_finished() {
+        let dir = folder("dsh-half");
+        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
+        // The block with no plugin (somebody removed the file): dsh would not start, which is what to fix.
+        std::fs::write(&patch, plugins::dsh::add(Some(DSH_THEIRS)).unwrap().unwrap()).unwrap();
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Partly(1, 2));
+        assert!(dsh_command_in(&dir, "status", false).0[0].starts_with("only half of it is there"));
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(problem.is_none() && lines[0].starts_with("put Cursio's plugin in ") && lines[1].ends_with("already names Cursio's plugin"), "{lines:?}");
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Yes);
+        // An older Cursio's plugin is brought up to date.
+        std::fs::write(&plugin, "// cursio-extension: dsh 0\nold\n").unwrap();
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Old);
+        let (lines, _) = dsh_command_in(&dir, "install", false);
+        assert!(lines[0].starts_with("put Cursio's plugin in "), "{lines:?}");
+        assert_eq!(read(&plugin), plugins::dsh::PLUGIN);
+        // The plugin with no block.
+        std::fs::write(&patch, DSH_THEIRS).unwrap();
+        assert_eq!(dsh_hooked_in(&dir).0, Hooked::Partly(1, 2));
+        // No home at all is not given one by looking.
+        let nowhere = dir.join("none");
+        assert_eq!(dsh_hooked_in(&nowhere).0, Hooked::NotHere);
+        assert!(!nowhere.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

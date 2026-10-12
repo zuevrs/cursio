@@ -494,7 +494,7 @@ fn other_step(tool: &str, input: &Value) -> Option<String> {
     let word = |value: Option<&str>| value.map_or(Value::Null, |text| Value::String(text.to_string()));
     let lowered = tool.to_ascii_lowercase().replace('-', "_");
     let (name, input) = match lowered.as_str() {
-        "shell" | "bash" | "run_shell_command" | "run_terminal_command" => {
+        "shell" | "bash" | "pwsh" | "run_shell_command" | "run_terminal_command" => {
             ("Bash", serde_json::json!({ "command": word(first_text(input, &["command", "cmd"])) }))
         }
         "read" | "read_file" | "read_many_files" | "view" => ("Read", serde_json::json!({ "file_path": word(path) })),
@@ -514,7 +514,16 @@ fn other_step(tool: &str, input: &Value) -> Option<String> {
             "Task",
             serde_json::json!({ "subagent_type": word(first_text(input, &["subagent_type", "subagentType"])) }),
         ),
-        "todowrite" | "write_todos" => ("TodoWrite", Value::Null),
+        "todowrite" | "write_todos" | "todo_write" => ("TodoWrite", Value::Null),
+        // dsh's one tool for looking at, making and changing a file, by the `command` it is given.
+        "str_replace_editor" => (
+            match text(input, "command") {
+                Some("view") => "Read",
+                Some("create") => "Write",
+                _ => "Edit",
+            },
+            serde_json::json!({ "file_path": word(path) }),
+        ),
         _ => (tool, input.clone()),
     };
     step(name, &input)
@@ -711,6 +720,51 @@ pub fn grok(report: &Value) -> Verdict {
     }
 }
 
+// ---- dsh ------------------------------------------------------------------------------
+
+/// What Cursio's plugin for dsh tells (`extensions/dsh.mjs`, which `cursio hooks install dsh` puts in dsh's home). dsh
+/// has no hook that runs a command, so the plugin listens where its agent loop says what it does and runs
+/// `cursio hook dsh` with one of these on standard input, in the order they happened. `event` says which:
+///
+/// - `session-start` (`source`): a session began or was taken up again.
+/// - `running`: a turn began (dsh's `agent/status`); `prompt` (`prompt`): what the user asked it (`agent/pre-step`).
+/// - `tool` (`tool_name`, `tool_input`): a step is done (`tools/result`).
+/// - `waiting` (`kind`: `approval` or `question`, `tool_name`, `message`): it stopped for the user (`approval/request`,
+///   `user-questions/request`); `resumed`: the user answered.
+/// - `done` (`message`: what it answered): the turn is over. `error` (`message`): it is over because of an error
+///   (`agent/error`).
+///
+/// And `session_id` with all that the agent itself does, which is what `dsh --resume` is given.
+pub fn dsh(report: &Value) -> Verdict {
+    let working = |task: Option<String>, activity: Option<String>| {
+        Verdict::Say(Told { state: Some(AgentState::Working), task, activity, ..Told::default() })
+    };
+    let said = |key: &str| text(report, key).map(str::to_string);
+    match text(report, "event") {
+        Some("session-start") => match text(report, "source") {
+            Some("startup" | "resume" | "clear") | None => Verdict::Clear,
+            Some(_) => Verdict::Nothing,
+        },
+        Some("running" | "resumed") => working(None, None),
+        Some("prompt") => working(said("prompt"), None),
+        Some("tool") => {
+            let input = report.get("tool_input").unwrap_or(&Value::Null);
+            working(None, text(report, "tool_name").and_then(|tool| other_step(tool, input)))
+        }
+        Some("waiting") => Verdict::state(
+            AgentState::Waiting,
+            Some(said("message").unwrap_or_else(|| match (text(report, "kind"), text(report, "tool_name")) {
+                (Some("question"), _) => "Has a question".to_string(),
+                (_, Some(tool)) => format!("Wants to use {tool}"),
+                _ => "Needs your permission".to_string(),
+            })),
+        ),
+        Some("done") => Verdict::state(AgentState::Done, said("message")),
+        Some("error") => Verdict::state(AgentState::Error, Some(said("message").unwrap_or_else(|| "Stopped by an error".to_string()))),
+        _ => Verdict::Nothing,
+    }
+}
+
 // ---- finding the pane --------------------------------------------------------
 
 /// The pane this program runs in, and the server that has it; none when it
@@ -809,11 +863,11 @@ pub fn status_command(args: &[String]) -> i32 {
     }
 }
 
-/// `cursio hook claude`, `codex` and `warp`: what the agents run. They never
+/// `cursio hook claude`, `codex`, `warp`, `dsh` ...: what the agents run. They never
 /// fail the agent: outside Cursio, or with no server to tell, they do nothing.
 pub fn hook_command(args: &[String]) -> i32 {
     let (Some(agent), rest) = (args.first().map(String::as_str), args.get(1..).unwrap_or_default()) else {
-        eprintln!("usage: cursio hook claude|codex|gemini|cursor|grok|warp [report]\n  (the report is read from standard input unless given)");
+        eprintln!("usage: cursio hook claude|codex|gemini|cursor|grok|warp|dsh [report]\n  (the report is read from standard input unless given)");
         return 2;
     };
     let read: fn(&Value) -> Verdict = match agent {
@@ -823,8 +877,9 @@ pub fn hook_command(args: &[String]) -> i32 {
         "cursor" => cursor,
         "grok" => grok,
         "warp" => warp,
+        "dsh" => dsh,
         other => {
-            eprintln!("cursio: no hook for `{other}`; there are claude, codex, gemini, cursor, grok and warp");
+            eprintln!("cursio: no hook for `{other}`; there are claude, codex, gemini, cursor, grok, warp and dsh");
             return 2;
         }
     };
@@ -1079,6 +1134,10 @@ pub fn hooks_command(args: &[String]) -> i32 {
         );
         return 0;
     }
+    if which == Some("dsh") {
+        println!("{}", plugins::dsh::explain());
+        return 0;
+    }
     if which == Some("omp") {
         println!(
             "omp: nothing to put in. omp tells a terminal how it is by itself, when the terminal says\n\
@@ -1087,7 +1146,7 @@ pub fn hooks_command(args: &[String]) -> i32 {
         return 0;
     }
     if !claude_wanted && !codex_wanted && !gemini_wanted && !cursor_wanted && !grok_wanted {
-        eprintln!("usage: cursio hooks [claude|codex|gemini|cursor|grok|pi|opencode]");
+        eprintln!("usage: cursio hooks [claude|codex|gemini|cursor|grok|pi|opencode|dsh]");
         return 2;
     }
     println!(
@@ -1142,7 +1201,8 @@ pub fn hooks_command(args: &[String]) -> i32 {
     if which.is_none() {
         println!(
             "pi and OpenCode load extensions of their own: `cursio hooks pi` and `cursio hooks opencode`\n\
-             show what Cursio puts there (`cursio hooks install pi` does it). omp says how it is by\n\
+             show what Cursio puts there (`cursio hooks install pi` does it), and so does dsh (`cursio hooks dsh`:\n\
+             a plugin in its home, and a block in its cordis.patch.yml that names it). omp says how it is by\n\
              itself, and so does any program that speaks Warp's CLI-agent protocol: in a pane of\n\
              Cursio it is heard as it is.\n"
         );
@@ -2089,5 +2149,91 @@ mod tests {
         assert_eq!(pascal("stop"), "Stop");
         assert_eq!(pascal("StopFailure"), "StopFailure");
         assert_eq!(pascal(""), "");
+    }
+
+    // ---- dsh ---------------------------------------------------------------------------
+
+    #[test]
+    fn dsh_works_asks_is_done_or_failed_in_the_words_of_the_others() {
+        let said = |report: Value| said_by(dsh, report);
+        assert_eq!(said(json!({"event": "running", "session_id": "s1"})), state(AgentState::Working, None));
+        assert_eq!(said(json!({"event": "resumed"})), state(AgentState::Working, None));
+        // What it was asked starts a turn, as it does for the others.
+        assert_eq!(
+            said(json!({"event": "prompt", "prompt": "fix the build"})),
+            Verdict::Say(Told { state: Some(AgentState::Working), task: Some("fix the build".into()), ..Told::default() })
+        );
+        assert_eq!(said(json!({"event": "prompt", "prompt": "  "})), state(AgentState::Working, None));
+        // It stops for the user: for a permission, in its own words when it has them, and for a question.
+        assert_eq!(
+            said(json!({"event": "waiting", "kind": "approval", "tool_name": "bash", "message": "run cargo publish"})),
+            state(AgentState::Waiting, Some("run cargo publish"))
+        );
+        assert_eq!(
+            said(json!({"event": "waiting", "kind": "approval", "tool_name": "bash"})),
+            state(AgentState::Waiting, Some("Wants to use bash"))
+        );
+        assert_eq!(said(json!({"event": "waiting", "kind": "approval"})), state(AgentState::Waiting, Some("Needs your permission")));
+        assert_eq!(
+            said(json!({"event": "waiting", "kind": "question", "message": "Which branch?"})),
+            state(AgentState::Waiting, Some("Which branch?"))
+        );
+        assert_eq!(said(json!({"event": "waiting", "kind": "question"})), state(AgentState::Waiting, Some("Has a question")));
+        // The turn is over: with what it answered, or with what went wrong.
+        assert_eq!(said(json!({"event": "done", "message": "Fixed it."})), state(AgentState::Done, Some("Fixed it.")));
+        assert_eq!(said(json!({"event": "done"})), state(AgentState::Done, None));
+        assert_eq!(said(json!({"event": "error", "message": "rate limited"})), state(AgentState::Error, Some("rate limited")));
+        assert_eq!(said(json!({"event": "error"})), state(AgentState::Error, Some("Stopped by an error")));
+    }
+
+    #[test]
+    fn dsh_steps_are_said_as_the_others_say_them() {
+        let said = |tool: &str, input: Value| said_by(dsh, json!({"event": "tool", "tool_name": tool, "tool_input": input}));
+        assert_eq!(said("bash", json!({"command": "cargo test --release"})), working_at("Ran cargo test --release"));
+        assert_eq!(said("pwsh", json!({"command": "dir"})), working_at("Ran dir"));
+        assert_eq!(said("read", json!({"path": "/w/src/main.rs"})), working_at("Read main.rs"));
+        assert_eq!(said("write", json!({"file_path": "/w/notes.md"})), working_at("Wrote notes.md"));
+        assert_eq!(said("edit", json!({"path": "/w/src/lib.rs"})), working_at("Edited lib.rs"));
+        assert_eq!(said("grep", json!({"pattern": "TODO"})), working_at("Searched for TODO"));
+        assert_eq!(said("glob", json!({"pattern": "**/*.rs"})), working_at("Searched for **/*.rs"));
+        assert_eq!(said("web_fetch", json!({"url": "https://example.com/a/b"})), working_at("Fetched example.com"));
+        assert_eq!(said("web_search", json!({})), working_at("Searched the web"));
+        assert_eq!(said("todo_write", json!({})), working_at("Updated the plan"));
+        // One tool for looking at, making and changing a file: what it does is the `command`.
+        assert_eq!(said("str_replace_editor", json!({"command": "view", "path": "/w/a.py"})), working_at("Read a.py"));
+        assert_eq!(said("str_replace_editor", json!({"command": "create", "path": "/w/a.py"})), working_at("Wrote a.py"));
+        assert_eq!(said("str_replace_editor", json!({"command": "str_replace", "path": "/w/a.py"})), working_at("Edited a.py"));
+        assert_eq!(said("skill", json!({})), working_at("Used skill"));
+        // No tool named is no step to say, but still at work.
+        assert_eq!(said_by(dsh, json!({"event": "tool"})), state(AgentState::Working, None));
+    }
+
+    #[test]
+    fn dsh_clears_the_pane_when_a_session_begins_and_says_nothing_of_what_it_does_not_know() {
+        let said = |report: Value| said_by(dsh, report);
+        for source in ["startup", "resume", "clear"] {
+            assert_eq!(said(json!({"event": "session-start", "source": source})), Verdict::Clear, "{source}");
+        }
+        assert_eq!(said(json!({"event": "session-start"})), Verdict::Clear);
+        assert_eq!(said(json!({"event": "session-start", "source": "compact"})), Verdict::Nothing);
+        for odd in [json!({}), json!({"event": "mystery"}), json!({"event": 3}), json!("running"), json!(null)] {
+            assert_eq!(said(odd.clone()), Verdict::Nothing, "{odd}");
+        }
+    }
+
+    #[test]
+    fn dsh_says_which_session_it_is_in_and_its_own_command_is_known() {
+        // The session is added to what it says, the way it is for every agent.
+        let report = json!({"event": "running", "session_id": "1f2e3d4c-aaaa-bbbb-cccc-0123456789ab", "cwd": "/w"});
+        let Verdict::Say(told) = with_session(dsh(&report), &report) else { panic!("said something") };
+        assert_eq!(told.session.as_deref(), Some("1f2e3d4c-aaaa-bbbb-cccc-0123456789ab"));
+        // What is not a plain id is not taken.
+        let odd = json!({"event": "running", "session_id": "a b; rm -rf /"});
+        let Verdict::Say(told) = with_session(dsh(&odd), &odd) else { panic!("said something") };
+        assert_eq!(told.session, None);
+        // `cursio hook dsh` is a hook that is there (it is not "no hook for dsh"). What is told is not said to a pane here:
+        // a report that is nothing is all that is tried.
+        assert_eq!(hook_command(&["dsh".to_string(), "{\"event\":\"mystery\"}".to_string()]), 0);
+        assert_eq!(hook_command(&["nonesuch".to_string()]), 2);
     }
 }
