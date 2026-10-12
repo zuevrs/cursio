@@ -1,9 +1,9 @@
 //! The sessions that agents had before, as a project can go back to them.
 //!
-//! Claude Code, Codex and omp keep each session they had in a file of their own
+//! Claude Code, Codex, omp and pi keep each session they had in a file of their own
 //! (`~/.claude/projects/<folder>/<id>.jsonl`, `~/.codex/sessions/<day>/rollout-*.jsonl`,
-//! `~/.omp/agent/sessions/<folder>/<time>_<id>.jsonl`), and can be told to start again
-//! from one: `claude --resume <id>`, `codex resume <id>`, `omp --resume <id>`.
+//! `~/.omp/agent/sessions/<folder>/<time>_<id>.jsonl`, `~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`), and can be
+//! told to start again from one: `claude --resume <id>`, `codex resume <id>`, `omp --resume <id>`, `pi --session <id>`.
 //! This reads those files, and only reads: it lists the ones of a project, the
 //! newest first, each with the first thing the user asked, so that one can be
 //! picked from the list. What a file has in it is not understood any further, and
@@ -27,7 +27,7 @@ const MOST_FILES: usize = 800;
 /// How long a title is, in characters.
 const TITLE: usize = 90;
 
-/// A file of Codex or omp that was written to this recently belongs to a session
+/// A file of Codex, omp or pi that was written to this recently belongs to a session
 /// that is going on: it is not an earlier one.
 const LIVE: Duration = Duration::from_secs(30);
 
@@ -38,6 +38,10 @@ pub enum Product {
     Claude,
     Codex,
     Omp,
+    /// pi, the agent that omp is a fork of. Its files were not seen when this was written (pi is not installed
+    /// where it was): they are taken to be omp's, as omp's own files show them to have been made, but for the
+    /// title line that omp adds before the header (see `omp_head` for what else is assumed).
+    Pi,
 }
 
 impl Product {
@@ -47,6 +51,7 @@ impl Product {
             Product::Claude => "Claude Code",
             Product::Codex => "Codex",
             Product::Omp => "omp",
+            Product::Pi => "pi",
         }
     }
 
@@ -56,6 +61,7 @@ impl Product {
             Product::Claude => "claude",
             Product::Codex => "codex",
             Product::Omp => "omp",
+            Product::Pi => "pi",
         }
     }
 
@@ -69,29 +75,34 @@ impl Product {
             Product::Claude => format!("claude --resume {id}"),
             Product::Codex => format!("codex resume {id}"),
             Product::Omp => format!("omp --resume {id}"),
+            // pi's flag for going back to the session that has this id (not tried on a real pi).
+            Product::Pi => format!("pi --session {id}"),
         })
     }
 }
 
 impl Product {
-    /// The agent that a name or a program is of: `claude`, `Claude Code` and `omp`, as the rail and the shell say them.
+    /// The agent that a name or a program is of: `claude`, `Claude Code`, `omp` and `pi`, as the rail and the shell
+    /// say them.
     pub fn named(name: &str) -> Option<Product> {
         match name.trim().to_ascii_lowercase().as_str() {
             "claude" | "claude code" | "claude-code" => Some(Product::Claude),
             "codex" => Some(Product::Codex),
             "omp" => Some(Product::Omp),
+            "pi" => Some(Product::Pi),
             _ => None,
         }
     }
 
     /// The adapter that runs the agent over ACP, and the name it is shown by: omp speaks ACP itself, and
-    /// Claude Code and Codex through the adapters of the ACP registry, which tell what was said in a session as
-    /// omp does (and which need `npx`).
+    /// Claude Code, Codex and pi through the adapters of the ACP registry, which tell what was said in a session as
+    /// omp does (and which need `npx`; `pi-acp` runs the `pi` that is installed, so that has to be there as well).
     fn adapter(self) -> (&'static str, &'static str) {
         match self {
             Product::Omp => ("omp", "omp acp"),
             Product::Claude => ("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
             Product::Codex => ("Codex", "npx -y @agentclientprotocol/codex-acp"),
+            Product::Pi => ("pi", "npx -y pi-acp"),
         }
     }
 
@@ -202,24 +213,38 @@ pub struct Homes {
     pub claude: PathBuf,
     pub codex: PathBuf,
     pub omp: PathBuf,
+    pub pi: PathBuf,
 }
 
 impl Homes {
     /// As the agents find theirs: the folder the environment says, else the
     /// one in the home folder.
-    pub fn of(home: &Path, claude: Option<PathBuf>, codex: Option<PathBuf>, omp: Option<PathBuf>) -> Homes {
+    pub fn of(
+        home: &Path,
+        claude: Option<PathBuf>,
+        codex: Option<PathBuf>,
+        omp: Option<PathBuf>,
+        pi: Option<PathBuf>,
+    ) -> Homes {
         let named = |dir: Option<PathBuf>, otherwise: &str| match dir {
             Some(dir) if dir.is_absolute() => dir,
             _ => home.join(otherwise),
         };
-        Homes { claude: named(claude, ".claude"), codex: named(codex, ".codex"), omp: named(omp, ".omp/agent") }
+        Homes {
+            claude: named(claude, ".claude"),
+            codex: named(codex, ".codex"),
+            omp: named(omp, ".omp/agent"),
+            pi: named(pi, ".pi/agent"),
+        }
     }
 
-    /// The ones of this user, from the environment.
+    /// The ones of this user, from the environment. omp and pi are told their folder by the same variable
+    /// (`PI_CODING_AGENT_DIR`: omp is a fork of pi), so where it is set they have one folder between them.
     pub fn here() -> Option<Homes> {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-        Some(Homes::of(&home, env("CLAUDE_CONFIG_DIR"), env("CODEX_HOME"), env("PI_CODING_AGENT_DIR")))
+        let agent_dir = || env("PI_CODING_AGENT_DIR");
+        Some(Homes::of(&home, env("CLAUDE_CONFIG_DIR"), env("CODEX_HOME"), agent_dir(), agent_dir()))
     }
 }
 
@@ -243,7 +268,12 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     }
     let mut all = claude_sessions(&roots, &homes.claude);
     all.extend(codex_sessions(&roots, &homes.codex, now));
-    all.extend(omp_sessions(&roots, &homes.omp, now));
+    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now));
+    // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
+    // they were before pi was known (one that is listed twice would be gone back to as two).
+    if homes.pi != homes.omp {
+        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now));
+    }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
     all
@@ -443,11 +473,11 @@ fn codex_asked(line: &Value) -> Option<String> {
     }
 }
 
-// ---- omp -------------------------------------------------------------------
+// ---- omp and pi ------------------------------------------------------------
 
 /// The name omp gives the folder that keeps the sessions of a folder: its path
 /// without the slash it begins with, the slashes (and colons) as dashes, and
-/// two dashes on each side.
+/// two dashes on each side. pi, which omp is a fork of, is taken to name it the same way.
 pub fn omp_folder(root: &Path) -> String {
     let path = root.to_string_lossy();
     let path: String =
@@ -455,10 +485,11 @@ pub fn omp_folder(root: &Path) -> String {
     format!("--{path}--")
 }
 
-/// The sessions of omp of a project that are not being written to. omp keeps
+/// The sessions of omp, or of pi, of a project that are not being written to. omp keeps
 /// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
-/// the title it gave it on the first line and where it was on the second.
-fn omp_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
+/// the title it gave it on the first line and where it was on the second; pi (taken to do the same, in
+/// its own folder) has no title line, and begins with where it was.
+fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
     let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
         return Vec::new();
     };
@@ -493,24 +524,40 @@ fn omp_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
             if !within(roots, &cwd) {
                 continue;
             }
-            found.push(Past { product: Product::Omp, id, title, cwd, at, file: Some(path) });
+            found.push(Past { product, id, title, cwd, at, file: Some(path) });
         }
     }
     found
 }
 
-/// What the first lines of a session of omp say: its id and where it was, and
-/// a title: the one omp wrote for it, else what was asked first.
+/// What the first lines of a session of omp or pi say: its id and where it was, and
+/// a title: the name it was given, else the one omp wrote for it, else what was asked first.
 struct OmpHead {
     id: Option<String>,
     cwd: Option<PathBuf>,
     title: Option<String>,
 }
 
+/// What is assumed of pi here, from omp's files, which pi's are taken to be the layout of (none was seen): each line
+/// is a record with a `type`; the header is the one that says `session`, wherever it is (omp's is on the second line
+/// after its own `title` line, pi's is taken to be the first), with the `id` and the `cwd` that the session was in;
+/// pi has no `title` record, and is told by what was asked first (a `message` of the `user`); and a later pi may
+/// call a session by a `session_info` record that has a `name`, the last of them being what it is called, which is
+/// taken when there is one (this one is the least sure: it was not in any file seen).
 fn omp_head(path: &Path) -> Option<OmpHead> {
     let mut head = OmpHead { id: None, cwd: None, title: None };
     let mut asked_first = None;
+    let mut named = None;
     for line in head_lines(path)? {
+        // What is wanted is known but for a name, which a record of its own can still give later in the file: it is
+        // looked for by its word, before a line is read as a record.
+        if head.id.is_some()
+            && head.cwd.is_some()
+            && (head.title.is_some() || asked_first.is_some())
+            && !line.contains("\"session_info\"")
+        {
+            continue;
+        }
         let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
         match report.get("type").and_then(Value::as_str) {
             Some("title") => {
@@ -520,6 +567,9 @@ fn omp_head(path: &Path) -> Option<OmpHead> {
                 head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
                 head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')).map(PathBuf::from);
             }
+            Some("session_info") => {
+                named = report.get("name").and_then(Value::as_str).and_then(title_of);
+            }
             Some("message") if asked_first.is_none() => {
                 let message = report.get("message");
                 if message.and_then(|message| message.get("role")).and_then(Value::as_str) == Some("user") {
@@ -528,13 +578,8 @@ fn omp_head(path: &Path) -> Option<OmpHead> {
             }
             _ => {}
         }
-        if head.id.is_some() && head.cwd.is_some() && (head.title.is_some() || asked_first.is_some()) {
-            break;
-        }
     }
-    if head.title.is_none() {
-        head.title = asked_first;
-    }
+    head.title = named.or(head.title).or(asked_first);
     Some(head)
 }
 
@@ -728,7 +773,8 @@ impl Fold {
         match product {
             Product::Claude => Fold::Claude(ClaudeFold::default()),
             Product::Codex => Fold::Codex(CodexFold::default()),
-            Product::Omp => Fold::Omp(OmpFold::default()),
+            // pi is omp's fork, and is taken to say what a message used as omp does (not seen in a real pi).
+            Product::Omp | Product::Pi => Fold::Omp(OmpFold::default()),
         }
     }
 
@@ -763,6 +809,7 @@ pub struct Kinds {
     pub claude: Usage,
     pub codex: Usage,
     pub omp: Usage,
+    pub pi: Usage,
 }
 
 impl Kinds {
@@ -771,20 +818,22 @@ impl Kinds {
             Product::Claude => self.claude.add(usage),
             Product::Codex => self.codex.add(usage),
             Product::Omp => self.omp.add(usage),
+            Product::Pi => self.pi.add(usage),
         }
     }
 
     /// The tokens that were used, of all of them (what a session is said to cost).
     pub fn total(&self) -> u64 {
-        self.claude.total().saturating_add(self.codex.total()).saturating_add(self.omp.total())
+        [self.claude, self.codex, self.omp, self.pi].iter().fold(0, |sum, usage| sum.saturating_add(usage.total()))
     }
 
     /// What it came to in money, with the prices that were given: for Claude Code, Codex and omp, in that
-    /// order. With no price for an agent that was used there is no amount: a part of it would read as all.
+    /// order. With no price for an agent that was used there is no amount: a part of it would read as all. pi has
+    /// no price that can be given yet, so there is none where it was used.
     pub fn cost(&self, prices: [Option<crate::config::Price>; 3]) -> Option<f64> {
         let mut sum = 0.0;
         let mut any = false;
-        for (usage, price) in [(self.claude, prices[0]), (self.codex, prices[1]), (self.omp, prices[2])] {
+        for (usage, price) in [(self.claude, prices[0]), (self.codex, prices[1]), (self.omp, prices[2]), (self.pi, None)] {
             if usage.total() == 0 && usage.cached == 0 {
                 continue;
             }
@@ -838,6 +887,7 @@ impl Spend {
             all.claude.add(day.claude);
             all.codex.add(day.codex);
             all.omp.add(day.omp);
+            all.pi.add(day.pi);
         }
         all
     }
@@ -1146,8 +1196,27 @@ mod tests {
         assert_eq!(name_key(Product::Claude, "5f2c-1"), "claude:5f2c-1");
         assert_eq!(name_key(Product::Codex, "5f2c-1"), "codex:5f2c-1");
         assert_eq!(name_key(Product::Omp, "x_9"), "omp:x_9");
+        assert_eq!(name_key(Product::Pi, "x_9"), "pi:x_9");
         // The same id of two agents is two sessions.
         assert_ne!(name_key(Product::Claude, "a"), name_key(Product::Codex, "a"));
+        assert_ne!(name_key(Product::Omp, "a"), name_key(Product::Pi, "a"));
+    }
+
+    #[test]
+    fn an_agent_is_known_by_the_name_the_rail_and_the_shell_say() {
+        let all = [Product::Claude, Product::Codex, Product::Omp, Product::Pi];
+        for product in all {
+            assert_eq!(Product::named(product.key()), Some(product));
+            assert_eq!(Product::named(product.name()), Some(product));
+            assert_eq!(Product::named(&product.name().to_uppercase()), Some(product));
+            // Each is told from the others in what is kept of the user's choices, and in the rail.
+            assert_eq!(all.iter().filter(|other| other.key() == product.key() || other.name() == product.name()).count(), 1);
+        }
+        assert_eq!(Product::named(" Pi "), Some(Product::Pi));
+        assert_eq!(Product::named("claude-code"), Some(Product::Claude));
+        for other in ["", "pipeline", "pi-acp", "oh my pi", "omp2", "opencode"] {
+            assert_eq!(Product::named(other), None, "{other:?}");
+        }
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -1155,6 +1224,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The agents' folders, each one in a folder of its own in `dir`.
+    fn homes_in(dir: &Path) -> Homes {
+        Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") }
     }
 
     fn write(path: &Path, lines: &[&str], age: u64, now: SystemTime) {
@@ -1195,11 +1269,30 @@ mod tests {
         assert_eq!(Product::Claude.resume("0f5c-12ab"), Some("claude --resume 0f5c-12ab".to_string()));
         assert_eq!(Product::Codex.resume("01a116de-20ee-7c10"), Some("codex resume 01a116de-20ee-7c10".to_string()));
         assert_eq!(Product::Omp.resume("01a0fb89-997a-7000"), Some("omp --resume 01a0fb89-997a-7000".to_string()));
+        assert_eq!(Product::Pi.resume("0192e3a1-7c4b-7000"), Some("pi --session 0192e3a1-7c4b-7000".to_string()));
         for bad in ["", "a b", "a;rm -rf ~", "$(x)", "a\nb", "`x`", "a'b", "a\"b"] {
             assert_eq!(Product::Claude.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Codex.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Omp.resume(bad), None, "{bad:?}");
+            assert_eq!(Product::Pi.resume(bad), None, "{bad:?}");
+            assert_eq!(Product::Pi.resume_as_chat(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn pi_is_gone_back_to_in_a_pane_that_starts_pi_by_its_flag_or_as_a_chat_by_its_adapter() {
+        // As it is in its own screen: pi alone, or pi told which session.
+        assert_eq!(Product::Pi.terminal(None).as_deref(), Some("pi"));
+        assert_eq!(Product::Pi.terminal(Some("p-1_a")).as_deref(), Some("pi --session p-1_a"));
+        // As a chat: Cursio runs the adapter of the ACP registry, which is told the session to go back to.
+        assert_eq!(Product::Pi.chat(None).as_deref(), Some(r#""$CURSIO_BIN" acp --name "pi" -- npx -y pi-acp"#));
+        assert_eq!(
+            Product::Pi.resume_as_chat("p-1_a").as_deref(),
+            Some(r#""$CURSIO_BIN" acp --name "pi" --resume p-1_a -- npx -y pi-acp"#)
+        );
+        // An id that is not one is not typed in either.
+        assert_eq!(Product::Pi.terminal(Some("p 1")), None);
+        assert_eq!(Product::Pi.chat(Some("p;1")), None);
     }
 
     #[test]
@@ -1212,15 +1305,24 @@ mod tests {
     fn the_homes_are_where_the_environment_says_and_else_in_the_home_folder() {
         let home = Path::new("/Users/me");
         assert_eq!(
-            Homes::of(home, None, None, None),
-            Homes { claude: "/Users/me/.claude".into(), codex: "/Users/me/.codex".into(), omp: "/Users/me/.omp/agent".into() }
+            Homes::of(home, None, None, None, None),
+            Homes {
+                claude: "/Users/me/.claude".into(),
+                codex: "/Users/me/.codex".into(),
+                omp: "/Users/me/.omp/agent".into(),
+                pi: "/Users/me/.pi/agent".into(),
+            }
         );
         assert_eq!(
-            Homes::of(home, Some("/x/claude".into()), Some("/y/codex".into()), Some("/z/omp".into())),
-            Homes { claude: "/x/claude".into(), codex: "/y/codex".into(), omp: "/z/omp".into() }
+            Homes::of(home, Some("/x/claude".into()), Some("/y/codex".into()), Some("/z/omp".into()), Some("/v/pi".into())),
+            Homes { claude: "/x/claude".into(), codex: "/y/codex".into(), omp: "/z/omp".into(), pi: "/v/pi".into() }
         );
         // A folder that is not a whole path is not one the agents would use either.
-        assert_eq!(Homes::of(home, Some("rel".into()), None, Some("rel".into())).claude, Path::new("/Users/me/.claude"));
+        let relative = Homes::of(home, Some("rel".into()), None, Some("rel".into()), Some("rel".into()));
+        assert_eq!(
+            (relative.claude, relative.omp, relative.pi),
+            ("/Users/me/.claude".into(), "/Users/me/.omp/agent".into(), "/Users/me/.pi/agent".into())
+        );
     }
 
     #[test]
@@ -1228,7 +1330,7 @@ mod tests {
         let dir = folder("claude");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         let mine = homes.claude.join("projects").join(claude_folder(root));
         let user = |text: &str, extra: &str| {
             format!(r#"{{"type":"user","cwd":"/w/app","sessionId":"x"{extra},"message":{{"role":"user","content":{text}}}}}"#)
@@ -1300,7 +1402,8 @@ mod tests {
         assert_eq!(earlier(root, &homes, 2, now).len(), 2);
         // Nowhere to look, nothing to list.
         assert!(earlier(Path::new("/w/none"), &homes, 20, now).is_empty());
-        assert!(earlier(root, &Homes { claude: dir.join("x"), codex: dir.join("y"), omp: dir.join("z") }, 20, now).is_empty());
+        let nowhere = Homes { claude: dir.join("x"), codex: dir.join("y"), omp: dir.join("z"), pi: dir.join("w") };
+        assert!(earlier(root, &nowhere, 20, now).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1311,7 +1414,7 @@ mod tests {
         let real = dir.join("real").join("app");
         std::fs::create_dir_all(&real).unwrap();
         std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         // What the agents were told by the system is the path that has no link in it.
         let real = real.canonicalize().unwrap();
         let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"through a link"}}}}"#, real.display());
@@ -1328,7 +1431,7 @@ mod tests {
         let dir = folder("codex");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         let days = homes.codex.join("sessions");
         let meta = |id: &str, cwd: &str| {
             format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","base_instructions":"{}"}}}}"#, "x".repeat(40_000))
@@ -1381,7 +1484,7 @@ mod tests {
         let dir = folder("omp");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         let mine = homes.omp.join("sessions").join(omp_folder(root));
         let head = |title: &str| format!(r#"{{"type":"title","v":1,"title":"{title}","source":"auto","updatedAt":"2026-09-20T10:00:00Z","pad":"          "}}"#);
         let session = |id: &str, cwd: &str| format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#);
@@ -1453,7 +1556,7 @@ mod tests {
         std::fs::create_dir_all(&real).unwrap();
         std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
         let real = real.canonicalize().unwrap();
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         // The folder is named by the real path, and the session says the one with the link in it.
         let through = dir.join("link").join("app");
         let session = format!(r#"{{"type":"session","version":3,"id":"aaaa","timestamp":"x","cwd":"{}"}}"#, through.display());
@@ -1469,12 +1572,193 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A header of a session of pi, as pi is taken to write it: the first line of the file.
+    fn pi_header(id: &str, cwd: &str) -> String {
+        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-09-20T10:00:00.000Z","cwd":"{cwd}"}}"#)
+    }
+
+    /// A line of what the user asked, as pi is taken to write it: a record of a message of the user.
+    fn pi_asked(text: &str) -> String {
+        format!(
+            r#"{{"type":"message","id":"m1","parentId":null,"timestamp":"2026-09-20T10:00:01.000Z","message":{{"role":"user","content":[{{"type":"text","text":"{text}"}}],"timestamp":1}}}}"#
+        )
+    }
+
+    #[test]
+    fn the_sessions_of_pi_are_the_ones_of_the_project_that_are_not_being_written_to() {
+        let dir = folder("pi");
+        let now = SystemTime::now();
+        let root = Path::new("/w/app");
+        let homes = homes_in(&dir);
+        let mine = homes.pi.join("sessions").join(omp_folder(root));
+        let file = |id: &str| format!("2026-09-2x_{id}.jsonl");
+        let reply = r#"{"type":"message","id":"m2","parentId":"m1","message":{"role":"assistant","content":[{"type":"text","text":"On it."}]}}"#;
+        // pi has no title line: the session begins with its header, and is told by what was asked first, though
+        // what the agent chose and said comes before it.
+        write(
+            &mine.join(file("aaaa-1111")),
+            &[
+                &pi_header("aaaa-1111", "/w/app"),
+                r#"{"type":"model_change","id":"m0","parentId":null,"provider":"p","modelId":"m"}"#,
+                r#"{"type":"thinking_level_change","id":"m00","parentId":"m0","thinkingLevel":"off"}"#,
+                &pi_asked("make the loader faster"),
+                reply,
+                &pi_asked("and then the other"),
+            ],
+            4 * 86_400,
+            now,
+        );
+        // A line in it that is not a record is skipped, and what was asked may be words and not a list of parts.
+        write(
+            &mine.join(file("bbbb-2222")),
+            &[
+                &pi_header("bbbb-2222", "/w/app"),
+                "this is not json",
+                "{",
+                r#"{"type":"message","id":"m1","message":{"role":"user","content":"why is the build slow"}}"#,
+            ],
+            3600,
+            now,
+        );
+        // A name that a later pi gives (the last of them is the name), and what it was asked first is not the title.
+        write(
+            &mine.join(file("cccc-3333")),
+            &[
+                &pi_header("cccc-3333", "/w/app"),
+                &pi_asked("first question"),
+                r#"{"type":"session_info","id":"m3","parentId":"m1","timestamp":"2026-09-20T10:05:00.000Z","name":"Fix the loader"}"#,
+                reply,
+                r#"{"type":"session_info","id":"m4","parentId":"m2","timestamp":"2026-09-20T10:06:00.000Z","name":"  Speed up the loader  "}"#,
+            ],
+            7200,
+            now,
+        );
+        // A session of a folder in the project is the project's.
+        write(
+            &homes.pi.join("sessions").join(omp_folder(&root.join("crate"))).join(file("dddd-4444")),
+            &[&pi_header("dddd-4444", "/w/app/crate"), &pi_asked("In a folder of it")],
+            9000,
+            now,
+        );
+        // The header is the line that says `session`, wherever it is.
+        write(
+            &mine.join(file("eeee-5555")),
+            &[r#"{"type":"custom","customType":"x","data":{}}"#, &pi_header("eeee-5555", "/w/app"), &pi_asked("after other records")],
+            20_000,
+            now,
+        );
+        // A name that was taken away again is no name: what was asked first.
+        write(
+            &mine.join(file("ffff-6666")),
+            &[
+                &pi_header("ffff-6666", "/w/app"),
+                &pi_asked("keep the question"),
+                r#"{"type":"session_info","id":"m3","name":"A name"}"#,
+                r#"{"type":"session_info","id":"m4","name":""}"#,
+            ],
+            30_000,
+            now,
+        );
+        // One that is being written to, one that the header puts in another project (the name of the folder is the
+        // same, as it is for a path with dashes: see the next test), one that asked nothing and has no name,
+        // one that has no header, and one that is no file of a session.
+        write(&mine.join(file("gggg-7777")), &[&pi_header("gggg-7777", "/w/app"), &pi_asked("going on")], 5, now);
+        write(&mine.join(file("hhhh-8888")), &[&pi_header("hhhh-8888", "/w/app-two"), &pi_asked("another project")], 100, now);
+        write(&mine.join(file("iiii-9999")), &[&pi_header("iiii-9999", "/w/app"), reply], 100, now);
+        write(&mine.join(file("jjjj-0000")), &[&pi_asked("no header")], 100, now);
+        write(&mine.join("notes.txt"), &[&pi_header("kkkk", "/w/app"), &pi_asked("not a session")], 100, now);
+        // The folder pi keeps next to a session is not one.
+        std::fs::create_dir_all(mine.join(file("aaaa-1111").replace(".jsonl", ""))).unwrap();
+
+        let found = earlier(root, &homes, 20, now);
+        let told: Vec<(&str, &str, &str)> =
+            found.iter().map(|past| (past.id.as_str(), past.title.as_str(), past.cwd.to_str().unwrap())).collect();
+        assert_eq!(
+            told,
+            [
+                ("bbbb-2222", "why is the build slow", "/w/app"),
+                ("cccc-3333", "Speed up the loader", "/w/app"),
+                ("dddd-4444", "In a folder of it", "/w/app/crate"),
+                ("eeee-5555", "after other records", "/w/app"),
+                ("ffff-6666", "keep the question", "/w/app"),
+                ("aaaa-1111", "make the loader faster", "/w/app"),
+            ]
+        );
+        assert!(found.iter().all(|past| past.product == Product::Pi));
+        assert_eq!(found[0].file.as_deref(), Some(mine.join(file("bbbb-2222")).as_path()));
+        // It is gone back to by pi's flag, in the folder it was in.
+        assert_eq!(found[1].product.resume(&found[1].id).as_deref(), Some("pi --session cccc-3333"));
+        // As many as were asked for; nowhere to look, nothing to list.
+        assert_eq!(earlier(root, &homes, 2, now).len(), 2);
+        assert!(earlier(Path::new("/w/none"), &homes, 20, now).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_name_with_dashes_in_it_is_the_folder_of_more_than_one_place_and_the_header_says_which() {
+        let dir = folder("pidash");
+        let now = SystemTime::now();
+        let homes = homes_in(&dir);
+        // A dash in a name and a slash are the same to the folder pi is taken to keep a place's sessions in,
+        // and the folder of a place that begins with another's name begins with the other's.
+        assert_eq!(omp_folder(Path::new("/w/my-app")), "--w-my-app--");
+        assert_eq!(omp_folder(Path::new("/w/my/app")), "--w-my-app--");
+        assert_eq!(omp_folder(Path::new("/w/my-app-two")), "--w-my-app-two--");
+        let sessions = homes.pi.join("sessions");
+        write(
+            &sessions.join("--w-my-app--").join("1_dash.jsonl"),
+            &[&pi_header("dash", "/w/my-app"), &pi_asked("in the one with a dash")],
+            100,
+            now,
+        );
+        write(
+            &sessions.join("--w-my-app--").join("1_slash.jsonl"),
+            &[&pi_header("slash", "/w/my/app"), &pi_asked("in the one with a slash")],
+            200,
+            now,
+        );
+        write(
+            &sessions.join("--w-my-app-two--").join("1_two.jsonl"),
+            &[&pi_header("two", "/w/my-app-two"), &pi_asked("in the one that begins with its name")],
+            300,
+            now,
+        );
+        let ids = |root: &str| -> Vec<String> {
+            earlier(Path::new(root), &homes, 20, now).into_iter().map(|past| past.id).collect()
+        };
+        // The folder says where to look, and what the header says is where the session was.
+        assert_eq!(ids("/w/my-app"), ["dash"]);
+        assert_eq!(ids("/w/my/app"), ["slash"]);
+        assert_eq!(ids("/w/my-app-two"), ["two"]);
+        assert_eq!(ids("/w/my"), ["slash"]);
+        assert_eq!(ids("/w"), ["dash", "slash", "two"]);
+        assert!(ids("/w/my-ap").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn where_omp_and_pi_are_told_one_folder_the_sessions_in_it_are_listed_once_as_omps() {
+        let dir = folder("pione");
+        let now = SystemTime::now();
+        let root = Path::new("/w/app");
+        let homes = Homes { pi: dir.join("omp"), ..homes_in(&dir) };
+        write(
+            &homes.omp.join("sessions").join(omp_folder(root)).join("1_s1.jsonl"),
+            &[&pi_header("s1", "/w/app"), &pi_asked("in the one folder")],
+            100,
+            now,
+        );
+        let found = earlier(root, &homes, 20, now);
+        assert_eq!(found.iter().map(|past| (past.id.as_str(), past.product)).collect::<Vec<_>>(), [("s1", Product::Omp)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn all_the_agents_are_listed_together_by_when_they_were_last_at_work() {
         let dir = folder("both");
         let now = SystemTime::now();
         let root = Path::new("/w/app");
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         write(
             &homes.claude.join("projects").join(claude_folder(root)).join("c1.jsonl"),
             &[r#"{"type":"user","cwd":"/w/app","message":{"content":"from claude"}}"#],
@@ -1508,9 +1792,18 @@ mod tests {
             5000,
             now,
         );
+        write(
+            &homes.pi.join("sessions").join(omp_folder(root)).join("2026-09-26T11-00-00-000Z_p1.jsonl"),
+            &[&pi_header("p1", "/w/app"), &pi_asked("from pi")],
+            7000,
+            now,
+        );
         let found = earlier(root, &homes, 20, now);
         let order: Vec<(Product, &str)> = found.iter().map(|past| (past.product, past.id.as_str())).collect();
-        assert_eq!(order, [(Product::Codex, "x2"), (Product::Omp, "o1"), (Product::Claude, "c1"), (Product::Codex, "x1")]);
+        assert_eq!(
+            order,
+            [(Product::Codex, "x2"), (Product::Omp, "o1"), (Product::Pi, "p1"), (Product::Claude, "c1"), (Product::Codex, "x1")]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1716,11 +2009,38 @@ mod tests {
     }
 
     #[test]
+    fn what_a_pi_session_used_is_read_as_omps_is_and_has_no_title_line_before_the_header() {
+        let dir = folder("digest-pi");
+        let now = SystemTime::now();
+        let path = dir.join("1_p1.jsonl");
+        write(
+            &path,
+            &[
+                &pi_header("p1", "/w/app"),
+                &pi_asked("do it"),
+                r#"{"type":"message","id":"a","parentId":"m1","message":{"role":"assistant","content":[{"type":"text","text":"Started."}],"usage":{"input":100,"output":10,"cacheRead":500,"cacheWrite":20,"totalTokens":630,"cost":{"input":0.1,"output":0.2,"cacheRead":0,"cacheWrite":0,"total":0.3}}}}"#,
+                r#"{"type":"message","id":"b","parentId":"a","message":{"role":"assistant","content":[{"type":"text","text":"Finished the rename in all the files."}],"usage":{"input":200,"output":40,"cacheRead":700,"cacheWrite":0,"totalTokens":940}}}"#,
+            ],
+            3600,
+            now,
+        );
+        let past = Past { product: Product::Pi, id: "p1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let digest = digest(&past).unwrap();
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
+        assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
+        // A session that said nothing that counts has none.
+        let empty = dir.join("2_p2.jsonl");
+        write(&empty, &[&pi_header("p2", "/w/app")], 3600, now);
+        assert_eq!(self::digest(&Past { file: Some(empty), ..past }).unwrap(), Digest::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn what_sessions_used_is_told_to_another_computer_by_how_long_ago_and_heard_by_its_clock() {
         let dir = folder("used-told");
         let now = SystemTime::now();
         let (app, site) = (PathBuf::from("/w/app"), PathBuf::from("/w/site"));
-        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp") };
+        let homes = homes_in(&dir);
         let session = |root: &Path, id: &str, age: u64, said: &str, out: u64| {
             let cwd = root.to_str().unwrap();
             let asked = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"do it"}}}}"#);
@@ -1860,6 +2180,32 @@ mod tests {
         // Nothing used, nothing to say; no price needed for an agent that was not used.
         assert_eq!(Kinds::default().cost([None, None, None]), None);
         assert_eq!(kinds.total(), 1_600_000);
+    }
+
+    #[test]
+    fn what_pi_used_is_counted_with_the_rest_and_has_no_price_to_be_given_yet() {
+        use crate::config::Price;
+        let now = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);
+        let used = |product, root: &str, secs: u64, fresh, out| Used {
+            product,
+            root: root.into(),
+            at: now - Duration::from_secs(secs),
+            usage: Usage { fresh, out, cached: 5 },
+        };
+        let rows = [used(Product::Pi, "/w/app", 60, 100, 20), used(Product::Omp, "/w/app", 120, 10, 1), used(Product::Pi, "/w/site", 90, 7, 3)];
+        let spend = spend(&rows, now, 0, 7);
+        assert_eq!(spend.sessions, 3);
+        assert_eq!((spend.today().pi.total(), spend.today().omp.total()), (130, 11));
+        assert_eq!(spend.today().total(), 141);
+        assert_eq!(spend.all().pi, Usage { fresh: 107, out: 23, cached: 10 });
+        let projects: Vec<(&str, u64)> = spend.projects.iter().map(|(root, kinds)| (root.to_str().unwrap(), kinds.pi.total())).collect();
+        assert_eq!(projects, [("/w/app", 120), ("/w/site", 10)]);
+        // An amount is said only with every price it needs, and there is none for pi: omp alone can be priced.
+        let price = Price { fresh: 1.0, out: 1.0, cached: 0.0 };
+        assert_eq!(spend.today().cost([Some(price), Some(price), Some(price)]), None);
+        let mut omp_only = Kinds::default();
+        omp_only.add(Product::Omp, Usage { fresh: 1_000_000, out: 0, cached: 0 });
+        assert_eq!(omp_only.cost([None, None, Some(price)]), Some(1.0));
     }
 
     #[test]

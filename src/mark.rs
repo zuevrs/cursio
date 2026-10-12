@@ -262,6 +262,22 @@ mod tests {
     }
 
     #[test]
+    fn every_agent_that_keeps_sessions_has_its_logo_and_a_colour_of_its_own_by_the_name_a_chat_says() {
+        use crate::sessions::Product;
+        let all = [Product::Claude, Product::Codex, Product::Omp, Product::Pi];
+        let mut seen: Vec<usize> = all.iter().map(|product| auto_tint(product.name())).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), all.len(), "told apart in the rail");
+        // A chat calls itself by the name it is started with (`cursio acp --name "pi"`), which is the name that the
+        // list of earlier sessions says.
+        for product in all {
+            assert!(auto_logo(product.name()).is_some(), "{}", product.name());
+        }
+        assert_eq!((auto_tint("pi"), auto_tint("omp")), (7, 6));
+    }
+
+    #[test]
     fn a_kind_of_agent_has_the_same_colour_every_time_and_the_well_known_differ() {
         assert_eq!(auto_tint("Claude Code"), auto_tint("claude code"));
         assert_eq!(auto_tint("Some Unknown Agent"), auto_tint("Some Unknown Agent"));
