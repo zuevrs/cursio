@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::ChatTools;
 
 // ---- what is asked of it ---------------------------------------------------------------
 
@@ -51,6 +52,11 @@ pub struct Options {
     pub resume: Option<String>,
     /// Ask the agent which sessions it has in the folder, say them as one JSON array, and end (see `list`).
     pub list: bool,
+    /// How many of Cursio's tools the agent is given (`--tools`): none, unless it is asked.
+    pub tools: ChatTools,
+    /// The tool servers that go in the requests that begin a session or go back to one: what `tools` comes to for the
+    /// program that runs (see `tools::servers_here`). Where it is set, and not by `parse_args`, is `cli::command`.
+    pub mcp_servers: Vec<McpServerSpec>,
 }
 
 pub const USAGE: &str = "\
@@ -104,6 +110,8 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         chat: false,
         resume: None,
         list: false,
+        tools: ChatTools::None,
+        mcp_servers: Vec::new(),
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -142,6 +150,11 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     return Err(format!("`{id}` is not an id of a session"));
                 }
                 options.resume = Some(id);
+            }
+            "--tools" => {
+                let word = value("--tools")?;
+                options.tools =
+                    ChatTools::parse(&word).ok_or_else(|| format!("`{word}` is not one of none, read, panes, all"))?;
             }
             "--once" => options.once = true,
             "--list" => options.list = true,

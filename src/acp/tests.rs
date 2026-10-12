@@ -17,6 +17,8 @@ fn options(interactive: bool) -> Options {
         chat: false,
         resume: None,
         list: false,
+        tools: crate::config::ChatTools::None,
+        mcp_servers: Vec::new(),
     }
 }
 
@@ -2714,4 +2716,131 @@ fn the_title_an_agent_gives_its_session_is_the_title_of_the_pane_unless_the_owne
         talk.update(titled(json!("Fix the build")));
         assert!(titles_of(&talk.screen).is_empty(), "{:?}", talk.screen);
     }
+}
+
+// ---- Cursio's tools, for the agent of a chat
+
+/// The tool server that a chat is given, as the tests have it: a program, and the pane it is in.
+fn cursio_server(args: &[&str]) -> McpServerSpec {
+    McpServerSpec {
+        name: "cursio".into(),
+        command: "/opt/cursio/cursio".into(),
+        args: args.iter().map(|word| word.to_string()).collect(),
+        env: vec![("CURSIO_PANE".into(), "7".into())],
+    }
+}
+
+fn with_tools(options: Options) -> Options {
+    Options { mcp_servers: vec![cursio_server(&["mcp", "--read-only"])], ..options }
+}
+
+/// What an agent that takes no tools answers to the request that begins its session (pi-acp does).
+fn refuses_servers(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "Invalid params",
+        "data": {"details": "mcpServers: this agent does not take tool servers"}}})
+}
+
+#[test]
+fn how_many_of_the_tools_a_chat_has_is_named_on_the_command_line_and_is_none_unless_asked() {
+    use crate::config::ChatTools;
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().tools, ChatTools::None);
+    for (level, tools) in [("none", ChatTools::None), ("read", ChatTools::Read), ("panes", ChatTools::Panes), ("all", ChatTools::All), ("ALL", ChatTools::All)] {
+        let options = parse_args(&words(&format!("--tools {level} --name x -- agent --tools none")), false, false, 80).unwrap();
+        assert_eq!(options.tools, tools, "{level}");
+        // What the agent is run with is not mistaken for what this is; and the servers are made where the program is known,
+        // not by reading the words.
+        assert_eq!(options.command, ["agent", "--tools", "none"]);
+        assert!(options.mcp_servers.is_empty());
+    }
+    for bad in ["--tools", "--tools everything -- agent", "--tools --name x -- agent", "--tools 1 -- agent"] {
+        assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn the_tool_servers_of_a_chat_go_in_the_requests_that_begin_its_session_and_none_is_the_empty_list() {
+    let server = cursio_server(&["mcp", "--read-only"]).to_json();
+    let mut talk = Talk::new(with_tools(chatty()));
+    talk.up();
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    assert_eq!(talk.sent[1]["params"]["mcpServers"], json!([server]));
+    assert_eq!(talk.sent[1]["params"]["mcpServers"][0]["env"], json!([{"name": "CURSIO_PANE", "value": "7"}]));
+    // A chat that was given no tools sends the list, empty, as it always did.
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    assert_eq!(talk.sent[1]["params"]["mcpServers"], json!([]));
+    // A session that is gone back to carries them too, however the agent lets it be gone back to.
+    for (capabilities, method) in
+        [(json!({"loadSession": true}), "session/load"), (json!({"sessionCapabilities": {"resume": {}}}), "session/resume")]
+    {
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..with_tools(chatty()) });
+        up_with(&mut talk, capabilities);
+        assert_eq!(talk.sent[1]["method"], method);
+        assert_eq!(talk.sent[1]["params"]["sessionId"], "sess-9");
+        assert_eq!(talk.sent[1]["params"]["mcpServers"], json!([server]), "{method}");
+    }
+}
+
+#[test]
+fn an_agent_that_takes_no_tools_is_asked_again_without_them_once_and_the_chat_says_so_quietly() {
+    let mut talk = Talk::new(with_tools(chatty()));
+    up_with(&mut talk, json!({}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    talk.heard();
+    talk.hears(refuses_servers(2));
+    // Not the end: the same request again, with a new id and no tool servers.
+    assert_eq!(talk.exit, None);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/new"]);
+    let again = talk.sent.last().unwrap();
+    assert_eq!(again["id"], 3);
+    assert_eq!((&again["params"]["cwd"], &again["params"]["mcpServers"]), (&json!("/work/project"), &json!([])));
+    // One line that says why there are none: on the screen, and to the window, which is no error.
+    let told = talk.heard();
+    let said = told
+        .iter()
+        .filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("does not take tools")))
+        .count();
+    assert_eq!(said, 1, "{told:?}");
+    assert_eq!(talk.plain().matches("does not take tools").count(), 1, "{}", talk.plain());
+    // And the chat is one like any other after it.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s1"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+    talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    assert_eq!(talk.exit, None);
+
+    // The same refusal again is not asked about again: it is a failure like any other.
+    let mut talk = Talk::new(with_tools(chatty()));
+    up_with(&mut talk, json!({}));
+    talk.hears(refuses_servers(2));
+    talk.hears(refuses_servers(3));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/new"]);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("no session:"), "{}", talk.plain());
+
+    // A refusal that is not of the tools is not taken for one, and a chat that was given none has none to leave out.
+    let mut talk = Talk::new(with_tools(chatty()));
+    up_with(&mut talk, json!({}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "no model is set up"}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert_eq!(talk.exit, Some(1));
+    let mut talk = Talk::new(chatty());
+    up_with(&mut talk, json!({}));
+    talk.hears(refuses_servers(2));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert_eq!(talk.exit, Some(1));
+}
+
+#[test]
+fn a_session_that_is_gone_back_to_is_asked_for_again_without_the_tools_an_agent_does_not_take() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..with_tools(chatty()) });
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(refuses_servers(2));
+    assert_eq!(talk.exit, None);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load", "session/load"]);
+    let again = talk.sent.last().unwrap();
+    assert_eq!((&again["params"]["sessionId"], &again["params"]["mcpServers"]), (&json!("sess-9"), &json!([])));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
 }

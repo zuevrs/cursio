@@ -493,6 +493,8 @@ pub struct Engine {
     /// When a session that another program held is asked for again, and how many times it was.
     retry_at: Option<Duration>,
     retries: u32,
+    /// Whether the agent said no to the list of tool servers (it takes none): they are left out of what is asked of it after.
+    servers_refused: bool,
     /// Whether the agent took a way of signing in that was given to it: one that is wanted again after it was is
     /// not asked for again, but said.
     signed_in: bool,
@@ -559,6 +561,7 @@ impl Engine {
             replaying: false,
             retry_at: None,
             retries: 0,
+            servers_refused: false,
             signed_in: false,
             titled: None,
             signing: None,

@@ -22,6 +22,7 @@ mod list;
 mod options;
 #[cfg(test)]
 mod tests;
+mod tools;
 mod transcript;
 mod wire;
 
@@ -51,6 +52,7 @@ use self::ask::*;
 use self::auth::*;
 use self::engine::*;
 use self::options::*;
+use self::tools::*;
 use self::transcript::*;
 use self::wire::*;
 

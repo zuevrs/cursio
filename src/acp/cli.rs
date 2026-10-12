@@ -123,7 +123,7 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
 pub fn command(args: &[String]) -> i32 {
     let tty = ttyio::is_tty(0) && ttyio::is_tty(1);
     let color = ttyio::is_tty(1) && std::env::var_os("NO_COLOR").is_none();
-    let options = match parse_args(args, tty, color, ttyio::columns(1)) {
+    let mut options = match parse_args(args, tty, color, ttyio::columns(1)) {
         Ok(options) => options,
         Err(message) if message.is_empty() => {
             print!("{USAGE}");
@@ -137,6 +137,8 @@ pub fn command(args: &[String]) -> i32 {
     if options.list {
         return super::list::run(options);
     }
+    // The tools that were asked for are this program, started by the agent: they are known now, and not before.
+    options.mcp_servers = servers_here(options.tools);
     run(options)
 }
 
