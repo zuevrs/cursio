@@ -21,12 +21,12 @@ use std::path::{Path, PathBuf};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
-const ROW_HEIGHT: f32 = controls::ROW;
+const ROW_HEIGHT: f32 = controls::MENU_ROW;
 /// The line a group of rows is named on.
 const HEAD_HEIGHT: f32 = 28.0;
 /// The narrowest the card is, and the widest it grows to for long titles.
-const MIN_WIDTH: f32 = 600.0;
-const MAX_WIDTH: f32 = 760.0;
+const MIN_WIDTH: f32 = 460.0;
+const MAX_WIDTH: f32 = 620.0;
 
 /// Things the window can do by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1381,9 +1381,9 @@ impl ListDelegate for Rows {
         let line = self.lines.get(row)?;
         let theme = self.theme;
         let chosen = row == self.selected;
-        // The chosen row is filled with the accent, and what stands on it is in the colours made for that.
+        // The chosen row is filled with a deep colour, and what stands on it is in the colours made for that.
         let (ink, quiet, cap_ink, cap_fill) = if chosen {
-            (theme.on_fill, theme.on_fill.opacity(0.78), theme.on_fill, theme.on_fill.opacity(0.2))
+            (theme.on_pick, theme.on_pick.opacity(0.78), theme.on_pick, theme.on_pick.opacity(0.2))
         } else {
             (theme.text, theme.text_faint, theme.text_dim, theme.chip)
         };
@@ -1395,7 +1395,7 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(if chosen { theme.on_fill } else { theme.accent }),
+                        color: Some(if chosen { theme.on_pick } else { theme.accent }),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
@@ -1409,7 +1409,7 @@ impl ListDelegate for Rows {
             }
             row.into_any_element()
         };
-        let check = |theme: &Theme| if chosen { theme.on_fill } else { theme.accent };
+        let check = |theme: &Theme| if chosen { theme.on_pick } else { theme.accent };
         let trailing = match &line.trailing {
             Trailing::Command { show, keys, chevron } => Some(
                 div()
@@ -1473,7 +1473,7 @@ impl ListDelegate for Rows {
             .items_center()
             .gap(px(controls::MD))
             .rounded(px(controls::RADIUS))
-            .when(chosen, |content| content.bg(theme.accent))
+            .when(chosen, |content| content.bg(theme.pick))
             .child(match line.swatch {
                 Some(swatch) => swatch.tile(theme),
                 None => div()
@@ -1483,14 +1483,14 @@ impl ListDelegate for Rows {
                     .items_center()
                     .justify_center()
                     .rounded(px(controls::RADIUS))
-                    .bg(if chosen { theme.on_fill.opacity(0.18) } else { hue.map_or(theme.chip, |hue| hue.opacity(0.16)) })
+                    .bg(if chosen { theme.on_pick.opacity(0.18) } else { hue.map_or(theme.chip, |hue| hue.opacity(0.16)) })
                     .child(
                         svg()
                             .path(line.icon)
                             .size(px(controls::ICON))
                             .flex_none()
                             .text_color(if chosen {
-                                theme.on_fill
+                                theme.on_pick
                             } else {
                                 hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })
                             }),
@@ -1665,7 +1665,7 @@ impl Render for Palette {
                     })
                     .child(
                         div()
-                            .h(px(48.0))
+                            .h(px(40.0))
                             .px(px(controls::LG))
                             .flex()
                             .items_center()
