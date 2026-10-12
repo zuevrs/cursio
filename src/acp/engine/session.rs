@@ -129,7 +129,8 @@ impl Engine {
     }
 
     /// Signs in to the agent by one of the ways it offers. What comes of it is waited for as long as it takes: a way
-    /// may be one that is gone through in a browser, or at the terminal.
+    /// may be one that is gone through in a browser, or at the terminal. Not for ever: a sign-in that shows no sign of life for
+    /// `SIGN_IN_WITHIN` is given up on (the agent's own here, `sign_in_lapsed`; one at the terminal by `cli::run_login`).
     fn sign_in(&mut self, way: &AuthMethod, out: &mut Vec<Out>) {
         match &way.login {
             Login::Agent => {
@@ -157,6 +158,36 @@ impl Engine {
                 out.push(Out::Login { args: args.clone(), env: env.clone() });
             }
         }
+    }
+
+    /// The agent's own sign-in (`authenticate`) failed, or was given up on (`sign_in_lapsed`). Where a way was chosen from a list,
+    /// another may be: they are asked again, with what went wrong; where it was not, that is the end, and it is said how to sign in
+    /// by hand.
+    pub(super) fn sign_in_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
+            let ways: Vec<String> = self
+                .methods
+                .iter()
+                .map(|(id, name)| if id == name { id.clone() } else { format!("{id} ({name})") })
+                .collect();
+            let words = format!("signing in failed: {}; sign in with --auth: {}", failure.said(), ways.join(", "));
+            let shown = format!("{} signing in failed: {}", self.look.red("\u{2717}"), failure.said());
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: format!("signing in failed: {}", failure.said()), bad: true });
+            return self.ask_to_sign_in(&failure.said(), words, out);
+        }
+        self.fatal(format!("signing in failed: {}", failure.said()), out);
+    }
+
+    /// The agent's own sign-in has shown no sign of life for `SIGN_IN_WITHIN`: it is given up on as one that failed is, and what
+    /// the person is told is to run it again. A person who walked away from a browser is not waited for for ever, and a chat that
+    /// waits on a sign-in that nobody does is not left saying nothing of why it does not come up.
+    pub(super) fn sign_in_lapsed(&mut self, out: &mut Vec<Out>) {
+        // What the agent says to that request from now on is not heard: it was given up on, and the sign-in that the person
+        // starts again must not be taken for it. No request has the id 0 (they count up from 1).
+        self.enter(Phase::Auth(0));
+        let failure = Failure { code: INTERNAL_ERROR, message: no_sign_of_it(SIGN_IN_WITHIN), data: None };
+        self.sign_in_failed(failure, out);
     }
 
     /// The sign-in that was gone through at the terminal ended. Well: the agent is begun again, for it reads what the

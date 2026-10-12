@@ -442,8 +442,28 @@ fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String,
     result
 }
 
-/// The program, as it is run: with the terminal of this one, and an answer that is how it ended.
+/// The program, as it is run: with the terminal of this one, and an answer that is how it ended. It is waited for while there are
+/// signs of the person at the terminal, and given up on after `SIGN_IN_WITHIN` of none (a sign-in in a browser is as long as a
+/// person is, but not for ever).
 fn run_login(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+    run_login_within(command, cwd, args, env, SIGN_IN_WITHIN, &mut || typed_ago(0))
+}
+
+/// How often a sign-in that goes on is looked at, for its end and for the person.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+/// How long a sign-in that is given up on is given to end when it is asked to, before it is made to.
+const GIVEN_TO_END: Duration = Duration::from_secs(2);
+
+/// `run_login`, with the time that is waited for, and what says how long ago the person was at the terminal (`typed_ago`),
+/// as arguments: a test gives them.
+fn run_login_within(
+    command: &[String],
+    cwd: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    within: Duration,
+    typed: &mut dyn FnMut() -> Option<Duration>,
+) -> Result<(), String> {
     let Some(program) = command.first() else {
         return Err("there is no program to run".to_string());
     };
@@ -454,13 +474,72 @@ fn run_login(command: &[String], cwd: &Path, args: &[String], env: &[(String, St
     }
     let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {error}"))?;
     LOGIN.store(child.id() as i32, Ordering::Relaxed);
-    let status = child.wait();
+    let status = wait_for_login(&mut child, within, typed);
     LOGIN.store(0, Ordering::Relaxed);
     match status {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
-        Err(error) => Err(format!("cannot wait for {program}: {error}")),
+        Some(Ok(status)) if status.success() => Ok(()),
+        Some(Ok(status)) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
+        Some(Err(error)) => Err(format!("cannot wait for {program}: {error}")),
+        None => Err(no_sign_of_it(within)),
     }
+}
+
+/// How long ago what the person typed at the terminal `fd` was taken up by a program that reads it, which is the time the system
+/// keeps of when the terminal was last read from: none where it cannot be told. What the program writes is not a sign of the
+/// person (a sign-in that waits for a browser may draw a spinner for as long as it waits), and so it is not looked at.
+fn typed_ago(fd: i32) -> Option<Duration> {
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: the descriptor is only borrowed, to make a copy of it that is asked about and closed here.
+    let own = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().ok()?;
+    let read_at = std::fs::File::from(own).metadata().ok()?.accessed().ok()?;
+    Some(std::time::SystemTime::now().duration_since(read_at).unwrap_or_default())
+}
+
+/// When a sign-in last showed a sign of the person: when it began, or the time that the terminal was last read from if that is
+/// after it (`typed_ago`, as it was at `now`). What was read before it began is nobody's of it.
+fn last_sign(began: Instant, now: Instant, typed_ago: Option<Duration>) -> Instant {
+    typed_ago.and_then(|ago| now.checked_sub(ago)).map_or(began, |at| at.max(began))
+}
+
+/// Waits for a sign-in to end, and gives its status; or none, when it was given up on: there was no sign of the person for `within`
+/// (see `last_sign`), and it was ended. Ctrl-C at the terminal is the sign-in's own end, as it was.
+fn wait_for_login(
+    child: &mut std::process::Child,
+    within: Duration,
+    typed: &mut dyn FnMut() -> Option<Duration>,
+) -> Option<std::io::Result<std::process::ExitStatus>> {
+    let began = Instant::now();
+    let mut alive = began;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(Ok(status)),
+            Ok(None) => {}
+            Err(error) => return Some(Err(error)),
+        }
+        let now = Instant::now();
+        alive = alive.max(last_sign(began, now, typed()));
+        if now.saturating_duration_since(alive) > within {
+            end_login(child);
+            return None;
+        }
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
+
+/// Ends a sign-in that is given up on: it is asked to, as Ctrl-C asks it to, and what has not ended in a moment is made to.
+fn end_login(child: &mut std::process::Child) {
+    // SAFETY: signals the sign-in, which is this program's own child.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+    let until = Instant::now() + GIVEN_TO_END;
+    while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+        std::thread::sleep(LOOK_EVERY);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Lends the keys, and waits (a moment at most) until the thread that reads them has let go.
@@ -974,6 +1053,92 @@ mod tests {
             libc::kill(child, libc::SIGKILL);
         }
         assert!(!alive, "the child that ignores SIGTERM was left running");
+    }
+
+    #[test]
+    fn the_last_sign_of_the_person_is_the_later_of_the_beginning_and_when_the_terminal_was_last_read() {
+        let began = Instant::now();
+        let at = |secs: u64| began + Duration::from_secs(secs);
+        // Nothing is known of the terminal: the beginning is the last there is.
+        assert_eq!(last_sign(began, at(500), None), began);
+        // It was last read from 100 seconds before the 500th: that is the 400th.
+        assert_eq!(last_sign(began, at(500), Some(Duration::from_secs(100))), at(400));
+        assert_eq!(last_sign(began, at(500), Some(Duration::ZERO)), at(500));
+        // Before the sign-in began is no sign of it, and an age that no clock goes back to is nothing.
+        assert_eq!(last_sign(began, at(500), Some(Duration::from_secs(900))), began);
+        assert_eq!(last_sign(began, at(500), Some(Duration::MAX)), began);
+    }
+
+    #[test]
+    fn a_sign_in_with_no_sign_of_the_person_is_ended_when_the_time_is_over_and_says_so() {
+        let pid_file = std::env::temp_dir().join(format!("cursio-login-pid-{}", std::process::id()));
+        let _ = std::fs::remove_file(&pid_file);
+        // The sign-in says its number and waits for a minute; the terminal is never read from.
+        let program = words(&["sh", "-c", &format!("echo $$ > '{}'; exec sleep 60", pid_file.display())]);
+        let began = Instant::now();
+        let result = run_login_within(&program, &std::env::temp_dir(), &[], &[], Duration::from_secs(1), &mut || None);
+        let took = began.elapsed();
+        assert_eq!(result, Err("no sign of the sign-in for 1 second; run it again".to_string()));
+        assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(30), "it was waited for {took:?}");
+        // It is ended, and is not left running with the terminal.
+        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let _ = std::fs::remove_file(&pid_file);
+        // SAFETY: signal 0 only asks whether the process is there.
+        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the sign-in is still running");
+    }
+
+    #[test]
+    fn a_sign_in_that_the_person_is_at_is_not_ended_however_long_it_takes() {
+        // The terminal was read from just now, whenever it is looked at: two seconds are four times the time that there is.
+        let result = run_login_within(&words(&["sh", "-c", "sleep 2"]), &std::env::temp_dir(), &[], &[], Duration::from_millis(500), &mut || Some(Duration::ZERO));
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn the_time_for_a_sign_in_is_counted_from_the_last_sign_of_the_person_and_not_from_the_beginning() {
+        // Without the person it would be ended at 3 seconds. The person is there at 2 seconds, which moves that to 5: the sign-in that
+        // is done at 4 is done in time.
+        let began = Instant::now();
+        let mut typed = || began.elapsed().checked_sub(Duration::from_secs(2));
+        let result = run_login_within(&words(&["sh", "-c", "sleep 4"]), &std::env::temp_dir(), &[], &[], Duration::from_secs(3), &mut typed);
+        assert_eq!(result, Ok(()));
+        // How a sign-in that ends by itself, or by a signal, is told is as it was (a signal is what Ctrl-C at the terminal is).
+        let ended = |script: &str| run_login_within(&words(&["sh", "-c", script]), &std::env::temp_dir(), &[], &[], Duration::from_secs(60), &mut || None);
+        assert_eq!(ended("exit 3"), Err("it ended with exit code 3".to_string()));
+        assert_eq!(ended("kill -TERM $$"), Err("it was ended by signal 15 (terminate)".to_string()));
+    }
+
+    /// What the system keeps of when a terminal was read from is what the person typed there: a program took it up.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_the_person_types_at_a_terminal_is_when_a_program_last_read_from_it() {
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: the out-pointers are valid; no name, modes or size are asked for.
+        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        if made != 0 {
+            eprintln!("SKIPPED: this program is not given a pseudo terminal here");
+            return;
+        }
+        // A terminal that nobody has read from is as old as it is.
+        std::thread::sleep(Duration::from_millis(1300));
+        let quiet = typed_ago(slave);
+        // The person types, and a program takes it up.
+        let mut taken = [0_u8; 8];
+        // SAFETY: both descriptors are open and are ours; the buffers are as long as they are said to be.
+        unsafe {
+            libc::write(master, b"x\n".as_ptr().cast(), 2);
+            libc::read(slave, taken.as_mut_ptr().cast(), taken.len());
+        }
+        let after = typed_ago(slave);
+        // SAFETY: both were opened above and nothing else has them.
+        unsafe {
+            libc::close(master);
+            libc::close(slave);
+        }
+        assert!(quiet.is_some_and(|ago| ago >= Duration::from_secs(1)), "{quiet:?}");
+        assert!(after.is_some_and(|ago| ago < Duration::from_millis(1000)), "{after:?}");
+        // What is not a descriptor has none.
+        assert_eq!(typed_ago(-1), None);
     }
 
     #[test]

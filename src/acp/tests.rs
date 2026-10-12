@@ -3208,3 +3208,135 @@ fn a_connection_that_is_not_read_is_said_so_once_each_and_an_initialize_that_was
     talk.ev(Ev::NotRead(r#"{"jsonrpc":"2.0","method":"session/cancel","params":{}}"#.to_string()));
     assert_eq!(notes_of_not_reading(&talk.heard()), 1);
 }
+
+// ---- a sign-in that is not waited for for ever
+
+fn gemini_hello() -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
+        "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}]}})
+}
+
+const NO_SIGN: &str = "no sign of the sign-in for 15 minutes; run it again";
+
+/// A chat where a person chose the first way from the list, and the agent was asked to sign itself in: the answer to that is waited for.
+fn signing_in_by_the_agent() -> (Talk, Value) {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(gemini_hello());
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "authenticate");
+    talk.heard();
+    (talk, asked)
+}
+
+/// What a window was told since it last looked, but for the beat that says the program is there.
+fn told_but_beats(talk: &mut Talk) -> Vec<chat::Event> {
+    talk.heard().into_iter().filter(|event| !matches!(event, chat::Event::Beat)).collect()
+}
+
+#[test]
+fn a_sign_in_that_the_agent_does_is_given_up_on_for_want_of_a_sign_of_life_and_is_run_again_by_the_person() {
+    let (mut talk, asked) = signing_in_by_the_agent();
+    // Nearly the time that there is, with nothing at all: not yet.
+    talk.later(SIGN_IN_WITHIN - Duration::from_secs(5));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None);
+    assert!(talk.asks_is_empty() && told_but_beats(&mut talk).is_empty());
+    // Past it: it failed as a sign-in does, with the ways to begin again asked, and what went wrong said.
+    talk.later(Duration::from_secs(10));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    let (again, _, _, offers) = ask_of(&told);
+    assert_eq!(offers, ["Log in with Google", "API key"]);
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == &format!("signing in failed: {NO_SIGN}"))), "{told:?}");
+    assert!(talk.plain().contains(&format!("signing in failed: {NO_SIGN}")), "{}", talk.plain());
+    assert_eq!(talk.exit, None);
+    // The person is asked, and is not hurried: it is not said again however long the question is left.
+    talk.later(SIGN_IN_WITHIN * 3);
+    talk.ev(Ev::Tick);
+    assert!(told_but_beats(&mut talk).is_empty());
+    // What the agent says to the request that was given up on is not heard: the session is not begun by it.
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"], "result": {}}));
+    assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/new").count(), 1, "{:?}", talk.sent_methods());
+    // The person runs it again, by the same way: the agent is asked again, and is waited for as it was.
+    talk.says(chat::Input::Answer { ask: again, choice: Some(0) });
+    let sent = talk.sent.last().unwrap().clone();
+    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("oauth")));
+    assert_ne!(sent["id"], asked["id"]);
+    talk.later(SIGN_IN_WITHIN / 2);
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None);
+    talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"], "result": {}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+}
+
+#[test]
+fn what_the_agent_says_and_a_key_that_is_pressed_are_signs_of_life_of_a_sign_in_and_ctrl_c_leaves_at_any_time() {
+    let (mut talk, _) = signing_in_by_the_agent();
+    let almost = SIGN_IN_WITHIN - Duration::from_secs(60);
+    let notice = parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{}}"#).expect("a message");
+    // After each sign nearly all of the time goes by, and it is not over: forty minutes and more, in all.
+    let signs = [
+        Ev::Agent(notice),
+        Ev::Log("Waiting for you to sign in at https://example.com/device".into()),
+        Ev::Noise("still here".into()),
+        Ev::Key(Key::Char('a')),
+    ];
+    for sign in signs {
+        talk.ev(sign);
+        talk.later(almost);
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.exit, None);
+        assert!(talk.asks_is_empty(), "given up on though there was a sign of life: {}", talk.plain());
+    }
+    // No sign for the time: it is over, as it is without any.
+    talk.later(Duration::from_secs(120));
+    talk.ev(Ev::Tick);
+    assert!(!talk.asks_is_empty());
+
+    // Ctrl-C leaves at any time while it is waited for.
+    let (mut talk, _) = signing_in_by_the_agent();
+    talk.later(SIGN_IN_WITHIN - Duration::from_secs(30));
+    talk.types(&[0x03]);
+    assert_eq!(talk.exit, Some(130));
+}
+
+#[test]
+fn a_sign_in_that_was_asked_for_by_name_is_the_end_of_the_chat_when_it_is_given_up_on() {
+    let mut talk = Talk::new(Options { auth: Some("oauth".into()), ..options(false) });
+    talk.ev(Ev::Start);
+    talk.hears(gemini_hello());
+    assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
+    talk.later(SIGN_IN_WITHIN - Duration::from_secs(5));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None);
+    talk.later(Duration::from_secs(10));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains(&format!("signing in failed: {NO_SIGN}")), "{}", talk.plain());
+}
+
+#[test]
+fn a_terminal_sign_in_that_was_given_up_on_is_said_with_how_to_do_it_by_hand_and_is_asked_again() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    talk.heard();
+    // What `cli::run_login` ends with when there was no sign of the person at the terminal for the time.
+    talk.ev(Ev::LoginDone(Err(no_sign_of_it(SIGN_IN_WITHIN))));
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == &format!("signing in failed: {NO_SIGN}; {BY_HAND}"))),
+        "{told:?}"
+    );
+    let (again, _, _, offers) = ask_of(&told);
+    assert_ne!(again, ask);
+    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    assert_eq!(talk.exit, None);
+}

@@ -325,13 +325,15 @@ impl Engine {
             }
             // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
-            // as long as it takes: it may be one that is gone through in a browser.
+            // by a rule of its own: it may be one that is gone through in a browser.
             Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SESSION_WITHIN => {
                 self.fatal(
                     format!("the agent said nothing for {} seconds after it was asked for a session", SESSION_WITHIN.as_secs()),
                     out,
                 );
             }
+            // For as long as there are signs of life of it (see `Engine::on`), and not while the person is asked which way.
+            Phase::Auth(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SIGN_IN_WITHIN => self.sign_in_lapsed(out),
             Phase::Turn(_) => {
                 if let Some(since) = self.cancelling
                     && !self.cancel_said && self.now.saturating_sub(since) > CANCEL_TAKES {
