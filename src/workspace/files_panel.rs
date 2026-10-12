@@ -48,6 +48,19 @@ fn tick_every(listening: bool, waiting: bool) -> Duration {
     }
 }
 
+/// How long the timer of the files sleeps in one go: never as long as the net under a folder that is listened to, as
+/// the folder that is shown when it wakes may be another than the one the wait was worked out for (a pane that goes
+/// from a clone to a folder that is none would be looked at half a minute late).
+fn nap(listening: bool, waiting: bool) -> Duration {
+    tick_every(listening, waiting).min(FILES_EVERY)
+}
+
+/// Whether the timer looks now, when it woke `ago` after the last look (never looked, at first): as often as the folder
+/// that is shown now is looked at.
+fn tick_due(ago: Option<Duration>, listening: bool, waiting: bool) -> bool {
+    ago.is_none_or(|ago| ago >= tick_every(listening, waiting))
+}
+
 impl Workspace {
     // ---- the files ---------------------------------------------------------
 
@@ -101,11 +114,16 @@ impl Workspace {
         if self.files.watch.is_none() {
             self.files.watch = Some(cx.spawn(async move |this, cx| {
                 let mut wait = FILES_EVERY;
+                let mut looked = None::<Instant>;
                 loop {
                     cx.background_executor().timer(wait).await;
                     let Ok((shown, next)) = this.update(cx, |this, cx| {
-                        this.files_tick(cx);
-                        (this.files.open, tick_every(this.files.live.listening(), this.files_waiting()))
+                        let (listening, waiting) = (this.files.live.listening(), this.files_waiting());
+                        if tick_due(looked.map(|at| at.elapsed()), listening, waiting) {
+                            looked = Some(Instant::now());
+                            this.files_tick(cx);
+                        }
+                        (this.files.open, nap(this.files.live.listening(), this.files_waiting()))
                     }) else {
                         break;
                     };
@@ -719,6 +737,27 @@ mod tests {
         // What has not come yet from another computer is looked for quickly, whatever else is so.
         assert_eq!(tick_every(false, true), FILES_QUICKLY);
         assert_eq!(tick_every(true, true), FILES_QUICKLY);
+    }
+
+    #[test]
+    fn the_timer_wakes_often_and_looks_as_often_as_the_folder_that_is_shown_when_it_wakes() {
+        let secs = Duration::from_secs;
+        // It never sleeps as long as the net: the folder may be another when it wakes.
+        assert_eq!(nap(true, false), FILES_EVERY);
+        assert_eq!(nap(false, false), FILES_EVERY);
+        assert_eq!(nap(false, true), FILES_QUICKLY);
+        assert_eq!(nap(true, true), FILES_QUICKLY);
+        // The first time it looks, whatever the folder.
+        assert!(tick_due(None, true, false));
+        assert!(tick_due(None, false, false));
+        // A folder that is listened to is looked at as the net, half a minute after the look before.
+        assert!(!tick_due(Some(secs(2)), true, false));
+        assert!(!tick_due(Some(secs(29)), true, false));
+        assert!(tick_due(Some(secs(30)), true, false));
+        // Another that is not is looked at after two seconds, though the look before was waiting for the net.
+        assert!(tick_due(Some(secs(2)), false, false));
+        assert!(!tick_due(Some(Duration::from_millis(1_900)), false, false));
+        assert!(tick_due(Some(FILES_QUICKLY), false, true));
     }
 
     #[test]
