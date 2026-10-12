@@ -43,7 +43,7 @@ use crate::machines::{self, Machines};
 use crate::mark::{self, Mark};
 use crate::menu::Press;
 use crate::notify::{self, Kind, Note};
-use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup};
+use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup, Show};
 use crate::probe;
 use crate::procinfo::is_shell;
 use crate::projects::{self, Found, Recents};
