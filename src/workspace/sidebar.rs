@@ -325,24 +325,6 @@ impl Workspace {
                 })
                 .into_any_element(),
         };
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap(px(1.0))
-            .child(title)
-            .when(two && !renaming, |this| {
-                this.child(
-                    div()
-                        .truncate()
-                        .text_size(px(11.5))
-                        .line_height(px(15.0))
-                        .text_color(tone)
-                        .child(SharedString::from(row.second.clone())),
-                )
-            });
         let more = probe::named(
             div()
                 .id(("side-more", id))
@@ -368,22 +350,41 @@ impl Workspace {
             move || format!("side-more-{ix}"),
         );
         let age = row.held.filter(|_| two).map(model::ago);
-        let right = div()
-            .flex_none()
-            .h_full()
+        // The title shares a line with the "...", and the second line with the age: each pair is level, and the right edges
+        // of the two lines are one.
+        let words = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
-            .items_end()
-            .when(two, |this| this.justify_between().py(px(5.0)))
-            .when(!two, |this| this.justify_center())
-            .child(more)
-            .when(two, |this| {
+            .justify_center()
+            .child(div().flex().items_center().gap(px(4.0)).child(div().flex_1().min_w_0().child(title)).child(more))
+            .when(two && !renaming, |this| {
                 this.child(
                     div()
-                        .h(px(15.0))
-                        .text_size(px(11.0))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(age.unwrap_or_default())),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .line_height(px(15.0))
+                                .text_color(tone)
+                                .child(SharedString::from(row.second.clone())),
+                        )
+                        // Level with the dots of the button above it, which have a little room round them.
+                        .child(
+                            div()
+                                .flex_none()
+                                .mr(px(4.0))
+                                .text_size(px(11.0))
+                                .line_height(px(15.0))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(age.unwrap_or_default())),
+                        ),
                 )
             });
         // A title that is cut says what it is, and how the agent is, when it is rested on.
@@ -442,8 +443,7 @@ impl Workspace {
             }))
             .when(!renaming, |this| this.tooltip(tip))
             .child(self.side_face(row))
-            .child(words)
-            .child(right);
+            .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
             body.with_animation(("side-arrives", id), Animation::new(widgets::ARRIVAL), |row, done| {
@@ -511,7 +511,8 @@ impl Workspace {
         probe::named(
             div()
                 .mx(px(SIDE))
-                .px(px(10.0))
+                // One more than the rows' 10: their hairline is a point wide, and the name starts where their marks do.
+                .px(px(11.0))
                 .h(px(HEADING))
                 .pt(px(8.0))
                 .flex_none()
