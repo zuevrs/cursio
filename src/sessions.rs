@@ -748,7 +748,7 @@ pub fn digest(past: &Past) -> Option<Digest> {
 
 /// A file read a line at a time, each handed to what makes a digest of the lines of an agent.
 fn digest_file(product: Product, path: &Path) -> Option<Digest> {
-    let mut reader = BufReader::with_capacity(256 * 1024, File::open(path).ok()?);
+    let mut reader = BufReader::with_capacity(256 * 1024, open_regular(path)?);
     let mut fold = Fold::of(product);
     let mut line = Vec::new();
     loop {
@@ -1127,7 +1127,7 @@ fn within(roots: &[PathBuf], cwd: &Path) -> bool {
 /// The first lines of a file, as many as are in its first part: a line that is
 /// cut off by the end of that part is not one.
 fn head_lines(path: &Path) -> Option<Vec<String>> {
-    let file = File::open(path).ok()?;
+    let file = open_regular(path)?;
     let mut reader = BufReader::new(file.take(HEAD));
     let mut lines = Vec::new();
     loop {
@@ -1144,8 +1144,16 @@ fn head_lines(path: &Path) -> Option<Vec<String>> {
 /// A small file, whole; a big one is none.
 fn read_small(path: &Path) -> Option<String> {
     let mut text = String::new();
-    File::open(path).ok()?.take(64 * 1024).read_to_string(&mut text).ok()?;
+    open_regular(path)?.take(64 * 1024).read_to_string(&mut text).ok()?;
     Some(text)
+}
+
+/// A file to be read, if it is a regular one. A pipe that is named like a session file is none, and is not waited for: opening
+/// one that nobody writes to blocks for ever, and so would the thread that lists the sessions.
+fn open_regular(path: &Path) -> Option<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
 }
 
 /// A line to tell a session by, out of what the user asked first: its first
@@ -1281,6 +1289,31 @@ mod tests {
             assert_eq!(Product::Pi.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Pi.resume_as_chat(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_pipe_that_is_named_like_a_session_file_is_none_and_is_not_waited_for() {
+        let dir = std::env::temp_dir().join(format!("cursio-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("session.jsonl");
+        let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid C string; a named pipe that nobody writes to is made.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let seen = (head_lines(&fifo).is_none(), read_small(&fifo).is_none(), digest_file(Product::Claude, &fifo).is_none());
+            let _ = done.send(seen);
+        });
+        let seen = finished.recv_timeout(Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(seen, Ok((true, true, true)), "a pipe was waited for");
+        // A file is read as it was.
+        let file = std::env::temp_dir().join(format!("cursio-regular-{}", std::process::id()));
+        std::fs::write(&file, "a\nb\n").unwrap();
+        assert_eq!(head_lines(&file), Some(vec!["a\n".to_string(), "b\n".to_string()]));
+        assert_eq!(read_small(&file).as_deref(), Some("a\nb\n"));
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]
