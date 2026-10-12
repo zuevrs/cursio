@@ -20,9 +20,8 @@ impl Workspace {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        probe::named(widgets::menu_line(label.clone(), Some(shortcut.into()), enabled, theme), move || {
-                            format!("pane-menu-{key}")
-                        })
+                        let look = controls::MenuLook { keys: Some(shortcut.into()), ..Default::default() };
+                        probe::named(controls::menu_line(label.clone(), look, enabled, theme), move || format!("pane-menu-{key}"))
                     })
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
@@ -118,7 +117,7 @@ impl Workspace {
                     let (this, path) = (this.clone(), path.clone());
                     menu = menu.item(
                         PopupMenuItem::element(move |_, _| {
-                            probe::named(widgets::menu_line(label.clone(), None, true, theme), {
+                            probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), {
                                 let key = key.clone();
                                 move || format!("files-menu-{key}")
                             })

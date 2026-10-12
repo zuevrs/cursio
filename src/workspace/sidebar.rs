@@ -145,6 +145,16 @@ impl SidebarState {
 }
 
 /// What the menu of a tab has, in the order it is shown: the label, the name the probes know it by, and what it does.
+/// The picture before a line of the menu of a tab.
+fn tab_menu_icon(what: TabDo) -> &'static str {
+    match what {
+        TabDo::Rename => assets::PENCIL,
+        TabDo::Mark => assets::BOT,
+        TabDo::Pin | TabDo::Unpin => assets::PIN,
+        TabDo::Close => assets::CLOSE,
+    }
+}
+
 fn tab_menu_items(pinned: bool, in_project: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     let mut items = vec![("Rename Tab", "rename", TabDo::Rename), ("Mark Agent\u{2026}", "mark", TabDo::Mark)];
     if pinned {
@@ -941,7 +951,12 @@ impl Workspace {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        probe::named(widgets::menu_line(label, None, true, theme), move || format!("tab-menu-{key}"))
+                        let look = controls::MenuLook {
+                            icon: Some(tab_menu_icon(what)),
+                            keys: (what == TabDo::Close).then(|| "\u{21e7}\u{2318}W".into()),
+                            destructive: what == TabDo::Close,
+                        };
+                        probe::named(controls::menu_line(label, look, true, theme), move || format!("tab-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
@@ -1000,7 +1015,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_tab_menu(window, cx));
         });
-        widgets::popup_layer("tab-menu", &menu.popup, menu.at, away)
+        controls::popup_layer("tab-menu", &menu.popup, menu.at, away)
     }
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
