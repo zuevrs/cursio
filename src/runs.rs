@@ -1,0 +1,401 @@
+//! What the schedules did: each run, kept in a history file next to the session server's other state, and what of it
+//! is news for the person (the inbox that the rail and the card will show).
+//!
+//! The file is JSON lines and only ever appended to: a run's line is written when it starts and again each time it
+//! changes (a seat waits on a question, it finishes, the person has read it). The last line of a run is the run. When
+//! the file has grown, it is written again with one line per run, the newest 500, through a temporary file and a
+//! rename, so a crash leaves the old file or the new one and never half of either.
+
+use serde::{Deserialize, Serialize};
+use std::io::Write as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+
+/// How many runs are kept.
+pub const MOST_RUNS: usize = 500;
+/// The file is written again when it is bigger than this, so that it holds the runs and not all their changes.
+const TIDY_BYTES: u64 = 256 * 1024;
+/// A file this big is not read: it is not ours, or something has gone wrong.
+const MOST_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Running,
+    /// A seat waits on a question that only the person can answer.
+    NeedsYou,
+    Done,
+    Failed,
+    /// Still going at `max_minutes`.
+    TimedOut,
+    /// Not started: the run before it was still going, or it was missed by too long.
+    Skipped,
+}
+
+impl Status {
+    pub fn word(self) -> &'static str {
+        match self {
+            Status::Running => "running",
+            Status::NeedsYou => "needs you",
+            Status::Done => "done",
+            Status::Failed => "failed",
+            Status::TimedOut => "timed out",
+            Status::Skipped => "skipped",
+        }
+    }
+
+    /// Nothing more happens to it.
+    pub fn over(self) -> bool {
+        !matches!(self, Status::Running | Status::NeedsYou)
+    }
+}
+
+/// A pane that a run started.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub pane: u32,
+    pub name: String,
+    /// The computer it is on, when it is not this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// Whether the run waits for it: a seat that is only a shell is not an agent that finishes.
+    #[serde(default = "yes")]
+    pub watch: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub id: u64,
+    pub schedule: String,
+    /// Seconds since 1970.
+    pub started: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<i64>,
+    pub status: Status,
+    /// What started it: `schedule`, `catch-up`, `manual`, `file_changed`, `agent_done`.
+    pub why: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<Seat>,
+    /// What the person should know: the question a seat waits on, the error, the reason it was skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The person has seen how it ended.
+    #[serde(default)]
+    pub read: bool,
+}
+
+impl Run {
+    /// When the news of it happened: its end, or its start while it goes on.
+    #[allow(dead_code)] // The inbox below is for the window, which does not draw it yet.
+    pub fn at(&self) -> i64 {
+        self.finished.unwrap_or(self.started)
+    }
+}
+
+/// Where the history is kept.
+pub fn path() -> PathBuf {
+    crate::config::data_dir().join("schedule-history.jsonl")
+}
+
+/// The runs in a history file, oldest first: each run as its last line says, the newest 500. A line that cannot be
+/// read is passed over, and a file that is not there is no history.
+pub fn load(path: &Path) -> Vec<Run> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Vec::new();
+    };
+    if meta.len() > MOST_BYTES {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut runs: Vec<Run> = Vec::new();
+    for run in text.lines().filter_map(|line| serde_json::from_str::<Run>(line).ok()) {
+        match runs.iter().position(|one| one.id == run.id) {
+            Some(at) => runs[at] = run,
+            None => runs.push(run),
+        }
+    }
+    runs.sort_by_key(|run| run.id);
+    if runs.len() > MOST_RUNS {
+        runs.drain(..runs.len() - MOST_RUNS);
+    }
+    runs
+}
+
+/// Writes a line for the run: its start, or what changed. The file is the user's alone (0600).
+pub fn record(path: &Path, run: &Run) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut line = serde_json::to_string(run).map_err(std::io::Error::other)?;
+    line.push('\n');
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+    file.write_all(line.as_bytes())?;
+    let size = file.metadata()?.len();
+    drop(file);
+    if size > TIDY_BYTES {
+        tidy(path)?;
+    }
+    Ok(())
+}
+
+/// Writes the file again with a line for each run and no more than the newest 500, so that it never grows past what
+/// the runs need.
+pub fn tidy(path: &Path) -> std::io::Result<()> {
+    write_whole(path, &load(path))
+}
+
+fn write_whole(path: &Path, runs: &[Run]) -> std::io::Result<()> {
+    let mut text = String::new();
+    for run in runs {
+        text.push_str(&serde_json::to_string(run).map_err(std::io::Error::other)?);
+        text.push('\n');
+    }
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = PathBuf::from(temp);
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600)))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Marks runs as read. How many were not read before.
+#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
+pub fn mark_read(path: &Path, ids: &[u64]) -> std::io::Result<usize> {
+    let mut changed = 0;
+    for mut run in load(path) {
+        if ids.contains(&run.id) && !run.read {
+            run.read = true;
+            record(path, &run)?;
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
+/// A run that is news for the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
+pub struct Item {
+    pub run: u64,
+    pub schedule: String,
+    pub status: Status,
+    /// When it became news.
+    pub at: i64,
+    pub note: Option<String>,
+    /// Its panes, to open the run as tabs.
+    pub seats: Vec<Seat>,
+}
+
+/// What of the history is news: the runs that are over and not read yet, and those that wait on the person (they
+/// are news until answered, read or not). Skipped runs are not news. Newest first.
+#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
+pub fn inbox(history: &[Run]) -> Vec<Item> {
+    let mut items: Vec<Item> = history
+        .iter()
+        .filter(|run| match run.status {
+            Status::NeedsYou => true,
+            Status::Done | Status::Failed | Status::TimedOut => !run.read,
+            Status::Running | Status::Skipped => false,
+        })
+        .map(|run| Item {
+            run: run.id,
+            schedule: run.schedule.clone(),
+            status: run.status,
+            at: run.at(),
+            note: run.note.clone(),
+            seats: run.seats.clone(),
+        })
+        .collect();
+    items.sort_by(|a, b| b.at.cmp(&a.at).then(b.run.cmp(&a.run)));
+    items
+}
+
+/// The history after the person has read `ids`: for a window that keeps the history in memory and writes it back
+/// with `mark_read`.
+#[allow(dead_code)] // For the window's inbox, which does not draw it yet.
+pub fn with_read(history: &[Run], ids: &[u64]) -> Vec<Run> {
+    history
+        .iter()
+        .cloned()
+        .map(|mut run| {
+            run.read |= ids.contains(&run.id);
+            run
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(id: u64, schedule: &str, status: Status, started: i64) -> Run {
+        Run {
+            id,
+            schedule: schedule.into(),
+            started,
+            finished: status.over().then_some(started + 60),
+            status,
+            why: "schedule".into(),
+            seats: vec![Seat { pane: 1 << 20, name: format!("{schedule}-{id}/review"), machine: None, watch: true }],
+            note: None,
+            read: false,
+        }
+    }
+
+    fn file(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-runs-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("history.jsonl")
+    }
+
+    #[test]
+    fn a_run_is_kept_as_its_last_line_says() {
+        let path = file("last");
+        assert_eq!(load(&path), vec![], "no file is no history");
+        let mut one = run(1, "nightly", Status::Running, 1000);
+        record(&path, &one).unwrap();
+        record(&path, &run(2, "tests", Status::Done, 2000)).unwrap();
+        one.status = Status::Done;
+        one.finished = Some(1100);
+        record(&path, &one).unwrap();
+        let runs = load(&path);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0], one, "the change is the run, and the run keeps its place");
+        assert_eq!(runs[1].schedule, "tests");
+    }
+
+    #[test]
+    fn a_line_that_is_not_a_run_is_passed_over() {
+        let path = file("junk");
+        record(&path, &run(1, "a", Status::Done, 10)).unwrap();
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"not json\n{\"id\": 3}\n\n{\"truncated\": ").unwrap();
+        drop(file);
+        assert_eq!(load(&path).len(), 1);
+    }
+
+    #[test]
+    fn the_file_is_the_users_alone() {
+        let path = file("mode");
+        record(&path, &run(1, "a", Status::Done, 10)).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        tidy(&path).unwrap();
+        assert_eq!(mode(&path), 0o600, "also the file that is written again");
+    }
+
+    #[test]
+    fn only_the_newest_five_hundred_runs_are_kept() {
+        let path = file("cap");
+        for id in 1..=(MOST_RUNS as u64 + 40) {
+            record(&path, &run(id, "every-minute", Status::Done, id as i64 * 60)).unwrap();
+        }
+        let runs = load(&path);
+        assert_eq!(runs.len(), MOST_RUNS);
+        assert_eq!(runs.first().unwrap().id, 41);
+        assert_eq!(runs.last().unwrap().id, MOST_RUNS as u64 + 40);
+    }
+
+    #[test]
+    fn a_file_that_has_grown_is_written_again_and_stays_small() {
+        let path = file("tidy");
+        let mut one = run(1, "x", Status::Running, 1);
+        one.note = Some("n".repeat(2000));
+        // Each change of one run is a line: the file grows past the limit and is made over.
+        for round in 0..400 {
+            one.read = round % 2 == 0;
+            record(&path, &one).unwrap();
+        }
+        let size = std::fs::metadata(&path).unwrap().len();
+        assert!(size < TIDY_BYTES + 4000, "the file is {size} bytes");
+        assert_eq!(load(&path).len(), 1);
+        let leftovers = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(leftovers, 1, "no temporary file stays");
+        tidy(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1, "a line for the run, whatever happened");
+    }
+
+    #[test]
+    fn a_file_that_is_too_big_is_not_read() {
+        let path = file("big");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MOST_BYTES + 1).unwrap();
+        assert_eq!(load(&path), vec![]);
+    }
+
+    #[test]
+    fn reading_marks_a_run_once() {
+        let path = file("read");
+        record(&path, &run(1, "a", Status::Done, 10)).unwrap();
+        record(&path, &run(2, "b", Status::Failed, 20)).unwrap();
+        assert_eq!(mark_read(&path, &[1, 9]).unwrap(), 1);
+        assert_eq!(mark_read(&path, &[1]).unwrap(), 0);
+        let runs = load(&path);
+        assert!(runs[0].read);
+        assert!(!runs[1].read);
+    }
+
+    #[test]
+    fn the_inbox_is_what_ended_unread_or_waits_on_the_person() {
+        let mut history = vec![
+            run(1, "old", Status::Done, 100),
+            run(2, "running", Status::Running, 200),
+            run(3, "asks", Status::NeedsYou, 300),
+            run(4, "late", Status::TimedOut, 400),
+            run(5, "skipped", Status::Skipped, 500),
+            run(6, "broken", Status::Failed, 600),
+            run(7, "seen", Status::Done, 700),
+        ];
+        history[0].finished = Some(5000);
+        history[3].note = Some("still going after 60 minutes".into());
+        history[5].note = Some("no seat came up".into());
+        history[6].read = true;
+        history[2].read = true;
+        let items = inbox(&history);
+        let names: Vec<_> = items.iter().map(|item| (item.schedule.as_str(), item.status)).collect();
+        assert_eq!(
+            names,
+            [
+                ("old", Status::Done),
+                ("broken", Status::Failed),
+                ("late", Status::TimedOut),
+                ("asks", Status::NeedsYou)
+            ],
+            "newest news first, by when it ended; a question stays until it is answered"
+        );
+        assert_eq!(items[1].note.as_deref(), Some("no seat came up"));
+        assert_eq!(items[0].seats[0].name, "old-1/review");
+        assert!(inbox(&[]).is_empty());
+    }
+
+    #[test]
+    fn reading_empties_the_inbox_of_what_was_read() {
+        let history = vec![run(1, "a", Status::Done, 10), run(2, "b", Status::Failed, 20)];
+        assert_eq!(inbox(&history).len(), 2);
+        let after = with_read(&history, &[2]);
+        let items = inbox(&after);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].run, 1);
+        assert!(inbox(&with_read(&history, &[1, 2])).is_empty());
+    }
+}
