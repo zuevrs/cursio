@@ -83,7 +83,7 @@ impl Workspace {
             .child(widgets::arrive(
                 widgets::card(theme)
                     .absolute()
-                    .top(px(BAR_HEIGHT - 6.0))
+                    .top(px(BAR_HEIGHT - 4.0))
                     .right(px(12.0))
                     .w(px(318.0))
                     .p(px(14.0))
@@ -260,7 +260,7 @@ impl Workspace {
                 .child(widgets::arrive(
                     widgets::card(theme)
                         .absolute()
-                        .top(px(BAR_HEIGHT - 6.0))
+                        .top(px(BAR_HEIGHT - 4.0))
                         .left(px(left))
                         .w(px(WIDTH))
                         .p(px(14.0))
