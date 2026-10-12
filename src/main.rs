@@ -33,6 +33,7 @@ mod disk;
 mod doctor;
 mod elicit;
 mod far;
+mod gitops;
 mod history;
 mod hooks;
 mod install;
