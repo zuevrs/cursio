@@ -109,6 +109,7 @@ impl Workspace {
             looking_there: None,
             asked: Vec::new(),
             last_find: String::new(),
+            overview: None,
             palette: None,
             palette_events: None,
             candidates,

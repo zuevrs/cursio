@@ -10,6 +10,7 @@ mod files_view;
 mod forms;
 mod harness;
 mod menus;
+mod overview;
 mod palette;
 mod pane_view;
 mod panes;
@@ -709,6 +710,9 @@ pub struct Workspace {
     /// What the find bar looked for last, offered again when it is reopened.
     last_find: String,
 
+    /// Every tab at once, as pictures, while it is open.
+    overview: Option<overview::Overview>,
+
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
     /// Every agent that could be offered, and which programs were found, so
@@ -1014,6 +1018,7 @@ impl Render for Workspace {
         }
         self.card_keep_keyboard(window, cx);
         let viewport = window.viewport_size();
+        self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
         probe::forget_named("files-");
@@ -1024,6 +1029,7 @@ impl Render for Workspace {
         probe::forget_named("review-");
         probe::forget_named("pane-menu-");
         probe::forget_named("pick-");
+        probe::forget_named("overview-");
         probe::forget_named("pane-branch-");
         probe::forget_named("pane-split-");
         probe::forget_named("projects-");
@@ -1062,6 +1068,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_attention))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
+            .on_action(cx.listener(Self::on_show_all_tabs))
             .on_action(cx.listener(Self::on_select_tab))
             .on_action(cx.listener(Self::on_next_pane))
             .on_action(cx.listener(Self::on_previous_pane))
@@ -1132,6 +1139,9 @@ impl Render for Workspace {
         // A change that is looked at is over the panes.
         if self.card_peeking() {
             root = root.child(self.render_peek(area, cx));
+        }
+        if self.overview.is_some() {
+            root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), cx));
         }
         if self.rail_menu {
             root = root.child(self.render_rail_menu(cx));

@@ -89,6 +89,8 @@ pub enum Command {
     ToolsForAgents,
     Quit,
     QuitAndEnd,
+    /// Every tab at once, as small cards with a live picture of each screen.
+    ShowAllTabs,
 }
 
 impl Command {
@@ -108,6 +110,7 @@ impl Command {
         Command::NextTab,
         Command::PreviousTab,
         Command::GoToTab,
+        Command::ShowAllTabs,
         Command::AskAgent,
         Command::NextPane,
         Command::PreviousPane,
@@ -181,6 +184,7 @@ impl Command {
             Command::ToolsForAgents => "Tools for Agents",
             Command::Quit => "Quit Cursio",
             Command::QuitAndEnd => "Quit and End All Sessions",
+            Command::ShowAllTabs => "Show All Tabs",
         }
     }
 
@@ -210,6 +214,7 @@ impl Command {
             Command::Files => "⌘B",
             Command::FindFile => "⇧⌘B",
             Command::Projects => "⌘O",
+            Command::ShowAllTabs => "⇧⌘\\",
             Command::Sessions
             | Command::Changes
             | Command::RenameTab
@@ -278,6 +283,9 @@ impl Command {
             }
             Command::Quit => "exit close window detach keep running",
             Command::QuitAndEnd => "exit kill sessions stop everything shutdown",
+            Command::ShowAllTabs => {
+                "overview grid thumbnails pictures preview miniature mission control expose all tabs see every agent screens live needs you working find"
+            }
         }
     }
 }
