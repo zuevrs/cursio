@@ -9,7 +9,7 @@
 //! have a comment, which goes to the agent with the others as a review.
 
 use super::*;
-use crate::{diff, sessions};
+use crate::{asked, diff, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
@@ -17,6 +17,8 @@ use std::time::SystemTime;
 const MOST_EARLIER: usize = 12;
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
+/// How long what was read of the answers of the agents (what is kept of them) is believed.
+const HEARD_FOR: Duration = Duration::from_secs(20);
 
 /// What the agents used is told for this many days, of this many projects (the ones worked in last), and
 /// is read again when it is this old.
@@ -94,6 +96,16 @@ pub(super) struct Card {
     earlier: Option<Earlier>,
     reading: Option<Task<()>>,
     digesting: Option<Task<()>>,
+    /// What the agents of the chat list said they had in the project, when asked over ACP (see `asked`): what is kept of
+    /// their answers is read when the sessions are shown, and the agents that are due are asked in the background.
+    heard: Option<Heard>,
+    hearing: Option<Task<()>>,
+    /// The agents that are being asked now.
+    asking: Vec<Asking>,
+    /// When each agent was last asked about a project in this run, whatever came of it: none is asked twice in `asked::EVERY`.
+    tried: HashMap<(String, PathBuf), Instant>,
+    /// Why an agent did not tell, by its name, as of the last time it was asked.
+    unsaid: BTreeMap<String, String>,
     /// The sessions that were gone back to from here, and the panes they are in. An agent that is at work
     /// in one is not an earlier session, whether or not it has written to its files lately.
     resumed: Vec<(String, PaneId)>,
@@ -194,6 +206,39 @@ struct Earlier {
     /// What each of them used and how it ended (by the id of the session), as far as the files
     /// have been read: they come a little after the list, which does not wait for them.
     digests: HashMap<String, sessions::Digest>,
+}
+
+/// What the agents said they had in a project, as far as it is known.
+struct Heard {
+    root: PathBuf,
+    /// The project as an agent may say where it was: as it is written, and as the system tells it.
+    roots: Vec<PathBuf>,
+    /// The agents it was read for.
+    of: Vec<String>,
+    caches: Vec<asked::Cache>,
+    at: Instant,
+}
+
+/// An agent that is being asked which sessions it has in a project.
+struct Asking {
+    name: String,
+    root: PathBuf,
+    _task: Task<()>,
+}
+
+/// A row of the Earlier list: a session that a file tells of, or one that its agent said it had.
+enum Seen {
+    File(sessions::Past),
+    Said(asked::Said),
+}
+
+impl Seen {
+    fn when(&self) -> Option<SystemTime> {
+        match self {
+            Seen::File(past) => Some(past.at),
+            Seen::Said(said) => said.when(),
+        }
+    }
 }
 
 struct Counted {
@@ -611,7 +656,10 @@ impl Workspace {
             }
             // What is seen first is what is there now.
             match view {
-                View::Sessions => self.files.card.earlier = None,
+                View::Sessions => {
+                    self.files.card.earlier = None;
+                    self.files.card.heard = None;
+                }
                 View::Changes => self.files.card.counted = None,
                 View::Files => {}
             }
@@ -641,6 +689,7 @@ impl Workspace {
         match self.files.card.view {
             View::Sessions => {
                 self.card_read_earlier(&root, cx);
+                self.card_hear_agents(&root, cx);
                 self.card_read_spend(&root, cx);
             }
             View::Changes => self.card_count_changes(&root, false, cx),
@@ -757,6 +806,132 @@ impl Workspace {
         }));
     }
 
+    /// Has what the agents said they had read, out of the way of the window: what was kept of their answers, so that it is
+    /// shown at once, and then the agents that are due are asked. Only where the agents are: the computer that a machine
+    /// is the way to has its own.
+    fn card_hear_agents(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.files.card.hearing.is_some() {
+            return;
+        }
+        let askers = asked::askers(&self.candidates, &self.found);
+        let of: Vec<String> = askers.iter().map(|asker| asker.name.clone()).collect();
+        let fresh = self
+            .files
+            .card
+            .heard
+            .as_ref()
+            .is_some_and(|heard| heard.root == root && heard.of == of && heard.at.elapsed() < HEARD_FOR);
+        if fresh {
+            return;
+        }
+        let root = root.to_path_buf();
+        self.files.card.hearing = Some(cx.spawn(async move |this, cx| {
+            let asked_of = root.clone();
+            let (roots, caches) = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir = crate::config::data_dir();
+                    let mut roots = vec![asked_of.clone()];
+                    if let Ok(real) = asked_of.canonicalize()
+                        && real != asked_of
+                    {
+                        roots.push(real);
+                    }
+                    let caches: Vec<asked::Cache> =
+                        askers.iter().filter_map(|asker| asked::load(&dir, &asker.name, &asked_of)).collect();
+                    (roots, caches)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.hearing = None;
+                let same = this
+                    .files
+                    .card
+                    .heard
+                    .as_ref()
+                    .is_some_and(|heard| heard.root == root && heard.of == of && heard.caches == caches);
+                this.files.card.heard = Some(Heard { root: root.clone(), roots, of, caches, at: Instant::now() });
+                if !same {
+                    cx.notify();
+                }
+                this.card_ask_due(&root, cx);
+            });
+        }));
+    }
+
+    /// Asks the agents that are due, in the background: each at most once in ten minutes for a project (what was kept of
+    /// the last answer says, for the runs before this one, and what was tried in this run, for it was no answer). The
+    /// ones that a package runner would fetch are not asked by themselves: a click does that.
+    fn card_ask_due(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let now = asked::unix_now();
+        for asker in asked::askers(&self.candidates, &self.found).into_iter().filter(|asker| !asker.on_click) {
+            let tried =
+                self.files.card.tried.get(&(asker.name.clone(), root.to_path_buf())).is_some_and(|at| at.elapsed() < asked::EVERY);
+            let busy = self.files.card.asking.iter().any(|asking| asking.name == asker.name && asking.root == root);
+            let kept = self
+                .files
+                .card
+                .heard
+                .as_ref()
+                .filter(|heard| heard.root == root)
+                .and_then(|heard| heard.caches.iter().find(|cache| cache.agent == asker.name));
+            if tried || busy || !asked::due(kept, now) {
+                continue;
+            }
+            self.card_ask(asker, root, asked::WITHIN_AUTO, cx);
+        }
+    }
+
+    /// Starts asking an agent which sessions it has in the project: `cursio acp --list` runs it, and ends it when it
+    /// has taken `within`. What it says is kept on disk and shown; why it could not is said in a quiet line.
+    fn card_ask(&mut self, asker: asked::Asker, root: &Path, within: Duration, cx: &mut Context<Self>) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let (name, root) = (asker.name.clone(), root.to_path_buf());
+        self.files.card.tried.insert((name.clone(), root.clone()), Instant::now());
+        self.files.card.unsaid.remove(&name);
+        let (done_name, done_root) = (name.clone(), root.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let asked_of = done_root.clone();
+            let answered = cx
+                .background_executor()
+                .spawn(async move {
+                    let command = asked::command_for(&exe, &asked_of, &asker.argv);
+                    asked::refresh(&crate::config::data_dir(), command, &asked_of, &asker, within)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.asking.retain(|asking| !(asking.name == done_name && asking.root == done_root));
+                match answered {
+                    Ok(cache) => {
+                        // Another project is shown by now: what was kept is read when this one is shown again.
+                        if let Some(heard) = this.files.card.heard.as_mut().filter(|heard| heard.root == done_root) {
+                            heard.caches.retain(|kept| kept.agent != cache.agent);
+                            heard.caches.push(cache);
+                        }
+                    }
+                    Err(why) => {
+                        this.files.card.unsaid.insert(done_name, why);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.files.card.asking.push(Asking { name, root, _task: task });
+        cx.notify();
+    }
+
+    /// A click on the row of an agent that is not asked by itself: it is asked now, and the row says so.
+    fn ask_by_click(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
+        if self.files.card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
+            return;
+        }
+        let Some(asker) = asked::askers(&self.candidates, &self.found).into_iter().find(|asker| asker.name == name) else {
+            return;
+        };
+        self.card_ask(asker, &root, asked::WITHIN_CLICK, cx);
+    }
+
     /// Reads the files of the sessions that are listed, out of the way of the window, for what each used
     /// and how it ended. A file that was read and has not changed is not read again.
     fn card_read_digests(&mut self, cx: &mut Context<Self>) {
@@ -832,6 +1007,29 @@ impl Workspace {
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.name = Some(name);
+        }
+    }
+
+    /// Goes back to a session that an agent said it had, as a chat with that agent: a tab in the folder it was in, where
+    /// `cursio acp` starts the agent and asks it for the session (`session/load`, or `session/resume` where that is all it can).
+    fn resume_asked(&mut self, said: &asked::Said, window: &mut Window, cx: &mut Context<Self>) {
+        let askers = asked::askers(&self.candidates, &self.found);
+        let Some(command) = askers
+            .iter()
+            .find(|asker| asker.name == said.agent)
+            .and_then(|asker| asked::resume_command(&asker.chat, &said.id))
+        else {
+            return;
+        };
+        let cwd = PathBuf::from(&said.cwd);
+        if !cwd.is_dir() {
+            let shown = projects::shown(&cwd, crate::procinfo::home().as_deref());
+            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            return;
+        }
+        self.open_tab(Some(cwd), Some(format!("{command}\r")), window, cx);
+        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            self.files.card.resumed.push((said.id.clone(), pane));
         }
     }
 
@@ -953,15 +1151,45 @@ impl Workspace {
     /// to from here and are in a pane that is still there.
     fn earlier_now(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<&sessions::Past>> {
         let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root)?;
-        let at_work: Vec<&str> = self
-            .files
+        let at_work = self.resumed_at_work(cx);
+        Some(earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect())
+    }
+
+    /// The ids of the sessions that were gone back to from here and are in a pane that is still there.
+    fn resumed_at_work(&self, cx: &gpui_kit::App) -> Vec<&str> {
+        self.files
             .card
             .resumed
             .iter()
             .filter(|(_, pane)| self.panes.get(pane).is_some_and(|pane| pane.terminal.read(cx).exited.is_none()))
             .map(|(id, _)| id.as_str())
-            .collect();
-        Some(earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect())
+            .collect()
+    }
+
+    /// The rows of the Earlier list: the sessions that files tell of, and the ones that the agents said they had (which a
+    /// file did not tell of already), the newest first. None while there is something that is not read yet.
+    fn earlier_all(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<Seen>> {
+        let files = self.earlier_now(root, cx)?;
+        let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
+        if self.machine.is_none() {
+            let askers = asked::askers(&self.candidates, &self.found);
+            if !askers.is_empty() {
+                let heard = self.files.card.heard.as_ref().filter(|heard| heard.root == root)?;
+                // What a file told of, even if it is at work now, is not told again by its agent.
+                let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
+                let at_work = self.resumed_at_work(cx);
+                let caches: Vec<asked::Cache> =
+                    heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
+                for said in asked::shown(&caches, &heard.roots, &known, MOST_EARLIER) {
+                    if !at_work.contains(&said.id.as_str()) {
+                        rows.push(Seen::Said(said));
+                    }
+                }
+            }
+        }
+        // Stable: a file and an agent that tie have the file first.
+        rows.sort_by_key(|row| std::cmp::Reverse(row.when()));
+        Some(rows)
     }
 
     /// The agents that are at work in the project: the panes that are in it.
@@ -1004,17 +1232,29 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(said("This computer is not in the config any more, so its sessions cannot be read.", theme));
         } else {
-            match self.earlier_now(&root, cx) {
+            match self.earlier_all(&root, cx) {
                 Some(earlier) => {
                     if let Some(trouble) = self.earlier_trouble(&root) {
                         list = list.child(said(trouble, theme));
                     } else if earlier.is_empty() {
-                        list = list.child(said("No earlier session of Claude Code, Codex, omp or pi in this project.", theme));
+                        let others = !asked::askers(&self.candidates, &self.found).is_empty();
+                        list = list.child(said(
+                            if others && self.machine.is_none() {
+                                "No earlier session in this project."
+                            } else {
+                                "No earlier session of Claude Code, Codex, omp or pi in this project."
+                            },
+                            theme,
+                        ));
                     }
                     let now = SystemTime::now();
-                    for (ix, past) in earlier.into_iter().enumerate() {
-                        list = list.child(self.earlier_row(ix, past, now, cx));
+                    for (ix, row) in earlier.iter().enumerate() {
+                        list = list.child(match row {
+                            Seen::File(past) => self.earlier_row(ix, past, now, cx),
+                            Seen::Said(told) => self.asked_row(ix, told, now, cx),
+                        });
                     }
+                    list = list.children(self.asked_notes(&root, cx));
                 }
                 None => list = list.child(said("Looking\u{2026}", theme)),
             }
@@ -1343,6 +1583,115 @@ impl Workspace {
             move || format!("session-earlier-{ix}"),
         )
         .into_any_element()
+    }
+
+    /// A session that an agent said it had: it is gone back to as a chat with that agent, which is all there is to click.
+    fn asked_row(&self, ix: usize, told: &asked::Said, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let name = told.agent.as_str();
+        let face = match crate::mark::auto_logo(name) {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(rail::monogram(name)),
+        };
+        let below = match told.when() {
+            Some(at) => format!("{name} \u{b7} {}", sessions::ago(now, at)),
+            None => name.to_string(),
+        };
+        let title = told.title_said().to_string();
+        let hint = "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it".to_string();
+        let chosen = told.clone();
+        probe::named(
+            row(("session-earlier", ix), theme)
+                .relative()
+                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
+                .child(two_lines_and(title.clone(), below, Some(("Resume", theme.accent)), theme))
+                .tooltip(widgets::tip_with(title, hint, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.resume_asked(&chosen, window, cx))),
+            move || format!("session-earlier-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// What goes under the earlier sessions about the agents that were asked: which are being asked, why one did not
+    /// tell (one quiet line), and a row for each agent that is asked only when a click says so.
+    fn asked_notes(&self, root: &Path, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
+        if self.machine.is_some() {
+            return notes;
+        }
+        let card = &self.files.card;
+        let askers = asked::askers(&self.candidates, &self.found);
+        let by_themselves = || askers.iter().filter(|asker| !asker.on_click);
+        let busy = |name: &str| card.asking.iter().any(|asking| asking.name == name && asking.root == root);
+        let asking: Vec<&str> = by_themselves().filter(|asker| busy(&asker.name)).map(|asker| asker.name.as_str()).collect();
+        if !asking.is_empty() {
+            notes.push(said(format!("Asking {}\u{2026}", asking.join(", ")), theme).into_any_element());
+        }
+        if let Some((name, why)) = by_themselves().find_map(|asker| card.unsaid.get(&asker.name).map(|why| (asker.name.as_str(), why))) {
+            notes.push(said(format!("{name} did not list its sessions: {why}"), theme).into_any_element());
+        }
+        for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
+            notes.push(self.ask_row(ix, asker, root, cx));
+        }
+        notes
+    }
+
+    /// The row of an agent that is asked when it is clicked (its program is fetched by a package runner, which is not done
+    /// unless it is wanted): it says that it is being asked, and afterwards how it went.
+    fn ask_row(&self, ix: usize, asker: &asked::Asker, root: &Path, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let card = &self.files.card;
+        let name = asker.name.as_str();
+        let kept = card.heard.as_ref().filter(|heard| heard.root == root).and_then(|heard| heard.caches.iter().find(|cache| cache.agent == name));
+        let ask = format!("Ask {name} (ACP)\u{2026}");
+        let (top, below) = if card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
+            (format!("Asking {name}\u{2026}"), "It can take a minute: its program may be fetched first".to_string())
+        } else if let Some(why) = card.unsaid.get(name) {
+            (ask, format!("It did not say: {why}"))
+        } else if let Some(kept) = kept {
+            let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
+            let count = kept.sessions.len();
+            (ask, format!("Asked {} \u{b7} {count} session{}", sessions::ago(SystemTime::now(), at), if count == 1 { "" } else { "s" }))
+        } else {
+            (ask, "Starts it for a moment, to list its sessions of this project".to_string())
+        };
+        let face = match crate::mark::auto_logo(name) {
+            Some(path) => widgets::Face::Logo(path),
+            None => widgets::Face::Initials(rail::monogram(name)),
+        };
+        let asked_name = asker.name.clone();
+        probe::named(
+            row(("session-ask", ix), theme)
+                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
+                .child(two_lines(top, below, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx))),
+            move || format!("session-ask-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// What the harness says of the agents that are asked which sessions they have: how each is asked, and how it went.
+    fn asked_describe(&self, root: &Path) -> String {
+        if self.machine.is_some() {
+            return String::new();
+        }
+        let card = &self.files.card;
+        let told: Vec<String> = asked::askers(&self.candidates, &self.found)
+            .iter()
+            .map(|asker| {
+                let how = if asker.on_click { "on click" } else { "by itself" };
+                let state = if card.asking.iter().any(|asking| asking.name == asker.name && asking.root == root) {
+                    ", asking".to_string()
+                } else if let Some(why) = card.unsaid.get(&asker.name) {
+                    format!(", did not say: {why}")
+                } else {
+                    String::new()
+                };
+                format!("{} ({how}{state})", asker.name)
+            })
+            .collect();
+        if told.is_empty() { String::new() } else { format!("sessions asked: {}\n", told.join("; ")) }
     }
 
     fn new_session_row(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -2550,7 +2899,7 @@ impl Workspace {
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
-                    let earlier = self.files.tree.as_ref().and_then(|tree| self.earlier_now(tree.root(), cx));
+                    let earlier = self.files.tree.as_ref().and_then(|tree| self.earlier_all(tree.root(), cx));
                     let trouble = self.files.tree.as_ref().and_then(|tree| self.earlier_trouble(tree.root()));
                     match (earlier, trouble) {
                         (Some(_), Some(why)) => out.push_str(&format!("sessions earlier: trouble: {why}\n")),
@@ -2558,7 +2907,11 @@ impl Workspace {
                             let digests = self.files.card.earlier.as_ref().map(|earlier| &earlier.digests);
                             let told: Vec<String> = earlier
                                 .iter()
-                                .map(|past| {
+                                .map(|row| {
+                                    let past = match row {
+                                        Seen::File(past) => past,
+                                        Seen::Said(told) => return format!("[{}] {}", told.agent, told.title_said()),
+                                    };
                                     let digest = digests.and_then(|digests| digests.get(&past.id));
                                     let used = digest
                                         .and_then(|digest| digest.usage)
@@ -2581,6 +2934,9 @@ impl Workspace {
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));
                         }
                         (None, _) => out.push_str("sessions earlier: reading\n"),
+                    }
+                    if let Some(tree) = &self.files.tree {
+                        out.push_str(&self.asked_describe(tree.root()));
                     }
                 }
             }
