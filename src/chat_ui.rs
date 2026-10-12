@@ -1165,6 +1165,8 @@ impl Render for ChatView {
                     .rounded(px(PILL / 2.0))
                     .h(px(PILL + 2.0))
                     .px(px(S3))
+                    // Clear of the pills that stand on the top edge of the field, which reach up into the list by half their height.
+                    .mb(px(S2))
                     .text_size(px(META))
                     .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() })
             })
