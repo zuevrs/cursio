@@ -964,6 +964,7 @@ fn signature(item: &Item) -> u64 {
                 ToolState::Stopped => 3,
             },
             tool.details.len(),
+            tool.whole.len(),
         )
             .hash(&mut hasher),
         Item::Plan(steps) => {
@@ -1248,9 +1249,13 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
         .border_1()
         .border_color(theme.card_border)
         .child(header);
+    // Where the card has only a part of what was printed, it has a way to the rest of it, and back.
+    let can_open = !tool.whole.is_empty();
+    let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open {
-        card = card.child(details(&tool.details, theme, mono));
+        card = card.child(if all { details_most(&tool.whole, usize::MAX, theme, mono) } else { details(&tool.details, theme, mono) });
     }
+    card = card.children(all_control(tool, ix, open && can_open, all, theme, view));
     card.into_any_element()
 }
 
@@ -1281,7 +1286,12 @@ fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedStri
 
 /// The lines of what a step printed or changed, as a code view shows them.
 fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
-    let shown = lines.iter().take(MOST_DETAIL);
+    details_most(lines, MOST_DETAIL, theme, mono)
+}
+
+/// The same, with so many lines of them at most: a card that was opened to show all it has is let show them all.
+fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
+    let shown = lines.iter().take(most);
     div()
         .w_full()
         .flex()
@@ -1300,6 +1310,7 @@ fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
                 Detail::Same(text) => (" ", text.clone(), theme.text_dim, None),
                 Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), theme.text_faint, None),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), theme.text_faint, None),
+                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), theme.text_faint, None),
             };
             div()
                 .w_full()
@@ -1311,14 +1322,52 @@ fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
                 .child(div().w(px(10.0)).flex_none().child(mark))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text)))
         }))
-        .when(lines.len() > MOST_DETAIL, |this| {
+        .when(lines.len() > most, |this| {
             this.child(
                 div()
                     .px(px(28.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - MOST_DETAIL))),
+                    .child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - most))),
             )
         })
+}
+
+/// What the way to the whole of what a tool printed says: how many lines it opens to, of how many that were printed
+/// when it cannot hold them all.
+fn all_words(kept: usize, left: usize) -> String {
+    if left == 0 { format!("Show all {kept} lines") } else { format!("Show {kept} of {} lines", kept + left) }
+}
+
+/// The way to the whole of what a tool printed, under the lines that its card shows of it, and the way back. A script
+/// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there.
+fn all_control(tool: &Tool, ix: usize, shown: bool, all: bool, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+    let (way, other) = if all { ("less", "all") } else { ("all", "less") };
+    crate::probe::forget_named(&format!("chat-tool-{other}-{ix}"));
+    if !shown {
+        crate::probe::forget_named(&format!("chat-tool-{way}-{ix}"));
+        return None;
+    }
+    let (kept, left) = tool.whole_lines();
+    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
+    let key = format!("all-{ix}");
+    let toggle = view.clone();
+    let control = div()
+        .id(("tool-all", ix))
+        .w_full()
+        .px(px(28.0))
+        .py(px(5.0))
+        .border_t_1()
+        .border_color(theme.card_border)
+        .cursor_pointer()
+        .text_size(px(11.5))
+        .text_color(theme.accent)
+        .hover(|style| style.bg(theme.pill_hover))
+        .child(SharedString::from(words))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let key = key.clone();
+            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+        });
+    Some(named(control, move || format!("chat-tool-{way}-{ix}")).into_any_element())
 }
 
 /// What it means to do, as a list that is ticked off.
@@ -1756,7 +1805,7 @@ mod tests {
         let said = Item::Said("one".to_string());
         assert_eq!(signature(&said), signature(&Item::Said("one".to_string())));
         assert_ne!(signature(&said), signature(&Item::Said("one two".to_string())));
-        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details });
+        let tool = |state, details: Vec<Detail>| Item::Tool(Tool { id: "t".into(), title: "Read".into(), kind: "read".into(), state, details, whole: Vec::new() });
         assert_ne!(signature(&tool(ToolState::Running, vec![])), signature(&tool(ToolState::Done, vec![])));
         assert_ne!(
             signature(&tool(ToolState::Done, vec![])),
@@ -1764,6 +1813,16 @@ mod tests {
         );
         // The same words of another kind are not the same.
         assert_ne!(signature(&Item::Said("x".into())), signature(&Item::Thought("x".into())));
+    }
+
+    #[test]
+    fn a_row_that_has_more_to_open_to_is_not_the_same_row_and_the_way_to_it_says_how_much_there_is() {
+        let tool = |whole: Vec<Detail>| {
+            Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details: vec![], whole })
+        };
+        assert_ne!(signature(&tool(vec![])), signature(&tool(vec![Detail::Output("x".into())])));
+        assert_eq!(all_words(60, 0), "Show all 60 lines");
+        assert_eq!(all_words(240, 4760), "Show 240 of 5000 lines");
     }
 
     #[test]

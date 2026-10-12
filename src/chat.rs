@@ -231,6 +231,10 @@ pub enum Event {
     /// a window that comes later knows whom it may ask (what is written to a program that does not speak them is
     /// taken for what the user typed). It is no part of the conversation.
     Beat,
+    /// What a tool printed, as much of it as the program keeps, told after the tool ended when its `details` leave some of
+    /// it out (`Detail::Left`): it is what the card is opened to show. It is an event of its own, so that one that is too
+    /// long for a window to take costs the card its way to more lines and not its end.
+    Output { id: String, lines: Vec<Detail> },
 }
 
 /// What the window says to the program.
@@ -363,6 +367,25 @@ pub struct Tool {
     pub kind: String,
     pub state: ToolState,
     pub details: Vec<Detail>,
+    /// What it printed, as far as that was told, when `details` have only a part of it (see `Event::Output`).
+    pub whole: Vec<Detail>,
+}
+
+impl Tool {
+    /// How many lines the whole of what it printed holds, and how many more were printed than it holds: (0, 0) when
+    /// its card has all of what it printed.
+    pub fn whole_lines(&self) -> (usize, usize) {
+        count_lines(&self.whole)
+    }
+}
+
+/// How many of the details are lines that were printed, and how many lines were left out between them.
+pub fn count_lines(details: &[Detail]) -> (usize, usize) {
+    details.iter().fold((0, 0), |(kept, left), detail| match detail {
+        Detail::Left(count) => (kept, left + count),
+        Detail::Skip(_) | Detail::More(_) => (kept, left),
+        _ => (kept + 1, left),
+    })
 }
 
 /// How a question was answered.
@@ -475,7 +498,7 @@ impl ChatLog {
                         tool.title = title;
                         tool.kind = kind;
                     }
-                    None => self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new() })),
+                    None => self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new(), whole: Vec::new() })),
                 }
             }
             Event::ToolEnded { id, title, ok, details, stopped } => {
@@ -489,8 +512,15 @@ impl ChatLog {
                         tool.title = title;
                         tool.state = state;
                         tool.details = details;
+                        // What it printed comes after, and is not what an earlier ending of it said.
+                        tool.whole.clear();
                     }
-                    None => self.add(Item::Tool(Tool { id, title, kind: "other".to_string(), state, details })),
+                    None => self.add(Item::Tool(Tool { id, title, kind: "other".to_string(), state, details, whole: Vec::new() })),
+                }
+            }
+            Event::Output { id, lines } => {
+                if let Some(tool) = self.tool_mut(&id) {
+                    tool.whole = lines;
                 }
             }
             Event::Plan { steps } => {
@@ -615,7 +645,7 @@ impl ChatLog {
                 Item::Said(said) => format!("said: {}", one_line(said)),
                 Item::Thought(thought) => format!("thought: {}", one_line(thought)),
                 Item::Tool(tool) => format!(
-                    "tool {}: {} [{}]{}",
+                    "tool {}: {} [{}]{}{}",
                     match tool.state {
                         ToolState::Running => "running",
                         ToolState::Done => "done",
@@ -624,7 +654,12 @@ impl ChatLog {
                     },
                     tool.title,
                     tool.kind,
-                    if tool.details.is_empty() { String::new() } else { format!(" +{} lines", tool.details.len()) }
+                    if tool.details.is_empty() { String::new() } else { format!(" +{} lines", tool.details.len()) },
+                    match tool.whole_lines() {
+                        (0, 0) => String::new(),
+                        (kept, 0) => format!(", {kept} to open"),
+                        (kept, left) => format!(", {kept} to open of {}", kept + left),
+                    }
                 ),
                 Item::Plan(steps) => format!(
                     "plan {}/{}",
@@ -736,6 +771,31 @@ mod tests {
         let Item::Tool(tool) = &log.items[0] else { panic!("{:?}", log.items) };
         assert_eq!((tool.state, tool.title.as_str(), tool.kind.as_str()), (ToolState::Done, "Edit src/main.rs", "edit"));
         assert_eq!(tool.details.len(), 1);
+    }
+
+    #[test]
+    fn what_a_tool_printed_is_kept_for_its_card_to_be_opened_to_and_said_to_be_there() {
+        let out = |text: &str| Detail::Output(text.into());
+        let ended = |details| Event::ToolEnded { id: "7".into(), title: "Run it".into(), ok: false, details, stopped: false };
+        let mut log = log(vec![
+            Event::ToolBegan { id: "7".into(), title: "Run it".into(), kind: "execute".into() },
+            ended(vec![out("a"), Detail::Left(40), out("z")]),
+            // What is told of a tool that is not there, or is of another turn, is nobody's.
+            Event::Output { id: "8".into(), lines: vec![out("x")] },
+        ]);
+        let Item::Tool(tool) = &log.items[0] else { panic!("{:?}", log.items) };
+        assert!(tool.whole.is_empty() && tool.whole_lines() == (0, 0));
+        assert_eq!(log.describe(), vec!["tool failed: Run it [execute] +3 lines"]);
+        log.apply(Event::Output { id: "7".into(), lines: vec![out("a"), out("b"), Detail::Left(3), out("y"), out("z")] });
+        // Four lines are there to be opened to, of the seven that it printed.
+        assert_eq!(log.describe(), vec!["tool failed: Run it [execute] +3 lines, 4 to open of 7"]);
+        log.apply(Event::Output { id: "7".into(), lines: vec![out("a"), out("b")] });
+        assert_eq!(log.describe(), vec!["tool failed: Run it [execute] +3 lines, 2 to open"]);
+        // Ended again, it is what that says, and what was kept of it before is not kept.
+        log.apply(ended(vec![out("a")]));
+        assert_eq!(log.describe(), vec!["tool failed: Run it [execute] +1 lines"]);
+        // Only the lines that were printed are counted, and the notes that stand for others are not.
+        assert_eq!(count_lines(&[out("a"), Detail::Left(5), Detail::More(2), Detail::Skip(1), Detail::Added("b".into())]), (2, 5));
     }
 
     #[test]
