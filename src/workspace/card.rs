@@ -146,6 +146,8 @@ pub(super) struct Card {
     spend_open: bool,
     /// The limits of the agents are being read (see `limits`).
     limiting: Option<Task<()>>,
+    /// The list of the changes is folded to its header line (the button there, "Collapse all").
+    changes_folded: bool,
 }
 
 /// What the agents used lately, and when that was read.
@@ -539,7 +541,80 @@ fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<gpui_kit::Di
     if count.removed > 0 {
         line = line.child(div().text_color(theme.danger).child(format!("\u{2212}{}", diff::thousands(count.removed))));
     }
+    if count.added + count.removed > 0 {
+        line = line.child(
+            div().flex().items_center().gap(px(1.0)).children(diff_cells(count.added, count.removed).into_iter().map(|cell| {
+                div().w(px(4.0)).h(px(9.0)).rounded(px(1.0)).bg(match cell {
+                    Cell::Added => theme.ok,
+                    Cell::Removed => theme.danger,
+                    Cell::Plain => theme.text_faint.opacity(0.28),
+                })
+            })),
+        );
+    }
     Some(line)
+}
+
+/// A cell of the little bar that shows how a change divides into lines put in and lines taken out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cell {
+    Added,
+    Removed,
+    Plain,
+}
+
+/// The five cells of that bar, as the divisions of a pull request are drawn: each side has as many as its share of the lines
+/// comes to (rounded), a side that has any lines has at least one, and what no side has is plain.
+fn diff_cells(added: usize, removed: usize) -> [Cell; 5] {
+    let total = added + removed;
+    let mut cells = [Cell::Plain; 5];
+    if total == 0 {
+        return cells;
+    }
+    let share = |part: usize| (part as f64 / total as f64 * 5.0).round() as usize;
+    let mut green = if added > 0 { share(added).max(1) } else { 0 };
+    let mut red = if removed > 0 { share(removed).max(1) } else { 0 };
+    // The shares are rounded, so they can come to more than there are cells: the greater side gives way.
+    while green + red > 5 {
+        if green >= red {
+            green -= 1;
+        } else {
+            red -= 1;
+        }
+    }
+    for (ix, cell) in cells.iter_mut().enumerate() {
+        *cell = if ix < green {
+            Cell::Added
+        } else if ix < green + red {
+            Cell::Removed
+        } else {
+            Cell::Plain
+        };
+    }
+    cells
+}
+
+/// A path cut to at most `most` letters from its middle: where the folders of it are what tells which it is, its start (which part
+/// of the project) and its end (which folder) both stay, and what is between is said with a mark. `src/workspace/rail/panels/` in
+/// 18 letters is `src/\u{2026}/rail/panels/`; one name too long for that has its own middle cut.
+fn middle(path: &str, most: usize) -> String {
+    let most = most.max(1);
+    if path.chars().count() <= most {
+        return path.to_string();
+    }
+    let parts: Vec<&str> = path.split_inclusive('/').collect();
+    if parts.len() > 2 {
+        for keep in (1..parts.len() - 1).rev() {
+            let text = format!("{}\u{2026}/{}", parts[0], parts[parts.len() - keep..].concat());
+            if text.chars().count() <= most {
+                return text;
+            }
+        }
+    }
+    let chars: Vec<char> = path.chars().collect();
+    let keep = most - 1;
+    let (start, end) = (keep.div_ceil(2), keep / 2);
+    format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
 }
 
 /// One choice of the three, in the switch at the top of the card.
@@ -2276,7 +2351,7 @@ impl Workspace {
         self.files.card.counted.as_ref().filter(|counted| counted.root == tree.root())
     }
 
-    pub(super) fn card_changes(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn card_changes(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
             return said("There is no folder to show.", theme).into_any_element();
@@ -2291,10 +2366,34 @@ impl Workspace {
                 (added + count.added, removed + count.removed)
             })
         });
-        let mut summary = format!("{} file{}", changes.len(), if changes.len() == 1 { "" } else { "s" });
-        if let Some((added, removed)) = total.filter(|(added, removed)| added + removed > 0) {
-            summary.push_str(&format!(" \u{b7} +{} \u{2212}{}", diff::thousands(added), diff::thousands(removed)));
-        }
+        let summary = format!("{} file{}", changes.len(), if changes.len() == 1 { "" } else { "s" });
+        let folded = self.files.card.changes_folded;
+        // What the change comes to, in one line: how many files, what they came to in lines, and the button that folds the list.
+        let head = div()
+            .flex_none()
+            .h(px(GROUP))
+            .pt(px(4.0))
+            .pl(px(11.0))
+            .pr(px(2.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().flex_none().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(SharedString::from(summary)))
+            .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
+            .child(div().flex_1())
+            .child(probe::named(
+                small_action(
+                    "changes-fold",
+                    if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP },
+                    if folded { "Expand all" } else { "Collapse all" },
+                    theme,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.files.card.changes_folded = !this.files.card.changes_folded;
+                    cx.notify();
+                })),
+                || "changes-fold".to_string(),
+            ));
         let picked = self.files.card.peek.as_ref().map(|peek| peek.path.as_str());
         let mut list = div()
             .id("card-changes-list")
@@ -2306,16 +2405,16 @@ impl Workspace {
             .pb(px(8.0))
             .flex()
             .flex_col()
-            .child(heading(summary, theme));
+            .child(head);
         if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
-        for (ix, change) in changes.iter().enumerate().take(MOST_LISTED) {
+        for (ix, change) in changes.iter().enumerate().take(if folded { 0 } else { MOST_LISTED }) {
             let notes = review.map_or(0, |review| review.comments.iter().filter(|comment| comment.path == change.path).count());
-            list = list.child(self.change_row(ix, change, counts, notes, picked == Some(change.path.as_str()), cx));
+            list = list.child(self.change_row(ix, change, counts, notes, (picked == Some(change.path.as_str()), width), cx));
         }
-        if changes.len() > MOST_LISTED {
+        if changes.len() > MOST_LISTED && !folded {
             let more = diff::thousands(changes.len() - MOST_LISTED);
             list = list.child(said(format!("and {more} more: the list is cut here"), theme));
         }
@@ -2328,10 +2427,12 @@ impl Workspace {
         change: &crate::disk::Change,
         counts: Option<&Counted>,
         notes: usize,
-        picked: bool,
+        place: (bool, f32),
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        // Whether it is the change that is looked at, and how wide the card is.
+        let (picked, width) = place;
         let tint = match change.mark {
             files::Mark::Modified => theme.warn,
             files::Mark::Added | files::Mark::Untracked => theme.ok,
@@ -2346,11 +2447,14 @@ impl Workspace {
         };
         let count = counts.and_then(|counted| counted.count_of(change));
         let clicked = change.clone();
+        // The room there is for the folders after the name (what the card is wide, less what is round the words and what is said
+        // at the end of the row): they are cut from the middle to it, and not at their end, where the folder is.
+        let spent = 120.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 96.0 } else { 0.0 };
+        let folders = middle(&folders, ((width - spent) / 5.6).max(8.0) as usize);
+        let line = row(("change", ix), theme).min_h(px(34.0)).py(px(3.0));
+        let line = if picked { picked_row(line, theme) } else { line };
         probe::named(
-            row(("change", ix), theme)
-                .min_h(px(30.0))
-                .py(px(3.0))
-                .when(picked, |this| this.bg(theme.row_selected))
+            line
                 .child(
                     div()
                         .size(px(16.0))
@@ -3687,5 +3791,51 @@ mod tests {
         // A sentence that has its stop is not given another.
         let (_, hint) = earlier_tip("x", "What now?", true, Some("Done\u{2026}"), None);
         assert!(hint.starts_with("First asked: What now? It ended: Done\u{2026} Resume it"), "{hint}");
+    }
+
+    #[test]
+    fn a_path_that_is_too_long_is_cut_from_its_middle_so_that_its_start_and_its_end_stay() {
+        // What fits is as it is.
+        assert_eq!(middle("src/ui/", 20), "src/ui/");
+        assert_eq!(middle("src/workspace/rail/panels/", 26), "src/workspace/rail/panels/");
+        // Whole folders go from the middle, the first and the last stay.
+        assert_eq!(middle("src/workspace/rail/panels/", 18), "src/\u{2026}/rail/panels/");
+        assert_eq!(middle("src/workspace/rail/panels/", 13), "src/\u{2026}/panels/");
+        assert_eq!(middle("a/b/c/d/e/f/", 9), "a/\u{2026}/e/f/");
+        // Two folders have no middle to take: the letters of both ends stay, to the count asked for.
+        assert_eq!(middle("a_very_long_folder_name/inside/", 12), "a_very\u{2026}side/");
+        assert_eq!(middle("averyveryverylongfoldername/", 12).chars().count(), 12);
+        assert_eq!(middle("averyveryverylongfoldername/", 12), "averyv\u{2026}name/");
+        // The smallest room there is still gives something that is as long as it is asked to be, and no panic on any of it.
+        for most in 0..30 {
+            let cut = middle("src/workspace/rail/panels/", most);
+            assert!(cut.chars().count() <= most.max(1), "{most}: {cut:?}");
+        }
+        assert_eq!(middle("src/workspace/", 1), "\u{2026}");
+        // Letters that are more than a byte are cut as letters.
+        assert_eq!(middle("\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}/\u{43a}\u{43e}\u{434}/\u{43c}\u{43e}\u{434}\u{443}\u{43b}\u{44c}/", 9).chars().count(), 9);
+    }
+
+    #[test]
+    fn the_bar_of_a_change_has_a_cell_for_each_fifth_and_one_for_a_side_that_has_any_lines() {
+        use Cell::{Added as A, Plain as P, Removed as R};
+        assert_eq!(diff_cells(0, 0), [P; 5]);
+        assert_eq!(diff_cells(10, 0), [A; 5]);
+        assert_eq!(diff_cells(0, 3), [R; 5]);
+        assert_eq!(diff_cells(47, 45), [A, A, A, R, R]);
+        assert_eq!(diff_cells(50, 50), [A, A, R, R, R]);
+        // A side with a line or two is not lost to the rounding: it has its cell, and the other side gives way.
+        assert_eq!(diff_cells(1, 1000), [A, R, R, R, R]);
+        assert_eq!(diff_cells(1000, 1), [A, A, A, A, R]);
+        // Never more than five, never fewer than the sides there are.
+        for added in 0..60 {
+            for removed in 0..60 {
+                let cells = diff_cells(added, removed);
+                let (green, red) = (cells.iter().filter(|c| **c == A).count(), cells.iter().filter(|c| **c == R).count());
+                assert!(green + red <= 5);
+                assert_eq!(green > 0, added > 0, "{added} {removed}");
+                assert_eq!(red > 0, removed > 0, "{added} {removed}");
+            }
+        }
     }
 }
