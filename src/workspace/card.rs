@@ -19,6 +19,10 @@ const MOST_EARLIER: usize = 12;
 const EARLIER_FOR: Duration = Duration::from_secs(20);
 /// How long what was read of the answers of the agents (what is kept of them) is believed.
 const HEARD_FOR: Duration = Duration::from_secs(20);
+/// How long what another computer said of the agents it can be asked about is believed, and how long after it could
+/// not be reached it is not asked again.
+const THERE_FOR: Duration = Duration::from_secs(600);
+const THERE_RETRY: Duration = Duration::from_secs(60);
 
 /// What the agents used is told for this many days, of this many projects (the ones worked in last), and
 /// is read again when it is this old.
@@ -100,6 +104,10 @@ pub(super) struct Card {
     /// their answers is read when the sessions are shown, and the agents that are due are asked in the background.
     heard: Option<Heard>,
     hearing: Option<Task<()>>,
+    /// What the computer the project is on says of the agents it can be asked about (when it is another computer than this
+    /// one: here the chat list is this one's), read now and then.
+    there: Option<There>,
+    rostering: Option<Task<()>>,
     /// The agents that are being asked now.
     asking: Vec<Asking>,
     /// When each agent was last asked about a project in this run, whatever came of it: none is asked twice in `asked::EVERY`.
@@ -218,6 +226,25 @@ struct Heard {
     of: Vec<String>,
     caches: Vec<asked::Cache>,
     at: Instant,
+}
+
+/// What another computer said of the agents that it can be asked about, and when.
+struct There {
+    askers: Vec<asked::Asker>,
+    /// Why it could not say, in words for the card: it was not reached, or its Cursio is older and does not know the
+    /// question (`older`), which is said once, in a line.
+    said: Option<String>,
+    older: bool,
+    at: Instant,
+}
+
+impl There {
+    /// Whether it is time to ask again: a computer that said it is asked again in ten minutes, one that could not be
+    /// reached in one, and an older Cursio in ten (it may be updated by then).
+    fn stale(&self) -> bool {
+        let believed = if self.said.is_some() && !self.older { THERE_RETRY } else { THERE_FOR };
+        self.at.elapsed() >= believed
+    }
 }
 
 /// An agent that is being asked which sessions it has in a project.
@@ -807,14 +834,69 @@ impl Workspace {
         }));
     }
 
+    /// The agents that are asked which sessions they have in the project: those of the chat list that are on this computer,
+    /// or, for a project that is on another one, those that it said it can ask (none until it has said).
+    fn card_askers(&self) -> Vec<asked::Asker> {
+        if self.machine.is_none() {
+            return asked::askers(&self.candidates, &self.found);
+        }
+        self.files.card.there.as_ref().map(|there| there.askers.clone()).unwrap_or_default()
+    }
+
+    /// Whether it is known which agents the computer that the project is on can be asked about. When it is not, or not
+    /// lately, it is asked (out of the way of the window, and one asking at a time), and the agents are looked at as soon
+    /// as it has said; a computer that cannot be reached, or whose Cursio is older and does not know the question, is
+    /// not asked again for a while, and says so in one line.
+    fn card_know_askers(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(far) = self.far.clone() else { return false };
+        if self.files.card.there.as_ref().is_some_and(|there| !there.stale()) {
+            return true;
+        }
+        if self.files.card.rostering.is_some() {
+            return self.files.card.there.is_some();
+        }
+        let host = far.host().to_string();
+        self.files.card.rostering = Some(cx.spawn(async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { far.ask(Question::Askers) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.rostering = None;
+                // What was known stays when it could not be asked again.
+                let known = this.files.card.there.take().map(|there| there.askers).unwrap_or_default();
+                let at = Instant::now();
+                let there = match told {
+                    Ok(told) => There { askers: asked::askers_told(&told.askers), said: None, older: false, at },
+                    Err(why) if far::is_older(&why) => {
+                        let said = format!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.");
+                        There { askers: Vec::new(), said: Some(said), older: true, at }
+                    }
+                    Err(why) => There { askers: known, said: Some(far::explained(&why, &host)), older: false, at },
+                };
+                this.files.card.there = Some(there);
+                cx.notify();
+                // Only what is shown is looked at: nothing is asked for a card that is closed.
+                if this.files.open && this.files.card.view == View::Sessions {
+                    let shown = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+                    if let Some(root) = shown {
+                        this.card_hear_agents(&root, cx);
+                    }
+                }
+            });
+        }));
+        self.files.card.there.is_some()
+    }
+
     /// Has what the agents said they had read, out of the way of the window: what was kept of their answers, so that it is
-    /// shown at once, and then the agents that are due are asked. Only where the agents are: the computer that a machine
-    /// is the way to has its own.
+    /// shown at once, and then the agents that are due are asked: here, or over the connection to the computer that the
+    /// project is on, whose agents they are.
     fn card_hear_agents(&mut self, root: &Path, cx: &mut Context<Self>) {
-        if self.machine.is_some() || self.files.card.hearing.is_some() {
+        if self.files.card.hearing.is_some() {
             return;
         }
-        let askers = asked::askers(&self.candidates, &self.found);
+        if self.machine.is_some() && !self.card_know_askers(cx) {
+            return;
+        }
+        let askers = self.card_askers();
+        let machine = self.machine.clone();
         let of: Vec<String> = askers.iter().map(|asker| asker.name.clone()).collect();
         let fresh = self
             .files
@@ -833,13 +915,17 @@ impl Workspace {
                 .spawn(async move {
                     let dir = crate::config::data_dir();
                     let mut roots = vec![asked_of.clone()];
-                    if let Ok(real) = asked_of.canonicalize()
+                    // (Over there a link is for the computer there to say: it tells the folder as it was asked about.)
+                    if machine.is_none()
+                        && let Ok(real) = asked_of.canonicalize()
                         && real != asked_of
                     {
                         roots.push(real);
                     }
-                    let caches: Vec<asked::Cache> =
-                        askers.iter().filter_map(|asker| asked::load(&dir, &asker.name, &asked_of)).collect();
+                    let caches: Vec<asked::Cache> = askers
+                        .iter()
+                        .filter_map(|asker| asked::load(&dir, machine.as_deref(), &asker.name, &asked_of))
+                        .collect();
                     (roots, caches)
                 })
                 .await;
@@ -869,7 +955,7 @@ impl Workspace {
         if self.files.card.heard.as_ref().is_none_or(|heard| heard.root != root) {
             return;
         }
-        for asker in asked::askers(&self.candidates, &self.found).into_iter().filter(|asker| !asker.on_click) {
+        for asker in self.card_askers().into_iter().filter(|asker| !asker.on_click) {
             // A few at a time: each is a program, and a thread of the window that waits for it. The next one is asked
             // when one has answered.
             if self.files.card.asking.len() >= asked::AT_ONCE {
@@ -893,9 +979,14 @@ impl Workspace {
     }
 
     /// Starts asking an agent which sessions it has in the project: `cursio acp --list` runs it, and ends it when it
-    /// has taken `within`. What it says is kept on disk and shown; why it could not is said in a quiet line.
+    /// has taken `within`. What it says is kept on disk and shown; why it could not is said in a quiet line. For a project
+    /// that is on another computer the question goes there, to its Cursio, which runs the agent that it knows by this name.
     fn card_ask(&mut self, asker: asked::Asker, root: &Path, within: Duration, cx: &mut Context<Self>) {
-        let Ok(exe) = std::env::current_exe() else { return };
+        let exe = std::env::current_exe().ok();
+        let (machine, far) = (self.machine.clone(), self.far.clone());
+        if (machine.is_some() && far.is_none()) || (machine.is_none() && exe.is_none()) {
+            return;
+        }
         let (name, root) = (asker.name.clone(), root.to_path_buf());
         self.files.card.tried.insert((name.clone(), root.clone()), Instant::now());
         self.files.card.unsaid.remove(&(name.clone(), root.clone()));
@@ -905,8 +996,15 @@ impl Workspace {
             let answered = cx
                 .background_executor()
                 .spawn(async move {
-                    let command = asked::command_for(&exe, &asked_of, &asker.argv);
-                    asked::refresh(&crate::config::data_dir(), command, &asked_of, &asker, within)
+                    let dir = crate::config::data_dir();
+                    match (machine, far, exe) {
+                        (Some(machine), Some(far), _) => asked::refresh_far(&dir, &machine, &far, &asked_of, &asker, within),
+                        (_, _, Some(exe)) => {
+                            let command = asked::command_for(&exe, &asked_of, &asker.argv);
+                            asked::refresh(&dir, command, &asked_of, &asker, within)
+                        }
+                        _ => Err("it cannot be asked from here".to_string()),
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -942,7 +1040,7 @@ impl Workspace {
         if self.files.card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
             return;
         }
-        let Some(asker) = asked::askers(&self.candidates, &self.found).into_iter().find(|asker| asker.name == name) else {
+        let Some(asker) = self.card_askers().into_iter().find(|asker| asker.name == name) else {
             return;
         };
         self.card_ask(asker, &root, asked::WITHIN_CLICK, cx);
@@ -1029,7 +1127,7 @@ impl Workspace {
     /// Goes back to a session that an agent said it had, as a chat with that agent: a tab in the folder it was in, where
     /// `cursio acp` starts the agent and asks it for the session (`session/load`, or `session/resume` where that is all it can).
     fn resume_asked(&mut self, said: &asked::Said, window: &mut Window, cx: &mut Context<Self>) {
-        let askers = asked::askers(&self.candidates, &self.found);
+        let askers = self.card_askers();
         let Some(command) = askers
             .iter()
             .find(|asker| asker.name == said.agent)
@@ -1038,7 +1136,9 @@ impl Workspace {
             return;
         };
         let cwd = PathBuf::from(&said.cwd);
-        if !cwd.is_dir() {
+        // Whether a folder over there is there is for its shell to say, in the tab that goes to it (as for the sessions that
+        // files tell of): the command is typed there, and `$CURSIO_BIN` is the Cursio of that computer.
+        if self.machine.is_none() && !cwd.is_dir() {
             let shown = projects::shown(&cwd, crate::procinfo::home().as_deref());
             cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
             return;
@@ -1187,19 +1287,19 @@ impl Workspace {
     fn earlier_all(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<Seen>> {
         let files = self.earlier_now(root, cx)?;
         let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
-        if self.machine.is_none() {
-            let askers = asked::askers(&self.candidates, &self.found);
-            if !askers.is_empty() {
-                let heard = self.files.card.heard.as_ref().filter(|heard| heard.root == root)?;
-                // What a file told of, even if it is at work now, is not told again by its agent.
-                let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
-                let at_work = self.resumed_at_work(cx);
-                let caches: Vec<asked::Cache> =
-                    heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
-                for said in asked::shown(&caches, &heard.roots, &known, MOST_EARLIER) {
-                    if !at_work.contains(&said.id.as_str()) {
-                        rows.push(Seen::Said(said));
-                    }
+        // On this computer, or over there: the agents that are asked are the ones of the computer the project is on, and their
+        // sessions meet the files' by id and by time all the same.
+        let askers = self.card_askers();
+        if !askers.is_empty() {
+            let heard = self.files.card.heard.as_ref().filter(|heard| heard.root == root)?;
+            // What a file told of, even if it is at work now, is not told again by its agent.
+            let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
+            let at_work = self.resumed_at_work(cx);
+            let caches: Vec<asked::Cache> =
+                heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
+            for said in asked::shown(&caches, &heard.roots, &known, MOST_EARLIER) {
+                if !at_work.contains(&said.id.as_str()) {
+                    rows.push(Seen::Said(said));
                 }
             }
         }
@@ -1253,9 +1353,9 @@ impl Workspace {
                     if let Some(trouble) = self.earlier_trouble(&root) {
                         list = list.child(said(trouble, theme));
                     } else if earlier.is_empty() && !self.files.card.asking.iter().any(|asking| asking.root == root) {
-                        let others = !asked::askers(&self.candidates, &self.found).is_empty();
+                        let others = !self.card_askers().is_empty();
                         list = list.child(said(
-                            if others && self.machine.is_none() {
+                            if others {
                                 "No earlier session in this project."
                             } else {
                                 "No earlier session of Claude Code, Codex, omp or pi in this project."
@@ -1632,11 +1732,17 @@ impl Workspace {
     fn asked_notes(&self, root: &Path, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
-        if self.machine.is_some() {
-            return notes;
-        }
         let card = &self.files.card;
-        let askers = asked::askers(&self.candidates, &self.found);
+        // A computer whose Cursio is older says so in one line, for all its agents; one that is not reached has said so in the
+        // list already (the sessions of its files are asked the same way), and is not said twice.
+        if self.machine.is_some()
+            && let Some(there) = card.there.as_ref()
+            && let Some(why) = &there.said
+            && (there.older || self.earlier_trouble(root).is_none())
+        {
+            notes.push(said(why.clone(), theme).into_any_element());
+        }
+        let askers = self.card_askers();
         let by_themselves = || askers.iter().filter(|asker| !asker.on_click);
         let busy = |name: &str| card.asking.iter().any(|asking| asking.name == name && asking.root == root);
         let asking: Vec<&str> = by_themselves().filter(|asker| busy(&asker.name)).map(|asker| asker.name.as_str()).collect();
@@ -1689,11 +1795,16 @@ impl Workspace {
 
     /// What the harness says of the agents that are asked which sessions they have: how each is asked, and how it went.
     fn asked_describe(&self, root: &Path) -> String {
-        if self.machine.is_some() {
-            return String::new();
-        }
         let card = &self.files.card;
-        let told: Vec<String> = asked::askers(&self.candidates, &self.found)
+        let mut out = String::new();
+        // What the computer over there said of why it cannot tell which agents it can ask (see `asked_notes`).
+        if self.machine.is_some()
+            && let Some(why) = card.there.as_ref().and_then(|there| there.said.as_ref())
+        {
+            out.push_str(&format!("sessions asked: not told: {why}\n"));
+        }
+        let told: Vec<String> = self
+            .card_askers()
             .iter()
             .map(|asker| {
                 let how = if asker.on_click { "on click" } else { "by itself" };
@@ -1707,7 +1818,10 @@ impl Workspace {
                 format!("{} ({how}{state})", asker.name)
             })
             .collect();
-        if told.is_empty() { String::new() } else { format!("sessions asked: {}\n", told.join("; ")) }
+        if !told.is_empty() {
+            out.push_str(&format!("sessions asked: {}\n", told.join("; ")));
+        }
+        out
     }
 
     fn new_session_row(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
