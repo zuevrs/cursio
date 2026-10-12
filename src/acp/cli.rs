@@ -380,8 +380,10 @@ fn run(mut options: Options) -> i32 {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
                 match start_agent(&command, &cwd, &tx) {
                     Ok(fresh) => {
-                        std::mem::replace(&mut agent, fresh).retire();
+                        // The new one is what ends with this program before the old one is let go of.
+                        let old = std::mem::replace(&mut agent, fresh);
                         AGENT.store(agent.pid, Ordering::Relaxed);
+                        old.retire();
                         // What the old one said, and the ticks that went by, are not for what begins now; the size of the
                         // terminal and the end of the keys are, and are said again.
                         let mut kept = Vec::new();
