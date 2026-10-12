@@ -404,6 +404,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pid: Option<u32>,
     },
+    /// Starts a schedule's run now, as if it were due. Answered with `Text` (what was started) or `Error`.
+    RunSchedule { name: String },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

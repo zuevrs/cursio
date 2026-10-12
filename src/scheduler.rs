@@ -1,0 +1,1476 @@
+//! The scheduler: the thread of the session server that starts what the config's `[[schedule]]` entries say when it is
+//! due, follows each run until its seats are done, and writes what happened to the history (`runs.rs`).
+//!
+//! What is decided is in `Engine`, which knows no clock, no socket and no file: it is told the time and given a `Host`
+//! that starts, looks at and ends panes, and that is all the tests need. `Live` is the host of the real server and
+//! `start` is the thread that drives the engine once a second.
+//!
+//! A computer that sleeps, or a clock that is set, never makes a burst: a schedule that was due while nothing ran is
+//! made up once (when it was not too long ago), a clock that goes back arms every schedule again from where it is.
+
+use crate::config::{Config, Overlap, RigConfig, ScheduleConfig, SeatConfig};
+use crate::control;
+use crate::rigs::{self, Places};
+use crate::runs::{self, Run, Seat, Status};
+use crate::schedule::{self, Spec};
+use crate::server::Line;
+use crate::wire::{AgentState, PaneInfo, Request};
+use crate::zone::{Unix, Zone};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// How often, in seconds, the panes of the runs that go on are looked at.
+const LOOK_EVERY: i64 = 2;
+/// How often the files that an event waits on are looked at.
+const FILES_EVERY: i64 = 5;
+/// A run that was due this long ago, or less, is still made up; a later one is only told as skipped. Someone who opens the
+/// laptop at nine at night does not want the morning's run then.
+const CATCH_UP: i64 = 12 * 3600;
+/// Later than this, a run is a catch-up and not the run of its time.
+const LATE: i64 = 90;
+/// A clock that is found this far before where it was has been set back.
+const JUMP_BACK: i64 = 60;
+/// What a seat is called in a schedule that runs one program and not a rig.
+const SEAT: &str = "run";
+
+fn unix_now() -> Unix {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
+}
+
+/// A span of time, short: `42s`, `5m`, `2h 5m`, `3d 4h`.
+pub fn span(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    let (days, hours, minutes) = (seconds / 86_400, seconds % 86_400 / 3600, seconds % 3600 / 60);
+    match (days, hours, minutes) {
+        (0, 0, 0) => format!("{seconds}s"),
+        (0, 0, minutes) => format!("{minutes}m"),
+        (0, hours, 0) => format!("{hours}h"),
+        (0, hours, minutes) => format!("{hours}h {minutes}m"),
+        (days, 0, _) => format!("{days}d"),
+        (days, hours, _) => format!("{days}d {hours}h"),
+    }
+}
+
+// ---- what a run starts ---------------------------------------------------------------------
+
+/// What one run starts: the rig, with its seats planned and named after the run.
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub run: u64,
+    pub rig: RigConfig,
+    pub plans: Vec<rigs::Plan>,
+}
+
+/// The rig that a schedule starts, and its seats planned as `cursio rig up` plans them, each pane named after the run
+/// (`nightly-7/review`) so that the panes of runs never meet, and a person sees whose they are.
+pub fn job_for(schedule: &ScheduleConfig, config: &Config, id: u64) -> Result<Job, String> {
+    let mut rig = match schedule.rig_name() {
+        Some(name) => config
+            .rigs
+            .iter()
+            .find(|rig| rig.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .ok_or_else(|| format!("no rig is called {name}"))?,
+        None => {
+            // An agent is asked its prompt; a program is run and the pane ends with it, so that it is seen to be done.
+            let (run, prompt) = match (schedule.agent_name(), schedule.command_text()) {
+                (Some(agent), _) => (agent.to_string(), schedule.prompt_text().map(str::to_string)),
+                (None, Some(command)) => (format!("{command}; exit"), None),
+                (None, None) => return Err("it starts nothing".to_string()),
+            };
+            RigConfig {
+                name: schedule.name.clone(),
+                cwd: schedule.project_dir().map(str::to_string),
+                machine: None,
+                seats: vec![SeatConfig { name: SEAT.into(), run: Some(run), prompt, cwd: None, worktree: false, machine: None }],
+            }
+        }
+    };
+    if let Some(machine) = schedule.machine_name() {
+        rig.machine = Some(machine.to_string());
+    }
+    if schedule.rig_name().is_some()
+        && let Some(prompt) = schedule.prompt_text()
+    {
+        match rig.seats.iter_mut().find(|seat| seat.run.is_some()) {
+            Some(seat) => seat.prompt = Some(prompt.to_string()),
+            None => return Err("its rig has no seat that runs a program, to be asked the prompt".to_string()),
+        }
+    }
+    let home = crate::procinfo::home();
+    let mut plans = rigs::plan(&rig, None, home.as_deref());
+    let front = format!("{}-{id}", schedule.name);
+    for plan in &mut plans {
+        plan.name = rigs::pane_name(&front, &plan.seat);
+    }
+    Ok(Job { run: id, rig, plans })
+}
+
+/// Whether `front` is the front of a pane of a run of the schedule `name`: `name-12`.
+fn is_run_of(front: &str, name: &str) -> bool {
+    let Some(rest) = front.get(name.len()..) else {
+        return false;
+    };
+    front[..name.len()].eq_ignore_ascii_case(name)
+        && rest.strip_prefix('-').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether a pane is the seat `rig/seat`: of the rig itself, or of a run of the schedule that is called that, so that
+/// one schedule can follow another.
+pub fn is_seat(pane: &str, rig: &str, seat: &str) -> bool {
+    let Some((front, name)) = pane.rsplit_once('/') else {
+        return false;
+    };
+    name.eq_ignore_ascii_case(seat) && (front.eq_ignore_ascii_case(rig) || is_run_of(front, rig))
+}
+
+/// The glob that an event waits on, made absolute where the schedule says where its things are, and `~` written out.
+fn watch_glob(schedule: &ScheduleConfig, config: &Config, glob: &str) -> String {
+    let home = crate::procinfo::home();
+    let tilde = |path: &str| match (path.strip_prefix('~'), &home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
+        _ => path.to_string(),
+    };
+    let glob = tilde(glob);
+    if glob.starts_with('/') {
+        return glob;
+    }
+    let root = schedule.project_dir().map(str::to_string).or_else(|| {
+        let rig = config.rigs.iter().find(|rig| schedule.rig_name().is_some_and(|name| rig.name.eq_ignore_ascii_case(name)))?;
+        rig.cwd.clone()
+    });
+    match root {
+        Some(root) => format!("{}/{}", tilde(&root).trim_end_matches('/'), glob.trim_start_matches("./")),
+        None => glob,
+    }
+}
+
+// ---- how a run stands ---------------------------------------------------------------------
+
+/// What a seat of a run is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Look {
+    Working,
+    /// Waits on a question that only the person can answer.
+    Waiting(String),
+    Done,
+    Failed(String),
+}
+
+/// What a person's shell is called in the foreground of a pane.
+const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "nu"];
+
+/// How many seconds a program has to come up in front of the shell it was typed into.
+const SETTLE: i64 = 30;
+
+/// What a pane says of its seat: an agent by what it last said, a program by how it ended. A pane that is not there
+/// was closed by the person, and there is nothing left to wait for. A seat that said nothing and has the shell in
+/// front again, after the time to start, is an agent that ended (an agent that is running says something).
+pub fn look_of(pane: Option<&PaneInfo>, age: i64) -> Look {
+    let Some(pane) = pane else {
+        return Look::Done;
+    };
+    match (pane.exited, &pane.status) {
+        (Some(0), _) => Look::Done,
+        (Some(code), _) => Look::Failed(format!("{} ended with code {code}", pane.name.as_deref().unwrap_or("a seat"))),
+        (None, Some(status)) => match status.state {
+            AgentState::Working => Look::Working,
+            AgentState::Waiting => {
+                let question = status.message.clone().filter(|text| !text.trim().is_empty());
+                Look::Waiting(question.unwrap_or_else(|| "waits for you".to_string()))
+            }
+            AgentState::Done => Look::Done,
+            AgentState::Error => Look::Failed(status.message.clone().unwrap_or_else(|| "the agent reported an error".to_string())),
+        },
+        (None, None) if age >= SETTLE && SHELLS.contains(&pane.process.trim_start_matches('-')) => Look::Done,
+        (None, None) => Look::Working,
+    }
+}
+
+/// How a run stands, from its seats, when it began `age` seconds ago: waiting on a question comes before going on,
+/// and a failure is told when nothing is left that goes on.
+pub fn judge(looks: &[Look], age: i64, max_minutes: u32) -> (Status, Option<String>) {
+    let waiting = looks.iter().find_map(|look| if let Look::Waiting(question) = look { Some(question.clone()) } else { None });
+    let failed = looks.iter().find_map(|look| if let Look::Failed(error) = look { Some(error.clone()) } else { None });
+    let goes_on = looks.iter().any(|look| matches!(look, Look::Working | Look::Waiting(_)));
+    if goes_on && age >= i64::from(max_minutes) * 60 {
+        let note = match waiting {
+            Some(question) => format!("still going after {max_minutes} minutes, and waiting: {question}"),
+            None => format!("still going after {max_minutes} minutes"),
+        };
+        return (Status::TimedOut, Some(note));
+    }
+    if let Some(question) = waiting {
+        return (Status::NeedsYou, Some(question));
+    }
+    if looks.contains(&Look::Working) {
+        return (Status::Running, None);
+    }
+    match failed {
+        Some(error) => (Status::Failed, Some(error)),
+        None => (Status::Done, None),
+    }
+}
+
+// ---- the engine ----------------------------------------------------------------------------
+
+/// What the engine needs of the world.
+pub trait Host {
+    /// Looks at the panes of these computers (`None` is this one), once, for what `look` and `turns` say next.
+    fn refresh(&mut self, machines: &[Option<String>]);
+    /// How each of the seats of a run, which began `age` seconds ago, is doing, as of the last `refresh`.
+    fn look(&mut self, run: u64, seats: &[Seat], age: i64) -> Vec<Look>;
+    /// The names of the panes of this computer whose agent finished a turn since the last call.
+    fn turns(&mut self) -> Vec<String>;
+    /// Starts the run's rig. The seats that are up; or why none is, with what was started ended again.
+    fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String>;
+    /// Ends panes.
+    fn close(&mut self, seats: &[Seat]);
+    /// Whether the files that the glob matches have changed since it was last asked of.
+    fn changed(&mut self, glob: &str) -> bool;
+    /// What went wrong after a run began, in what it did in the background: the run, and what to tell.
+    fn notes(&mut self) -> Vec<(u64, String)>;
+}
+
+struct Slot {
+    schedule: ScheduleConfig,
+    spec: Spec,
+    zone: Zone,
+    /// When it is next due: never, for an event.
+    due: Option<Unix>,
+    /// A run that is due while another goes on, and waits for it (`on_overlap = "queue"`): what started it.
+    queued: Option<String>,
+    /// The files that an event waits on changed last at this time, and are not quiet yet.
+    changed: Option<Unix>,
+}
+
+fn same(a: &ScheduleConfig, b: &ScheduleConfig) -> bool {
+    a.name == b.name && a.when == b.when && a.tz == b.tz
+}
+
+/// When a schedule is next due, from when it last ran and not from now on a restart, so that what was due while the
+/// server was not running is found and made up. Nothing for an event.
+fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, name: &str, now: Unix, remember: bool) -> Option<Unix> {
+    let last = remember
+        .then(|| {
+            runs.iter()
+                .filter(|run| run.schedule == name && (run.why == "schedule" || run.why == "catch-up"))
+                .map(|run| run.started)
+                .max()
+        })
+        .flatten();
+    schedule::next_after(spec, last.unwrap_or(now), zone)
+}
+
+pub struct Engine {
+    config: Config,
+    slots: Vec<Slot>,
+    /// Every run that is kept, oldest first.
+    runs: Vec<Run>,
+    next_id: u64,
+    last: Unix,
+    looked: Unix,
+    polled: Unix,
+    /// When the panes of a run are ended, if the person has not by then: twice its time.
+    deadlines: Vec<(Unix, u64)>,
+    /// The runs that changed since the last `take_changed`.
+    touched: Vec<u64>,
+}
+
+impl Engine {
+    /// An engine for a config, with the history as it was. A run that was going when the server stopped is over: its
+    /// panes died with the server. Those runs, as they are now, are the second answer, to be written down.
+    pub fn new(config: Config, history: Vec<Run>, now: Unix) -> (Engine, Vec<Run>) {
+        let mut runs = history;
+        let mut recovered = Vec::new();
+        for run in &mut runs {
+            if !run.status.over() {
+                run.status = Status::Failed;
+                run.finished = Some(now);
+                run.note = Some("the session server stopped while it ran".to_string());
+                run.read = false;
+                recovered.push(run.clone());
+            }
+        }
+        let next_id = runs.iter().map(|run| run.id).max().map_or(1, |id| id + 1);
+        let mut engine = Engine {
+            config: Config::default(),
+            slots: Vec::new(),
+            runs,
+            next_id,
+            last: now,
+            looked: now - LOOK_EVERY,
+            polled: now - FILES_EVERY,
+            deadlines: Vec::new(),
+            touched: Vec::new(),
+        };
+        engine.arm(config, now, true);
+        (engine, recovered)
+    }
+
+    /// Takes a new config. A schedule that is the same keeps when it is due and what waits; one that is new or that
+    /// says something else is armed from now, as it is not what the history is about.
+    pub fn reload(&mut self, config: Config, now: Unix) {
+        self.arm(config, now, false);
+    }
+
+    fn arm(&mut self, config: Config, now: Unix, remember: bool) {
+        let mut slots = Vec::new();
+        for schedule in &config.schedules.list {
+            let (Ok(spec), Ok(zone)) = (schedule.spec(), schedule.zone()) else {
+                continue;
+            };
+            let carried = self
+                .slots
+                .iter_mut()
+                .find(|slot| same(&slot.schedule, schedule))
+                .map(|slot| (slot.due, slot.queued.take(), slot.changed.take()));
+            let (due, queued, changed) = match carried {
+                Some(carried) => carried,
+                None => (first_due(&self.runs, &spec, &zone, &schedule.name, now, remember), None, None),
+            };
+            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed });
+        }
+        self.config = config;
+        self.slots = slots;
+    }
+
+    /// Arms every schedule from `now`.
+    fn rearm(&mut self, now: Unix) {
+        for slot in &mut self.slots {
+            slot.due = schedule::next_after(&slot.spec, now, &slot.zone);
+            slot.changed = None;
+        }
+        self.looked = now - LOOK_EVERY;
+        self.polled = now - FILES_EVERY;
+    }
+
+    /// How many things keep the server from ending when nothing else does: the schedules that are on, and the runs
+    /// that go on.
+    pub fn wanted(&self) -> usize {
+        self.slots.iter().filter(|slot| slot.schedule.enabled).count() + self.runs.iter().filter(|run| !run.status.over()).count()
+    }
+
+    /// The runs that changed since this was last called, as they are now.
+    pub fn take_changed(&mut self) -> Vec<Run> {
+        let ids = std::mem::take(&mut self.touched);
+        ids.into_iter().filter_map(|id| self.runs.iter().find(|run| run.id == id).cloned()).collect()
+    }
+
+    /// Every run that is kept, oldest first.
+    #[cfg(test)]
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    fn touch(&mut self, id: u64) {
+        if !self.touched.contains(&id) {
+            self.touched.push(id);
+        }
+    }
+
+    /// The runs are kept to the newest 500, as the history is.
+    fn trim(&mut self) {
+        let mut over = self.runs.len().saturating_sub(runs::MOST_RUNS);
+        self.runs.retain(|run| {
+            if over > 0 && run.status.over() {
+                over -= 1;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    fn active(&self, name: &str) -> Option<&Run> {
+        self.runs.iter().rev().find(|run| run.schedule == name && !run.status.over())
+    }
+
+    fn max_minutes(&self, name: &str) -> u32 {
+        self.slots.iter().find(|slot| slot.schedule.name == name).map_or(60, |slot| slot.schedule.max_minutes)
+    }
+
+    /// Starts a run of a schedule, whatever it is doing, and says what became of it.
+    fn begin(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let schedule = self.slots[i].schedule.clone();
+        self.slots[i].changed = None;
+        let mut run = Run {
+            id,
+            schedule: schedule.name.clone(),
+            started: now,
+            finished: None,
+            status: Status::Running,
+            why: why.to_string(),
+            seats: Vec::new(),
+            note: None,
+            read: false,
+        };
+        match job_for(&schedule, &self.config, id).and_then(|job| host.start(&job)) {
+            Ok(seats) => {
+                run.seats = seats;
+                self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
+            }
+            Err(error) => {
+                run.status = Status::Failed;
+                run.finished = Some(now);
+                run.note = Some(error);
+            }
+        }
+        self.runs.push(run);
+        self.trim();
+        self.touch(id);
+        id
+    }
+
+    /// A run that was not made, so that the history says so.
+    fn skip(&mut self, name: &str, why: &str, now: Unix, note: String) {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.runs.push(Run {
+            id,
+            schedule: name.to_string(),
+            started: now,
+            finished: Some(now),
+            status: Status::Skipped,
+            why: why.to_string(),
+            seats: Vec::new(),
+            note: Some(note),
+            read: true,
+        });
+        self.trim();
+        self.touch(id);
+    }
+
+    /// A schedule is due, or its event happened: it starts, unless the run before it goes on.
+    fn fire(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host) {
+        let name = self.slots[i].schedule.name.clone();
+        if let Some(going) = self.active(&name).map(|run| run.id) {
+            match self.slots[i].schedule.on_overlap {
+                Overlap::Queue => {
+                    if self.slots[i].queued.is_none() {
+                        self.slots[i].queued = Some(why.to_string());
+                    }
+                }
+                Overlap::Skip => self.skip(&name, why, now, format!("run {going} was still going")),
+            }
+            return;
+        }
+        self.begin(i, why, now, host);
+    }
+
+    /// Starts a run of the schedule at once, as a person asks: also one that is off, and not while it goes on.
+    pub fn run_now(&mut self, name: &str, now: Unix, host: &mut dyn Host) -> Result<Run, String> {
+        let names: Vec<&str> = self.slots.iter().map(|slot| slot.schedule.name.as_str()).collect();
+        let i = self
+            .slots
+            .iter()
+            .position(|slot| slot.schedule.name.eq_ignore_ascii_case(name.trim()))
+            .ok_or_else(|| {
+                if names.is_empty() {
+                    format!("no schedule is called {name}: there are none that can run (`cursio doctor` says what is wrong with them)")
+                } else {
+                    format!("no schedule is called {name} (there are: {})", names.join(", "))
+                }
+            })?;
+        let schedule = self.slots[i].schedule.name.clone();
+        if let Some(going) = self.active(&schedule) {
+            return Err(format!("{schedule} is running already (run {})", going.id));
+        }
+        let id = self.begin(i, "manual", now, host);
+        self.runs.iter().find(|run| run.id == id).cloned().ok_or_else(|| "the run is gone".to_string())
+    }
+
+    /// Does what is due at `now`: follows the runs, starts what is due, ends what is overdue.
+    pub fn step(&mut self, now: Unix, host: &mut dyn Host) {
+        if now + JUMP_BACK < self.last {
+            self.rearm(now);
+        }
+        self.last = now;
+        self.end_old(now, host);
+        if now - self.looked >= LOOK_EVERY {
+            self.looked = now;
+            self.follow(now, host);
+        }
+        for (id, note) in host.notes() {
+            if let Some(run) = self.runs.iter_mut().find(|run| run.id == id && !run.status.over()) {
+                run.status = Status::Failed;
+                run.finished = Some(now);
+                run.read = false;
+                run.note = Some(note);
+                self.touch(id);
+            }
+        }
+        for i in 0..self.slots.len() {
+            if self.slots[i].queued.is_some() && self.active(&self.slots[i].schedule.name).is_none() {
+                let why = self.slots[i].queued.take().unwrap_or_default();
+                self.begin(i, &why, now, host);
+            }
+        }
+        self.start_due(now, host);
+        self.watch_files(now, host);
+    }
+
+    /// Ends the panes of the runs that are twice as old as they may be.
+    fn end_old(&mut self, now: Unix, host: &mut dyn Host) {
+        let (past, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deadlines).into_iter().partition(|(at, _)| *at <= now);
+        self.deadlines = later;
+        for (_, id) in past {
+            if let Some(run) = self.runs.iter().find(|run| run.id == id) {
+                let seats = run.seats.clone();
+                host.close(&seats);
+            }
+        }
+    }
+
+    /// Starts the schedules that are due.
+    fn start_due(&mut self, now: Unix, host: &mut dyn Host) {
+        for i in 0..self.slots.len() {
+            let Some(due) = self.slots[i].due.filter(|due| *due <= now) else {
+                continue;
+            };
+            // What is next is found from now and not from what was missed, so that a night asleep is one run.
+            let mut latest = due;
+            if !matches!(self.slots[i].spec, Spec::Every(_)) {
+                for _ in 0..5000 {
+                    match schedule::next_after(&self.slots[i].spec, latest, &self.slots[i].zone) {
+                        Some(next) if next <= now => latest = next,
+                        _ => break,
+                    }
+                }
+            }
+            let slot = &mut self.slots[i];
+            slot.due = schedule::next_after(&slot.spec, now, &slot.zone);
+            if !slot.schedule.enabled {
+                continue;
+            }
+            let late = if matches!(slot.spec, Spec::Every(_)) { 0 } else { now - latest };
+            let name = slot.schedule.name.clone();
+            if late > CATCH_UP {
+                let note = format!("it was due {} ago, while the computer or the session server was off", span(late));
+                self.skip(&name, "catch-up", now, note);
+                continue;
+            }
+            self.fire(i, if late > LATE { "catch-up" } else { "schedule" }, now, host);
+        }
+    }
+
+    /// Looks at the panes of the runs that go on, and at the agents that finished a turn.
+    fn follow(&mut self, now: Unix, host: &mut dyn Host) {
+        let mut machines: Vec<Option<String>> = Vec::new();
+        for run in self.runs.iter().filter(|run| !run.status.over()) {
+            for seat in &run.seats {
+                if !machines.contains(&seat.machine) {
+                    machines.push(seat.machine.clone());
+                }
+            }
+        }
+        let turns = self.slots.iter().any(|slot| slot.schedule.enabled && matches!(slot.spec, Spec::AgentDone { .. }));
+        if turns && !machines.contains(&None) {
+            machines.push(None);
+        }
+        // Also when there is nothing to look at: the host lets go of the connections it had.
+        host.refresh(&machines);
+        if machines.is_empty() {
+            return;
+        }
+        let going: Vec<u64> = self.runs.iter().filter(|run| !run.status.over()).map(|run| run.id).collect();
+        for id in going {
+            let Some(at) = self.runs.iter().position(|run| run.id == id) else {
+                continue;
+            };
+            let max = self.max_minutes(&self.runs[at].schedule);
+            let age = now - self.runs[at].started;
+            let looks = host.look(id, &self.runs[at].seats, age);
+            let (status, note) = judge(&looks, age, max);
+            let run = &mut self.runs[at];
+            if run.status != status || run.note != note {
+                run.status = status;
+                run.note = note;
+                run.read = false;
+                if status.over() {
+                    run.finished = Some(now);
+                }
+                self.touch(id);
+            }
+        }
+        if turns {
+            for pane in host.turns() {
+                let hits: Vec<usize> = (0..self.slots.len())
+                    .filter(|&i| {
+                        let slot = &self.slots[i];
+                        // The runs of a schedule do not start the schedule again.
+                        let own = pane.split_once('/').is_some_and(|(front, _)| is_run_of(front, &slot.schedule.name));
+                        match &slot.spec {
+                            Spec::AgentDone { rig, seat } => slot.schedule.enabled && !own && is_seat(&pane, rig, seat),
+                            _ => false,
+                        }
+                    })
+                    .collect();
+                for i in hits {
+                    self.fire(i, "agent_done", now, host);
+                }
+            }
+        }
+    }
+
+    /// Looks at the files that events wait on, and starts the runs of those that have been quiet long enough.
+    fn watch_files(&mut self, now: Unix, host: &mut dyn Host) {
+        if now - self.polled >= FILES_EVERY {
+            self.polled = now;
+            for i in 0..self.slots.len() {
+                let Spec::FileChanged { glob, .. } = &self.slots[i].spec else {
+                    continue;
+                };
+                if !self.slots[i].schedule.enabled {
+                    continue;
+                }
+                let glob = watch_glob(&self.slots[i].schedule, &self.config, glob);
+                let changed = host.changed(&glob);
+                // What a run does to the files is not what starts the next one.
+                let going = self.active(&self.slots[i].schedule.name).is_some();
+                if changed && !going {
+                    self.slots[i].changed = Some(now);
+                }
+            }
+        }
+        for i in 0..self.slots.len() {
+            let Spec::FileChanged { debounce, .. } = &self.slots[i].spec else {
+                continue;
+            };
+            let debounce = *debounce;
+            if self.slots[i].changed.is_some_and(|at| now - at >= debounce) {
+                self.slots[i].changed = None;
+                self.fire(i, "file_changed", now, host);
+            }
+        }
+    }
+}
+
+// ---- the host of the real server -------------------------------------------------------------
+
+/// The host of the session server: its panes are asked of the server itself over its socket, as a client does, and
+/// the panes of another computer over ssh, as `cursio rig up` does.
+pub struct Live {
+    config: Config,
+    socket: PathBuf,
+    lines: HashMap<String, Line>,
+    listed: HashMap<String, Vec<PaneInfo>>,
+    serials: HashMap<u32, u64>,
+    turned: Vec<String>,
+    /// The runs whose prompts are not said yet: their agents are not done, whatever the agents say before it.
+    pending: Arc<Mutex<HashSet<u64>>>,
+    told: Arc<Mutex<Vec<(u64, String)>>>,
+    files: HashMap<String, BTreeMap<String, (u128, u64)>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Live {
+    pub fn new(config: Config, socket: PathBuf) -> Live {
+        Live {
+            config,
+            socket,
+            lines: HashMap::new(),
+            listed: HashMap::new(),
+            serials: HashMap::new(),
+            turned: Vec::new(),
+            pending: Arc::new(Mutex::new(HashSet::new())),
+            told: Arc::new(Mutex::new(Vec::new())),
+            files: HashMap::new(),
+        }
+    }
+
+    pub fn configure(&mut self, config: Config) {
+        self.config = config;
+    }
+
+    fn line(&mut self, machine: Option<&str>) -> Result<&mut Line, String> {
+        let key = machine.unwrap_or_default().to_string();
+        if !self.lines.contains_key(&key) {
+            let line = match machine {
+                None => std::os::unix::net::UnixStream::connect(&self.socket)
+                    .and_then(Line::over)
+                    .map_err(|error| format!("the session server: {error}"))?,
+                Some(name) => {
+                    let found = control::find_machine(&self.config, name)?;
+                    control::connect_to(Some(&found), false)?
+                }
+            };
+            self.lines.insert(key.clone(), line);
+        }
+        self.lines.get_mut(&key).ok_or_else(|| "no line".to_string())
+    }
+
+    fn panes_of(&mut self, machine: Option<&str>) -> Result<Vec<PaneInfo>, String> {
+        let panes = self.line(machine).and_then(control::panes_of);
+        if panes.is_err() {
+            // Asked again from the start next time.
+            self.lines.remove(machine.unwrap_or_default());
+        }
+        panes
+    }
+}
+
+impl Host for Live {
+    fn refresh(&mut self, machines: &[Option<String>]) {
+        self.listed.clear();
+        // A server with nothing to wait for must not be kept up by the connection that looks at it.
+        if machines.is_empty() {
+            self.lines.clear();
+        }
+        for machine in machines {
+            if let Ok(panes) = self.panes_of(machine.as_deref()) {
+                self.listed.insert(machine.clone().unwrap_or_default(), panes);
+            }
+        }
+        // The first time a pane is seen is what it already said: only what it says after is a turn that ended.
+        if let Some(panes) = self.listed.get(&String::new()) {
+            for pane in panes {
+                let Some(status) = &pane.status else {
+                    continue;
+                };
+                let before = self.serials.insert(pane.id, status.serial);
+                if before.is_some_and(|before| before < status.serial)
+                    && status.state == AgentState::Done
+                    && let Some(name) = &pane.name
+                {
+                    self.turned.push(name.clone());
+                }
+            }
+        }
+    }
+
+    fn look(&mut self, run: u64, seats: &[Seat], age: i64) -> Vec<Look> {
+        if lock(&self.pending).contains(&run) {
+            return seats.iter().map(|_| Look::Working).collect();
+        }
+        seats
+            .iter()
+            .map(|seat| {
+                if !seat.watch {
+                    return Look::Done;
+                }
+                match self.listed.get(seat.machine.as_deref().unwrap_or_default()) {
+                    // A computer that cannot be reached is not a seat that is done.
+                    None => Look::Working,
+                    Some(panes) => look_of(panes.iter().find(|pane| pane.id == seat.pane), age),
+                }
+            })
+            .collect()
+    }
+
+    fn turns(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.turned)
+    }
+
+    fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String> {
+        let config = self.config.clone();
+        rigs::check_plans(&config, &job.rig, &job.plans)?;
+        let mut places = Places::at(&config, self.socket.clone());
+        let mut problems = Vec::new();
+        let (ups, asked, failed) =
+            rigs::bring_up(&mut places, &job.rig, &job.plans, &mut |_| {}, &mut |line| problems.push(line));
+        let seats: Vec<Seat> = ups
+            .iter()
+            .map(|up| Seat {
+                pane: up.pane,
+                name: up.name.clone(),
+                machine: up.machine.clone(),
+                watch: job.plans.iter().find(|plan| plan.name == up.name).is_some_and(|plan| plan.run.is_some()),
+            })
+            .collect();
+        if failed || seats.is_empty() {
+            // A rig that did not come up is not left half up.
+            let started: Vec<Seat> = ups.iter().filter(|up| up.started).map(|up| Seat { pane: up.pane, name: up.name.clone(), machine: up.machine.clone(), watch: true }).collect();
+            self.close(&started);
+            return Err(if problems.is_empty() { "no seat came up".to_string() } else { problems.join("; ") });
+        }
+        if !asked.is_empty() {
+            let (run, socket, pending, told) = (job.run, self.socket.clone(), self.pending.clone(), self.told.clone());
+            lock(&pending).insert(run);
+            let spawned = std::thread::Builder::new().name("schedule prompts".into()).spawn(move || {
+                let mut places = Places::at(&config, socket);
+                let mut warn = |line: String| lock(&told).push((run, format!("the prompt was not said: {line}")));
+                rigs::say_prompts(&mut places, asked, &mut warn);
+                lock(&pending).remove(&run);
+            });
+            if spawned.is_err() {
+                lock(&self.pending).remove(&job.run);
+            }
+        }
+        Ok(seats)
+    }
+
+    fn close(&mut self, seats: &[Seat]) {
+        for seat in seats {
+            let machine = seat.machine.clone();
+            if let Ok(line) = self.line(machine.as_deref()) {
+                let _ = line.call(&Request::Close { pane: seat.pane });
+            }
+        }
+    }
+
+    fn changed(&mut self, glob: &str) -> bool {
+        let now = snapshot(glob);
+        match self.files.insert(glob.to_string(), now.clone()) {
+            Some(before) => before != now,
+            // The first look is what the files are, not a change.
+            None => false,
+        }
+    }
+
+    fn notes(&mut self) -> Vec<(u64, String)> {
+        std::mem::take(&mut *lock(&self.told))
+    }
+}
+
+/// The files that a glob matches, with when they were changed and how big they are. Folders that git ignores are not
+/// looked into.
+fn snapshot(glob: &str) -> BTreeMap<String, (u128, u64)> {
+    let folder = schedule::glob_folder(glob);
+    let folder = if folder.is_empty() { "." } else { folder };
+    let mut files = BTreeMap::new();
+    for entry in ignore::WalkBuilder::new(folder).max_depth(Some(16)).build().filter_map(Result::ok) {
+        let Some(path) = entry.path().to_str() else {
+            continue;
+        };
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) || !schedule::glob_matches(glob, path) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let at = meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
+        files.insert(path.to_string(), (at, meta.len()));
+        if files.len() >= 50_000 {
+            break;
+        }
+    }
+    files
+}
+
+// ---- the thread ----------------------------------------------------------------------------
+
+/// What the scheduler thread is given.
+pub struct Setup {
+    /// The socket of the session server whose panes the runs are in.
+    pub socket: PathBuf,
+    pub history: PathBuf,
+    /// The config as it is now, asked again when `watched` changes.
+    pub config: Box<dyn Fn() -> Config + Send>,
+    /// A file whose change means that the config may have changed.
+    pub watched: Option<PathBuf>,
+    /// How often the thread looks, at most; it sleeps in between.
+    pub tick: Duration,
+}
+
+impl Setup {
+    /// What the standing session server uses: its own socket, the user's config and the history next to its state.
+    pub fn standing() -> Setup {
+        Setup {
+            socket: crate::config::socket_path(),
+            history: runs::path(),
+            config: Box::new(|| Config::load().0),
+            watched: Some(crate::config::config_path()),
+            tick: Duration::from_secs(1),
+        }
+    }
+}
+
+enum Message {
+    RunNow { name: String, reply: Sender<Result<String, String>> },
+    /// Only the tests end the thread: the standing server ends with the process.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Stop,
+}
+
+/// The way to a scheduler thread.
+pub struct Handle {
+    sender: Sender<Message>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Handle {
+    /// Starts a run of a schedule now. What was started, or why not.
+    pub fn run_now(&self, name: &str) -> Result<String, String> {
+        let (reply, answer) = mpsc::channel();
+        self.sender.send(Message::RunNow { name: name.to_string(), reply }).map_err(|_| "the scheduler has stopped".to_string())?;
+        // A rig on another computer can take a while to come up.
+        answer.recv_timeout(Duration::from_secs(120)).map_err(|_| "the scheduler did not answer".to_string())?
+    }
+
+    /// Ends the thread, and waits for it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn stop(&self) {
+        let _ = self.sender.send(Message::Stop);
+        if let Some(thread) = lock(&self.thread).take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// How many things keep the standing server from ending: see `Engine::wanted`.
+static WANTED: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the session server is to stay up with no pane and no window: while schedules are on, or runs go on.
+pub fn keeps_server() -> bool {
+    WANTED.load(Ordering::Relaxed) > 0
+}
+
+static STANDING: OnceLock<Handle> = OnceLock::new();
+
+/// Starts the scheduler of the standing session server.
+pub fn standing() {
+    let _ = STANDING.set(start(Setup::standing()));
+}
+
+/// Starts a run of a schedule in the standing server; what was started, or why not.
+pub fn run_now(name: &str) -> Result<String, String> {
+    match STANDING.get() {
+        Some(handle) => handle.run_now(name),
+        None => Err("this session server keeps no schedules: it is the one inside a window (they run in the standing server, \
+                     which starts with `cursio spawn` or a pane)"
+            .to_string()),
+    }
+}
+
+/// Starts the thread.
+pub fn start(setup: Setup) -> Handle {
+    let (sender, inbox) = mpsc::channel();
+    let thread = std::thread::Builder::new().name("schedules".into()).spawn(move || work(setup, inbox)).ok();
+    Handle { sender, thread: Mutex::new(thread) }
+}
+
+fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
+    let meta = std::fs::metadata(path?).ok()?;
+    Some((meta.modified().ok(), meta.len()))
+}
+
+fn work(setup: Setup, inbox: Receiver<Message>) {
+    let config = (setup.config)();
+    let (mut engine, recovered) = Engine::new(config.clone(), runs::load(&setup.history), unix_now());
+    for run in &recovered {
+        let _ = runs::record(&setup.history, run);
+    }
+    let mut host = Live::new(config, setup.socket.clone());
+    let mut seen = stamp(setup.watched.as_deref());
+    loop {
+        match inbox.recv_timeout(setup.tick) {
+            Err(RecvTimeoutError::Disconnected) | Ok(Message::Stop) => break,
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Message::RunNow { name, reply }) => {
+                let result = engine.run_now(&name, unix_now(), &mut host).and_then(|run| match (run.status, &run.note) {
+                    (Status::Failed, note) => Err(format!("run {} of {} did not start: {}", run.id, run.schedule, note.as_deref().unwrap_or("it failed"))),
+                    _ => Ok(format!("run {} of {} started", run.id, run.schedule)),
+                });
+                for run in engine.take_changed() {
+                    let _ = runs::record(&setup.history, &run);
+                }
+                let _ = reply.send(result);
+            }
+        }
+        let now = stamp(setup.watched.as_deref());
+        if now != seen {
+            seen = now;
+            let config = (setup.config)();
+            host.configure(config.clone());
+            engine.reload(config, unix_now());
+        }
+        engine.step(unix_now(), &mut host);
+        for run in engine.take_changed() {
+            let _ = runs::record(&setup.history, &run);
+        }
+        WANTED.store(engine.wanted(), Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2025-10-09 08:53:20 UTC, and nine o'clock that morning.
+    const T0: Unix = 1_760_000_000;
+    const NINE: Unix = T0 + 400;
+    const DAY: i64 = 86_400;
+
+    #[derive(Default)]
+    struct Fake {
+        /// What every seat is doing; working, when nothing is said.
+        look: Option<Look>,
+        started: Vec<Job>,
+        failing: Option<String>,
+        closed: Vec<u32>,
+        turned: Vec<String>,
+        changing: bool,
+        told: Vec<(u64, String)>,
+    }
+
+    impl Host for Fake {
+        fn refresh(&mut self, _: &[Option<String>]) {}
+
+        fn look(&mut self, _: u64, seats: &[Seat], _: i64) -> Vec<Look> {
+            seats.iter().map(|_| self.look.clone().unwrap_or(Look::Working)).collect()
+        }
+
+        fn turns(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.turned)
+        }
+
+        fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String> {
+            if let Some(error) = &self.failing {
+                return Err(error.clone());
+            }
+            self.started.push(job.clone());
+            Ok(job
+                .plans
+                .iter()
+                .enumerate()
+                .map(|(n, plan)| Seat { pane: 100 + n as u32 + 10 * job.run as u32, name: plan.name.clone(), machine: None, watch: true })
+                .collect())
+        }
+
+        fn close(&mut self, seats: &[Seat]) {
+            self.closed.extend(seats.iter().map(|seat| seat.pane));
+        }
+
+        fn changed(&mut self, _: &str) -> bool {
+            self.changing
+        }
+
+        fn notes(&mut self) -> Vec<(u64, String)> {
+            std::mem::take(&mut self.told)
+        }
+    }
+
+    fn config(text: &str) -> Config {
+        let config = Config::parse(text).unwrap();
+        assert_eq!(config.schedules.problems, Vec::<String>::new());
+        config
+    }
+
+    fn engine(text: &str, history: Vec<Run>, now: Unix) -> Engine {
+        Engine::new(config(text), history, now).0
+    }
+
+    fn entry(name: &str, when: &str, more: &str) -> String {
+        let when = when.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("[[schedule]]\nname = \"{name}\"\nwhen = \"{when}\"\ntz = \"UTC\"\ncommand = \"cargo test\"\nproject = \"/tmp\"\n{more}\n")
+    }
+
+    fn last(engine: &Engine) -> Run {
+        engine.runs().last().cloned().unwrap()
+    }
+
+    fn old_run(id: u64, name: &str, started: i64) -> Run {
+        Run {
+            id,
+            schedule: name.into(),
+            started,
+            finished: Some(started + 60),
+            status: Status::Done,
+            why: "schedule".into(),
+            seats: Vec::new(),
+            note: None,
+            read: true,
+        }
+    }
+
+    #[test]
+    fn a_run_starts_when_due_and_is_followed_to_its_end() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("tests", "every 30m", ""), Vec::new(), T0);
+        engine.step(T0 + 29 * 60, &mut host);
+        assert!(engine.take_changed().is_empty());
+        engine.step(T0 + 30 * 60, &mut host);
+        let changed = engine.take_changed();
+        assert_eq!(changed.len(), 1);
+        assert_eq!((changed[0].status, changed[0].why.as_str()), (Status::Running, "schedule"));
+        assert_eq!(changed[0].seats[0].name, "tests-1/run");
+        assert_eq!(host.started[0].plans[0].run.as_deref(), Some("cargo test; exit"), "a program ends with itself");
+        engine.step(T0 + 30 * 60 + 1, &mut host);
+        assert!(engine.take_changed().is_empty(), "a look at the panes is not made every second");
+        host.look = Some(Look::Done);
+        engine.step(T0 + 30 * 60 + 2, &mut host);
+        let run = last(&engine);
+        assert_eq!((run.status, run.finished, run.read), (Status::Done, Some(T0 + 30 * 60 + 2), false));
+        assert_eq!(engine.take_changed().len(), 1);
+        engine.step(T0 + 60 * 60 + 2, &mut host);
+        assert_eq!(last(&engine).id, 2, "and the next comes on its time");
+    }
+
+    #[test]
+    fn a_missed_run_is_made_up_once_if_it_was_not_too_long_ago() {
+        let mut host = Fake::default();
+        // Last ran yesterday at nine; now it is noon, and nine o'clock today was missed.
+        let mut engine = engine(&entry("daily", "daily 09:00", ""), vec![old_run(4, "daily", NINE - DAY)], NINE + 3 * 3600);
+        engine.step(NINE + 3 * 3600, &mut host);
+        assert_eq!(engine.runs().len(), 2);
+        let run = last(&engine);
+        assert_eq!((run.id, run.why.as_str(), run.status), (5, "catch-up", Status::Running));
+        engine.step(NINE + 3 * 3600 + 5, &mut host);
+        assert_eq!(engine.runs().len(), 2, "not twice");
+        assert_eq!(engine.slots[0].due, Some(NINE + DAY), "and the next is tomorrow's");
+    }
+
+    #[test]
+    fn a_run_missed_by_too_long_is_told_as_skipped() {
+        let mut host = Fake::default();
+        // Last ran two days ago; it is nine at night, twelve hours and more since nine this morning.
+        let now = NINE + 12 * 3600 + 60;
+        let mut engine = engine(&entry("daily", "daily 09:00", ""), vec![old_run(1, "daily", NINE - 2 * DAY)], now);
+        engine.step(now, &mut host);
+        let run = last(&engine);
+        assert_eq!(run.status, Status::Skipped);
+        assert!(run.note.unwrap().contains("12h"), "the history says how late it was");
+        assert!(host.started.is_empty());
+        assert!(run.read, "a skipped run is not news");
+    }
+
+    #[test]
+    fn a_clock_that_jumps_forward_makes_one_run_and_no_burst() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("hourly", "every 1h", ""), Vec::new(), T0);
+        engine.step(T0 + 10 * DAY, &mut host);
+        assert_eq!(engine.runs().len(), 1);
+        assert!(engine.slots[0].due.unwrap() > T0 + 10 * DAY);
+        // Forty nights asleep are one run, the last that was due, and it is a catch-up: three hours late.
+        let mut daily = engine_for_daily();
+        daily.step(NINE + 40 * DAY + 3 * 3600, &mut host);
+        assert_eq!(daily.runs().len(), 1);
+        assert_eq!((last(&daily).status, last(&daily).why.as_str()), (Status::Running, "catch-up"));
+        assert_eq!(daily.slots[0].due, Some(NINE + 41 * DAY));
+    }
+
+    fn engine_for_daily() -> Engine {
+        engine(&entry("daily", "daily 09:00", ""), Vec::new(), T0)
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_arms_the_schedules_again() {
+        let mut host = Fake::default();
+        let mut engine = engine_for_daily();
+        engine.step(T0 + 5, &mut host);
+        assert_eq!(engine.slots[0].due, Some(NINE));
+        // Three days back: what is due is nine o'clock then, not four days from now.
+        let back = T0 - 3 * DAY;
+        engine.step(back, &mut host);
+        assert_eq!(engine.slots[0].due, Some(NINE - 3 * DAY));
+        assert!(engine.runs().is_empty());
+        engine.step(NINE - 3 * DAY, &mut host);
+        assert_eq!(engine.runs().len(), 1);
+    }
+
+    #[test]
+    fn a_run_that_overlaps_is_skipped_by_default() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("tests", "every 10m", ""), Vec::new(), T0);
+        engine.step(T0 + 600, &mut host);
+        engine.step(T0 + 1200, &mut host);
+        let runs = engine.runs();
+        assert_eq!(runs.len(), 2);
+        assert_eq!((runs[0].status, runs[1].status), (Status::Running, Status::Skipped));
+        assert_eq!(runs[1].note.as_deref(), Some("run 1 was still going"));
+        assert_eq!(host.started.len(), 1);
+    }
+
+    #[test]
+    fn a_run_that_overlaps_waits_its_turn_when_asked_to_and_only_one_waits() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("tests", "every 10m", "on_overlap = \"queue\""), Vec::new(), T0);
+        engine.step(T0 + 600, &mut host);
+        engine.step(T0 + 1200, &mut host);
+        engine.step(T0 + 1800, &mut host);
+        assert_eq!(engine.runs().len(), 1, "two dues while it goes on are one that waits");
+        host.look = Some(Look::Done);
+        engine.step(T0 + 1802, &mut host);
+        assert_eq!(engine.runs().len(), 2);
+        assert_eq!((engine.runs()[0].status, engine.runs()[1].status), (Status::Done, Status::Running));
+        engine.step(T0 + 1804, &mut host);
+        assert_eq!(engine.runs().len(), 2, "and it is not started again");
+    }
+
+    #[test]
+    fn a_run_that_takes_too_long_is_timed_out_and_its_panes_closed_at_twice_the_time() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("slow", "every 100h", "max_minutes = 10"), Vec::new(), T0);
+        engine.step(T0 + 100 * 3600, &mut host);
+        let begun = T0 + 100 * 3600;
+        engine.step(begun + 9 * 60, &mut host);
+        assert_eq!(last(&engine).status, Status::Running);
+        engine.step(begun + 10 * 60, &mut host);
+        let run = last(&engine);
+        assert_eq!(run.status, Status::TimedOut);
+        assert_eq!(run.note.as_deref(), Some("still going after 10 minutes"));
+        assert!(host.closed.is_empty(), "the panes stay for a person to look at");
+        engine.step(begun + 19 * 60, &mut host);
+        assert!(host.closed.is_empty());
+        engine.step(begun + 20 * 60, &mut host);
+        assert_eq!(host.closed, vec![run.seats[0].pane]);
+    }
+
+    #[test]
+    fn a_seat_that_waits_on_a_question_needs_the_person_until_it_is_answered() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("agent", "every 100h", ""), Vec::new(), T0);
+        engine.step(T0 + 100 * 3600, &mut host);
+        let at = T0 + 100 * 3600;
+        host.look = Some(Look::Waiting("Allow edits to src/lib.rs?".into()));
+        engine.step(at + 2, &mut host);
+        let run = last(&engine);
+        assert_eq!((run.status, run.note.as_deref()), (Status::NeedsYou, Some("Allow edits to src/lib.rs?")));
+        assert_eq!(run.finished, None);
+        assert_eq!(runs::inbox(engine.runs()).len(), 1);
+        host.look = Some(Look::Working);
+        engine.step(at + 4, &mut host);
+        assert_eq!((last(&engine).status, last(&engine).note), (Status::Running, None));
+        host.look = Some(Look::Done);
+        engine.step(at + 6, &mut host);
+        assert_eq!(last(&engine).status, Status::Done);
+    }
+
+    #[test]
+    fn a_run_that_cannot_start_is_failed_and_the_next_still_comes() {
+        let mut host = Fake { failing: Some("no seat came up".into()), ..Fake::default() };
+        let mut engine = engine(&entry("tests", "every 10m", ""), Vec::new(), T0);
+        engine.step(T0 + 600, &mut host);
+        let run = last(&engine);
+        assert_eq!((run.status, run.note.as_deref(), run.finished), (Status::Failed, Some("no seat came up"), Some(T0 + 600)));
+        host.failing = None;
+        engine.step(T0 + 1200, &mut host);
+        assert_eq!((engine.runs().len(), last(&engine).status), (2, Status::Running));
+    }
+
+    #[test]
+    fn a_failure_in_the_background_ends_the_run() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("tests", "every 10m", ""), Vec::new(), T0);
+        engine.step(T0 + 600, &mut host);
+        host.told.push((1, "the prompt was not said: review: no agent came up".into()));
+        engine.step(T0 + 601, &mut host);
+        assert_eq!(last(&engine).status, Status::Failed);
+        assert!(last(&engine).note.unwrap().contains("no agent came up"));
+    }
+
+    #[test]
+    fn a_server_that_stopped_leaves_no_run_going() {
+        let mut going = old_run(7, "tests", T0 - 100);
+        going.status = Status::Running;
+        going.finished = None;
+        let (engine, recovered) = Engine::new(config(&entry("tests", "every 30m", "")), vec![going], T0);
+        assert_eq!(recovered.len(), 1);
+        assert_eq!((recovered[0].status, recovered[0].finished), (Status::Failed, Some(T0)));
+        assert_eq!(engine.runs()[0].status, Status::Failed);
+        assert_eq!(engine.next_id, 8);
+    }
+
+    #[test]
+    fn a_schedule_that_is_off_does_not_start_by_itself_but_a_person_can_run_it() {
+        let mut host = Fake::default();
+        let mut engine = engine(&entry("tests", "every 10m", "enabled = false"), Vec::new(), T0);
+        engine.step(T0 + 3600, &mut host);
+        assert!(engine.runs().is_empty());
+        assert_eq!(engine.wanted(), 0, "and it does not keep the server up");
+        let run = engine.run_now("TESTS", T0 + 3601, &mut host).unwrap();
+        assert_eq!((run.why.as_str(), run.status), ("manual", Status::Running));
+        let error = engine.run_now("tests", T0 + 3602, &mut host).unwrap_err();
+        assert!(error.contains("running already (run 1)"), "{error}");
+        let error = engine.run_now("nope", T0 + 3602, &mut host).unwrap_err();
+        assert!(error.contains("(there are: tests)"), "{error}");
+    }
+
+    #[test]
+    fn an_agent_that_finished_a_turn_starts_the_schedule_that_waits_for_it() {
+        let mut host = Fake::default();
+        let text = entry("review", "on agent_done \"build/lead\"", "");
+        let mut engine = engine(&text, Vec::new(), T0);
+        engine.step(T0 + 10, &mut host);
+        assert!(engine.runs().is_empty());
+        host.turned = vec!["build/other".into(), "notes/lead".into()];
+        engine.step(T0 + 12, &mut host);
+        assert!(engine.runs().is_empty(), "another seat, another rig");
+        host.turned = vec!["build/lead".into()];
+        engine.step(T0 + 14, &mut host);
+        assert_eq!((engine.runs().len(), last(&engine).why.as_str()), (1, "agent_done"));
+        // Its own panes do not start it again, and a run of a schedule that is called that counts as its rig.
+        host.turned = vec!["review-1/run".into()];
+        engine.step(T0 + 16, &mut host);
+        assert_eq!(engine.runs().len(), 1);
+        assert!(is_seat("build-12/lead", "build", "lead"));
+        assert!(!is_seat("build-x/lead", "build", "lead"));
+        assert!(!is_seat("builder/lead", "build", "lead"));
+        assert!(is_seat("Build/Lead", "build", "lead"));
+        assert!(!is_seat("lead", "build", "lead"));
+    }
+
+    #[test]
+    fn files_that_changed_start_a_run_once_they_have_been_quiet_long_enough() {
+        let mut host = Fake::default();
+        let text = entry("check", "on file_changed \"src/**/*.rs\" debounce 30s", "");
+        let mut engine = engine(&text, Vec::new(), T0);
+        host.changing = true;
+        engine.step(T0 + 5, &mut host);
+        engine.step(T0 + 10, &mut host);
+        host.changing = false;
+        engine.step(T0 + 39, &mut host);
+        assert!(engine.runs().is_empty(), "a change at +10 is quiet at +40");
+        engine.step(T0 + 40, &mut host);
+        assert_eq!((engine.runs().len(), last(&engine).why.as_str()), (1, "file_changed"));
+        engine.step(T0 + 100, &mut host);
+        assert_eq!(engine.runs().len(), 1, "once");
+    }
+
+    #[test]
+    fn what_a_run_does_to_the_files_does_not_start_the_next_one() {
+        let mut host = Fake::default();
+        let text = entry("check", "on file_changed \"src/**/*.rs\" debounce 5s", "");
+        let mut engine = engine(&text, Vec::new(), T0);
+        host.changing = true;
+        engine.step(T0 + 5, &mut host);
+        host.changing = false;
+        engine.step(T0 + 10, &mut host);
+        assert_eq!(engine.runs().len(), 1);
+        // It writes files while it goes on.
+        host.changing = true;
+        engine.step(T0 + 15, &mut host);
+        engine.step(T0 + 20, &mut host);
+        host.changing = false;
+        host.look = Some(Look::Done);
+        engine.step(T0 + 25, &mut host);
+        assert_eq!(last(&engine).status, Status::Done);
+        engine.step(T0 + 40, &mut host);
+        assert_eq!(engine.runs().len(), 1, "nothing changed but what the run changed");
+    }
+
+    #[test]
+    fn a_reload_keeps_what_is_the_same_and_arms_what_changed_from_now() {
+        let mut host = Fake::default();
+        let mut engine = engine(&(entry("a", "every 30m", "") + &entry("b", "every 30m", "")), Vec::new(), T0);
+        engine.step(T0 + 600, &mut host);
+        let both = config(&(entry("a", "every 30m", "") + &entry("b", "every 5m", "")));
+        engine.reload(both, T0 + 600);
+        assert_eq!(engine.slots[0].due, Some(T0 + 1800), "a is what it was");
+        assert_eq!(engine.slots[1].due, Some(T0 + 900), "b is armed from now, and not from a history that was another's");
+        engine.reload(config(&entry("b", "every 5m", "")), T0 + 700);
+        assert_eq!(engine.slots.len(), 1);
+    }
+
+    #[test]
+    fn the_runs_of_a_rig_are_named_after_the_run_and_its_prompt_is_the_first_agents() {
+        let text = r#"
+[[rig]]
+name = "squad"
+cwd = "/tmp"
+[[rig.seat]]
+name = "notes"
+[[rig.seat]]
+name = "lead"
+run = "claude"
+
+[[schedule]]
+name = "morning"
+when = "weekdays 09:00"
+rig = "squad"
+prompt = "go through the inbox"
+machine = "box"
+
+[[machine]]
+name = "box"
+host = "me@box"
+"#;
+        let config = config(text);
+        let job = job_for(&config.schedules.list[0], &config, 12).unwrap();
+        let names: Vec<_> = job.plans.iter().map(|plan| plan.name.as_str()).collect();
+        assert_eq!(names, ["morning-12/notes", "morning-12/lead"]);
+        assert_eq!(job.plans[1].prompt.as_deref(), Some("go through the inbox"));
+        assert_eq!(job.plans[0].prompt, None);
+        assert!(job.plans.iter().all(|plan| plan.machine.as_deref() == Some("box")));
+    }
+
+    #[test]
+    fn a_program_and_an_agent_are_started_as_one_seat() {
+        let config = config(
+            r#"
+[[schedule]]
+name = "audit"
+when = "daily 03:00"
+agent = "claude"
+project = "~/work/app"
+prompt = "look for dead code"
+
+[[schedule]]
+name = "build"
+when = "every 2h"
+command = "make all"
+"#,
+        );
+        let audit = job_for(&config.schedules.list[0], &config, 3).unwrap();
+        assert_eq!(audit.plans.len(), 1);
+        assert_eq!(audit.plans[0].name, "audit-3/run");
+        assert_eq!((audit.plans[0].run.as_deref(), audit.plans[0].prompt.as_deref()), (Some("claude"), Some("look for dead code")));
+        assert!(audit.plans[0].cwd.as_deref().is_some_and(|cwd| cwd.ends_with("work/app") && !cwd.starts_with('~')), "{:?}", audit.plans[0].cwd);
+        let build = job_for(&config.schedules.list[1], &config, 4).unwrap();
+        assert_eq!((build.plans[0].run.as_deref(), build.plans[0].prompt.as_deref()), (Some("make all; exit"), None));
+    }
+
+    #[test]
+    fn how_a_run_stands_is_judged_from_its_seats() {
+        let working = Look::Working;
+        let done = Look::Done;
+        let failed = Look::Failed("ended with code 2".into());
+        let waiting = Look::Waiting("ok?".into());
+        let table = [
+            (vec![], 0, Status::Done, None),
+            (vec![done.clone()], 0, Status::Done, None),
+            (vec![working.clone(), done.clone()], 0, Status::Running, None),
+            (vec![failed.clone(), working.clone()], 0, Status::Running, None),
+            (vec![failed.clone(), done.clone()], 0, Status::Failed, Some("ended with code 2")),
+            (vec![waiting.clone(), working.clone()], 0, Status::NeedsYou, Some("ok?")),
+            (vec![waiting.clone()], 3600, Status::TimedOut, Some("still going after 60 minutes, and waiting: ok?")),
+            (vec![working.clone()], 3600, Status::TimedOut, Some("still going after 60 minutes")),
+            (vec![done.clone()], 99_999, Status::Done, None),
+        ];
+        for (looks, age, status, note) in table {
+            assert_eq!(judge(&looks, age, 60), (status, note.map(str::to_string)), "{looks:?} at {age}");
+        }
+    }
+
+    fn pane(process: &str, exited: Option<i32>, status: Option<serde_json::Value>) -> PaneInfo {
+        serde_json::from_value(serde_json::json!({
+            "id": 1, "pid": 2, "cols": 80, "rows": 24, "scrollback": 0, "process": process,
+            "exited": exited, "status": status, "name": "x-1/run"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pane_says_how_its_seat_is() {
+        let said = |state: AgentState, message: Option<&str>| Some(serde_json::json!({"state": state, "message": message, "serial": 1}));
+        assert_eq!(look_of(None, 0), Look::Done, "the person closed it");
+        assert_eq!(look_of(Some(&pane("sleep", Some(0), None)), 0), Look::Done);
+        assert!(matches!(look_of(Some(&pane("make", Some(2), None)), 0), Look::Failed(text) if text.contains("code 2")));
+        assert_eq!(look_of(Some(&pane("claude", None, said(AgentState::Working, None))), 0), Look::Working);
+        assert_eq!(look_of(Some(&pane("claude", None, said(AgentState::Waiting, Some("Allow?")))), 0), Look::Waiting("Allow?".into()));
+        assert_eq!(look_of(Some(&pane("claude", None, said(AgentState::Waiting, Some("  ")))), 0), Look::Waiting("waits for you".into()));
+        assert_eq!(look_of(Some(&pane("claude", None, said(AgentState::Done, None))), 0), Look::Done);
+        assert!(matches!(look_of(Some(&pane("claude", None, said(AgentState::Error, Some("rate limit")))), 0), Look::Failed(text) if text == "rate limit"));
+        // Nothing said: it is starting, until the shell has been in front long enough that nothing is.
+        assert_eq!(look_of(Some(&pane("zsh", None, None)), 5), Look::Working);
+        assert_eq!(look_of(Some(&pane("zsh", None, None)), SETTLE), Look::Done);
+        assert_eq!(look_of(Some(&pane("-zsh", None, None)), SETTLE), Look::Done);
+        assert_eq!(look_of(Some(&pane("claude", None, None)), 3600), Look::Working);
+    }
+
+    #[test]
+    fn spans_are_short() {
+        let said: Vec<_> = [0, 42, 300, 3600, 7500, 86_400, 93_600].iter().map(|s| span(*s)).collect();
+        assert_eq!(said, ["0s", "42s", "5m", "1h", "2h 5m", "1d", "1d 2h"]);
+    }
+}

@@ -51,6 +51,7 @@ mod remote;
 mod rigs;
 mod runs;
 mod schedule;
+mod scheduler;
 mod screen;
 mod server;
 mod sessions;
