@@ -235,6 +235,108 @@ pub enum Event {
     /// it out (`Detail::Left`): it is what the card is opened to show. It is an event of its own, so that one that is too
     /// long for a window to take costs the card its way to more lines and not its end.
     Output { id: String, lines: Vec<Detail> },
+    /// How many tokens the context of the session holds, how many it can hold, and what the session cost so far, when the
+    /// agent says: the whole of it, each time. It is no part of the conversation, and what is told last is what is.
+    Usage {
+        used: u64,
+        size: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost: Option<Cost>,
+    },
+}
+
+/// What a session cost so far, as the agent says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cost {
+    pub amount: f64,
+    /// An ISO 4217 code: `USD`.
+    pub currency: String,
+}
+
+/// How full the context of a session is, and what it cost.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Usage {
+    pub used: u64,
+    pub size: u64,
+    pub cost: Option<Cost>,
+}
+
+/// A count of tokens in few characters: `8.2k`, `200k`, `1M`.
+fn compact(count: u64) -> String {
+    let trimmed = |value: f64, unit: &str| {
+        let text = format!("{value:.1}");
+        format!("{}{unit}", text.trim_end_matches('0').trim_end_matches('.'))
+    };
+    match count {
+        0..=999 => count.to_string(),
+        1000..=99_999 => trimmed(count as f64 / 1000.0, "k"),
+        100_000..=999_499 => format!("{}k", (count + 500) / 1000),
+        _ => trimmed(count as f64 / 1_000_000.0, "M"),
+    }
+}
+
+/// A count with its thousands set apart: `42,000`.
+fn grouped(count: u64) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+impl Cost {
+    /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known; nothing where there was no cost to speak of.
+    pub fn words(&self) -> Option<String> {
+        if !self.amount.is_finite() || self.amount <= 0.0 {
+            return None;
+        }
+        let sign = match self.currency.to_ascii_uppercase().as_str() {
+            "USD" => Some("$"),
+            "EUR" => Some("\u{20ac}"),
+            "GBP" => Some("\u{a3}"),
+            _ => None,
+        };
+        let (less, amount) = if self.amount < 0.01 { ("<", 0.01) } else { ("", self.amount) };
+        Some(match sign {
+            Some(sign) => format!("{less}{sign}{amount:.2}"),
+            None => format!("{less}{amount:.2} {}", self.currency),
+        })
+    }
+}
+
+impl Usage {
+    /// How much of the context is used, in whole percent: not known where the agent has not said how much it holds.
+    pub fn percent(&self) -> Option<u64> {
+        (self.size > 0).then(|| (self.used.saturating_mul(100) + self.size / 2) / self.size)
+    }
+
+    /// `21% of 200k`.
+    pub fn context_words(&self) -> Option<String> {
+        self.percent().map(|percent| format!("{percent}% of {}", compact(self.size)))
+    }
+
+    /// What a chip says: the context, and the cost after it, or whichever of them there is. Nothing when there is neither.
+    pub fn words(&self) -> Option<String> {
+        let parts: Vec<String> = [self.context_words(), self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+    }
+
+    /// The numbers behind the chip, for its tip.
+    pub fn details(&self) -> String {
+        let mut said = if self.size > 0 {
+            format!("{} of {} tokens in the context", grouped(self.used), grouped(self.size))
+        } else {
+            format!("{} tokens in the context", grouped(self.used))
+        };
+        if let Some(cost) = self.cost.as_ref().and_then(Cost::words) {
+            said.push_str(&format!(", {cost} so far"));
+        }
+        said
+    }
 }
 
 /// What the window says to the program.
@@ -386,6 +488,11 @@ impl Progress {
     pub fn words(&self) -> String {
         format!("Plan {}/{}", self.done, self.of)
     }
+
+    /// What it says of the step that is at work, after that: `· Change it`.
+    pub fn step(&self) -> Option<String> {
+        self.doing.as_ref().map(|doing| format!("\u{b7} {doing}"))
+    }
 }
 
 impl Tool {
@@ -468,6 +575,8 @@ pub struct ChatLog {
     pub settings: Vec<Setting>,
     /// The commands of its own that the agent has.
     pub commands: Vec<Command>,
+    /// How full the context of the session is, and what it cost, when the agent says.
+    pub usage: Option<Usage>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
 }
@@ -540,6 +649,7 @@ impl ChatLog {
                     tool.whole = lines;
                 }
             }
+            Event::Usage { used, size, cost } => self.usage = Some(Usage { used, size, cost }),
             Event::Plan { steps } => {
                 // A plan that is told again as it changes is the same plan: it
                 // is the one of this turn, which is after what the user last said.
@@ -742,6 +852,19 @@ impl ChatLog {
         for setting in &self.settings {
             lines.push(format!("setting {}={} of {}", setting.id, setting.current, setting.choices.len()));
         }
+        // What the chips above the field say, so that a script can read them.
+        if let Some(usage) = &self.usage {
+            lines.push(format!(
+                "usage {}/{}{}{}",
+                usage.used,
+                usage.size,
+                usage.cost.as_ref().map_or(String::new(), |cost| format!(" cost {} {}", cost.amount, cost.currency)),
+                usage.words().map_or(String::new(), |words| format!(" => {words}")),
+            ));
+        }
+        if let Some(progress) = self.progress() {
+            lines.push(format!("plan chip: {}{}", progress.words(), progress.step().map_or(String::new(), |step| format!(" {step}"))));
+        }
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
         }
@@ -847,7 +970,9 @@ mod tests {
         let first = log.progress().expect("a plan at work");
         // The plan is the third of what there is; none of it is done and one step is at it.
         assert_eq!((first.item, first.done, first.of, first.doing.as_deref()), (2, 0, 2, Some("Look at the code")));
-        assert_eq!(first.words(), "Plan 0/2");
+        assert_eq!((first.words().as_str(), first.step().as_deref()), ("Plan 0/2", Some("\u{b7} Look at the code")));
+        // A script reads what the chip says in what the conversation is.
+        assert_eq!(log.describe().iter().filter(|line| line.starts_with("plan chip: ")).collect::<Vec<_>>(), ["plan chip: Plan 0/2 \u{b7} Look at the code"]);
         // The same plan told again as it goes on is the one plan, and the step that is at work is the one that is now.
         log.apply(plan(vec![("Look at the code", StepStatus::Done), ("Change it", StepStatus::Doing)]));
         let second = log.progress().expect("a plan at work");
@@ -868,6 +993,56 @@ mod tests {
         assert_eq!(log.progress(), None);
         log.apply(plan(vec![("Test it", StepStatus::Pending)]));
         assert_eq!(log.progress().map(|progress| (progress.of, progress.item)), Some((1, 5)));
+    }
+
+    #[test]
+    fn the_context_and_the_cost_are_said_in_few_words() {
+        let usage = |used, size, cost: Option<(f64, &str)>| Usage {
+            used,
+            size,
+            cost: cost.map(|(amount, currency)| Cost { amount, currency: currency.into() }),
+        };
+        assert_eq!(usage(42_000, 200_000, Some((0.31, "USD"))).words().as_deref(), Some("21% of 200k \u{b7} $0.31"));
+        assert_eq!(usage(0, 200_000, None).words().as_deref(), Some("0% of 200k"));
+        assert_eq!(usage(1000, 8192, None).words().as_deref(), Some("12% of 8.2k"));
+        assert_eq!(usage(500_000, 1_000_000, None).words().as_deref(), Some("50% of 1M"));
+        assert_eq!(usage(210_000, 200_000, None).percent(), Some(105));
+        // Where the agent does not say how much the context holds, what it cost is all there is to say; where it says
+        // neither, there is nothing.
+        assert_eq!(usage(5, 0, Some((12.5, "EUR"))).words().as_deref(), Some("\u{20ac}12.50"));
+        assert_eq!(usage(5, 0, Some((12.5, "EUR"))).details(), "5 tokens in the context, \u{20ac}12.50 so far");
+        assert_eq!((usage(5, 0, None).words(), usage(5, 0, None).percent()), (None, None));
+        // A cost of nothing is none; one that is less than the least that is said is said to be less; a currency that has
+        // no sign is named.
+        assert_eq!(usage(1, 10, Some((0.0, "USD"))).words().as_deref(), Some("10% of 10"));
+        assert_eq!(usage(1, 10, Some((f64::NAN, "USD"))).words().as_deref(), Some("10% of 10"));
+        assert_eq!(usage(1, 10, Some((0.004, "USD"))).words().as_deref(), Some("10% of 10 \u{b7} <$0.01"));
+        assert_eq!(usage(1, 10, Some((1.5, "cad"))).words().as_deref(), Some("10% of 10 \u{b7} 1.50 cad"));
+        assert_eq!(
+            [0, 999, 1000, 8192, 99_999, 100_000, 131_072, 200_000, 999_499, 999_500, 1_048_576, 1_500_000, 2_000_000].map(compact),
+            ["0", "999", "1k", "8.2k", "100k", "100k", "131k", "200k", "999k", "1M", "1M", "1.5M", "2M"]
+        );
+        assert_eq!([0, 7, 999, 1000, 42_000, 1_234_567].map(grouped), ["0", "7", "999", "1,000", "42,000", "1,234,567"]);
+        assert_eq!(usage(42_000, 200_000, Some((0.31, "USD"))).details(), "42,000 of 200,000 tokens in the context, $0.31 so far");
+    }
+
+    #[test]
+    fn what_the_agent_says_of_its_context_is_what_the_window_has_until_it_says_again_or_begins_again() {
+        let mut log = ChatLog::default();
+        assert!(log.usage.is_none());
+        log.apply(Event::Usage { used: 42_000, size: 200_000, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) });
+        assert_eq!(log.describe(), vec!["usage 42000/200000 cost 0.31 USD => 21% of 200k \u{b7} $0.31"]);
+        log.apply(Event::Usage { used: 50_000, size: 200_000, cost: None });
+        assert_eq!(log.describe(), vec!["usage 50000/200000 => 25% of 200k"]);
+        // It is said in words that a program and a window of the same make can read; without a cost it is as short as it can be.
+        assert_eq!(serde_json::to_string(&Event::Usage { used: 1, size: 2, cost: None }).unwrap(), r#"{"t":"usage","used":1,"size":2}"#);
+        assert_eq!(
+            serde_json::from_str::<Event>(r#"{"t":"usage","used":1,"size":2,"cost":{"amount":0.5,"currency":"USD"}}"#).unwrap(),
+            Event::Usage { used: 1, size: 2, cost: Some(Cost { amount: 0.5, currency: "USD".into() }) }
+        );
+        // Beginning again leaves none of it, until it is told again.
+        log.apply(Event::Reset);
+        assert!(log.usage.is_none());
     }
 
     #[test]
