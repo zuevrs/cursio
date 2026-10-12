@@ -49,6 +49,7 @@ mod procinfo;
 mod pty;
 mod remote;
 mod rigs;
+mod runs;
 mod schedule;
 mod screen;
 mod server;
