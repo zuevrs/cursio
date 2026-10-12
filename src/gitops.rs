@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 mod cli;
 mod gh;
+pub mod watcher;
 pub use cli::command;
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 
