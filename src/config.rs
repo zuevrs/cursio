@@ -82,8 +82,17 @@ pub fn config_path() -> PathBuf {
 
 // ---- config --------------------------------------------------------------
 
+/// The ids of the named looks of the window, in the order the picker lists them. The looks themselves are
+/// `theme::schemes`, which only a build with a window has; the `theme` key is read against this list, so that a Cursio
+/// with no window (the session server of another computer) reads the same file as one with. A test in the window's
+/// build holds the two the same.
+pub const SCHEME_IDS: [&str; 16] = [
+    "dark", "light", "solarized-dark", "solarized-light", "gruvbox-dark", "gruvbox-light", "nord", "dracula", "tokyo-night",
+    "catppuccin-mocha", "catppuccin-latte", "one-dark", "rose-pine", "everforest-dark", "kanagawa", "ayu-mirage",
+];
+
 /// What the `theme` key says: the system's light or dark, Cursio's own light or dark, or the id of one of the named
-/// schemes (`theme::schemes`).
+/// schemes (`SCHEME_IDS`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeChoice {
     /// Follow the system.
@@ -99,14 +108,13 @@ impl ThemeChoice {
     /// What a word of the file means. An id that is not one of the schemes is the default (the system's), and no
     /// error: a file written by a Cursio that has more schemes still opens in one that has fewer.
     pub fn from_word(word: &str) -> ThemeChoice {
-        if word.trim().eq_ignore_ascii_case("auto") {
-            return ThemeChoice::Auto;
-        }
-        match crate::theme::schemes::find(word) {
-            Some(scheme) if scheme.id == crate::theme::schemes::CURSIO_DARK => ThemeChoice::Dark,
-            Some(scheme) if scheme.id == crate::theme::schemes::CURSIO_LIGHT => ThemeChoice::Light,
-            Some(scheme) => ThemeChoice::Scheme(scheme.id),
-            None => ThemeChoice::Auto,
+        let word = word.trim().to_ascii_lowercase();
+        match word.as_str() {
+            "auto" => ThemeChoice::Auto,
+            // The two first looks, and what they were called when they were the only two.
+            "dark" | "cursio-dark" => ThemeChoice::Dark,
+            "light" | "cursio-light" => ThemeChoice::Light,
+            other => SCHEME_IDS.iter().copied().find(|id| *id == other).map_or(ThemeChoice::Auto, ThemeChoice::Scheme),
         }
     }
 
@@ -114,13 +122,14 @@ impl ThemeChoice {
     pub fn word(self) -> &'static str {
         match self {
             ThemeChoice::Auto => "auto",
-            ThemeChoice::Light => crate::theme::schemes::CURSIO_LIGHT,
-            ThemeChoice::Dark => crate::theme::schemes::CURSIO_DARK,
+            ThemeChoice::Light => "light",
+            ThemeChoice::Dark => "dark",
             ThemeChoice::Scheme(id) => id,
         }
     }
 
-    /// The look this asks for, when the system is in `system`.
+    /// The look this asks for, when the system is in `system`. Only a build with a window has looks to give.
+    #[cfg(feature = "gui")]
     pub fn scheme(self, system: crate::theme::Appearance) -> &'static crate::theme::Scheme {
         use crate::theme::{Appearance, schemes};
         match self {
@@ -1263,7 +1272,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Appearance;
 
     #[test]
     fn an_empty_config_is_all_defaults() {
@@ -1553,17 +1561,30 @@ mod tests {
         assert_eq!(theme("theme = \"Tokyo-Night\""), ThemeChoice::Scheme("tokyo-night"));
         // The name of a scheme Cursio does not have is the same as no name: the default, with nothing said against it.
         assert_eq!(theme("theme = \"no-such-scheme\""), ThemeChoice::Auto);
-        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Dark).id, "dark");
-        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Light).id, "light");
-        assert_eq!(ThemeChoice::Scheme("nord").scheme(Appearance::Light).id, "nord");
+        assert_eq!(theme("theme = \"cursio-dark\""), ThemeChoice::Dark);
     }
 
     #[test]
-    fn every_scheme_comes_back_as_itself_from_the_word_that_is_written_for_it() {
-        for scheme in crate::theme::schemes::all() {
-            let choice = ThemeChoice::from_word(scheme.id);
-            assert_eq!(ThemeChoice::from_word(choice.word()), choice, "{}", scheme.name);
-            assert_eq!(choice.scheme(Appearance::Dark).id, scheme.id, "{}", scheme.name);
+    fn every_id_comes_back_as_itself_from_the_word_that_is_written_for_it() {
+        for id in SCHEME_IDS {
+            let choice = ThemeChoice::from_word(id);
+            assert_ne!(choice, ThemeChoice::Auto, "{id} is not known");
+            assert_eq!(ThemeChoice::from_word(choice.word()), choice, "{id}");
+            assert_eq!(choice.word(), id, "{id}");
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_ids_the_file_is_read_against_are_those_of_the_catalog_and_choices_give_its_looks() {
+        use crate::theme::{Appearance, schemes};
+        let catalog: Vec<&str> = schemes::all().iter().map(|scheme| scheme.id).collect();
+        assert_eq!(catalog, SCHEME_IDS, "the list in config.rs has fallen out of step with theme::schemes");
+        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Dark).id, "dark");
+        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Light).id, "light");
+        assert_eq!(ThemeChoice::Scheme("nord").scheme(Appearance::Light).id, "nord");
+        for scheme in schemes::all() {
+            assert_eq!(ThemeChoice::from_word(scheme.id).scheme(Appearance::Dark).id, scheme.id, "{}", scheme.name);
         }
     }
 
