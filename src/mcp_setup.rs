@@ -648,6 +648,10 @@ pub fn config(args: &[String]) -> i32 {
     println!("For OpenCode (~/.config/opencode/opencode.json):\n");
     let opencode = Agent::OpenCode.entry(Path::new(&exe), &serve[1..]).unwrap_or_default();
     println!("{}", serde_json::to_string_pretty(&json!({ "mcp": { NAME: opencode } })).unwrap_or_default());
+    println!(
+        "\nA chat that Cursio runs (`cursio acp`) needs none of this: `cursio acp --tools read|panes|all -- AGENT`, or the Tools\n\
+         settings' \"In Cursio's chats\" switch, gives the chat these tools for that chat alone."
+    );
     0
 }
 
