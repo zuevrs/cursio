@@ -12,9 +12,9 @@ const MOST: usize = 100;
 /// How many pages are asked for, at the most: an agent that does not keep to the folder it is asked about may have far
 /// more sessions than the project has.
 const MOST_PAGES: usize = 30;
-/// How long the agent has, all in all. Whoever asks from outside ends it sooner (a few seconds for a program that is
-/// there to be asked in the background, two minutes for one that a click asked for), and this is what is left of an
-/// agent that nobody ends.
+/// How long the agent has, all in all. Whoever asks from outside ends it sooner (half a minute for a program that is
+/// asked in the background, two minutes for one that a click asked for), and this is what is left of an agent that
+/// nobody ends.
 const WITHIN: Duration = Duration::from_secs(150);
 /// The longest title that is kept.
 const TITLE: usize = 160;

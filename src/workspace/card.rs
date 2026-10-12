@@ -864,7 +864,16 @@ impl Workspace {
     /// ones that a package runner would fetch are not asked by themselves: a click does that.
     fn card_ask_due(&mut self, root: &Path, cx: &mut Context<Self>) {
         let now = asked::unix_now();
+        // What was kept is what says who is due: it is not known for a project that is not the one that was read.
+        if self.files.card.heard.as_ref().is_none_or(|heard| heard.root != root) {
+            return;
+        }
         for asker in asked::askers(&self.candidates, &self.found).into_iter().filter(|asker| !asker.on_click) {
+            // A few at a time: each is a program, and a thread of the window that waits for it. The next one is asked
+            // when one has answered.
+            if self.files.card.asking.len() >= asked::AT_ONCE {
+                break;
+            }
             let tried =
                 self.files.card.tried.get(&(asker.name.clone(), root.to_path_buf())).is_some_and(|at| at.elapsed() < asked::EVERY);
             let busy = self.files.card.asking.iter().any(|asking| asking.name == asker.name && asking.root == root);
@@ -914,6 +923,12 @@ impl Workspace {
                     }
                 }
                 cx.notify();
+                let shown = this.files.open
+                    && this.files.card.view == View::Sessions
+                    && this.files.tree.as_ref().is_some_and(|tree| tree.root() == done_root);
+                if shown {
+                    this.card_ask_due(&done_root, cx);
+                }
             });
         });
         self.files.card.asking.push(Asking { name, root, _task: task });
@@ -1236,7 +1251,7 @@ impl Workspace {
                 Some(earlier) => {
                     if let Some(trouble) = self.earlier_trouble(&root) {
                         list = list.child(said(trouble, theme));
-                    } else if earlier.is_empty() {
+                    } else if earlier.is_empty() && !self.files.card.asking.iter().any(|asking| asking.root == root) {
                         let others = !asked::askers(&self.candidates, &self.found).is_empty();
                         list = list.child(said(
                             if others && self.machine.is_none() {
@@ -1602,7 +1617,6 @@ impl Workspace {
         let chosen = told.clone();
         probe::named(
             row(("session-earlier", ix), theme)
-                .relative()
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
                 .child(two_lines_and(title.clone(), below, Some(("Resume", theme.accent)), theme))
                 .tooltip(widgets::tip_with(title, hint, theme))
@@ -1629,7 +1643,7 @@ impl Workspace {
             notes.push(said(format!("Asking {}\u{2026}", asking.join(", ")), theme).into_any_element());
         }
         if let Some((name, why)) = by_themselves().find_map(|asker| card.unsaid.get(&asker.name).map(|why| (asker.name.as_str(), why))) {
-            notes.push(said(format!("{name} did not list its sessions: {why}"), theme).into_any_element());
+            notes.push(said(format!("{name}: {why}"), theme).into_any_element());
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
             notes.push(self.ask_row(ix, asker, root, cx));
