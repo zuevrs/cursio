@@ -234,6 +234,11 @@ impl Engine {
         Value::Array(self.opts.mcp_servers.iter().map(McpServerSpec::to_json).collect())
     }
 
+    /// The one line that says an agent has none of Cursio's tools because it does not take any.
+    fn no_tools_words(&self) -> String {
+        format!("{} does not take tools, so this chat has none of Cursio's", self.who)
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
@@ -275,6 +280,10 @@ impl Engine {
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
+        // After that, not before: a chat takes back what it was told while it started, and this is for good.
+        if self.servers_refused {
+            self.window(out, chat::Event::Note { text: self.no_tools_words(), bad: false });
+        }
         // What was said of it while it signed in (at work, on that) is not to be said of it for good: an agent that is
         // up waits to be talked to.
         if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
@@ -292,13 +301,12 @@ impl Engine {
 
     pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
-        // said, quietly, that it has none. What fails again is a failure like any other.
+        // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
+        // is up (`session_ready`): a chat takes back what it was told while it started.
         if !self.opts.mcp_servers.is_empty() && !self.servers_refused && names_servers(&failure) {
             self.servers_refused = true;
-            let words = format!("{} does not take tools, so this chat has none of Cursio's", self.who);
-            let shown = self.look.dim(&words);
+            let shown = self.look.dim(&self.no_tools_words());
             self.note(out, &shown);
-            self.window(out, chat::Event::Note { text: words, bad: false });
             return self.new_session(out);
         }
         // A session that another program holds is let go of in a moment when that program is on its way out: it was in

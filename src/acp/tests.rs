@@ -2787,7 +2787,7 @@ fn an_agent_that_takes_no_tools_is_asked_again_without_them_once_and_the_chat_sa
     let mut talk = Talk::new(with_tools(chatty()));
     up_with(&mut talk, json!({}));
     assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
-    talk.heard();
+    let mut told = talk.heard();
     talk.hears(refuses_servers(2));
     // Not the end: the same request again, with a new id and no tool servers.
     assert_eq!(talk.exit, None);
@@ -2795,17 +2795,22 @@ fn an_agent_that_takes_no_tools_is_asked_again_without_them_once_and_the_chat_sa
     let again = talk.sent.last().unwrap();
     assert_eq!(again["id"], 3);
     assert_eq!((&again["params"]["cwd"], &again["params"]["mcpServers"]), (&json!("/work/project"), &json!([])));
-    // One line that says why there are none: on the screen, and to the window, which is no error.
-    let told = talk.heard();
-    let said = told
-        .iter()
-        .filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("does not take tools")))
-        .count();
-    assert_eq!(said, 1, "{told:?}");
+    // One line that says why there are none: on the screen at once.
     assert_eq!(talk.plain().matches("does not take tools").count(), 1, "{}", talk.plain());
-    // And the chat is one like any other after it.
+    told.extend(talk.heard());
+    // And the chat is one like any other after it. A window is told when the chat is up and not before, which is no
+    // error: a chat takes back what it was told while it started, and this is to stay.
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"sessionId": "s1"}}));
-    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+    told.extend(talk.heard());
+    let up = told.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("up");
+    let said = told.iter().position(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("does not take tools")));
+    assert!(said > Some(up), "{told:?}");
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    let kept = log.items.iter().filter(|item| matches!(item, chat::Item::Note { text, bad: false } if text.contains("does not take tools")));
+    assert_eq!(kept.count(), 1, "{:?}", log.describe());
     talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
     assert_eq!(talk.exit, None);
