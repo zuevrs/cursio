@@ -171,14 +171,23 @@ impl Rules {
     }
 }
 
+/// Whether the folder is the home folder, where a clone of dotfiles may be rooted: every program on the computer writes
+/// in a home folder, so it is no folder to listen to whole.
+fn is_home(root: &Path, home: Option<PathBuf>) -> bool {
+    home.and_then(|home| home.canonicalize().ok()).is_some_and(|home| home == root)
+}
+
 /// Starts listening to the folder of a project, here on this computer. The wakes come on the receiver, one for a
 /// stretch of changes (see `Debounce`); it ends when the listening does.
 ///
 /// Only a clone is listened to: a folder that is not one has no changes to follow, and may be the home folder, which is
-/// no folder to listen to whole. What cannot be listened to (the system refuses, or there is no such folder) is the
-/// reason in words, and the caller goes on looking on a timer, as it did.
+/// no folder to listen to whole (nor is it when a clone is rooted in it). What cannot be listened to (the system
+/// refuses, or there is no such folder) is the reason in words, and the caller goes on looking on a timer, as it did.
 pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
     let root = root.canonicalize().map_err(|why| why.to_string())?;
+    if is_home(&root, std::env::var_os("HOME").map(PathBuf::from)) {
+        return Err("it is the home folder".to_string());
+    }
     let git = git_dir(&root).ok_or("it is not a clone")?;
     let rules = Rules { ignore: ignore_of(&root, &common_dir(&git)), root, git };
     let (heard, sorted) = mpsc::channel();
@@ -452,6 +461,16 @@ mod tests {
         }
         assert!(start(&root.join("is/not/there")).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_home_folder_is_not_listened_to_whole_even_where_a_clone_of_dotfiles_is_rooted_in_it() {
+        let home = folder("home");
+        assert!(is_home(&home, Some(home.clone())));
+        assert!(!is_home(&home.join("project"), Some(home.clone())));
+        assert!(!is_home(&home, None));
+        assert!(!is_home(&home, Some(home.join("is/not/there"))));
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]
