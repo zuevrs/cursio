@@ -170,8 +170,8 @@ struct PaneInner {
     /// Looks through what the program prints for what an agent reports of
     /// itself, in Warp's way (see `osc`).
     reports: osc::Scanner,
-    /// Finds the questions the program asks that the emulator does not answer, to answer them in its place (see
-    /// `osc::advance`).
+    /// Finds what the program says that the emulator does not act on: a question to answer, the end of a prompt to mark
+    /// (see `osc::advance`).
     taps: osc::Taps,
     /// The terminal's side of the Tern Surface Protocol, for a pane whose program was started to speak it (see `tsp`).
     tsp: Option<Box<Tsp>>,

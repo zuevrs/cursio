@@ -49,6 +49,10 @@ enum Ask {
     Marked,
     /// After `CSI > 0`.
     Zero,
+    /// In an operating system command.
+    Osc,
+    /// In one, after an Escape.
+    OscEscape,
 }
 
 /// What the output holds that the emulator underneath does not act on, and where it ends.
@@ -56,6 +60,8 @@ enum Ask {
 pub enum Tap {
     /// `CSI > q`: what terminal is this?
     Version,
+    /// `OSC 133 ; B`: the prompt ends here, and began `up` rows above (the line feeds since `OSC 133 ; A`).
+    PromptEnd { up: u16 },
 }
 
 /// Finds what a program says that the emulator underneath does not act on, in order, with where each ends. The bytes
@@ -63,6 +69,13 @@ pub enum Tap {
 #[derive(Default)]
 pub struct Taps {
     state: Ask,
+    /// The first bytes of the operating system command that is being read: enough to tell `133;A` from the rest.
+    command: [u8; 16],
+    length: usize,
+    /// The line feeds since a prompt began, while one has begun and not ended.
+    prompt: Option<u16>,
+    /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
+    continuation: bool,
 }
 
 impl Taps {
@@ -72,11 +85,17 @@ impl Taps {
         let mut at = 0;
         while at < bytes.len() {
             if self.state == Ask::Ground {
-                // Nearly everything is text, which says nothing.
-                match bytes[at..].iter().position(|&byte| byte == ESC) {
+                // Nearly everything is text, which says nothing; while a prompt is drawn its line feeds are counted.
+                let counting = self.prompt.is_some();
+                match bytes[at..].iter().position(|&byte| byte == ESC || (counting && byte == b'\n')) {
                     Some(offset) => {
-                        at += offset + 1;
-                        self.state = Ask::Escape;
+                        at += offset;
+                        if bytes[at] == b'\n' {
+                            self.prompt = self.prompt.map(|lines| lines.saturating_add(1));
+                        } else {
+                            self.state = Ask::Escape;
+                        }
+                        at += 1;
                     }
                     None => break,
                 }
@@ -85,8 +104,27 @@ impl Taps {
             let byte = bytes[at];
             at += 1;
             self.state = match (self.state, byte) {
+                (Ask::Osc, BEL) | (Ask::OscEscape, b'\\') => {
+                    self.command_ends(at, &mut found);
+                    Ask::Ground
+                }
+                (Ask::Osc, ESC) => Ask::OscEscape,
+                (Ask::Osc | Ask::OscEscape, CAN | SUB) => Ask::Ground,
+                (Ask::Osc, _) => {
+                    if self.length < self.command.len() {
+                        self.command[self.length] = byte;
+                        self.length += 1;
+                    }
+                    Ask::Osc
+                }
+                (Ask::OscEscape, ESC) => Ask::OscEscape,
+                (Ask::OscEscape, _) => Ask::Ground,
                 (_, ESC) => Ask::Escape,
                 (Ask::Escape, b'[') => Ask::Csi,
+                (Ask::Escape, b']') => {
+                    self.length = 0;
+                    Ask::Osc
+                }
                 (Ask::Csi, b'>') => Ask::Marked,
                 (Ask::Marked, b'0') => Ask::Zero,
                 (Ask::Marked | Ask::Zero, b'q') => {
@@ -98,12 +136,40 @@ impl Taps {
         }
         found
     }
+
+    /// An operating system command ended at `end`.
+    fn command_ends(&mut self, end: usize, found: &mut Vec<(usize, Tap)>) {
+        let command = &self.command[..self.length];
+        let Some(rest) = command.strip_prefix(b"133;") else {
+            return;
+        };
+        let (kind, rest) = (rest.first().copied(), rest.get(1..).unwrap_or_default());
+        // `A` or `B` alone, or with what follows after a semicolon.
+        if !rest.is_empty() && rest[0] != b';' {
+            return;
+        }
+        match kind {
+            Some(b'A') => {
+                self.prompt = Some(0);
+                self.continuation = rest.windows(3).any(|key| key == b"k=s" || key == b"k=c");
+            }
+            Some(b'B') => {
+                if let Some(up) = self.prompt.take()
+                    && !self.continuation
+                {
+                    found.push((end, Tap::PromptEnd { up }));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Gives the emulator what a program printed, in pieces that end where something the emulator does not act on does, and
 /// does what is due at each. A program asks for the version, and then for its device attributes, which the emulator
 /// does answer, and reads on until that second answer comes: so the answer to the first (put among the emulator's own
-/// replies in `replies`, which are sent in order, if there is anyone to answer) has to come before it.
+/// replies in `replies`, which are sent in order, if there is anyone to answer) has to come before it. And where a
+/// prompt ends, the row the cursor is on is marked (see `marks`), which can only be done where the cursor has come to.
 pub fn advance<L: EventListener>(
     parser: &mut Processor<StdSyncHandler>,
     term: &mut Term<L>,
@@ -119,6 +185,12 @@ pub fn advance<L: EventListener>(
             Tap::Version => {
                 if let Some(replies) = replies {
                     replies.send_event(PtyEvent::PtyWrite(version_reply()));
+                }
+            }
+            // Under a held update the bytes have not been acted on yet, and the cursor is not where the prompt ended.
+            Tap::PromptEnd { up } => {
+                if parser.sync_bytes_count() == 0 {
+                    crate::marks::tag(term, up);
                 }
             }
         }
@@ -726,6 +798,40 @@ mod tests {
             ends.extend(taps.hear(&[*byte]));
         }
         assert_eq!(ends, vec![(1, Tap::Version)]);
+    }
+
+    #[test]
+    fn the_end_of_a_prompt_is_found_with_how_many_rows_it_took() {
+        // One line: `A`, text, `B`. Two: a line feed between them, as the pty gives it.
+        let one = b"\x1b]133;A\x07$ \x1b]133;B\x07";
+        assert_eq!(heard(one), vec![(one.len(), Tap::PromptEnd { up: 0 })]);
+        let two = b"\x1b]133;A\x07~/proj\r\n$ \x1b]133;B\x07";
+        assert_eq!(heard(two), vec![(two.len(), Tap::PromptEnd { up: 1 })]);
+        // Either end of a command, with what follows after a semicolon, and in pieces cut anywhere.
+        let bytes = b"out\n\x1b]133;D;0\x1b\\\x1b]133;A;cl=m;aid=1\x1b\\a\nb\nc\n\x1b]133;B\x1b\\$ ";
+        let mut taps = Taps::default();
+        let mut found = Vec::new();
+        for byte in bytes {
+            found.extend(taps.hear(&[*byte]).into_iter().map(|(_, tap)| tap));
+        }
+        assert_eq!(found, vec![Tap::PromptEnd { up: 3 }]);
+        // The line feeds before the prompt, and after it, are not its rows.
+        let found: Vec<Tap> = heard(b"\n\n\x1b]133;A\x07\n\x1b]133;B\x07\n\n").into_iter().map(|(_, tap)| tap).collect();
+        assert_eq!(found, vec![Tap::PromptEnd { up: 1 }]);
+    }
+
+    #[test]
+    fn what_is_not_the_end_of_a_prompt_is_not_found() {
+        // The prompt that asks for the rest of a command.
+        assert_eq!(heard(b"\x1b]133;A;k=s\x07> \x1b]133;B\x07"), vec![]);
+        assert_eq!(heard(b"\x1b]133;A;k=c\x07> \x1b]133;B\x07"), vec![]);
+        // The end of one that did not begin, other commands that begin alike, and commands that were cancelled.
+        assert_eq!(heard(b"\x1b]133;B\x07"), vec![]);
+        assert_eq!(heard(b"\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;0\x07\x1b]1330;B\x07\x1b]133;Bx\x07"), vec![]);
+        assert_eq!(heard(b"\x1b]133;A\x07\x1b]133;B\x18\x07"), vec![]);
+        // Nor what is only text.
+        assert_eq!(heard(b"\x1b]133;A\x07 ]133;B\x07"), vec![]);
+        assert_eq!(heard(b"plenty of output \n\n\x1b[31m red \x1b[0m"), vec![]);
     }
 
     #[test]

@@ -36,6 +36,7 @@ mod history;
 mod hooks;
 mod install;
 mod limits;
+mod marks;
 mod mcp;
 mod mcp_setup;
 mod menu;
