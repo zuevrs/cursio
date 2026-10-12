@@ -950,9 +950,11 @@ impl Workspace {
         let palette = self.theme.term;
         let scrollback = self.config.terminal.scrollback;
         let history_at_once = self.config.terminal.history_at_once;
+        let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
             terminal.history_at_once = history_at_once;
+            terminal.tsp = tsp;
             terminal
         });
         self.add_pane(id, terminal, window, cx)

@@ -63,6 +63,8 @@ pub enum Incoming {
         cwd: Option<String>,
         status: Option<PaneStatus>,
     },
+    /// The Ask dialog the program has open over the Tern Surface Protocol, or that it has none now.
+    Ask(Option<crate::tsp::Ask>),
     Exited(i32),
     /// The server said something went wrong.
     Problem(String),
@@ -685,6 +687,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.proxy.send(Incoming::Info { process, cwd, status });
                 }
             }
+            Outgoing::Reply(Reply::Ask { pane, ask }) => {
+                if let Some(sink) = sink(pane) {
+                    sink.proxy.send(Incoming::Ask(ask));
+                }
+            }
             Outgoing::Reply(Reply::Exited { pane, code }) => {
                 if let Some(sink) = sink(pane) {
                     sink.proxy.send(Incoming::Exited(code));
@@ -911,6 +918,7 @@ mod tests {
             input: None,
             scrollback: 100,
             history_at_once: true,
+            tsp: false,
         }
     }
 

@@ -14,6 +14,7 @@ use crate::osc::{self, Heard};
 use crate::procinfo;
 use crate::pty::{self, Size};
 use crate::snapshot;
+use crate::tsp::Tsp;
 use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
@@ -145,6 +146,10 @@ struct PaneInner {
     /// Looks through what the program prints for what an agent reports of
     /// itself, in Warp's way (see `osc`).
     reports: osc::Scanner,
+    /// The terminal's side of the Tern Surface Protocol, for a pane whose program was started to speak it (see `tsp`).
+    tsp: Option<Box<Tsp>>,
+    /// The Ask dialog that program has open, as the windows were last told.
+    ask: Option<crate::tsp::Ask>,
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -216,6 +221,14 @@ impl PaneInner {
     fn broadcast_reply(&mut self, reply: &Reply) {
         if !self.subscribers.is_empty() {
             self.broadcast(Arc::new(wire::control(reply)));
+        }
+    }
+
+    /// Tells the windows what Ask dialog the program has open, when that is not what they were told.
+    fn set_ask(&mut self, pane: u32, ask: Option<crate::tsp::Ask>) {
+        if self.ask != ask {
+            self.ask = ask.clone();
+            self.broadcast_reply(&Reply::Ask { pane, ask });
         }
     }
 }
@@ -337,6 +350,10 @@ impl Server {
         // `cursio acp` in the pane may tell the window of its conversation, which
         // shows it as one (see `chat`): it is told that the window hears.
         extra.push((crate::chat::PANE_VARIABLE, "1".to_string()));
+        // What omp looks at to ask for the Tern Surface Protocol (it asks, and `read_pane` answers).
+        if spec.tsp {
+            extra.push(("TERM_PROGRAM", "tern".to_string()));
+        }
         if self.standalone {
             extra.push(("CURSIO_PANE", spec.pane.to_string()));
             extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
@@ -376,6 +393,8 @@ impl Server {
                 trail: Vec::new(),
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
+                tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
+                ask: None,
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -442,6 +461,9 @@ impl Server {
                 client.reply(&Reply::Exited { pane: id, code });
             } else {
                 client.reply(&pane.info_reply(inner));
+                if inner.ask.is_some() {
+                    client.reply(&Reply::Ask { pane: id, ask: inner.ask.clone() });
+                }
             }
         }
     }
@@ -734,6 +756,8 @@ impl Server {
             None => None,
         };
         let id = self.launched.fetch_add(1, Ordering::Relaxed);
+        // The agents the config names are started as a terminal that speaks the Tern Surface Protocol here as in a window.
+        let tsp = crate::tsp::wanted(&config::Config::load().0.tsp_agents, launch.input.as_deref());
         let spec = Spawn {
             pane: id,
             cols: UNSEEN_SIZE.cols,
@@ -746,6 +770,7 @@ impl Server {
             input: launch.input,
             scrollback: 10_000,
             history_at_once: true,
+            tsp,
         };
         self.start(None, &spec, name)?;
         if let Some(pane) = self.pane(id) {
@@ -1081,6 +1106,32 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
     }
     inner.size = size;
     pty::set_size(&pane.master, size);
+    // A program that describes its screen is told the new size, and the screen it described is written again at it.
+    if let Some(tsp) = inner.tsp.as_mut() {
+        pane.write(tsp.resize(size));
+        let painted = tsp.paint();
+        if !painted.is_empty() {
+            inner.parser.advance(&mut inner.term, &painted);
+            if !inner.subscribers.is_empty() {
+                inner.broadcast(Arc::new(wire::output(pane.id, &painted)));
+            }
+        }
+    }
+}
+
+/// What a program that speaks the Tern Surface Protocol printed, with its messages taken out and answered, and then the
+/// screen that what it described makes: what the emulator and the windows are to be given in its place.
+fn hear_surface(pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) -> Vec<u8> {
+    let Some(tsp) = inner.tsp.as_mut() else { return bytes.to_vec() };
+    let fed = tsp.feed(bytes);
+    // Before what the emulator answers (the program's query is followed by the one for the device's attributes, which is
+    // how it knows nothing more is coming).
+    pane.write(fed.reply);
+    let mut shown = fed.clean;
+    shown.extend(tsp.paint());
+    let ask = tsp.ask();
+    inner.set_ask(pane.id, ask);
+    shown
 }
 
 // ---- the threads of a pane -------------------------------------------------
@@ -1130,10 +1181,15 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         if read == 0 {
             break;
         }
-        let bytes = &buffer[..read];
-
         let mut guard = lock(&pane.inner);
         let inner = &mut *guard;
+        let shown;
+        let bytes = if inner.tsp.is_some() {
+            shown = hear_surface(&pane, inner, &buffer[..read]);
+            &shown[..]
+        } else {
+            &buffer[..read]
+        };
         inner.parser.advance(&mut inner.term, bytes);
         answer(&server, &pane, inner);
         for heard in inner.reports.hear(bytes) {
@@ -1229,6 +1285,13 @@ fn watch_panes(server: Arc<Server>) {
             // it is gone.
             let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
             let mut inner = lock(&pane.inner);
+            // A program that described its screen and was killed never closed it: with the shell back, it is gone.
+            if at_the_prompt && inner.tsp.as_ref().is_some_and(|tsp| tsp.is_live()) {
+                if let Some(tsp) = inner.tsp.as_mut() {
+                    tsp.reset();
+                }
+                inner.set_ask(pane.id, None);
+            }
             let forgotten = at_the_prompt && inner.status.is_some();
             if inner.process != process || inner.cwd != cwd || forgotten {
                 inner.process = process;
@@ -1773,6 +1836,7 @@ mod tests {
             input: input.map(str::to_string),
             scrollback: 100,
             history_at_once: true,
+            tsp: false,
         })
     }
 

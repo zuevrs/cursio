@@ -8,7 +8,9 @@ use crate::findbar::{FindBar, FindEvent};
 use crate::history;
 use crate::keys;
 use crate::links::{self, Link};
+use crate::menu::Press;
 use crate::mouse::{self, Action as MouseAction, Button};
+use crate::probe;
 use crate::procinfo::is_shell;
 use crate::session::Proxy;
 use crate::suggest::{self, Effect, Suggestion, Typing};
@@ -885,6 +887,192 @@ impl TerminalView {
         )
     }
 
+    /// Presses keys in the program one after another, as a person would: a dialog that reads one key at a time would
+    /// take them all at once for one.
+    fn press(&mut self, keys: Vec<Press>, cx: &mut Context<Self>) {
+        let terminal = self.terminal.downgrade();
+        cx.spawn(async move |_, cx| {
+            for (at, key) in keys.into_iter().enumerate() {
+                if at > 0 {
+                    cx.background_executor().timer(std::time::Duration::from_millis(80)).await;
+                }
+                let sent = terminal.update(cx, |terminal, cx| {
+                    let application = terminal.mode().contains(TermMode::APP_CURSOR);
+                    terminal.input(key.bytes(application));
+                    terminal.acknowledge(cx);
+                });
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The Ask dialog of a program that speaks the Tern Surface Protocol (see `tsp`), drawn over its pane. What a click
+    /// does is press the keys that do the same in the program's own dialog: it is the program that moves its cursor.
+    fn ask_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::{FontWeight, relative};
+        let Some(ask) = self.terminal.read(cx).ask.clone() else {
+            probe::forget_named("tsp-ask");
+            return None;
+        };
+        let theme = self.theme;
+        let view = cx.entity();
+        let click = move |keys: Vec<Press>| {
+            let view = view.clone();
+            move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                view.update(cx, |this, cx| this.press(keys.clone(), cx));
+            }
+        };
+        let tabs = (ask.tabs.len() > 1).then(|| {
+            let chips = ask.tabs.iter().enumerate().map(|(at, tab)| {
+                let chip = div()
+                    .id(("tsp-ask-tab", at))
+                    .px(px(9.0))
+                    .py(px(3.0))
+                    .rounded(px(7.0))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .when(tab.active, |chip| chip.bg(theme.pill_active).text_color(theme.text))
+                    .when(!tab.active, |chip| chip.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)))
+                    .on_mouse_down(MouseButton::Left, click(ask.tab(at)))
+                    .child(SharedString::from(tab.label.clone()));
+                probe::named(chip, move || format!("tsp-ask-tab-{at}"))
+            });
+            div().flex().flex_wrap().gap(px(4.0)).children(chips)
+        });
+        let rows = ask.options.iter().enumerate().map(|(at, option)| {
+            let here = ask.cursor == Some(at);
+            let marker = match (ask.multi && !option.other, option.checked) {
+                (true, true) => "\u{2611}",
+                (true, false) => "\u{2610}",
+                (false, true) => "\u{25cf}",
+                (false, false) => "\u{25cb}",
+            };
+            let row = div()
+                .id(("tsp-ask-option", at))
+                .px(px(8.0))
+                .py(px(5.0))
+                .rounded(px(8.0))
+                .flex()
+                .gap(px(8.0))
+                .cursor_pointer()
+                .when(here, |row| row.bg(theme.row_selected))
+                .when(!here, |row| row.hover(|style| style.bg(theme.pill_hover)))
+                .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
+                .child(div().flex_none().w(px(16.0)).text_color(if here { theme.accent } else { theme.text_faint }).child(marker))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(8.0))
+                                .child(SharedString::from(option.label.clone()))
+                                .when_some(option.mark.clone(), |line, mark| {
+                                    line.child(div().text_size(px(11.5)).text_color(theme.accent).child(SharedString::from(mark)))
+                                }),
+                        )
+                        .when_some(option.detail.clone(), |col, detail| {
+                            col.child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(detail)))
+                        }),
+                );
+            probe::named(row, move || format!("tsp-ask-option-{at}"))
+        });
+        let review = ask.review.iter().map(|(question, answer)| {
+            div()
+                .flex()
+                .gap(px(10.0))
+                .px(px(8.0))
+                .child(div().flex_none().text_color(theme.text_dim).child(SharedString::from(question.clone())))
+                .child(div().min_w_0().child(SharedString::from(answer.clone())))
+        });
+        let buttons = ask.actions.iter().enumerate().filter(|(_, action)| !ask.act(&action.act).is_empty()).map(|(at, action)| {
+            let primary = action.act == "submit";
+            let button = div()
+                .id(("tsp-ask-action", at))
+                .px(px(12.0))
+                .py(px(5.0))
+                .rounded(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .when(primary, |button| button.bg(theme.accent).text_color(theme.on_fill))
+                .when(!primary, |button| {
+                    button.border_1().border_color(theme.card_border).text_color(theme.text).hover(|style| style.bg(theme.pill_hover))
+                })
+                .on_mouse_down(MouseButton::Left, click(ask.act(&action.act)))
+                .child(SharedString::from(action.label.clone()))
+                .when_some(action.keys.clone(), |button, keys| {
+                    button.child(div().text_size(px(10.5)).opacity(0.7).child(SharedString::from(keys)))
+                });
+            let name = format!("tsp-ask-{}", action.act);
+            probe::named(button, move || name)
+        });
+        let card = div()
+            .id("tsp-ask")
+            .w(px(540.0))
+            .max_w(relative(0.94))
+            .p(px(10.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .rounded(px(12.0))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(theme.overlay_border)
+            .shadow(vec![BoxShadow {
+                color: gpui_kit::black().opacity(0.18),
+                offset: point(px(0.0), px(6.0)),
+                blur_radius: px(20.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
+            .text_size(px(13.0))
+            .text_color(theme.text)
+            // The pane behind is not for the mouse while it is over the dialog.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when_some(tabs, |card, tabs| card.child(tabs))
+            .when(!ask.question.is_empty(), |card| {
+                card.child(div().px(px(8.0)).font_weight(FontWeight::BOLD).child(SharedString::from(ask.question.clone())))
+            })
+            .when_some(ask.warning.clone(), |card, warning| {
+                card.child(div().px(px(8.0)).text_color(theme.warn).child(SharedString::from(warning)))
+            })
+            .children(rows)
+            .children(review)
+            .when_some(ask.preview.clone(), |card, preview| {
+                card.child(div().px(px(8.0)).text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(preview)))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt(px(4.0))
+                    .child(div().text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(ask.countdown.clone().unwrap_or_default())))
+                    .child(div().flex().gap(px(8.0)).children(buttons)),
+            );
+        Some(
+            div()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(12.0))
+                .flex()
+                .justify_center()
+                .child(probe::named(card, || "tsp-ask".to_string()))
+                .into_any_element(),
+        )
+    }
+
     /// The rest of a command that is shown now in grey, for tests.
     pub fn hint_now(&self, cx: &App) -> Option<String> {
         let terminal = self.terminal.read(cx);
@@ -1130,6 +1318,8 @@ impl Render for TerminalView {
             .vertical_scrollbar(&self.bar)
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
+            // What the program asks, when it described its dialog and not printed it.
+            .when_some(self.ask_view(cx), |this, card| this.child(card))
             // Where a link leads is shown before it is followed, as a browser
             // does: what the text says and where it goes can differ.
             .when_some(self.hover_link.as_ref(), |this, link| {
