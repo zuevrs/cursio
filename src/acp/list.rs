@@ -382,23 +382,16 @@ pub(super) fn run(options: Options) -> i32 {
     let errors = child.stderr.take().expect("piped");
     let log_tx = tx.clone();
     let log = std::thread::spawn(move || {
-        for line in BufReader::new(errors).lines() {
-            let Ok(line) = line else { break };
-            if log_tx.send(Ev::Log(line)).is_err() {
-                break;
-            }
-        }
+        super::cli::each_line(errors, super::cli::MOST_TALK, |line, _| log_tx.send(Ev::Log(line)).is_ok());
     });
     std::thread::spawn(move || {
-        for line in BufReader::new(from_agent).lines() {
-            let Ok(line) = line else { break };
-            let ev = match parse(&line) {
-                Some(message) => Ev::Agent(message),
-                None => Ev::Noise(line),
-            };
-            if tx.send(ev).is_err() {
-                return;
-            }
+        let mut unheard = false;
+        super::cli::each_line(from_agent, super::cli::MOST_MESSAGE, |line, long| {
+            unheard = tx.send(super::cli::event_of(line, long)).is_err();
+            !unheard
+        });
+        if unheard {
+            return;
         }
         // What it said on its error output comes before that it ended.
         let until = Instant::now() + Duration::from_millis(300);

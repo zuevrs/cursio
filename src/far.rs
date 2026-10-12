@@ -19,7 +19,7 @@ use crate::config::MachineConfig;
 use crate::disk;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{self, BufRead as _, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -33,6 +33,60 @@ pub const READY: &str = "cursio-far-ready";
 /// What this is called, to be told by the far end: a program that speaks it
 /// differently says another number.
 pub const VERSION: u32 = 1;
+
+/// What `read_line_capped` found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LineRead {
+    /// Nothing more: the input ended.
+    End,
+    /// A line, without its newline, is in the buffer.
+    Line,
+    /// A line longer than the bound: the buffer has the first `most` bytes of it, and the rest was read and let go of.
+    Long,
+}
+
+/// One line of `reader` into `line` (emptied first), at most `most` bytes of it kept: a longer line is read to its end and not
+/// held, so that a program that prints for ever without a newline costs a bounded buffer and not all the memory there is. What
+/// is not UTF-8 is a line all the same (turn it into text with `String::from_utf8_lossy`): a reader that stops at the first
+/// such line stops hearing a program that is alive, and stops emptying its pipe. A `\r` before the newline goes with it.
+pub fn read_line_capped(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> io::Result<LineRead> {
+    line.clear();
+    let (mut long, mut seen) = (false, false);
+    loop {
+        let buffer = match reader.fill_buf() {
+            Ok(buffer) => buffer,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if buffer.is_empty() {
+            break;
+        }
+        seen = true;
+        let end = buffer.iter().position(|&byte| byte == b'\n');
+        let piece = &buffer[..end.unwrap_or(buffer.len())];
+        let room = most.saturating_sub(line.len());
+        long |= piece.len() > room;
+        line.extend_from_slice(&piece[..piece.len().min(room)]);
+        let used = end.map_or(buffer.len(), |at| at + 1);
+        reader.consume(used);
+        if end.is_some() {
+            break;
+        }
+    }
+    if !long && line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    Ok(if long {
+        LineRead::Long
+    } else if seen {
+        LineRead::Line
+    } else {
+        LineRead::End
+    })
+}
+
+/// The longest line that the far end may say: far more than any answer (every file of a project is at most 40,000 paths).
+const MOST_ANSWER: usize = 64 << 20;
 
 /// A question to the far end.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -583,14 +637,15 @@ impl Far {
         let host = self.host.clone();
         let reading = answers.clone();
         let _ = std::thread::Builder::new().name("far reader".into()).spawn(move || {
-            let mut text = String::new();
+            let mut bytes = Vec::new();
             loop {
-                text.clear();
-                match lines.read_line(&mut text) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+                // A line that is too long, or not text, is not an answer: the ones after it still are.
+                match read_line_capped(&mut lines, &mut bytes, MOST_ANSWER) {
+                    Ok(LineRead::End) | Err(_) => break,
+                    Ok(LineRead::Long) => continue,
+                    Ok(LineRead::Line) => {}
                 }
-                let Ok(told) = serde_json::from_str::<Told>(text.trim_end()) else { continue };
+                let Ok(told) = serde_json::from_slice::<Told>(&bytes) else { continue };
                 let done = reading.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&told.id);
                 if let Some(done) = done {
                     done(match told.error.clone() {
@@ -674,16 +729,18 @@ fn connect_to(dial: &Dial, host: &str) -> Result<Connected, String> {
     // What comes before the line that says it is ready is the login's own talk.
     let reader = std::thread::Builder::new().name("far ready".into()).spawn(move || {
         let mut lines = BufReader::new(output);
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         loop {
-            text.clear();
-            match lines.read_line(&mut text) {
-                Ok(0) | Err(_) => {
+            // What comes before the ready line is the login's talk, and as long as it likes: only a bounded part of a line is looked at.
+            match read_line_capped(&mut lines, &mut bytes, 4096) {
+                Ok(LineRead::End) | Err(_) => {
                     let _ = found.send(None);
                     return;
                 }
-                Ok(_) => {}
+                Ok(LineRead::Long) => continue,
+                Ok(LineRead::Line) => {}
             }
+            let text = String::from_utf8_lossy(&bytes);
             if text.trim_end().strip_prefix(READY).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')) {
                 let _ = found.send(Some(lines));
                 return;
@@ -1409,6 +1466,64 @@ mod tests {
         assert_eq!(asked::load(&data, Some("macbox"), "dsh", &folder), None);
         assert_eq!(dials.load(Ordering::SeqCst), 1, "one connection did it all");
         let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_line_is_read_whole_and_one_longer_than_the_bound_is_cut_and_the_rest_of_it_let_go_of() {
+        let mut line = Vec::new();
+        let mut input = io::Cursor::new(b"one\r\ntwo\n\n\xff\xfe\nlast".to_vec());
+        for text in [&b"one"[..], b"two", b"", b"\xff\xfe", b"last"] {
+            assert_eq!(read_line_capped(&mut input, &mut line, 100).unwrap(), LineRead::Line);
+            assert_eq!(line, text);
+        }
+        assert_eq!(read_line_capped(&mut input, &mut line, 100).unwrap(), LineRead::End);
+        // A longer one is its first bytes, and the line after it is a line of its own; one as long as the bound is not too long.
+        let mut input = io::Cursor::new(b"abcdefghij\nxy\nabcd\n".to_vec());
+        assert_eq!(read_line_capped(&mut input, &mut line, 4).unwrap(), LineRead::Long);
+        assert_eq!(line, b"abcd");
+        assert_eq!(read_line_capped(&mut input, &mut line, 4).unwrap(), LineRead::Line);
+        assert_eq!(line, b"xy");
+        assert_eq!(read_line_capped(&mut input, &mut line, 4).unwrap(), LineRead::Line);
+        assert_eq!(line, b"abcd");
+    }
+
+    #[test]
+    fn a_line_that_never_ends_costs_a_buffer_as_big_as_the_bound_and_not_the_memory() {
+        // A megabyte and a half of one line, read through a buffer of 64 bytes.
+        let mut input = BufReader::with_capacity(64, io::repeat(b'x').take(1_500_000));
+        let mut line = Vec::new();
+        assert_eq!(read_line_capped(&mut input, &mut line, 1000).unwrap(), LineRead::Long);
+        assert_eq!(line.len(), 1000);
+        assert!(line.capacity() < 10_000, "{}", line.capacity());
+        assert_eq!(read_line_capped(&mut input, &mut line, 1000).unwrap(), LineRead::End);
+    }
+
+    /// A far end that is only what it says: it is not asked, and what it says is `said`, as it is, to its end.
+    fn saying(said: Vec<u8>) -> Dial {
+        Arc::new(move || {
+            Ok(Line {
+                input: Box::new(io::sink()),
+                output: Box::new(io::Cursor::new(said.clone())),
+                said: Arc::new(Mutex::new(String::new())),
+                hang_up: Box::new(|| {}),
+            })
+        })
+    }
+
+    #[test]
+    fn a_login_that_says_what_is_not_text_before_the_ready_line_is_waited_through() {
+        let said = [&b"\xff\xfe a banner in some old locale\n"[..], b"cursio-far-ready 1\n", br#"{"id":1,"home":"/home/me"}"#, b"\n"].concat();
+        let far = Far::over("far-test".into(), Duration::from_secs(1), saying(said));
+        let told = far.ask_within(Question::Home, Duration::from_secs(10)).expect("answered");
+        assert_eq!(told.home.as_deref(), Some("/home/me"));
+    }
+
+    #[test]
+    fn a_line_of_the_far_end_that_is_not_text_is_not_an_answer_and_the_answers_after_it_are_heard() {
+        let said = [&b"cursio-far-ready 1\n"[..], b"\xc3\x28 not text\n", br#"{"id":1,"home":"/home/me"}"#, b"\n"].concat();
+        let far = Far::over("far-test".into(), Duration::from_secs(1), saying(said));
+        let told = far.ask_within(Question::Home, Duration::from_secs(10)).expect("answered");
+        assert_eq!(told.home.as_deref(), Some("/home/me"));
     }
 
     #[test]

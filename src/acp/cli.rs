@@ -98,13 +98,46 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
     let _ = tx.send(Ev::InputEnd);
 }
 
-fn lines_in(tx: mpsc::Sender<Ev>) {
-    for line in BufReader::new(std::io::stdin()).lines() {
-        let Ok(line) = line else { break };
-        if tx.send(Ev::Said(line)).is_err() {
+/// The longest line that is taken from an agent's standard output, where its messages are (loading a session sends the whole
+/// of it in one): more than ten times the largest one a real agent was seen to send. What is past it is let go of, and not
+/// held: a bound is what keeps an agent that never ends a line from filling the memory of this program.
+pub(super) const MOST_MESSAGE: usize = 128 << 20;
+/// The same for its error output, where there is only talk.
+pub(super) const MOST_TALK: usize = 1 << 20;
+
+/// Each line that `reader` gives, as text, until it ends or `each` says to stop by returning false: it is given the line, and
+/// whether it was longer than `most` bytes, in which case it is the first `most` bytes of it and the rest was let go of. A
+/// line that is not UTF-8 is a line all the same, with `\u{fffd}` for what is not: to stop at the first one is to stop hearing an
+/// agent that is alive, and to stop emptying its pipe, which stops the agent.
+pub(super) fn each_line(reader: impl std::io::Read, most: usize, mut each: impl FnMut(String, bool) -> bool) {
+    let mut reader = BufReader::new(reader);
+    let mut bytes = Vec::new();
+    loop {
+        let long = match crate::far::read_line_capped(&mut reader, &mut bytes, most) {
+            Ok(crate::far::LineRead::End) | Err(_) => return,
+            Ok(crate::far::LineRead::Line) => false,
+            Ok(crate::far::LineRead::Long) => true,
+        };
+        if !each(String::from_utf8_lossy(&bytes).into_owned(), long) {
             return;
         }
     }
+}
+
+/// What a line of an agent's standard output is to the engine: a message, or talk. One that was too long is only talk, and what
+/// it says of itself is how it began and that the rest of it is not here (it is not read as a message: it would be a cut one).
+pub(super) fn event_of(line: String, long: bool) -> Ev {
+    if long {
+        return Ev::Noise(format!("{} (a line of more than {} MiB, the rest of it is left out)", cut(&line, 160), MOST_MESSAGE >> 20));
+    }
+    match parse(&line) {
+        Some(message) => Ev::Agent(message),
+        None => Ev::Noise(line),
+    }
+}
+
+fn lines_in(tx: mpsc::Sender<Ev>) {
+    each_line(std::io::stdin(), MOST_MESSAGE, |line, _| tx.send(Ev::Said(line)).is_ok());
     let _ = tx.send(Ev::InputEnd);
 }
 
@@ -195,24 +228,17 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
 
     let (log_tx, log_retired) = (tx.clone(), retired.clone());
     let log = std::thread::spawn(move || {
-        for line in BufReader::new(errors).lines() {
-            let Ok(line) = line else { break };
-            if !log_retired.load(Ordering::Acquire) && log_tx.send(Ev::Log(line)).is_err() {
-                break;
-            }
-        }
+        each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_tx.send(Ev::Log(line)).is_ok());
     });
     let (says_tx, says_retired, says_reaped) = (tx.clone(), retired.clone(), reaped.clone());
     std::thread::spawn(move || {
-        for line in BufReader::new(from_agent).lines() {
-            let Ok(line) = line else { break };
-            let ev = match parse(&line) {
-                Some(message) => Ev::Agent(message),
-                None => Ev::Noise(line),
-            };
-            if !says_retired.load(Ordering::Acquire) && says_tx.send(ev).is_err() {
-                return;
-            }
+        let mut unheard = false;
+        each_line(from_agent, MOST_MESSAGE, |line, long| {
+            unheard = !says_retired.load(Ordering::Acquire) && says_tx.send(event_of(line, long)).is_err();
+            !unheard
+        });
+        if unheard {
+            return;
         }
         // What it said on its error output comes before that it ended.
         let until = Instant::now() + Duration::from_millis(300);
@@ -510,6 +536,70 @@ mod tests {
         };
         assert!(words_of_it.starts_with("cannot run /nonexistent/agent: "), "{words_of_it}");
         assert_eq!(run_login(&[], &here, &[], &[]), Err("there is no program to run".to_string()));
+    }
+
+    /// What the engine is told by an agent that was started, as words, until it is gone.
+    fn heard_until_gone(rx: &mpsc::Receiver<Ev>) -> Vec<String> {
+        let mut heard = Vec::new();
+        while let Ok(ev) = rx.recv_timeout(Duration::from_secs(20)) {
+            let gone = matches!(ev, Ev::Gone(_));
+            heard.push(match ev {
+                Ev::Noise(text) => format!("noise: {text}"),
+                Ev::Log(text) => format!("log: {text}"),
+                Ev::Agent(message) => format!("agent: {message:?}"),
+                Ev::Gone(code) => format!("gone: {code:?}"),
+                _ => "other".to_string(),
+            });
+            if gone {
+                break;
+            }
+        }
+        heard
+    }
+
+    #[test]
+    fn an_agent_that_says_what_is_not_text_is_still_heard_and_so_is_what_it_says_after() {
+        let (tx, rx) = mpsc::channel();
+        // A line that is not UTF-8 on each of its outputs, and after it a message, and a line of talk.
+        let script = r#"printf '\377\376 not text\n{"jsonrpc":"2.0","method":"session/update"}\n'; printf '\377 oops\nafter it\n' >&2"#;
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let heard = heard_until_gone(&rx);
+        drop(agent);
+        assert!(heard.iter().any(|said| said == "noise: \u{fffd}\u{fffd} not text"), "{heard:?}");
+        assert!(heard.iter().any(|said| said.starts_with("agent: Notice { method: \"session/update\"")), "{heard:?}");
+        assert!(heard.iter().any(|said| said == "log: \u{fffd} oops"), "{heard:?}");
+        assert!(heard.iter().any(|said| said == "log: after it"), "{heard:?}");
+        assert_eq!(heard.last().map(String::as_str), Some("gone: Some(0)"), "{heard:?}");
+    }
+
+    #[test]
+    fn lines_are_read_as_text_whatever_the_bytes_and_one_that_is_too_long_is_cut_there() {
+        let mut heard = Vec::new();
+        each_line(&b"first\n\xff\xfe broken\nxxxxxxxxxxxxxxxxxxxx\nlast"[..], 10, |line, long| {
+            heard.push((line, long));
+            true
+        });
+        let said: Vec<(&str, bool)> = heard.iter().map(|(line, long)| (line.as_str(), *long)).collect();
+        assert_eq!(said, [("first", false), ("\u{fffd}\u{fffd} broken", false), ("xxxxxxxxxx", true), ("last", false)]);
+        // It stops where it is told to.
+        let mut count = 0;
+        each_line(&b"a\nb\nc\n"[..], 10, |_, _| {
+            count += 1;
+            count < 2
+        });
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn a_line_that_was_too_long_is_talk_that_says_how_it_began_and_is_not_read_as_a_message() {
+        let message = r#"{"jsonrpc":"2.0","method":"session/update"}"#;
+        assert!(matches!(event_of(message.to_string(), false), Ev::Agent(_)));
+        assert!(matches!(event_of("npm WARN deprecated".to_string(), false), Ev::Noise(text) if text == "npm WARN deprecated"));
+        // The head of a message that was cut is not one, even if it reads as one.
+        let Ev::Noise(said) = event_of(message.to_string(), true) else { panic!("it was read as a message") };
+        assert!(said.starts_with(message) && said.contains("the rest of it is left out"), "{said}");
+        let Ev::Noise(said) = event_of("x".repeat(100_000), true) else { panic!("it was read as a message") };
+        assert!(said.chars().count() < 300, "{}", said.chars().count());
     }
 
     #[test]

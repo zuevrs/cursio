@@ -11,7 +11,7 @@ use crate::config::MachineConfig;
 #[cfg(feature = "gui")]
 use crate::session::Connector;
 use crate::stdio;
-use std::io::{self, BufRead as _, BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -618,16 +618,18 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
             let mut reader = BufReader::new(stdout);
             let mut line = Vec::new();
             let mut skipped = 0;
+            // No more than the banner, and the ready line after it, is read at all: a login that prints for ever without ending a
+            // line is neither held in memory nor waited for until the time is out.
+            let mut banner = (&mut reader).take(BANNER as u64 + 1024);
             loop {
-                line.clear();
-                match reader.read_until(b'\n', &mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => {
+                match crate::far::read_line_capped(&mut banner, &mut line, BANNER) {
+                    Ok(crate::far::LineRead::End | crate::far::LineRead::Long) | Err(_) => break,
+                    Ok(crate::far::LineRead::Line) => {
                         if stdio::is_ready_line(&String::from_utf8_lossy(&line)) {
                             let _ = found.send(reader);
                             return;
                         }
-                        skipped += read;
+                        skipped += line.len() + 1;
                         if skipped > BANNER {
                             break;
                         }
@@ -988,6 +990,15 @@ Hostname-looking-line
         let fake = Fake::new("ssh-chatty", "yes 'blah blah blah blah blah blah'");
         let error = connect_with(fake.program(), &machine(), Duration::from_secs(10)).unwrap_err();
         assert!(!error.to_string().is_empty());
+    }
+
+    #[test]
+    fn a_login_that_prints_one_line_for_ever_is_given_up_on_and_not_waited_for_until_the_time_is_out() {
+        // 2 MB and not one newline, and then it hangs, as a login that is stuck does.
+        let fake = Fake::new("ssh-one-line", "head -c 2000000 /dev/zero | tr '\\0' x\nexec sleep 30");
+        let started = std::time::Instant::now();
+        let error = connect_with(fake.program(), &machine(), Duration::from_secs(8)).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}: {error}", started.elapsed());
     }
 
     /// A folder of its own for a test of putting a program somewhere, and the

@@ -80,6 +80,8 @@ pub(super) const MOST_KEPT_EVENTS: usize = 4000;
 /// A message that is kept in one piece is at most so long, so that what is told
 /// again is never an event too long for a window to take.
 pub(super) const MOST_PIECE: usize = 16 * 1024;
+/// How many characters of a line of the agent's talk (what is not a message, and its error output) are kept.
+const MOST_LOG_LINE: usize = 2000;
 
 impl Telling {
     pub(super) fn weight(event: &chat::Event) -> usize {
@@ -576,6 +578,11 @@ impl Engine {
             Ev::Agent(message) => self.agent(message, &mut out),
             Ev::Noise(line) | Ev::Log(line) => {
                 if !line.trim().is_empty() {
+                    // Kept for the words of an end nobody expected: the last few lines, and the head of each.
+                    let line = match line.char_indices().nth(MOST_LOG_LINE) {
+                        Some((end, _)) => line[..end].to_string(),
+                        None => line,
+                    };
                     self.log.push_back(line);
                     while self.log.len() > 8 {
                         self.log.pop_front();
