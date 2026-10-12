@@ -8,6 +8,16 @@ impl Engine {
         for draw in draws {
             self.show(draw, out);
         }
+        // Nothing to choose from is nothing to ask (Enter on a list with no row picked a row that was not there), and a request
+        // that comes while the turn is being cancelled is for a turn that is over (Ctrl-C at its list would leave the chat).
+        // `cancelled` is what the protocol has as the answer to both.
+        if ask.offers.is_empty() || self.cancelling.is_some() {
+            out.push(Out::Agent(reply(&id, cancelled())));
+            let why = if ask.offers.is_empty() { "it offered no answer to choose" } else { "the turn was stopped" };
+            let shown = self.look.dim(&format!("  \u{b7} not asked: {} ({why})", cut(&ask.title, self.room().saturating_sub(40))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
         if let Some(at) = self.opts.approve.allows(&ask) {
             out.push(Out::Agent(reply(&id, selected(&ask, at))));
             let shown = format!(

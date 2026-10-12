@@ -2849,3 +2849,36 @@ fn a_session_that_is_gone_back_to_is_asked_for_again_without_the_tools_an_agent_
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
     assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
 }
+
+#[test]
+fn a_permission_that_offers_nothing_to_choose_is_cancelled_and_not_asked() {
+    // Enter on a list with no row used to answer row 0, and `ask.offers[0]` was not there: the chat panicked.
+    for offered in [json!([]), json!([{"name": "no id", "kind": "allow_once"}]), Value::Null] {
+        let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+        talk.up();
+        let mut request = permission_request(40, "t1", &[]);
+        request["params"]["options"] = offered.clone();
+        talk.hears(request);
+        talk.types(b"\r");
+        assert!(talk.asks_is_empty(), "{offered}: nothing can be chosen, so nothing is asked");
+        let answer = talk.sent.last().unwrap();
+        assert_eq!(answer["id"], 40, "{offered}");
+        assert_eq!(answer["result"]["outcome"], json!({"outcome": "cancelled"}), "{offered}");
+        assert_eq!(talk.exit, None, "{offered}");
+    }
+}
+
+#[test]
+fn a_permission_that_comes_after_stop_is_cancelled_and_not_asked() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+    talk.up();
+    talk.types(&[0x03]);
+    assert!(talk.sent_methods().contains(&"session/cancel".to_string()), "{:?}", talk.sent);
+    // The turn is being cancelled: a request that arrives now is for a turn that is over, and Ctrl-C at its list would leave.
+    talk.hears(permission_request(41, "t1", &ALLOW_OR_NOT));
+    assert!(talk.asks_is_empty());
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 41);
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "cancelled"}));
+    assert_eq!(talk.exit, None);
+}
