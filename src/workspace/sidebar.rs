@@ -54,8 +54,41 @@ pub(super) struct SidebarState {
     scroll: ScrollHandle,
     /// Paints the ages again every little while, as long as the window is in front.
     ages: Option<Task<()>>,
-    /// It came to be by a switch, and not with the window: it slides in.
-    slide: bool,
+    /// The last time it came or went: how the panes got from where they stood to where they are. It is kept after its
+    /// moment is over, so that the animations of it are not made again, and goes with the next one.
+    sway: Option<Sway>,
+    /// How wide it was laid out in the frame before, which tells that it came or went.
+    laid: Option<f32>,
+    /// How many times it came or went, to tell the animations of one from those of the one before.
+    swayed: u64,
+    /// Asks for the last frame of a sway, which no animation would ask for once it is over.
+    end: Option<Task<()>>,
+}
+
+/// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Sway {
+    from: f32,
+    to: f32,
+    serial: u64,
+    since: Instant,
+}
+
+/// How far the contents of the sidebar slide as they come or go.
+const SLIDE: f32 = 12.0;
+
+/// How far to the right the panes are drawn from where they are laid out, when a sidebar has come or gone and `done` of
+/// its time is done: the whole of its width at the start, none at the end. They are laid out at the end from the first
+/// frame, so that no terminal is made another size more than once; what eases is where they are drawn.
+pub(super) fn sway_offset(from: f32, to: f32, done: f32) -> f32 {
+    (from - to) * (1.0 - widgets::settle_in_out(done))
+}
+
+/// How clear the contents of the sidebar are, and how far to the left of their place, when `done` of its time is done:
+/// they fade and slide a little, in as it comes and out as it goes.
+pub(super) fn sidebar_look(coming: bool, done: f32) -> (f32, f32) {
+    let way = if coming { done } else { 1.0 - done };
+    (widgets::settle(way), -SLIDE * (1.0 - widgets::settle_in_out(way)))
 }
 
 impl SidebarState {
@@ -68,7 +101,10 @@ impl SidebarState {
             menu_focus: None,
             scroll: ScrollHandle::new(),
             ages: None,
-            slide: false,
+            sway: None,
+            laid: None,
+            swayed: 0,
+            end: None,
         }
     }
 }
@@ -113,12 +149,48 @@ impl Workspace {
     }
 
     /// What the config says of the tabs was changed.
-    pub(super) fn tabs_layout_changed(&mut self, now: crate::config::TabsLayout) {
+    pub(super) fn tabs_layout_changed(&mut self, _now: crate::config::TabsLayout) {
         self.sidebar.menu = None;
-        self.sidebar.slide = now == crate::config::TabsLayout::Vertical;
         // The strip comes back where it was left: what room it has is looked at again.
         self.strip_seen = (0.0, 0, false);
         self.strip_settling = true;
+    }
+
+    /// Looked at in each frame, with the width the sidebar has in it: whether it came or went since the frame before. If it
+    /// did, the bar, the files and the panes slide for a moment from where they were, and are laid out where they end, so
+    /// that each terminal is made its new size once. Only a sidebar that comes or goes moves things: the width of one that
+    /// is dragged, or of a window that is made another size, goes with the pointer.
+    pub(super) fn follow_sidebar(&mut self, width: f32, cx: &mut Context<Self>) {
+        let Some(before) = self.sidebar.laid.replace(width) else {
+            return;
+        };
+        if (before > 0.0) == (width > 0.0) || !widgets::moves() {
+            return;
+        }
+        self.sidebar.swayed += 1;
+        self.sidebar.sway = Some(Sway { from: before, to: width, serial: self.sidebar.swayed, since: Instant::now() });
+        self.sidebar.end = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(widgets::MOTION + Duration::from_millis(40)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+    }
+
+    /// How wide the sidebar was, while it is going: it is drawn for the moment it takes, over where it was.
+    pub(super) fn sidebar_leaving(&self) -> Option<f32> {
+        let sway = self.sidebar.sway.filter(|_| widgets::moves())?;
+        (sway.to == 0.0 && sway.since.elapsed() < widgets::MOTION).then_some(sway.from)
+    }
+
+    /// The bar, the files and the panes as one layer, that slides when the sidebar has just come or gone (see
+    /// `follow_sidebar`); otherwise they are the window's own children, with nothing round them.
+    pub(super) fn slide_layer(&self, root: gpui_kit::Div, layer: Vec<gpui_kit::AnyElement>, viewport: (f32, f32)) -> gpui_kit::Div {
+        let Some(sway) = self.sidebar.sway.filter(|_| widgets::moves()) else {
+            return root.children(layer);
+        };
+        let whole = div().absolute().top_0().left_0().w(px(viewport.0)).h(px(viewport.1)).children(layer);
+        root.child(widgets::eased(true, whole, ("sidebar-slides", sway.serial), widgets::MOTION, move |whole, done| {
+            whole.left(px(sway_offset(sway.from, sway.to, done)))
+        }))
     }
 
     /// The eye was clicked: only what the agents do, or every tab.
@@ -687,13 +759,12 @@ impl Workspace {
                 .child(edge),
             || "sidebar".to_string(),
         );
-        if widgets::moves() && self.sidebar.slide {
-            bar.with_animation("sidebar-in", Animation::new(widgets::ARRIVAL), move |bar, done| {
-                bar.opacity(widgets::arriving(done).0).left(px(-(1.0 - widgets::settle(done)) * 36.0))
-            })
-            .into_any_element()
-        } else {
-            bar.into_any_element()
+        match self.sidebar.sway.filter(|_| widgets::moves()) {
+            Some(sway) => widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
+                let (clear, shift) = sidebar_look(sway.to > 0.0, done);
+                bar.opacity(clear).left(px(shift))
+            }),
+            None => bar.into_any_element(),
         }
     }
 
@@ -961,5 +1032,41 @@ mod tests {
         assert_eq!(keys(false, false), ["rename", "mark", "close"]);
         // Closing is the last, and the only one that is not a small thing.
         assert_eq!(tab_menu_items(false, false).last().map(|item| item.2), Some(TabDo::Close));
+    }
+
+    #[test]
+    fn panes_slide_from_where_they_stood_to_where_they_are_laid_out() {
+        // A sidebar of 240 comes: the panes were 240 to the left of where they end, and the slide ends with no offset.
+        assert_eq!(sway_offset(0.0, 240.0, 0.0), -240.0);
+        assert_eq!(sway_offset(0.0, 240.0, 1.0), 0.0);
+        // One that goes: the panes were 240 to the right of where they end.
+        assert_eq!(sway_offset(240.0, 0.0, 0.0), 240.0);
+        assert_eq!(sway_offset(240.0, 0.0, 1.0), 0.0);
+        // It never goes back, either way, and is at the middle of it at the middle of the time.
+        for (from, to) in [(0.0, 240.0), (240.0, 0.0)] {
+            let mut last = f32::MAX;
+            for step in 0..=40 {
+                let off = sway_offset(from, to, step as f32 / 40.0).abs();
+                assert!(off <= last, "{from} to {to} at {step}");
+                last = off;
+            }
+            assert!((sway_offset(from, to, 0.5).abs() - 120.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_contents_of_a_sidebar_fade_and_slide_twelve_points_in_and_out() {
+        assert_eq!(sidebar_look(true, 0.0), (0.0, -12.0));
+        assert_eq!(sidebar_look(true, 1.0), (1.0, 0.0));
+        // Going is coming turned round.
+        assert_eq!(sidebar_look(false, 0.0), (1.0, 0.0));
+        assert_eq!(sidebar_look(false, 1.0), (0.0, -12.0));
+        for step in 0..=20 {
+            let done = step as f32 / 20.0;
+            let (clear, shift) = sidebar_look(true, done);
+            let (clear_out, shift_out) = sidebar_look(false, 1.0 - done);
+            assert!((clear - clear_out).abs() < 1e-5 && (shift - shift_out).abs() < 1e-4, "{done}");
+            assert!((0.0..=1.0).contains(&clear) && (-SLIDE..=0.0).contains(&shift), "{done}");
+        }
     }
 }
