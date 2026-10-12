@@ -2395,6 +2395,50 @@ fn what_is_kept_for_a_window_that_comes_late_is_bounded() {
 }
 
 #[test]
+fn one_update_heavier_than_all_that_is_kept_does_not_take_the_newest_turns_with_it() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    for index in 0..50 {
+        talk.update(call(&format!("t{index}"), "Step", "read", "in_progress"));
+    }
+    // One update of 3 MB, which is all that is kept three times over, and one small one after it.
+    talk.update(said(&format!("{}THE END", "y".repeat(3 << 20))));
+    talk.update(call("last", "Step", "read", "in_progress"));
+    let chat = &talk.engine.chat;
+    assert!(chat.size <= MOST_KEPT + 2 * MOST_PIECE + 1000, "{}", chat.size);
+    assert!(matches!(chat.kept.back(), Some(chat::Event::ToolBegan { id, .. }) if id == "last"), "the newest is kept");
+    let words: String = chat
+        .kept
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(words.ends_with("THE END"), "the end of the heavy one is kept");
+    assert!(words.len() > MOST_KEPT / 2, "{}", words.len());
+    // No event of what is told again is too long for a window to take.
+    assert!(chat.kept.iter().all(|event| Telling::weight(event) <= 2 * MOST_PIECE + 1000));
+    // A message of the user that long is cut where a character ends, and the turn after it is there.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.says(chat::Input::Say { text: "\u{20ac}".repeat(MOST_PIECE), files: vec![] });
+    talk.update(said("and the answer"));
+    let user = talk
+        .engine
+        .chat
+        .kept
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::User { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .max_by_key(String::len);
+    assert!(user.is_some_and(|text| text.len() <= MOST_PIECE + 3 && text.ends_with('\u{2026}')));
+    assert!(talk.engine.chat.kept.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text.contains("and the answer"))));
+}
+
+#[test]
 fn an_agent_that_ends_says_so_to_the_window_too() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
