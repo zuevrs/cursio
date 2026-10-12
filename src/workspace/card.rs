@@ -104,8 +104,9 @@ pub(super) struct Card {
     asking: Vec<Asking>,
     /// When each agent was last asked about a project in this run, whatever came of it: none is asked twice in `asked::EVERY`.
     tried: HashMap<(String, PathBuf), Instant>,
-    /// Why an agent did not tell, by its name, as of the last time it was asked.
-    unsaid: BTreeMap<String, String>,
+    /// Why an agent did not tell about a project (by its name and the project), as of the last time it was asked: it is
+    /// said of that project only, for another one it may have answered.
+    unsaid: BTreeMap<(String, PathBuf), String>,
     /// The sessions that were gone back to from here, and the panes they are in. An agent that is at work
     /// in one is not an earlier session, whether or not it has written to its files lately.
     resumed: Vec<(String, PaneId)>,
@@ -897,7 +898,7 @@ impl Workspace {
         let Ok(exe) = std::env::current_exe() else { return };
         let (name, root) = (asker.name.clone(), root.to_path_buf());
         self.files.card.tried.insert((name.clone(), root.clone()), Instant::now());
-        self.files.card.unsaid.remove(&name);
+        self.files.card.unsaid.remove(&(name.clone(), root.clone()));
         let (done_name, done_root) = (name.clone(), root.clone());
         let task = cx.spawn(async move |this, cx| {
             let asked_of = done_root.clone();
@@ -919,7 +920,7 @@ impl Workspace {
                         }
                     }
                     Err(why) => {
-                        this.files.card.unsaid.insert(done_name, why);
+                        this.files.card.unsaid.insert((done_name, done_root.clone()), why);
                     }
                 }
                 cx.notify();
@@ -1642,7 +1643,8 @@ impl Workspace {
         if !asking.is_empty() {
             notes.push(said(format!("Asking {}\u{2026}", asking.join(", ")), theme).into_any_element());
         }
-        if let Some((name, why)) = by_themselves().find_map(|asker| card.unsaid.get(&asker.name).map(|why| (asker.name.as_str(), why))) {
+        let unsaid = |name: &str| card.unsaid.get(&(name.to_string(), root.to_path_buf()));
+        if let Some((name, why)) = by_themselves().find_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))) {
             notes.push(said(format!("{name}: {why}"), theme).into_any_element());
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
@@ -1661,7 +1663,7 @@ impl Workspace {
         let ask = format!("Ask {name} (ACP)\u{2026}");
         let (top, below) = if card.asking.iter().any(|asking| asking.name == name && asking.root == root) {
             (format!("Asking {name}\u{2026}"), "It can take a minute: its program may be fetched first".to_string())
-        } else if let Some(why) = card.unsaid.get(name) {
+        } else if let Some(why) = card.unsaid.get(&(name.to_string(), root.to_path_buf())) {
             (ask, format!("It did not say: {why}"))
         } else if let Some(kept) = kept {
             let at = SystemTime::UNIX_EPOCH + Duration::from_secs(kept.when);
@@ -1697,7 +1699,7 @@ impl Workspace {
                 let how = if asker.on_click { "on click" } else { "by itself" };
                 let state = if card.asking.iter().any(|asking| asking.name == asker.name && asking.root == root) {
                     ", asking".to_string()
-                } else if let Some(why) = card.unsaid.get(&asker.name) {
+                } else if let Some(why) = card.unsaid.get(&(asker.name.clone(), root.to_path_buf())) {
                     format!(", did not say: {why}")
                 } else {
                     String::new()
