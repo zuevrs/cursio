@@ -1727,7 +1727,7 @@ impl Host {
             cx.spawn(async move |_, cx| {
                 if cx.background_executor().spawn(async { crate::limits::poll() }).await.is_some() {
                     // The card draws from what was read: it is told to draw again.
-                    let _ = state.update(cx, |_, cx| cx.notify());
+                    state.update(cx, |_, cx| cx.notify());
                 }
             })
             .detach();

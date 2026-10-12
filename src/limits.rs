@@ -249,7 +249,7 @@ pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
         .into_iter()
         .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
         .collect();
-    stamped.sort_by(|a, b| b.0.cmp(&a.0));
+    stamped.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     stamped.truncate(NEWEST);
     stamped
         .into_iter()
@@ -1157,8 +1157,8 @@ mod tests {
         assert_eq!(shown.of("Codex").unwrap().five_hour.unwrap().used, 3.0);
         assert!(shown.of("omp").is_none() && shown.of("Gemini CLI").is_none());
         assert_eq!(shown.each().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Claude Code", "Codex"]);
-        assert!(Shown::default().is_empty() && Shown::default().each().is_empty());
-        assert!(!Shown { codex: shown.codex.clone(), claude: None }.is_empty());
+        assert!(Shown::default().each().is_empty());
+        assert_eq!(Shown { codex: shown.codex.clone(), claude: None }.each().len(), 1);
     }
 
     #[test]
