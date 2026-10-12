@@ -312,6 +312,9 @@ impl Workspace {
     fn changes_came(&mut self, root: &Path, said: Result<Vec<crate::disk::Change>, String>, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_mut() else { return };
         if tree.root() != root {
+            // The pane went to another project while git was at the one that it was asked of, and what was asked for the
+            // new one then was not, as git was busy: it is asked now, when git has said (see `ask_changes_when`).
+            self.files.changes_again = true;
             return;
         }
         let news = match said {
