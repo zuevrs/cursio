@@ -960,9 +960,7 @@ mod tests {
             assert_eq!(Some(asker.chat.as_str()), product.chat(None).as_deref(), "{name}");
             assert_eq!(resume_command(&asker.chat, "s-1"), product.resume_as_chat("s-1"), "{name}");
         }
-        for name in ["omp"] {
-            assert!(askers.iter().all(|asker| asker.name != name), "{name} is read from its files");
-        }
+        assert!(askers.iter().all(|asker| asker.name != "omp"), "omp is read from its files");
     }
 
     /// A command that says what a real run says, without a real one.
