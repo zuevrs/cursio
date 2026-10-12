@@ -25,7 +25,7 @@ use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarHandle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton,
+    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta,
     ScrollWheelEvent, SharedString, Size, Styled, Subscription, Task, UTF16Selection, Window, div, point,
     px, size,
@@ -476,10 +476,23 @@ impl TerminalView {
             return;
         }
 
-        if let Some(bytes) = keys::encode(keystroke, mode, self.option_as_meta) {
+        let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
+        if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_as_meta, kind) {
             self.note_key(keystroke, cx);
             self.terminal.read(cx).input(bytes);
             cx.emit(TerminalViewEvent::Typed);
+            cx.stop_propagation();
+        }
+    }
+
+    /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
+    fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let mode = self.mode(cx);
+        if !mode.contains(TermMode::REPORT_EVENT_TYPES) {
+            return;
+        }
+        if let Some(bytes) = keys::encode_event(&event.keystroke, mode, self.option_as_meta, keys::Event::Release) {
+            self.terminal.read(cx).write(bytes);
             cx.stop_propagation();
         }
     }
@@ -1302,6 +1315,7 @@ impl Render for TerminalView {
             .key_context("Terminal")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))

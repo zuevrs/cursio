@@ -8,9 +8,215 @@
 use alacritty_terminal::term::TermMode;
 use gpui_kit::Keystroke;
 
-/// The bytes for a keystroke, or `None` when it is plain text (or means
-/// nothing to a terminal) and should take the input-method path.
-pub fn encode(ks: &Keystroke, mode: TermMode, option_as_meta: bool) -> Option<Vec<u8>> {
+/// What happened to a key. A program hears of more than presses only when it asked (the second flag of the kitty
+/// keyboard protocol).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Press,
+    /// The key is held, and the system repeats it.
+    Repeat,
+    Release,
+}
+
+/// The bytes for a key that was pressed, held or let go of, or `None` when it is plain text (or means nothing to a
+/// terminal) and should take the input-method path. Which of the two ways a program is told is what it asked for: it
+/// asks for the kitty protocol with `CSI > flags u`, and the screen knows (`mode`).
+pub fn encode_event(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> Option<Vec<u8>> {
+    if mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL) {
+        return kitty(ks, mode, option_as_meta, event);
+    }
+    if event == Event::Release {
+        return None;
+    }
+    legacy(ks, mode, option_as_meta)
+}
+
+/// What the kitty protocol calls the keys that are not characters.
+enum Named {
+    /// `CSI 1 ; mods A`: the arrows, Home, End, F1, F2 and F4.
+    Letter(char),
+    /// `CSI n ; mods ~`.
+    Tilde(u16),
+    /// `CSI n ; mods u`.
+    Code(u32),
+}
+
+impl Named {
+    fn of(key: &str) -> Option<Named> {
+        Some(match key {
+            "up" => Named::Letter('A'),
+            "down" => Named::Letter('B'),
+            "right" => Named::Letter('C'),
+            "left" => Named::Letter('D'),
+            "home" => Named::Letter('H'),
+            "end" => Named::Letter('F'),
+            "f1" => Named::Letter('P'),
+            "f2" => Named::Letter('Q'),
+            // `CSI 1 ; mods R` would be taken for the report of where the cursor is.
+            "f3" => Named::Tilde(13),
+            "f4" => Named::Letter('S'),
+            "insert" => Named::Tilde(2),
+            "delete" => Named::Tilde(3),
+            "pageup" => Named::Tilde(5),
+            "pagedown" => Named::Tilde(6),
+            "f5" => Named::Tilde(15),
+            "f6" => Named::Tilde(17),
+            "f7" => Named::Tilde(18),
+            "f8" => Named::Tilde(19),
+            "f9" => Named::Tilde(20),
+            "f10" => Named::Tilde(21),
+            "f11" => Named::Tilde(23),
+            "f12" => Named::Tilde(24),
+            "escape" => Named::Code(27),
+            "enter" => Named::Code(13),
+            "tab" => Named::Code(9),
+            "backspace" => Named::Code(127),
+            _ => {
+                let number: u32 = key.strip_prefix('f')?.parse().ok()?;
+                (13..=35).contains(&number).then(|| Named::Code(57376 + number - 13))?
+            }
+        })
+    }
+
+    fn number(&self) -> String {
+        match self {
+            Named::Letter(_) => "1".to_string(),
+            Named::Tilde(number) => number.to_string(),
+            Named::Code(number) => number.to_string(),
+        }
+    }
+
+    fn last(&self) -> char {
+        match self {
+            Named::Letter(letter) => *letter,
+            Named::Tilde(_) => '~',
+            Named::Code(_) => 'u',
+        }
+    }
+}
+
+/// `CSI number ; modifiers : event ; text final`, with what is left out that need not be said: no modifiers and a
+/// press say nothing, and the 1 that names an arrow is dropped with them.
+fn sequence(number: &str, mods: u8, event: Event, text: Option<&str>, last: char) -> Vec<u8> {
+    let field = match (mods, event) {
+        (0, Event::Press) => None,
+        (_, Event::Press) => Some((1 + mods).to_string()),
+        (_, Event::Repeat) => Some(format!("{}:2", 1 + mods)),
+        (_, Event::Release) => Some(format!("{}:3", 1 + mods)),
+    };
+    let number = if number == "1" && last.is_ascii_uppercase() && field.is_none() { "" } else { number };
+    let mut out = format!("\x1b[{number}");
+    if field.is_some() || text.is_some() {
+        out.push(';');
+        out.push_str(field.as_deref().unwrap_or(""));
+    }
+    if let Some(text) = text {
+        out.push(';');
+        out.push_str(text);
+    }
+    out.push(last);
+    out.into_bytes()
+}
+
+/// The code points of a text, as the protocol writes them.
+fn code_points(text: &str) -> String {
+    text.chars().map(|ch| (ch as u32).to_string()).collect::<Vec<_>>().join(":")
+}
+
+/// The kitty keyboard protocol (<https://sw.kovidgoyal.net/kitty/keyboard-protocol/>), for what the program turned on.
+/// `None` is a key for the input method (it is text), or one that means nothing.
+///
+/// What is left to how it was: Enter, Tab and Backspace without a modifier (so that `reset` can be typed after a
+/// program that crashed with the protocol on), the keys of a Mac prompt that are the app's, the arrows with no
+/// modifier (they follow the cursor key mode as ever), and anything the program did not ask to have told apart.
+fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> Option<Vec<u8>> {
+    let m = &ks.modifiers;
+    let key = ks.key.as_str();
+    let all = mode.contains(TermMode::REPORT_ALL_KEYS_AS_ESC);
+    let escapes = all || mode.contains(TermMode::DISAMBIGUATE_ESC_CODES);
+    // A program that did not ask is told of presses only.
+    let event = match (mode.contains(TermMode::REPORT_EVENT_TYPES), event) {
+        (true, event) => event,
+        (false, Event::Release) => return None,
+        (false, _) => Event::Press,
+    };
+    let old_way = || (event != Event::Release).then(|| legacy(ks, mode, option_as_meta)).flatten();
+
+    if m.platform && matches!(key, "left" | "right" | "backspace") {
+        return old_way();
+    }
+    let mods = u8::from(m.shift) | (2 * u8::from(m.alt)) | (4 * u8::from(m.control)) | (8 * u8::from(m.platform));
+
+    if let Some(named) = Named::of(key) {
+        let plain = mods == 0 && event == Event::Press;
+        match named {
+            Named::Letter(_) | Named::Tilde(_) if plain && !all => return old_way(),
+            Named::Code(13 | 9 | 127) if mods == 0 && !all => return old_way(),
+            Named::Code(_) if !escapes => return old_way(),
+            _ => {}
+        }
+        return Some(sequence(&named.number(), mods, event, None, named.last()));
+    }
+
+    // A character. Alt is part of it only when it is meta: otherwise it makes another character, which is text.
+    let mut chars = if key == "space" { " ".chars() } else { key.chars() };
+    let (Some(typed), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    let alt = m.alt && option_as_meta;
+    let ch = if m.control || m.alt { latin_for_cyrillic(typed).unwrap_or(typed) } else { typed };
+    let modified = m.control || alt || m.platform;
+    if !modified && !all {
+        return None;
+    }
+    if modified && !escapes {
+        return old_way();
+    }
+    let mods = u8::from(m.shift) | (2 * u8::from(alt)) | (4 * u8::from(m.control)) | (8 * u8::from(m.platform));
+    let base = ch.to_lowercase().next().unwrap_or(ch);
+
+    let mut number = (base as u32).to_string();
+    if mode.contains(TermMode::REPORT_ALTERNATE_KEYS) {
+        // What the key makes with Shift, and what it is on the layout the keyboard is made for.
+        let shifted = if m.shift {
+            ks.key_char.as_deref().and_then(single).filter(|shifted| *shifted != base).or_else(|| {
+                let up = base.to_uppercase().next().unwrap_or(base);
+                (up != base).then_some(up)
+            })
+        } else {
+            None
+        };
+        let layout = latin_for_cyrillic(typed).filter(|latin| *latin != base);
+        match (shifted, layout) {
+            (None, None) => {}
+            (shifted, None) => number.push_str(&format!(":{}", shifted.map_or(0, |ch| ch as u32))),
+            (shifted, Some(layout)) => {
+                number.push_str(&format!(":{}:{}", shifted.map_or(String::new(), |ch| (ch as u32).to_string()), layout as u32))
+            }
+        }
+    }
+    // The text it makes, for a program that wants it with the key (and only a key that makes some).
+    let text = (all && mode.contains(TermMode::REPORT_ASSOCIATED_TEXT) && !modified && event != Event::Release)
+        .then(|| {
+            let text = ks.key_char.clone().unwrap_or_else(|| {
+                if m.shift { typed.to_uppercase().collect() } else { typed.to_string() }
+            });
+            code_points(&text)
+        });
+    Some(sequence(&number, mods, event, text.as_deref(), 'u'))
+}
+
+/// The one character of a text, if it is one.
+fn single(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
+    }
+}
+
+/// How keys are told to a program that did not ask for the kitty protocol, nor modifyOtherKeys.
+fn legacy(ks: &Keystroke, mode: TermMode, option_as_meta: bool) -> Option<Vec<u8>> {
     let m = &ks.modifiers;
     let key = ks.key.as_str();
 
@@ -201,6 +407,10 @@ fn latin_for_cyrillic(ch: char) -> Option<char> {
 mod tests {
     use super::*;
 
+    fn encode(ks: &Keystroke, mode: TermMode, option_as_meta: bool) -> Option<Vec<u8>> {
+        encode_event(ks, mode, option_as_meta, Event::Press)
+    }
+
     fn enc(source: &str, mode: TermMode) -> Option<Vec<u8>> {
         encode(&Keystroke::parse(source).unwrap(), mode, true)
     }
@@ -240,5 +450,142 @@ mod tests {
         assert_eq!(enc("f1", TermMode::NONE).unwrap(), b"\x1bOP");
         assert_eq!(enc("f5", TermMode::NONE).unwrap(), b"\x1b[15~");
         assert_eq!(enc("shift-tab", TermMode::NONE).unwrap(), b"\x1b[Z");
+    }
+
+    /// What the screen knows once a program has pushed these flags (1 disambiguate, 2 event types, 4 alternate keys,
+    /// 8 all keys, 16 text), as `CSI > flags u` does.
+    fn flags(bits: u8) -> TermMode {
+        TermMode::from(alacritty_terminal::vte::ansi::KeyboardModes::from_bits_truncate(bits))
+    }
+
+    fn kit(source: &str, bits: u8) -> Option<String> {
+        encode(&Keystroke::parse(source).unwrap(), flags(bits), true).map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+
+    fn kit_event(source: &str, bits: u8, event: Event) -> Option<String> {
+        encode_event(&Keystroke::parse(source).unwrap(), flags(bits), true, event).map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+
+    #[test]
+    fn a_program_that_asked_to_have_keys_told_apart_is_told_by_the_spec() {
+        // Escape is told from the start of a sequence; control and alt letters, from the control codes.
+        assert_eq!(kit("escape", 1).unwrap(), "\x1b[27u");
+        assert_eq!(kit("ctrl-a", 1).unwrap(), "\x1b[97;5u");
+        assert_eq!(kit("alt-a", 1).unwrap(), "\x1b[97;3u");
+        assert_eq!(kit("ctrl-alt-a", 1).unwrap(), "\x1b[97;7u");
+        assert_eq!(kit("ctrl-shift-i", 1).unwrap(), "\x1b[105;6u");
+        assert_eq!(kit("alt-shift-a", 1).unwrap(), "\x1b[97;4u");
+        // Ctrl-I is not Tab, and Ctrl-M is not Enter.
+        assert_eq!(kit("ctrl-i", 1).unwrap(), "\x1b[105;5u");
+        assert_eq!(kit("ctrl-m", 1).unwrap(), "\x1b[109;5u");
+        assert_eq!(kit("ctrl-[", 1).unwrap(), "\x1b[91;5u");
+        assert_eq!(kit("ctrl-space", 1).unwrap(), "\x1b[32;5u");
+        // The usual three stay as they were, but not with a modifier: that is how Shift+Enter is told from Enter.
+        assert_eq!(kit("enter", 1).unwrap(), "\r");
+        assert_eq!(kit("tab", 1).unwrap(), "\t");
+        assert_eq!(kit("backspace", 1).unwrap(), "\x7f");
+        assert_eq!(kit("shift-enter", 1).unwrap(), "\x1b[13;2u");
+        assert_eq!(kit("ctrl-enter", 1).unwrap(), "\x1b[13;5u");
+        assert_eq!(kit("alt-enter", 1).unwrap(), "\x1b[13;3u");
+        assert_eq!(kit("shift-tab", 1).unwrap(), "\x1b[9;2u");
+        assert_eq!(kit("ctrl-backspace", 1).unwrap(), "\x1b[127;5u");
+        // Text is for the input method, with or without Shift.
+        assert!(kit("a", 1).is_none());
+        assert!(kit("shift-a", 1).is_none());
+        assert!(kit("space", 1).is_none());
+        // Super (Command) is the app's, but what is left over reaches the program; the Mac prompt's own keys stay.
+        assert_eq!(kit("cmd-s", 1).unwrap(), "\x1b[115;9u");
+        assert_eq!(kit("cmd-left", 1).unwrap(), "\x01");
+        assert_eq!(kit("cmd-backspace", 1).unwrap(), "\x15");
+    }
+
+    #[test]
+    fn the_keys_that_are_not_characters_keep_their_forms_and_say_their_modifiers() {
+        assert_eq!(kit("up", 1).unwrap(), "\x1b[A");
+        assert_eq!(enc("up", flags(1) | TermMode::APP_CURSOR).unwrap(), b"\x1bOA");
+        assert_eq!(kit("ctrl-up", 1).unwrap(), "\x1b[1;5A");
+        assert_eq!(kit("shift-home", 1).unwrap(), "\x1b[1;2H");
+        // Not the word-wise ESC b of the legacy table: a program that can tell is told.
+        assert_eq!(kit("alt-left", 1).unwrap(), "\x1b[1;3D");
+        assert_eq!(kit("f1", 1).unwrap(), "\x1bOP");
+        assert_eq!(kit("ctrl-f1", 1).unwrap(), "\x1b[1;5P");
+        assert_eq!(kit("f3", 1).unwrap(), "\x1bOR");
+        assert_eq!(kit("shift-f3", 1).unwrap(), "\x1b[13;2~");
+        assert_eq!(kit("f5", 1).unwrap(), "\x1b[15~");
+        assert_eq!(kit("ctrl-delete", 1).unwrap(), "\x1b[3;5~");
+        assert_eq!(kit("pageup", 1).unwrap(), "\x1b[5~");
+        assert_eq!(kit("f13", 1).unwrap(), "\x1b[57376u");
+    }
+
+    #[test]
+    fn a_program_that_asked_for_less_gets_the_old_bytes_for_what_it_did_not_ask_about() {
+        // Only event types, or only alternate keys: Escape and Ctrl-A are as they were.
+        for bits in [2, 4, 16] {
+            assert_eq!(kit("escape", bits).unwrap(), "\x1b");
+            assert_eq!(kit("ctrl-a", bits).unwrap(), "\x01");
+            assert_eq!(kit("alt-enter", bits).unwrap(), "\x1b\r");
+            assert_eq!(kit("shift-tab", bits).unwrap(), "\x1b[Z");
+        }
+        // The protocol with nothing turned on is no protocol.
+        assert_eq!(kit("ctrl-a", 0).unwrap(), "\x01");
+        assert_eq!(kit("escape", 0).unwrap(), "\x1b");
+    }
+
+    #[test]
+    fn every_key_as_an_escape_code_when_the_program_asks_for_it() {
+        assert_eq!(kit("a", 8).unwrap(), "\x1b[97u");
+        assert_eq!(kit("shift-a", 8).unwrap(), "\x1b[97;2u");
+        assert_eq!(kit("enter", 8).unwrap(), "\x1b[13u");
+        assert_eq!(kit("tab", 8).unwrap(), "\x1b[9u");
+        assert_eq!(kit("backspace", 8).unwrap(), "\x1b[127u");
+        assert_eq!(kit("space", 8).unwrap(), "\x1b[32u");
+        assert_eq!(kit("up", 8).unwrap(), "\x1b[A");
+        assert_eq!(kit("1", 8).unwrap(), "\x1b[49u");
+    }
+
+    #[test]
+    fn presses_repeats_and_releases_are_told_to_a_program_that_asked() {
+        // Flags 1 and 2: the spec's `CSI 1 ; 1 : 3 A` for a release of Up.
+        assert_eq!(kit_event("up", 3, Event::Press).unwrap(), "\x1b[A");
+        assert_eq!(kit_event("up", 3, Event::Repeat).unwrap(), "\x1b[1;1:2A");
+        assert_eq!(kit_event("up", 3, Event::Release).unwrap(), "\x1b[1;1:3A");
+        assert_eq!(kit_event("ctrl-a", 3, Event::Release).unwrap(), "\x1b[97;5:3u");
+        assert_eq!(kit_event("escape", 3, Event::Release).unwrap(), "\x1b[27;1:3u");
+        // Text, Enter, Tab and Backspace have no releases (and repeat as they were) unless every key is told.
+        assert!(kit_event("a", 3, Event::Release).is_none());
+        assert!(kit_event("enter", 3, Event::Release).is_none());
+        assert_eq!(kit_event("enter", 3, Event::Repeat).unwrap(), "\r");
+        assert_eq!(kit_event("a", 11, Event::Release).unwrap(), "\x1b[97;1:3u");
+        assert_eq!(kit_event("a", 11, Event::Repeat).unwrap(), "\x1b[97;1:2u");
+        assert_eq!(kit_event("enter", 11, Event::Release).unwrap(), "\x1b[13;1:3u");
+        // A program that did not ask hears of presses alone, whatever the system does.
+        assert!(kit_event("up", 1, Event::Release).is_none());
+        assert_eq!(kit_event("up", 1, Event::Repeat).unwrap(), "\x1b[A");
+        assert!(encode_event(&Keystroke::parse("up").unwrap(), TermMode::NONE, true, Event::Release).is_none());
+    }
+
+    #[test]
+    fn alternate_keys_and_text_are_added_for_the_programs_that_want_them() {
+        let with_text = |source: &str, text: &str, bits: u8| {
+            let mut keystroke = Keystroke::parse(source).unwrap();
+            keystroke.key_char = Some(text.to_string());
+            encode(&keystroke, flags(bits), true).map(|bytes| String::from_utf8(bytes).unwrap())
+        };
+        // Text goes with the key when the key is sent as an escape code.
+        assert_eq!(with_text("a", "a", 8 | 16).unwrap(), "\x1b[97;;97u");
+        assert_eq!(with_text("shift-a", "A", 4 | 8 | 16).unwrap(), "\x1b[97:65;2;65u");
+        // The shifted key of one that has no letter of its own, from what it typed.
+        assert_eq!(with_text("shift-1", "!", 4 | 8).unwrap(), "\x1b[49:33;2u");
+        // And the key on the Latin layout, for the Russian one.
+        assert_eq!(with_text("ctrl-с", "с", 1 | 4).unwrap(), "\x1b[99;5u");
+        assert_eq!(with_text("к", "к", 4 | 8).unwrap(), "\x1b[1082::114u");
+        // A control key makes no text.
+        assert_eq!(with_text("ctrl-a", "a", 1 | 8 | 16).unwrap(), "\x1b[97;5u");
+    }
+
+    #[test]
+    fn control_on_the_russian_layout_is_the_latin_key_to_a_program_that_asked() {
+        assert_eq!(kit("ctrl-с", 1).unwrap(), "\x1b[99;5u");
+        assert_eq!(kit("alt-ф", 1).unwrap(), "\x1b[97;3u");
     }
 }

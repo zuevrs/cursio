@@ -287,6 +287,20 @@ fn modes(term_mode: TermMode, style: CursorStyle) -> Vec<u8> {
     if term_mode.contains(TermMode::LINE_FEED_NEW_LINE) {
         out.push_str("\x1b[20h");
     }
+    // The kitty keyboard flags the program turned on, pushed once: the reset the snapshot begins with emptied the stack.
+    let kitty = [
+        (TermMode::DISAMBIGUATE_ESC_CODES, 1),
+        (TermMode::REPORT_EVENT_TYPES, 2),
+        (TermMode::REPORT_ALTERNATE_KEYS, 4),
+        (TermMode::REPORT_ALL_KEYS_AS_ESC, 8),
+        (TermMode::REPORT_ASSOCIATED_TEXT, 16),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| term_mode.contains(*flag))
+    .fold(0, |bits, (_, bit)| bits | bit);
+    if kitty != 0 {
+        out.push_str(&format!("\x1b[>{kitty}u"));
+    }
     if style != CursorStyle::default() {
         let code = match (style.shape, style.blinking) {
             (CursorShape::Underline, true) => 3,
@@ -599,6 +613,7 @@ mod tests {
     fn terminal(columns: usize, rows: usize) -> Term<Quiet> {
         let config = Config {
             scrolling_history: 1000,
+            kitty_keyboard: true,
             ..Config::default()
         };
         Term::new(config, &Size(columns, rows), Quiet)
@@ -671,6 +686,29 @@ mod tests {
         feed(&mut b, &bytes);
         assert_eq!(a.mode(), b.mode());
         assert_eq!(a.cursor_style(), b.cursor_style());
+    }
+
+    #[test]
+    fn the_kitty_keyboard_flags_a_program_turned_on_come_along() {
+        let mut a = terminal(30, 6);
+        feed(&mut a, b"hello\x1b[>11u");
+        assert!(a.mode().contains(TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_EVENT_TYPES | TermMode::REPORT_ALL_KEYS_AS_ESC));
+        let mut b = terminal(30, 6);
+        feed(&mut b, &snapshot(&mut a, None));
+        assert_eq!(a.mode(), b.mode());
+
+        // On the alternate screen, where a program that owns the whole screen turns them on.
+        let mut a = terminal(30, 6);
+        feed(&mut a, b"$ \x1b[?1049h\x1b[>5u");
+        let mut b = terminal(30, 6);
+        feed(&mut b, &snapshot(&mut a, None));
+        assert!(b.mode().contains(TermMode::ALT_SCREEN | TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALTERNATE_KEYS));
+        assert_eq!(a.mode(), b.mode());
+
+        // A program that turned nothing on is not told to.
+        let mut a = terminal(30, 6);
+        feed(&mut a, b"hello");
+        assert!(!String::from_utf8_lossy(&snapshot(&mut a, None)).contains("\x1b[>"));
     }
 
     #[test]

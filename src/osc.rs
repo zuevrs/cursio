@@ -15,6 +15,20 @@
 //! All of them are picked out of the bytes on the way in. The bytes arrive in
 //! pieces cut anywhere, so the scanner remembers where it was.
 
+use alacritty_terminal::term::{Config, Osc52};
+
+/// What the emulator is set to, for a terminal that keeps `scrollback` lines: the window's, and the server's, which
+/// reads the same bytes and answers what a program asks. Both follow the kitty keyboard protocol (the server
+/// answers `CSI ? u`, and the window knows which flags are on, to tell the keys by them).
+///
+/// `osc52` is what a program may do with the clipboard. The window takes a program's write (when the person is
+/// looking at it, and the setting lets it): a program only ever puts something there. The server lets a read
+/// through to be answered with an empty clipboard, so a program that asks is not left waiting, and never sees what
+/// the person copied.
+pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
+    Config { scrolling_history: scrollback, osc52, kitty_keyboard: true, ..Config::default() }
+}
+
 const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 const CAN: u8 = 0x18;
@@ -520,5 +534,102 @@ mod tests {
             heard.extend(scanner.hear(&[*byte]));
         }
         assert_eq!(heard.len(), 3, "{heard:?}");
+    }
+
+    // ---- what the emulator is set to ----------------------------------------
+
+    use alacritty_terminal::event::{Event as PtyEvent, EventListener};
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::term::{Term, TermMode};
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use std::sync::{Arc, Mutex};
+
+    struct Size;
+    impl Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            24
+        }
+        fn screen_lines(&self) -> usize {
+            24
+        }
+        fn columns(&self) -> usize {
+            80
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Recorder(Arc<Mutex<Vec<PtyEvent>>>);
+    impl EventListener for Recorder {
+        fn send_event(&self, event: PtyEvent) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+
+    /// An emulator, set as the window and the server set theirs, that has been given `bytes`, and what it had to say.
+    fn run(osc52: Osc52, bytes: &[u8]) -> (Term<Recorder>, Vec<PtyEvent>) {
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, osc52), &Size, events.clone());
+        Processor::<StdSyncHandler>::new().advance(&mut term, bytes);
+        let said = std::mem::take(&mut *events.0.lock().unwrap());
+        (term, said)
+    }
+
+    /// What goes back to the program: the replies, and an empty clipboard for a program that asked for it.
+    fn back(events: &[PtyEvent]) -> String {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                PtyEvent::PtyWrite(text) => Some(text.clone()),
+                PtyEvent::ClipboardLoad(_, format) => Some(format("")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_program_is_told_which_kitty_keyboard_flags_are_on() {
+        // Nothing asked for yet; the query is answered all the same, which is how a program learns it may ask.
+        assert_eq!(back(&run(Osc52::OnlyCopy, b"\x1b[?u").1), "\x1b[?0u");
+        // Pushed, stacked, and taken off again.
+        let (term, said) = run(Osc52::OnlyCopy, b"\x1b[>1u\x1b[?u\x1b[>11u\x1b[?u\x1b[<u\x1b[?u\x1b[<u\x1b[?u");
+        assert_eq!(back(&said), "\x1b[?1u\x1b[?11u\x1b[?1u\x1b[?0u");
+        assert!(!term.mode().intersects(TermMode::KITTY_KEYBOARD_PROTOCOL));
+    }
+
+    #[test]
+    fn a_program_can_set_the_kitty_flags_instead_of_stacking_them() {
+        // All of them are replaced, the ones named are added, the ones named are taken away. The core keeps what was set
+        // in the screen's mode, which is what the keys are told by, and does not touch the stack that a query is
+        // answered from: so it is the mode that is looked at.
+        let after = |bytes: &[u8]| run(Osc52::OnlyCopy, bytes).0.mode().intersection(TermMode::KITTY_KEYBOARD_PROTOCOL);
+        assert_eq!(after(b"\x1b[=8;1u"), TermMode::REPORT_ALL_KEYS_AS_ESC);
+        assert_eq!(after(b"\x1b[=8;1u\x1b[=1;2u"), TermMode::REPORT_ALL_KEYS_AS_ESC | TermMode::DISAMBIGUATE_ESC_CODES);
+        assert_eq!(after(b"\x1b[=9;1u\x1b[=8;3u"), TermMode::DISAMBIGUATE_ESC_CODES);
+    }
+
+    #[test]
+    fn the_main_screen_and_the_alternate_one_keep_their_own_kitty_flags() {
+        // A shell asked for one thing, and an editor on the alternate screen for another; leaving the editor puts the
+        // shell's back.
+        let (_, said) = run(Osc52::OnlyCopy, b"\x1b[>1u\x1b[?1049h\x1b[?u\x1b[>2u\x1b[?u\x1b[?1049l\x1b[?u");
+        assert_eq!(back(&said), "\x1b[?0u\x1b[?2u\x1b[?1u");
+    }
+
+    #[test]
+    fn a_program_can_put_text_on_the_clipboard_and_the_window_is_told() {
+        let (_, said) = run(Osc52::OnlyCopy, b"\x1b]52;c;aGk=\x07");
+        assert!(said.iter().any(|event| matches!(event, PtyEvent::ClipboardStore(_, text) if text == "hi")), "{said:?}");
+    }
+
+    #[test]
+    fn a_program_that_asks_for_the_clipboard_is_answered_with_an_empty_one_and_only_by_the_server() {
+        // The window's emulator does not let it through at all.
+        let (_, said) = run(Osc52::OnlyCopy, b"\x1b]52;c;?\x07");
+        assert!(said.is_empty(), "{said:?}");
+        // The server's does, and what goes back is empty, whatever is on the clipboard.
+        let (_, said) = run(Osc52::CopyPaste, b"\x1b]52;c;?\x07");
+        assert_eq!(back(&said), "\x1b]52;c;\x07");
+        let (_, said) = run(Osc52::CopyPaste, b"\x1b]52;p;?\x1b\\");
+        assert_eq!(back(&said), "\x1b]52;p;\x1b\\");
     }
 }
