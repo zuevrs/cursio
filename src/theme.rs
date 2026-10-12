@@ -129,6 +129,14 @@ pub struct Theme {
     pub find_current: Hsla,
 
     pub term: TermPalette,
+
+    /// The line round the pane that has the keyboard, when there are several: not much brighter than the outline of the
+    /// others, since the header's words and the cursor's shape already say which one it is.
+    pub pane_focus: Hsla,
+    /// What the picked row of a list (the palette's) is filled with, and what is written on it: a deep colour and light
+    /// words, where the accent itself is pale in a dark scheme.
+    pub pick: Hsla,
+    pub on_pick: Hsla,
 }
 
 const fn c(hex: u32) -> Rgb {
@@ -157,9 +165,9 @@ impl Theme {
             bar: transparent_black(),
             tint: [1.0, 1.0, 1.0, 0.26],
             card: white().opacity(0.74),
-            card_border: black().opacity(0.07),
+            card_border: black().opacity(0.06),
             card_focus_border: rgba(0x0a84ff66).into(),
-            card_shadow: black().opacity(0.10),
+            card_shadow: black().opacity(0.06),
             text: rgb(0x1d1d1f).into(),
             text_dim: hsla(0.0, 0.0, 0.0, 0.60),
             text_faint: hsla(0.0, 0.0, 0.0, 0.44),
@@ -206,6 +214,9 @@ impl Theme {
                     c(0x8c959f),
                 ],
             },
+            pane_focus: black().opacity(0.22),
+            pick: rgb(0x0a6bdc).into(),
+            on_pick: white(),
         }
     }
 
@@ -215,12 +226,14 @@ impl Theme {
             scheme: schemes::CURSIO_DARK,
             glass: false,
             bar: transparent_black(),
-            tint: [0.03, 0.03, 0.06, 0.34],
-            card: hsla(235.0 / 360.0, 0.22, 0.10, 0.54),
-            card_border: white().opacity(0.09),
+            tint: [0.04, 0.04, 0.04, 0.34],
+            // One neutral grey for the window, the cards and the terminal, told apart by their outlines and not by
+            // their fills (r = g = b: no hue). Mostly solid, so that the desktop is a hint and not a tint.
+            card: hsla(0.0, 0.0, 0.075, 0.78),
+            card_border: white().opacity(0.055),
             card_focus_border: rgba(0x7aa2f799).into(),
-            card_shadow: black().opacity(0.35),
-            text: rgb(0xf2f2f7).into(),
+            card_shadow: transparent_black(),
+            text: rgb(0xf2f2f2).into(),
             text_dim: white().opacity(0.62),
             text_faint: white().opacity(0.44),
             pill_active: white().opacity(0.15),
@@ -234,38 +247,42 @@ impl Theme {
             done: hsla(145.0 / 360.0, 0.62, 0.50, 1.0),
             warn: rgb(0xf0b45a).into(),
             ok: rgb(0x62d08c).into(),
-            overlay: hsla(235.0 / 360.0, 0.24, 0.13, 1.0),
-            overlay_border: white().opacity(0.12),
-            sidebar: hsla(235.0 / 360.0, 0.26, 0.105, 1.0),
+            overlay: hsla(0.0, 0.0, 0.105, 1.0),
+            overlay_border: white().opacity(0.09),
+            sidebar: hsla(0.0, 0.0, 0.085, 1.0),
             scrim: black().opacity(0.30),
             row_selected: rgba(0x7aa2f730).into(),
             find_match: rgba(0xe0af6860).into(),
             find_current: rgba(0xff9e64c0).into(),
             term: TermPalette {
-                fg: c(0xc0caf5),
-                bg: c(0x16161e),
-                cursor: c(0xc0caf5),
-                cursor_text: c(0x16161e),
+                fg: c(0xe4e4e4),
+                bg: c(0x131313),
+                // A block of the accent, and not of the text's own colour, as the cursor of the focused pane is.
+                cursor: c(0x7aa2f7),
+                cursor_text: c(0x131313),
                 selection: rgba(0x7aa2f750).into(),
                 ansi: [
-                    c(0x15161e),
+                    c(0x151515),
                     c(0xf7768e),
                     c(0x9ece6a),
                     c(0xe0af68),
                     c(0x7aa2f7),
                     c(0xbb9af7),
                     c(0x7dcfff),
-                    c(0xa9b1d6),
-                    c(0x414868),
+                    c(0xc4c4c4),
+                    c(0x666666),
                     c(0xff899d),
                     c(0xb9f27c),
                     c(0xffc777),
                     c(0x8db0ff),
                     c(0xc9a8ff),
                     c(0xa4daff),
-                    c(0xc0caf5),
+                    c(0xf2f2f2),
                 ],
             },
+            pane_focus: white().opacity(0.13),
+            pick: rgb(0x1d49a3).into(),
+            on_pick: white(),
         }
     }
 }
@@ -324,10 +341,10 @@ impl Theme {
             glass: false,
             bar: transparent_black(),
             tint: [tint.r, tint.g, tint.b, if dark { 0.34 } else { 0.26 }],
-            card: bg.opacity(if dark { 0.54 } else { 0.74 }),
-            card_border: fg.opacity(if dark { 0.09 } else { 0.07 }),
+            card: bg.opacity(if dark { 0.78 } else { 0.74 }),
+            card_border: fg.opacity(if dark { 0.055 } else { 0.06 }),
             card_focus_border: accent.opacity(if dark { 0.60 } else { 0.40 }),
-            card_shadow: black().opacity(if dark { 0.35 } else { 0.10 }),
+            card_shadow: black().opacity(if dark { 0.0 } else { 0.06 }),
             text,
             text_dim,
             text_faint,
@@ -350,6 +367,9 @@ impl Theme {
             find_match: if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() },
             find_current: if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() },
             term: scheme.term,
+            pane_focus: fg.opacity(if dark { 0.14 } else { 0.24 }),
+            pick: pick_of(accent, dark),
+            on_pick: white(),
         }
     }
 
@@ -606,6 +626,17 @@ pub fn mix(base: Hsla, towards: Hsla, amount: f32) -> Hsla {
     gpui_kit::Rgba { r: part(from.r, to.r), g: part(from.g, to.g), b: part(from.b, to.b), a: part(from.a, to.a) }.into()
 }
 
+/// What a picked row is filled with, for a scheme with this accent: the accent itself where white words can be read on
+/// it, and the accent taken towards black, as far as that takes, where they cannot (a dark scheme's accent is pale). A
+/// dark scheme's is always taken a little, so that the row is deep as well as readable.
+fn pick_of(accent: Hsla, dark: bool) -> Hsla {
+    let least = if dark { 0.30 } else { 0.0 };
+    (0..=18)
+        .map(|step| mix(accent, black(), (least + step as f32 * 0.05).min(0.95)))
+        .find(|fill| contrast(white(), *fill) >= 4.5)
+        .unwrap_or_else(|| mix(accent, black(), 0.95))
+}
+
 fn dim(color: Rgb) -> Rgb {
     let f = |v: u8| (f32::from(v) * 0.66) as u8;
     Rgb {
@@ -661,6 +692,18 @@ mod tests {
             }
             assert!(contrast(theme.on_fill, theme.accent) >= 4.5, "{}: what is written on the accent", scheme.name);
             assert!(contrast(theme.accent, ground) >= 3.0, "{}: the accent on the ground", scheme.name);
+        }
+    }
+
+    #[test]
+    fn the_picked_row_of_every_scheme_is_deep_and_its_words_read_on_it() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let name = scheme.name;
+            assert!(contrast(theme.on_pick, theme.pick) >= 4.5, "{name}: what is written on the picked row");
+            assert!(contrast(theme.pick, theme.overlay) >= 1.3, "{name}: the picked row stands out of the sheet it is in");
+            // The pane that has the keyboard has a line that is more than the others'.
+            assert!(theme.pane_focus.a > theme.card_border.a, "{name}: the focused pane's line");
         }
     }
 
