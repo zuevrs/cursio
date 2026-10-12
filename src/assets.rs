@@ -336,11 +336,9 @@ const LOGOS: &[(&str, &str)] = &[
     logo!("openhands"),
     logo!("mistral"),
     logo!("trae"),
-    // pi and omp are a letter, which is drawn as the pictures are (Lucide's).
-    icon!(
-        "logo-pi",
-        r#"<line x1="9" x2="9" y1="4" y2="20"/><path d="M4 7c0-1.7 1.3-3 3-3h13"/><path d="M18 20c-1.7 0-3-1.3-3-3V4"/>"#
-    ),
+    // pi and omp are not in Lobe Icons: each is the project's own mark (see `assets/logos/NOTICE`).
+    logo!("pi"),
+    logo!("omp"),
 ];
 
 /// A ring of 24 points that is `percent` full, clockwise from the top, as a plan is that has come so far: the track is faint, the

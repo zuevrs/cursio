@@ -139,7 +139,8 @@ pub fn auto_tint(kind: &str) -> usize {
 /// The logo a program is told by when no picture was chosen for it: of the
 /// agents that are known by it. A long name is found in what is written round
 /// it (`claude-code`, `ClaudeCode`), a short one only as a word of its own, as
-/// with the colours. pi and omp have the letter they are named for.
+/// with the colours. pi and omp have the marks of their own projects, and oh-my-pi
+/// is omp, spelled out.
 pub fn auto_logo(kind: &str) -> Option<&'static str> {
     const INSIDE: [(&str, &str); 9] = [
         ("claude", "cursio/logo-claude.svg"),
@@ -165,9 +166,12 @@ pub fn auto_logo(kind: &str) -> Option<&'static str> {
         ("vibe", "cursio/logo-mistral.svg"),
         ("dsh", "cursio/logo-deepseek.svg"),
         ("pi", "cursio/logo-pi.svg"),
-        ("omp", "cursio/logo-pi.svg"),
+        ("omp", "cursio/logo-omp.svg"),
     ];
     let name = kind.trim().to_lowercase();
+    if spelled_out_omp(&name) {
+        return Some("cursio/logo-omp.svg");
+    }
     INSIDE
         .iter()
         .find(|(word, _)| name.contains(word))
@@ -175,11 +179,19 @@ pub fn auto_logo(kind: &str) -> Option<&'static str> {
         .map(|(_, path)| *path)
 }
 
+/// Whether a name is oh-my-pi spelled out (`oh my pi`, `oh-my-pi`, `OhMyPi`): that is omp, and not pi, whose name it ends in.
+fn spelled_out_omp(name: &str) -> bool {
+    name.chars().filter(|ch| ch.is_alphanumeric()).collect::<String>().contains("ohmypi")
+}
+
 /// The colour of an agent that people run a lot: its own, so that the ones
 /// that run side by side are told apart. Long names are found in what is
 /// written around them (`claude code`), the short ones only as words of
 /// their own: `omp` is in `composer`.
 fn known(name: &str) -> Option<usize> {
+    if spelled_out_omp(name) {
+        return Some(6);
+    }
     const LONG: [(&str, usize); 6] = [("claude", 0), ("opencode", 1), ("aider", 2), ("codex", 3), ("deepseek", 4), ("gemini", 5)];
     const SHORT: [(&str, usize); 3] = [("omp", 6), ("pi", 7), ("dsh", 4)];
     LONG.iter()
@@ -256,10 +268,12 @@ mod tests {
         assert_eq!(auto_logo("OpenCode"), Some("cursio/logo-opencode.svg"));
         assert_eq!(auto_logo("OpenHands"), Some("cursio/logo-openhands.svg"));
         assert_eq!(auto_logo("dsh"), Some("cursio/logo-deepseek.svg"));
-        // pi and omp are a letter; a name that has them inside is not them.
+        // pi and omp each have their own mark; a name that has them inside is not them, and oh-my-pi is omp.
         assert_eq!(auto_logo("pi"), Some("cursio/logo-pi.svg"));
-        assert_eq!(auto_logo("omp"), Some("cursio/logo-pi.svg"));
-        assert_eq!(auto_logo("oh my pi"), Some("cursio/logo-pi.svg"));
+        assert_eq!(auto_logo("omp"), Some("cursio/logo-omp.svg"));
+        for spelled in ["oh my pi", "oh-my-pi", "Oh My Pi", "OhMyPi", "oh_my_pi"] {
+            assert_eq!(auto_logo(spelled), Some("cursio/logo-omp.svg"), "{spelled}");
+        }
         assert_eq!(auto_logo("composer"), None);
         assert_eq!(auto_logo("pipeline"), None);
         assert_eq!(auto_logo("Example"), None);
@@ -279,6 +293,29 @@ mod tests {
             let path = auto_logo(name).unwrap_or_else(|| panic!("{name} has no logo"));
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the assets"));
             assert!(svg.starts_with(b"<svg"), "{path}");
+        }
+    }
+
+    #[test]
+    fn pi_and_omp_have_the_marks_of_their_own_projects_each_in_one_colour_and_unlike_each_other() {
+        use gpui_kit::AssetSource;
+        let load = |name: &str| {
+            let path = auto_logo(name).unwrap_or_else(|| panic!("{name} has no logo"));
+            String::from_utf8(crate::assets::Assets.load(path).unwrap().unwrap().into_owned()).unwrap()
+        };
+        let (pi, omp) = (load("pi"), load("omp"));
+        assert_ne!(auto_logo("pi"), auto_logo("omp"));
+        assert_ne!(pi, omp, "two marks, not one drawn twice");
+        // pi is three blocks (the paths of its press kit's badge) and omp one path (the site's icon).
+        assert_eq!(pi.matches("<path").count(), 3, "{pi}");
+        assert_eq!(omp.matches("<path").count(), 1, "{omp}");
+        assert!(pi.contains("M420 280H280V140H0V0H420V280Z") && omp.contains("M14 16h36v8H40v32h-8V24h-6v22h-8V24h-4z"));
+        for (name, svg) in [("pi", &pi), ("omp", &omp)] {
+            // One colour, the one the icon is drawn in: no fill, stroke or gradient of its own.
+            assert!(svg.contains("fill=\"currentColor\""), "{name}");
+            assert!(!svg.contains('#') && !svg.contains("gradient") && !svg.contains("stroke"), "{name}: {svg}");
+            // And not the hand-drawn pi letter that stood in for both.
+            assert!(!svg.contains("<line"), "{name}");
         }
     }
 
@@ -309,7 +346,8 @@ mod tests {
         assert_eq!(seen.len(), kinds.len(), "the agents people run side by side are told apart");
         assert_eq!(known("omp"), Some(6));
         assert_eq!(known("pi"), Some(7));
-        assert_eq!(known("oh my pi"), Some(7), "a short name is found as a word");
+        assert_eq!(known("pi coding agent"), Some(7), "a short name is found as a word");
+        assert_eq!(known("oh my pi"), Some(6), "oh-my-pi is omp, spelled out, and not pi");
         assert_eq!(known("composer"), None, "and not in the middle of one");
         assert_eq!(known("pipeline"), None);
         assert_eq!(known("claude code"), Some(0));

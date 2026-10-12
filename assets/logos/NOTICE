@@ -1,5 +1,10 @@
 The logos of other people's programs, drawn in one colour, so that the tabs and the rail can show which program an agent is.
 
-They are taken as they are from the one-colour set of Lobe Icons (https://github.com/lobehub/lobe-icons, commit c385b2b8d1f9e19aa86e628d4e23c91ee1111a47), whose licence (MIT) is in LICENSE here, and only the paths were kept.
+They are taken as they are from the one-colour set of Lobe Icons (https://github.com/lobehub/lobe-icons, commit c385b2b8d1f9e19aa86e628d4e23c91ee1111a47), whose licence (MIT) is in LICENSE here, and only the paths were kept. Two are not from there, because Lobe Icons has no mark of them; each is the project's own mark, with only its paths kept, in one colour:
+
+- pi.svg: the mark of pi, the coding agent at https://pi.dev (https://github.com/badlogic/pi-mono). It is the badge of the press kit (https://pi.dev/press-kit, https://pi.dev/favicon.svg): three paths, drawn in the colour of the text instead of its black and white. The project is MIT licensed, Copyright (c) 2025 Mario Zechner (https://github.com/badlogic/pi-mono/blob/main/LICENSE; the site's footer says "MIT License").
+- omp.svg: the mark of omp, oh-my-pi (https://omp.sh, https://github.com/can1357/oh-my-pi). It is the path of the site's icon (https://omp.sh/favicon.svg), without the gradient and the dark tile it stands on there. The project is MIT licensed, Copyright (c) 2025 Mario Zechner, (c) 2025-2026 Can Bölük, (c) 2026 Stencil Labs, Inc. (https://github.com/can1357/oh-my-pi/blob/main/LICENSE).
+
+The permission notice of both is the MIT licence, the text that LICENSE here has with those holders of the copyright in the place of LobeHub.
 
 Each logo is a trademark of its owner. It is shown to say which program runs in a pane, as the program is called by its own name, and does not mean that the owner has anything to do with Cursio or approves of it. To show a program by its initials instead, take it out of `auto_logo` in `src/mark.rs`, and its line out of `LOGOS` in `src/assets.rs`, and then its file from here.
