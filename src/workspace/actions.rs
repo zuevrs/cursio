@@ -121,8 +121,10 @@ impl Workspace {
 
     pub(super) fn on_select_tab(&mut self, action: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
         // The tabs are numbered as they are seen: those folded away have no number. The last tab
-        // answers to the highest number, as in browsers.
-        let shown: Vec<usize> = (0..self.tabs.len()).filter(|ix| !self.tab_folded(*ix)).collect();
+        // answers to the highest number, as in browsers. In the sidebar they are counted down the list.
+        let shown: Vec<usize> = self
+            .listed_tabs(window, cx)
+            .unwrap_or_else(|| (0..self.tabs.len()).filter(|ix| !self.tab_folded(*ix)).collect());
         let ix = if action.0 == 8 { shown.last().copied() } else { shown.get(action.0).copied() };
         if let Some(ix) = ix {
             self.select_tab_at(ix, window, cx);
