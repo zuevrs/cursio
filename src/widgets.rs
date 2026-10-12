@@ -703,6 +703,30 @@ pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, them
         })
 }
 
+/// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not
+/// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move.
+pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
+    if !moves() {
+        return div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(color, (size * 0.45).round())).into_any_element();
+    }
+    gpui_kit::svg()
+        .path(crate::assets::ARC)
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
+        .with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), |svg, delta| {
+            svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta)))
+        })
+        .into_any_element()
+}
+
+/// How far something has come, as a ring of this size: `percent` of it is drawn in `color`, clockwise from the top, over a faint
+/// track. The fraction is taken to the nearest five, which are the only rings that are ever made (see `assets`).
+pub fn ring(percent: u32, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
+    let step = (percent.min(100) + 2) / 5 * 5;
+    gpui_kit::svg().path(SharedString::from(format!("cursio/ring-{step}.svg"))).size(px(size)).flex_none().text_color(color)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

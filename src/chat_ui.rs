@@ -21,16 +21,14 @@ use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
-use crate::theme::Theme;
+use crate::theme::{Appearance, Theme, mix};
 use crate::widgets::{self, round_button};
 use crate::workspace::glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle};
-use gpui_kit::component::bubble::{Bubble, BubbleVariant};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::message::{Message, MessageAlignment, MessageContent};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::shimmer::ShimmerText;
 use gpui_kit::component::text::TextView;
@@ -45,12 +43,35 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How big what is said is.
-const TEXT: f32 = 13.5;
-/// How big what the agent did is, in the cards.
-const SMALL: f32 = 12.0;
+// The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
+// that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
+// turn (S3), the margin of the column (S4) and the gap between turns (S5). Sizes and radii are chosen once, here, for the same reason.
+const S1: f32 = 4.0;
+const S2: f32 = 8.0;
+const S3: f32 = 12.0;
+const S4: f32 = 16.0;
+const S5: f32 = 24.0;
+/// The widest the column of the conversation is: a line of 14 px text is at its best at about seventy characters, and a pane that is
+/// wider than this keeps the column in its middle instead of stretching the lines. A pane that is narrower has all of it.
+const COLUMN: f32 = 760.0;
+/// How big what is said is, and how far apart its lines are (a multiple of its size).
+const PROSE: f32 = 14.0;
+const PROSE_LINE: f32 = 1.5;
+/// How big code and what a tool printed are: in the mono font, a little under the prose.
+const CODE: f32 = 12.5;
+/// How big the title of a row of what the agent did is, and the small print under and beside the rows.
+const ROW: f32 = 13.0;
+const META: f32 = 12.0;
+/// The radius of every card (a tool's lines, a plan, a question, a bubble, the field), and the height of the pill, which is the one
+/// shape of what is small (a chip, a status, a count).
+const CARD: f32 = 10.0;
+const PILL: f32 = 24.0;
+/// How many lines of a change are shown before the way to all of them.
+const CUT_DIFF: usize = 12;
+/// The fewest finished tools in a row that are folded into one line.
+const FOLD_FROM: usize = 3;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
@@ -230,6 +251,12 @@ pub struct ChatView {
     sigs: Vec<u64>,
     /// How many of the last rows were messages that wait their turn, when it was last looked at: only those can be taken back.
     waiting: usize,
+    /// How each item is set among the others, when it was last looked at (see `slots`).
+    slots: Vec<Slot>,
+    /// How long the tools took that were seen at work, by their place among the items.
+    took: HashMap<usize, Took>,
+    /// How many messages the agent wrote while the reader was away from the end of the conversation.
+    unread: usize,
     /// How much of the conversation was told when it was last looked at.
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
@@ -262,14 +289,19 @@ impl ChatView {
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(1, 8)
+                .auto_grow(2, 8)
                 .submit_on_enter(true)
                 .placeholder("Message\u{2026}")
         });
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let list = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let sigs = terminal.read(cx).chat().map(signatures).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots(&log.items)).unwrap_or_default();
+        let sigs = terminal.read(cx).chat().map(|log| signatures(log, &slots)).unwrap_or_default();
+        let mut took = HashMap::new();
+        if let Some(log) = terminal.read(cx).chat() {
+            note_times(&mut took, &log.items);
+        }
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let subscriptions = vec![
@@ -318,6 +350,9 @@ impl ChatView {
             list,
             sigs,
             waiting,
+            slots,
+            took,
+            unread: 0,
             told,
             flipped: HashSet::new(),
             empty: true,
@@ -423,10 +458,18 @@ impl ChatView {
             return;
         }
         let told = log.told;
-        let sigs = signatures(log);
+        let slots = slots(&log.items);
+        let sigs = signatures(log, &slots);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
+        note_times(&mut self.took, &log.items);
+        // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
+        let said = log.items.get(before.len()..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
         self.told = told;
+        self.slots = slots;
+        if said > 0 && self.list.read(cx).is_scrolled_up() {
+            self.unread += said;
+        }
         if sigs.len() < before.len() {
             // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was
             // opened stays open. Any other loss of rows is that it began again.
@@ -659,12 +702,12 @@ impl ChatView {
                 div()
                     .id(("offer", at))
                     .h(px(OFFER_ROW))
-                    .px(px(10.0))
+                    .px(px(S3))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
-                    .rounded(px(8.0))
+                    .gap(px(S3))
+                    .rounded(px(S2))
                     .cursor_pointer()
                     .when(chosen, |this| this.bg(theme.row_selected))
                     .hover(|style| style.bg(theme.pill_hover))
@@ -672,7 +715,7 @@ impl ChatView {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(12.5))
+                            .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(matches!(offer, Offer::Command(_)), |this| this.font_family(self.mono.clone()))
                             .text_color(theme.text)
@@ -683,8 +726,8 @@ impl ChatView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
-                            .text_color(theme.text_faint)
+                            .text_size(px(META))
+                            .text_color(dim(theme))
                             .child(SharedString::from(note)),
                     ),
                 move || format!("offer-{at}"),
@@ -693,15 +736,15 @@ impl ChatView {
         Some(
             div()
                 .absolute()
-                .left(px(2.0))
-                .right(px(2.0))
+                .left(px(0.0))
+                .right(px(0.0))
                 .bottom(relative(1.0))
-                .mb(px(6.0))
-                .p(px(4.0))
+                .mb(px(S2))
+                .p(px(S1))
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
-                .rounded(px(12.0))
+                .rounded(px(CARD))
                 .border_1()
                 .border_color(theme.overlay_border)
                 .bg(theme.overlay)
@@ -709,11 +752,11 @@ impl ChatView {
                 .children(rows)
                 .child(
                     div()
-                        .px(px(10.0))
-                        .pt(px(3.0))
+                        .px(px(S3))
+                        .pt(px(S1))
                         .pb(px(1.0))
-                        .text_size(px(10.5))
-                        .text_color(theme.text_faint)
+                        .text_size(px(META))
+                        .text_color(dim(theme))
                         .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
                 )
                 .into_any_element(),
@@ -840,6 +883,8 @@ impl ChatView {
         }
         let theme = self.theme;
         let view = cx.entity().downgrade();
+        // A pill that is filled a little, and more when it is pointed at, so that it is plain that it is a control.
+        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
         let chips = log.settings.iter().enumerate().map(|(at, setting)| {
             let (id, name, current) = (setting.id.clone(), setting.name.clone(), setting.current.clone());
             let choices = setting.choices.clone();
@@ -847,11 +892,14 @@ impl ChatView {
             let label = chip_label(setting);
             let button = Button::new(("setting", at))
                 .label(SharedString::from(label))
-                .ghost()
+                .custom(look)
+                .bg(theme.chip)
                 .compact()
                 .with_size(Size::XSmall)
-                .text_size(px(11.5))
-                .text_color(theme.text_dim)
+                .h(px(PILL + 2.0))
+                .px(px(S3))
+                .rounded(px(PILL / 2.0 + 1.0))
+                .text_size(px(META))
                 .dropdown_caret(true)
                 .tab_stop(false);
             // No tip on the chip: it would be drawn over the menu, which has the name of the setting at its head.
@@ -895,7 +943,7 @@ impl ChatView {
             });
             named(div().flex_none().child(chip), move || format!("chat-setting-{id}"))
         });
-        Some(div().flex().items_center().gap(px(2.0)).ml(px(-6.0)).children(chips).into_any_element())
+        Some(div().flex().items_center().gap(px(S1)).children(chips).into_any_element())
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -922,145 +970,137 @@ impl ChatView {
         usual != self.flipped.contains(key)
     }
 
+    /// Opens a run of tools that is one line (`first` is its line, it is of `count` tools), or shuts it. The tools in it were
+    /// not rows while it was shut: they are measured as they are now.
+    fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
+        let key = format!("fold-{first}");
+        if !self.flipped.remove(&key) {
+            self.flipped.insert(key);
+        }
+        self.list.update(cx, |list, cx| {
+            list.remeasure_items(first..first + count, cx);
+        });
+        cx.notify();
+    }
+
     // ---- the line under the messages
 
-    /// How far the plan has come and which step is at work, as a chip above the field, while the plan has steps to take:
+    /// How far the plan has come and which step is at work, as a pill on the edge of the field, while the plan has steps to take:
     /// it takes the list to the plan, which has scrolled out of sight by then.
-    fn plan_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn plan_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(progress) = self.terminal.read(cx).chat().and_then(chat::ChatLog::progress) else {
-            crate::probe::forget_named("chat-plan-chip");
+            forget_named("chat-plan-chip");
             return None;
         };
         let theme = self.theme;
         let item = progress.item;
+        let percent = (progress.done * 100 / progress.of.max(1)) as u32;
         let chip = div()
             .id("chat-plan-chip")
             .min_w_0()
+            .h(px(PILL))
+            .px(px(S3))
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .px(px(9.0))
-            .py(px(3.0))
-            .rounded_full()
-            .bg(theme.chip)
+            .gap(px(S2))
+            .rounded(px(PILL / 2.0))
+            .bg(theme.overlay)
             .border_1()
             .border_color(theme.card_border)
             .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover))
-            .text_size(px(11.5))
-            .text_color(theme.text_dim)
+            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.07)))
+            .text_size(px(META))
+            .text_color(dim(theme))
             .tooltip(widgets::tip("Plan", Some("Go to the plan in the conversation"), None, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.list.update(cx, |list, cx| {
                     list.scroll_to_item(item, cx);
                 });
             }))
-            .child(widgets::dot(theme.accent, 6.0))
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(progress.words())))
-            .when_some(progress.step(), |this, step| {
-                this.child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(step)))
-            });
-        Some(
-            div()
-                .flex_none()
-                .min_w_0()
-                .flex()
-                .px(px(10.0))
-                .pb(px(6.0))
-                .child(named(chip, || "chat-plan-chip".to_string()))
-                .into_any_element(),
-        )
+            .child(widgets::ring(percent, 14.0, theme.accent))
+            .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(progress.words())))
+            .when_some(progress.step(), |this, step| this.child(div().min_w_0().truncate().child(SharedString::from(step))));
+        Some(named(chip, || "chat-plan-chip".to_string()).into_any_element())
     }
 
-    /// What is going on, in a line above the field: it is starting, it is at work, it waits to be answered, it
-    /// is over.
-    fn status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (for how long, and how to stop it), it
+    /// waits to be answered, it is over. Nothing when nothing is.
+    fn edge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let terminal = self.terminal.read(cx);
-        let log = terminal.chat()?;
-        let usage = usage_chip(log, theme);
-        let line = div()
+        let log = self.terminal.read(cx).chat()?;
+        let pill = div()
+            .id("chat-edge")
             .flex_none()
-            .h(px(28.0))
-            .px(px(10.0))
+            .min_w_0()
+            .h(px(PILL))
+            .px(px(S3))
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .text_size(px(12.0))
-            .text_color(theme.text_dim);
+            .gap(px(S2))
+            .rounded(px(PILL / 2.0))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(theme.card_border)
+            .text_size(px(META))
+            .text_color(dim(theme));
         if log.over {
-            return Some(
-                line.child(widgets::dot(theme.text_faint, 6.0))
-                    .child("The conversation has ended")
-                    .into_any_element(),
-            );
+            return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The conversation has ended").into_any_element());
         }
         // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up).
         if !log.ready && log.asked().is_none() {
+            let who = if log.who.is_empty() { "the agent" } else { &log.who };
             return Some(
-                line.child(widgets::breathing(widgets::dot(theme.accent, 6.0), "chat-start"))
-                    .child(SharedString::from(format!("Starting {}\u{2026}", if log.who.is_empty() { "the agent" } else { &log.who })))
+                pill.child(widgets::spinner(12.0, theme.accent, "chat-start"))
+                    .child(SharedString::from(format!("Starting {who}\u{2026}")))
                     .into_any_element(),
             );
         }
         if let Some(ask) = log.asked() {
+            let title = ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
             return Some(
-                line.child(widgets::dot(theme.warn, 6.0))
-                    .child(div().text_color(theme.warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
-                    .child(div().min_w_0().flex_1().truncate().text_color(theme.text_faint).child(SharedString::from(
-                        ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string(),
-                    )))
-                    .children(usage)
+                pill.child(widgets::dot(theme.warn, 6.0))
+                    .child(div().flex_none().text_color(theme.warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
+                    .child(div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {title}"))))
                     .into_any_element(),
             );
         }
-        // Nothing is going on: what the session has used of its context is what the line is for, where it is told.
-        let Some(working) = log.working.as_ref() else {
-            return usage.map(|chip| line.justify_end().child(chip).into_any_element());
-        };
+        let working = log.working.as_ref()?;
         let secs = working.for_how_long().as_secs();
-        let doing = working.doing.clone();
         let label = if widgets::moves() {
             ShimmerText::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
-            div().font_weight(FontWeight::MEDIUM).child("Working").into_any_element()
+            div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
         Some(
-            line.child(widgets::breathing(widgets::dot(theme.accent, 6.0), "chat-working-dot"))
+            pill.child(widgets::spinner(12.0, theme.accent, "chat-working-spin"))
                 .child(label)
-                .when_some(doing, |this, doing| {
-                    this.child(div().min_w_0().flex_1().truncate().text_color(theme.text_faint).child(SharedString::from(doing)))
+                .when_some(working.doing.clone(), |this, doing| {
+                    this.child(div().min_w_0().max_w(px(280.0)).truncate().child(SharedString::from(format!("\u{b7} {doing}"))))
                 })
-                .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("{secs}s"))))
-                .child(
-                    div().flex_none().ml_auto().flex().items_center().gap(px(8.0)).children(usage).child(named(
-                        round_button("chat-stop", assets::STOP, theme, 22.0)
-                            .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Ctrl-C".to_string()), theme))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx))),
-                        || "chat-stop".to_string(),
-                    )),
-                )
+                .child(div().flex_none().child(SharedString::from(format!("\u{b7} {secs}s"))))
+                .child(div().flex_none().child("\u{b7} esc to stop"))
                 .into_any_element(),
         )
     }
 }
 
-/// What the session has used of its context and what it cost, as a chip at the end of the line above the field. A context
-/// that is nearly full is a warning: the agent has to sum it up soon, or let go of some of it.
+/// What the session has used of its context and what it cost, as a chip in the row under the field. A context that is nearly
+/// full is a warning: the agent has to sum it up soon, or let go of some of it.
 fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
     let Some((usage, words)) = log.usage.as_ref().and_then(|usage| usage.words().map(|words| (usage, words))) else {
-        crate::probe::forget_named("chat-usage");
+        forget_named("chat-usage");
         return None;
     };
     let color = match usage.percent() {
         Some(95..) => theme.danger,
         Some(80..) => theme.warn,
-        _ => theme.text_faint,
+        _ => dim(theme),
     };
     let chip = div()
         .id("chat-usage")
         .flex_none()
-        .text_size(px(11.5))
+        .px(px(S2))
+        .text_size(px(META))
         .text_color(color)
         .tooltip(widgets::tip_with("Context".to_string(), usage.details(), theme))
         .child(SharedString::from(words));
@@ -1073,17 +1113,36 @@ impl Render for ChatView {
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-retry");
+        // Back at the end of the conversation, there is nothing in it that was not seen.
+        if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
+            self.unread = 0;
+        }
         let view = cx.entity().downgrade();
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
-        let (who, usable, nothing) = terminal
+        let (who, cwd, usable, nothing, working, hints) = terminal
             .read(cx)
             .chat()
-            .map(|log| (log.who.clone(), log.ready && !log.over, log.ready && !log.over && log.items.is_empty()))
+            .map(|log| {
+                (
+                    log.who.clone(),
+                    log.cwd.clone(),
+                    log.ready && !log.over,
+                    log.ready && !log.over && log.items.is_empty(),
+                    log.working.is_some(),
+                    (!log.commands.is_empty(), self.local),
+                )
+            })
             .unwrap_or_default();
 
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
+            let unread = self.unread;
+            let jump = ButtonCustomVariant::new(cx)
+                .color(theme.accent)
+                .foreground(theme.on_fill)
+                .hover(mix(theme.accent, gpui_kit::white(), 0.14))
+                .active(mix(theme.accent, gpui_kit::black(), 0.14));
             MessageScroller::new("chat-list", self.list.clone(), move |ix, window, cx| {
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(ix)).cloned();
                 match item {
@@ -1091,112 +1150,160 @@ impl Render for ChatView {
                     None => div().into_any_element(),
                 }
             })
-            .with_row_style(StyleRefinement::default().pb(px(12.0)).px(px(2.0)))
-            .with_list_style(StyleRefinement::default().pt(px(10.0)).pb(px(6.0)))
-            .with_jump_button_label("Latest")
+            // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
+            // is read at ease (`COLUMN`), in the middle of a pane that is wider.
+            .with_row_style(StyleRefinement::default().pb(px(0.0)).px(px(S4)))
+            .with_list_style(StyleRefinement::default().pt(px(S4)).pb(px(S5)))
+            .with_jump_button_label("Back to the latest")
+            .with_jump_button_renderer(move |button| {
+                button
+                    .custom(jump)
+                    .bg(theme.accent)
+                    .border_color(theme.accent)
+                    .text_color(theme.on_fill)
+                    .rounded(px(PILL / 2.0))
+                    .h(px(PILL + 2.0))
+                    .px(px(S3))
+                    .text_size(px(META))
+                    .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() })
+            })
         };
 
         let sending = (!self.empty || !self.files.is_empty()) && usable;
+        // While the agent works and there is nothing to send, the button is the way to stop it, as Escape is.
+        let stopping = working && !sending;
         let clip = (self.local && usable).then(|| {
             named(
-                round_button("chat-attach", assets::CLIP, theme, 24.0)
+                round_button("chat-attach", assets::CLIP, theme, 26.0)
                     .tooltip(widgets::tip("Attach files", Some("Or drop them on the field"), None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
                 || "chat-attach".to_string(),
             )
         });
         let chips = self.settings_row(cx);
-        let settings = (clip.is_some() || chips.is_some()).then(|| {
-            div().flex().items_center().gap(px(2.0)).ml(px(-6.0)).children(clip).children(chips).into_any_element()
-        });
+        let usage = self.terminal.read(cx).chat().and_then(|log| usage_chip(log, theme));
         let files = self.files_row(cx);
         let offers = self.offers_list(cx);
+        let action = {
+            let lit = sending || stopping;
+            let colours = widgets::Colours {
+                fill: if lit { theme.accent } else { mix(theme.chip, theme.text, 0.07) },
+                text: if lit { theme.on_fill } else { dim(theme) },
+                hover: if lit { mix(theme.accent, gpui_kit::white(), 0.14) } else { theme.pill_hover },
+                press: if lit { mix(theme.accent, gpui_kit::black(), 0.14) } else { theme.pill_active },
+            };
+            let (id, icon) = if stopping { ("chat-stop", assets::SQUARE) } else { ("chat-send", assets::SEND) };
+            // Not the library's button: its fill is mixed with what is behind it, and this one says what it does by its colour.
+            let button = div()
+                .id(id)
+                .size(px(28.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(colours.fill)
+                .cursor_pointer()
+                .hover(move |style| style.bg(colours.hover))
+                .active(move |style| style.bg(colours.press))
+                .child(glyph(icon, 14.0, colours.text));
+            let button = if stopping {
+                button
+                    .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Esc".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
+            } else {
+                button
+                    .tooltip(widgets::tip("Send", Some("Enter sends, Shift and Enter begin a new line"), Some("\u{21a9}".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+            };
+            named(button, move || id.to_string())
+        };
+        // What goes along the bottom of the field: the way to attach, the settings, what the context has come to, and the send,
+        // on one line.
+        let bottom = div()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .pt(px(S1))
+            .children(clip)
+            .children(chips)
+            .child(div().flex_1())
+            .children(usage)
+            .child(action);
+        let input = div()
+            .min_w_0()
+            .py(px(2.0))
+            .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
+            .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
+            .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
+            .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
+            .on_action(cx.listener(|this, _: &OfferClose, _, cx| this.offer_close(cx)))
+            // The keys that bring back what was sent, and the paste of a picture, are asked before the
+            // field is: it would move its caret, or take the paste for words, once they got to it.
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                if this.recall_step(true, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if this.recall_step(false, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.recall_leave(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Paste, _, cx| {
+                if this.paste_picture(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
+        // What is going on, and the plan, are pills that sit on the top edge of the field.
+        let (status, plan) = (self.edge(cx), self.plan_pill(cx));
+        let edge = (status.is_some() || plan.is_some()).then(|| {
+            div()
+                .absolute()
+                .top(px(-PILL / 2.0))
+                .left(px(S3))
+                .right(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .children(status)
+                .children(plan)
+        });
+        let field = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .px(px(S3))
+            .pt(px(S2))
+            .pb(px(S2))
+            .rounded(px(CARD))
+            .bg(theme.chip)
+            .border_1()
+            .border_color(if self.focus.is_focused(window) { theme.card_focus_border } else { theme.card_border })
+            // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
+            .when(self.local, |this| {
+                this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2())
+                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.attach(dropped.paths(), cx)))
+            })
+            .children(files)
+            .child(input)
+            .child(bottom)
+            .children(edge);
         let composer = div()
             .flex_none()
-            .relative()
-            .px(px(2.0))
-            .pb(px(2.0))
-            .children(offers)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .pl(px(12.0))
-                    .pr(px(6.0))
-                    .pt(px(6.0))
-                    .pb(if settings.is_some() { px(4.0) } else { px(6.0) })
-                    .rounded(px(12.0))
-                    .bg(theme.chip)
-                    .border_1()
-                    .border_color(if self.focus.is_focused(window) { theme.card_focus_border } else { theme.card_border })
-                    .when(self.local, |this| {
-                        this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent))
-                            .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.attach(dropped.paths(), cx)))
-                    })
-                    .children(files)
-                    .child(
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                .flex_1()
-                                .min_w_0()
-                                .py(px(2.0))
-                                .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
-                                .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
-                                .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
-                                .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
-                                .on_action(cx.listener(|this, _: &OfferClose, _, cx| this.offer_close(cx)))
-                                // The keys that bring back what was sent, and the paste of a picture, are asked before the
-                                // field is: it would move its caret, or take the paste for words, once they got to it.
-                                .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
-                                    if this.recall_step(true, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
-                                    if this.recall_step(false, window, cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|this, _: &Escape, _, cx| {
-                                    if this.recall_leave(cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .capture_action(cx.listener(|this, _: &Paste, _, cx| {
-                                    if this.paste_picture(cx) {
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .child(
-                                    Textarea::new(&self.composer)
-                                        .appearance(false)
-                                        .bordered(false)
-                                        .disabled(!usable)
-                                        .text_size(px(TEXT)),
-                                ),
-                            )
-                            .child(named(
-                                round_button("chat-send", assets::SEND, theme, 28.0)
-                                    .selected(sending)
-                                    .tooltip(widgets::tip(
-                                        "Send",
-                                        Some("Enter sends, Shift and Enter begin a new line"),
-                                        Some("\u{21a9}".to_string()),
-                                        theme,
-                                    ))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))),
-                                || "chat-send".to_string(),
-                            )),
-                    )
-                    .children(settings),
-            );
+            .w_full()
+            .flex()
+            .justify_center()
+            .px(px(S4))
+            .pb(px(S3))
+            .child(div().w_full().max_w(px(COLUMN)).relative().children(offers).child(field));
 
-        let status = self.status(cx);
-        let plan = self.plan_chip(cx);
         named(
             div()
                 .size_full()
@@ -1216,17 +1323,34 @@ impl Render for ChatView {
                         cx.stop_propagation();
                     }
                 }))
-                .child(div().flex_1().min_h_0().relative().child(rows).when(nothing, |this| this.child(greeting(&who, theme))))
-                .children(status)
-                .children(plan)
+                .child(div().flex_1().min_h_0().relative().child(rows).when(nothing, |this| this.child(greeting(&who, &cwd, hints, theme))))
                 .child(composer),
             || "chat".to_string(),
         )
     }
 }
 
-/// What the conversation shows before anything is said: who it is with, and how to begin.
-fn greeting(who: &str, theme: Theme) -> AnyElement {
+/// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
+/// things that are worth knowing about the field.
+fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme) -> AnyElement {
+    let dim = dim(theme);
+    let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+    let face = match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    };
+    let home = std::env::var_os("HOME").map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
+    let folder = match home {
+        Some(home) if cwd == home => "~".to_string(),
+        Some(home) if cwd.starts_with(&format!("{home}/")) => format!("~{}", &cwd[home.len()..]),
+        _ => cwd.to_string(),
+    };
+    let reach = match (commands, files) {
+        (true, true) => Some("/ for commands, @ for files"),
+        (true, false) => Some("/ for commands"),
+        (false, true) => Some("@ for files"),
+        (false, false) => None,
+    };
     div()
         .absolute()
         .inset_0()
@@ -1234,20 +1358,24 @@ fn greeting(who: &str, theme: Theme) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(6.0))
-        .px(px(24.0))
+        .gap(px(S2))
+        .px(px(S5))
+        .child(widgets::disc(36.0, crate::mark::auto_rgb(who), face, None, theme))
+        .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
+        .when(!folder.is_empty(), |this| {
+            this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(folder)))
+        })
         .child(
             div()
-                .text_size(px(15.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text_dim)
-                .child(SharedString::from(if who.is_empty() { "The agent is ready".to_string() } else { format!("{who} is ready") })),
-        )
-        .child(
-            div()
-                .text_size(px(12.0))
-                .text_color(theme.text_faint)
-                .child("Write below. Enter sends, Shift and Enter begin a new line."),
+                .mt(px(S2))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(S1))
+                .text_size(px(META))
+                .text_color(dim)
+                .child("Write below. Enter sends, Shift and Enter begin a new line.")
+                .children(reach),
         )
         .into_any_element()
 }
@@ -1268,6 +1396,281 @@ fn chip_label(setting: &chat::Setting) -> String {
         "mode" => format!("Mode: {short}"),
         _ => format!("{}: {short}", setting.name),
     }
+}
+
+// ---- how the rows are set among each other --------------------------------------------------
+
+/// How a tool is shown among the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Shown {
+    /// As a row of its own.
+    #[default]
+    Plain,
+    /// As the line of a run of finished tools: what they did, in a few words, and a way to open them. This many tools, itself the
+    /// first of them.
+    Run(usize),
+    /// One of the tools of a run, which is at this place: shut, unless the line of the run was opened.
+    Inside(usize),
+    /// Not as a row at all: the question that asks to let it is the row of both (see `paired`).
+    Hidden,
+}
+
+/// What an item is, for how much room is left above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    User,
+    /// What the agent says.
+    Voice,
+    /// What the agent does or thinks.
+    Work,
+    /// A plan or a question.
+    Card,
+    /// How a turn ended.
+    End,
+    Note,
+}
+
+/// How an item is set in the list: the room above it, whether the head of an agent's turn goes above it, and, for a tool, how it
+/// is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Slot {
+    gap: f32,
+    head: bool,
+    shown: Shown,
+}
+
+impl Slot {
+    /// A row by itself, as when nothing is known of the ones around it.
+    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain };
+}
+
+fn kind_of(item: &Item) -> Kind {
+    match item {
+        Item::User { .. } => Kind::User,
+        Item::Said(_) => Kind::Voice,
+        Item::Thought(_) | Item::Tool(_) => Kind::Work,
+        Item::Plan(_) | Item::Ask(_) => Kind::Card,
+        Item::Footer { .. } => Kind::End,
+        Item::Note { .. } => Kind::Note,
+    }
+}
+
+/// Whether the tool at `at` is the one that the question after it asks to let: the question is the row of both, since it has the
+/// change that is to be made, and the way to answer.
+fn paired(items: &[Item], at: usize) -> bool {
+    matches!((items.get(at), items.get(at + 1)), (Some(Item::Tool(tool)), Some(Item::Ask(ask)))
+        if ask.what == AskKind::Permission && ask.title == tool.title)
+}
+
+/// Whether the tool at `at` may be folded into a run: it is finished and went well, and no question waits on it.
+fn foldable(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Tool(tool)) if tool.state == ToolState::Done) && !paired(items, at)
+}
+
+/// The room above a row: a turn is set apart from the one before, the head of an agent's turn is near the words it stands for, what the
+/// agent did is a tight list, and the rest is a step of its own.
+fn gap_above(before: Option<Kind>, kind: Kind, head: bool) -> f32 {
+    match (before, kind) {
+        (None, _) => 0.0,
+        (_, Kind::User) => S5,
+        (Some(Kind::End), _) if head => S5,
+        _ if head => S4,
+        (_, Kind::End) | (Some(Kind::Note), _) | (_, Kind::Note) => S2,
+        (Some(Kind::Work), Kind::Work) => S1,
+        _ => S3,
+    }
+}
+
+/// How each item is set: the folds (a run of at least `FOLD_FROM` finished tools is one line), what stands for a tool, the head of
+/// each turn of the agent and the room above each row. A row that has no place of its own (a tool in a shut run, or one that a question
+/// stands for) takes none, and does not change what the ones around it are set by.
+fn slots(items: &[Item]) -> Vec<Slot> {
+    let mut shown = vec![Shown::Plain; items.len()];
+    let mut at = 0;
+    while at < items.len() {
+        if paired(items, at) {
+            shown[at] = Shown::Hidden;
+        }
+        let mut end = at;
+        while foldable(items, end) {
+            end += 1;
+        }
+        if end - at >= FOLD_FROM {
+            shown[at] = Shown::Run(end - at);
+            shown[at + 1..end].fill(Shown::Inside(at));
+        }
+        at = end.max(at + 1);
+    }
+    let mut before: Option<Kind> = None;
+    items
+        .iter()
+        .zip(shown)
+        .map(|(item, shown)| match shown {
+            Shown::Hidden => Slot { gap: 0.0, head: false, shown },
+            Shown::Inside(_) => Slot { gap: S1, head: false, shown },
+            _ => {
+                let kind = kind_of(item);
+                let head = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                let gap = gap_above(before, kind, head);
+                before = Some(kind);
+                Slot { gap, head, shown }
+            }
+        })
+        .collect()
+}
+
+/// What a tool took, as the window saw it: from when it was seen at work to when it was seen done. A tool that was never seen at work
+/// (a conversation that was taken up again) has none, and nothing is said of its time.
+#[derive(Clone, Copy, Debug)]
+struct Took {
+    /// What tool it was told of, so that a conversation that begins again does not lend its times to the one that follows.
+    id: u64,
+    began: Instant,
+    took: Option<Duration>,
+}
+
+impl Took {
+    /// How long it has been at work, or was.
+    fn how_long(&self) -> Duration {
+        self.took.unwrap_or_else(|| self.began.elapsed())
+    }
+}
+
+/// Takes note of the tools that are at work, and of those that stopped being at work since the last look, by their place.
+fn note_times(took: &mut HashMap<usize, Took>, items: &[Item]) {
+    for (at, item) in items.iter().enumerate() {
+        let Item::Tool(tool) = item else { continue };
+        let mut hasher = DefaultHasher::new();
+        tool.id.hash(&mut hasher);
+        let id = hasher.finish();
+        match took.get_mut(&at).filter(|seen| seen.id == id) {
+            Some(seen) => {
+                if tool.state != ToolState::Running && seen.took.is_none() {
+                    seen.took = Some(seen.began.elapsed());
+                }
+            }
+            None if tool.state == ToolState::Running => {
+                took.insert(at, Took { id, began: Instant::now(), took: None });
+            }
+            None => {
+                took.remove(&at);
+            }
+        }
+    }
+}
+
+/// How long a tool took, in as few words as are plain: under a second, a second and a tenth, or the units of the end of a turn.
+fn took_words(took: Duration) -> String {
+    let secs = took.as_secs_f32();
+    if secs < 1.0 {
+        "<1 s".to_string()
+    } else if secs < 10.0 {
+        format!("{secs:.1} s")
+    } else {
+        seconds(took.as_secs())
+    }
+}
+
+/// What a tool is, as a picture: by the kind that the agent says it is.
+fn kind_icon(kind: &str) -> &'static str {
+    match kind {
+        "execute" => assets::PROMPT,
+        "read" => assets::FILE,
+        "edit" | "delete" | "move" => assets::PENCIL,
+        "search" => assets::SEARCH,
+        "fetch" => assets::GLOBE,
+        "think" => assets::THINK,
+        _ => assets::WRENCH,
+    }
+}
+
+/// What a run of tools did, in a line: `Ran 4 commands, read 2 files`, by the kinds of the tools, in the order they first came.
+fn fold_words(kinds: &[&str]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for kind in kinds {
+        let key = match *kind {
+            "execute" | "read" | "search" | "fetch" | "think" => *kind,
+            "edit" | "delete" | "move" => "edit",
+            _ => "other",
+        };
+        match counts.iter_mut().find(|(seen, _)| *seen == key) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((key, 1)),
+        }
+    }
+    let words: Vec<String> = counts
+        .iter()
+        .map(|(key, count)| {
+            let (verb, one, many) = match *key {
+                "execute" => ("ran", "command", "commands"),
+                "read" => ("read", "file", "files"),
+                "edit" => ("changed", "file", "files"),
+                "search" => ("searched", "time", "times"),
+                "fetch" => ("fetched", "page", "pages"),
+                "think" => ("thought", "time", "times"),
+                _ => ("used", "other tool", "other tools"),
+            };
+            format!("{verb} {count} {}", if *count == 1 { one } else { many })
+        })
+        .collect();
+    let mut line = words.join(", ");
+    if !line.is_empty() {
+        let first = line[..1].to_uppercase();
+        line.replace_range(..1, &first);
+    }
+    line
+}
+
+/// What the agent said in the turn that the footer at `footer` ends, to be copied: its messages, with a blank line between them,
+/// and the place of the last of them (which names the button). Nothing when the turn said nothing.
+fn turn_answer(items: &[Item], footer: usize) -> Option<(usize, String)> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+    let said: Vec<(usize, &str)> = items[start..end]
+        .iter()
+        .enumerate()
+        .filter_map(|(at, item)| match item {
+            Item::Said(text) => Some((start + at, text.as_str())),
+            _ => None,
+        })
+        .collect();
+    let last = said.last()?.0;
+    Some((last, said.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n\n")))
+}
+
+/// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
+/// white. What is written in `ink` is laid over `ground` first when it lets some through.
+fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
+    let (ink, ground) = (ink.to_rgb(), ground.to_rgb());
+    let a = ink.a;
+    let (r, g, b) = (ink.r * a + ground.r * (1.0 - a), ink.g * a + ground.g * (1.0 - a), ink.b * a + ground.b * (1.0 - a));
+    let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+    let light = |r: f32, g: f32, b: f32| 0.2126 * line(r) + 0.7152 * line(g) + 0.0722 * line(b);
+    let (ink, ground) = (light(r, g, b), light(ground.r, ground.g, ground.b));
+    (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05)
+}
+
+/// What the words of the conversation are read on, as one colour: the card of a pane lets the window through, so this is what
+/// it comes to in the pictures that the offscreen build draws.
+fn pane(theme: Theme) -> gpui_kit::Hsla {
+    match theme.appearance {
+        Appearance::Dark => gpui_kit::rgb(0x23232a).into(),
+        Appearance::Light => gpui_kit::rgb(0xe0e0e1).into(),
+    }
+}
+
+/// The least contrast that small words need to be read, as the web counts it.
+const READABLE: f32 = 4.5;
+
+/// `ink` where it can be read on the pane, and the theme's text where it cannot.
+fn legible(ink: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    if contrast(ink, pane(theme)) >= READABLE { ink } else { theme.text }
+}
+
+/// The colour of the quiet words (what is said under and beside the rows): the dim text of the theme where it can be read, and its
+/// plain text where it cannot. The faint text of the theme is for marks and rules, never for words.
+fn dim(theme: Theme) -> gpui_kit::Hsla {
+    legible(theme.text_dim, theme)
 }
 
 // ---- what a row is --------------------------------------------------------------------------
@@ -1316,11 +1719,22 @@ fn signature(item: &Item) -> u64 {
     hasher.finish()
 }
 
-/// What tells each row of the conversation apart from what it was. The end of the turn that can be tried again has a button
-/// that no other has, and is measured again when it has not.
-fn signatures(log: &chat::ChatLog) -> Vec<u64> {
+/// What tells each row of the conversation apart from what it was: what it says, and how it is set among the others (a head above
+/// it, a fold that it is the line of, the room above it). The end of the turn that can be tried again has a button that no other has,
+/// and is measured again when it has not.
+fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
     let again = log.retry().map(|retry| retry.row);
-    log.items.iter().enumerate().map(|(at, item)| if again == Some(at) { signature(item).wrapping_add(1) } else { signature(item) }).collect()
+    log.items
+        .iter()
+        .enumerate()
+        .map(|(at, item)| {
+            let mut hasher = DefaultHasher::new();
+            signature(item).hash(&mut hasher);
+            slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown)).hash(&mut hasher);
+            (again == Some(at)).hash(&mut hasher);
+            hasher.finish()
+        })
+        .collect()
 }
 
 /// How many of the last rows are messages that wait for their turn: only those can be taken back.
@@ -1337,8 +1751,8 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
             .ghost()
             .compact()
             .with_size(Size::XSmall)
-            .text_size(px(11.5))
-            .text_color(theme.text_dim)
+            .text_size(px(META))
+            .text_color(dim(theme))
             .tab_stop(false)
             .tooltip("Say it to the agent again")
             .on_click(move |_: &ClickEvent, _, cx| {
@@ -1358,44 +1772,117 @@ fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     }
 }
 
-/// One thing of the conversation, as a row of the list.
+/// The head of an agent's turn, once for the turn: its face and its name.
+fn head_row(who: &str, theme: Theme) -> AnyElement {
+    let name = if who.is_empty() { "Agent" } else { who };
+    let face = match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    };
+    div()
+        .w_full()
+        .h(px(20.0))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
+        .child(div().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
+        .into_any_element()
+}
+
+/// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
+/// begins a turn of the agent, the head of the turn (see `slots`).
 fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
-    match item {
+    let slot = view.read_with(cx, |this, _| this.slots.get(ix).copied()).ok().flatten().unwrap_or(Slot::ALONE);
+    // Among the tools of a run that is shut, and where a question stands for the tool, there is no row.
+    let shut = match slot.shown {
+        Shown::Hidden => true,
+        Shown::Inside(first) => !view.read_with(cx, |this, _| this.is_open(&format!("fold-{first}"), false)).unwrap_or(false),
+        _ => false,
+    };
+    if shut {
+        return div().into_any_element();
+    }
+    let body: AnyElement = match item {
         Item::User { text, queued, files } => {
             let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
             user_row(text, files, place, ix, theme, view)
         }
         Item::Said(text) => said_row(text, ix, theme),
         Item::Thought(text) => thought_row(text, ix, theme, view, cx),
-        Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
-        Item::Plan(steps) => plan_row(steps, theme),
+        Item::Tool(tool) => match slot.shown {
+            Shown::Run(count) => fold_row(ix, count, theme, view, cx),
+            _ => tool_row(tool, ix, theme, mono, view, cx),
+        },
+        Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
         Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
-        Item::Footer { how, words, secs } => {
-            let (icon, color) = ended(*how, theme);
-            // Only the end of the last turn can be tried again, and only when it did not end well.
-            let again = view
-                .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix))
-                .unwrap_or(false);
-            div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .text_size(px(11.5))
-                .text_color(if *how == How::Failed { theme.danger } else { theme.text_faint })
-                .child(glyph(icon, 11.0, color))
-                .child(SharedString::from(format!("{words} \u{b7} {}", seconds(*secs))))
-                .when(again, |this| this.child(retry_button(theme, view)))
-                .into_any_element()
-        }
+        Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, view, cx),
         Item::Note { text, bad } => div()
             .w_full()
             .font_family(mono.clone())
-            .text_size(px(11.5))
-            .text_color(if *bad { theme.danger } else { theme.text_faint })
+            .text_size(px(META))
+            .text_color(if *bad { theme.danger } else { dim(theme) })
             .child(SharedString::from(text.clone()))
             .into_any_element(),
-    }
+    };
+    let head = slot.head.then(|| {
+        let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
+        head_row(&who, theme)
+    });
+    // The tools of a run that was opened are set in a little, under the line of the run.
+    let inside = matches!(slot.shown, Shown::Inside(_));
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .w_full()
+                .max_w(px(COLUMN))
+                .pt(px(slot.gap))
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .when(inside, |this| this.pl(px(S4)))
+                .children(head)
+                .child(body),
+        )
+        .into_any_element()
+}
+
+/// The end of a turn, as a quiet line: how it ended, how long it took, and, where it did not end well, the way to try again. The way
+/// to copy what the agent said in the turn shows when the pointer is on the line.
+fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let (icon, color) = ended(how, theme);
+    // Only the end of the last turn can be tried again, and only when it did not end well.
+    let (again, answer) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat();
+            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)))
+        })
+        .unwrap_or_default();
+    let group: SharedString = format!("footer-{ix}").into();
+    div()
+        .w_full()
+        .min_h(px(24.0))
+        .group(group.clone())
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .text_size(px(META))
+        .text_color(if how == How::Failed { theme.danger } else { dim(theme) })
+        .child(glyph(icon, 12.0, color))
+        .child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
+        .when(again, |this| this.child(retry_button(theme, view)))
+        .when_some(answer, |this, (at, text)| {
+            this.child(
+                div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(named(
+                    div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip("Copy the answer")),
+                    move || format!("chat-copy-{at}"),
+                )),
+            )
+        })
+        .into_any_element()
 }
 
 fn seconds(secs: u64) -> String {
@@ -1406,17 +1893,14 @@ fn seconds(secs: u64) -> String {
     }
 }
 
-/// What the agent says: Markdown, with a way to copy what it said, all of it or the code in it, that shows where
-/// the pointer is.
+/// What the agent says: Markdown, with a way to copy the code in it, that shows where the pointer is. What it said in a
+/// turn is copied from the end of the turn (see `footer_row`).
 fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
-    let group: SharedString = format!("said-{ix}").into();
     div()
         .w_full()
-        .relative()
-        .group(group.clone())
-        .text_size(px(TEXT))
+        .text_size(px(PROSE))
         .text_color(theme.text)
-        .line_height(relative(1.55))
+        .line_height(relative(PROSE_LINE))
         .child(TextView::markdown(("said", ix), text.to_string()).code_block_actions(move |block, _, _| {
             let code = block.code();
             let mut hasher = DefaultHasher::new();
@@ -1425,22 +1909,6 @@ fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
                 .value(code)
                 .tooltip("Copy the code")
         }))
-        .child(
-            div()
-                .absolute()
-                .top(px(-8.0))
-                .right(px(0.0))
-                .rounded(px(widgets::RADIUS))
-                .bg(theme.chip)
-                .border_1()
-                .border_color(theme.card_border)
-                .opacity(0.0)
-                .group_hover(group, |style| style.opacity(1.0))
-                .child(named(
-                    div().child(Clipboard::new(("copy-said", ix)).value(SharedString::from(text.to_string())).tooltip("Copy the message")),
-                    move || format!("chat-copy-{ix}"),
-                )),
-        )
         .into_any_element()
 }
 
@@ -1480,53 +1948,59 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-/// What the user said. `queued` is the place of a message that waits for its turn among those that wait: it has a way to be
-/// taken back.
+/// What the user said, in a bubble of a calm fill that is no wider than four fifths of the column, at its right edge. `queued` is the
+/// place of a message that waits for its turn among those that wait: it has a way to be taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
-    let bubble = Bubble::new()
-        .alignment(MessageAlignment::End)
-        .with_variant(BubbleVariant::Tinted)
-        .child(div().text_size(px(TEXT)).text_color(theme.text).whitespace_normal().child(SharedString::from(text.to_string())));
-    let message = Message::new()
-        .id(("user", ix))
-        .alignment(MessageAlignment::End)
-        .content(MessageContent::new().bubble(bubble))
-        .when_some(queued, |message, place| {
-            let (view, said) = (view.clone(), text.to_string());
-            message.footer(
-                gpui_kit::component::message::MessageFooter::new().content_inset(false).child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child("Waits until the agent is free")
-                        .child(named(
-                            round_button(("chat-unqueue", ix), assets::CLOSE, theme, 18.0)
-                                .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
-                                .on_click(move |_: &ClickEvent, _, cx| {
-                                    view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
-                                }),
-                            move || format!("chat-unqueue-{ix}"),
-                        )),
-                ),
-            )
-        });
-    let queued = queued.is_some();
+    let bubble = div()
+        .max_w(relative(0.8))
+        .px(px(S3))
+        .py(px(S2))
+        .rounded(px(CARD))
+        .bg(theme.chip)
+        .border_1()
+        .border_color(theme.card_border)
+        .text_size(px(PROSE))
+        .line_height(relative(PROSE_LINE))
+        .text_color(theme.text)
+        .whitespace_normal()
+        .child(SharedString::from(text.to_string()));
     // What went along is above the words, at the same edge.
     let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, ("user-file", ix * 100 + at), theme)));
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(6.0))
-        .opacity(if queued { 0.7 } else { 1.0 })
-        .when(!files.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().justify_end().gap(px(6.0)).children(cards)))
-        .when(!text.trim().is_empty() || queued, |this| this.child(message))
+        .items_end()
+        .gap(px(S2))
+        .opacity(if queued.is_some() { 0.7 } else { 1.0 })
+        .when(!files.is_empty(), |this| this.child(div().max_w(relative(0.8)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
+        .when_some(queued, |this, place| {
+            let (view, said) = (view.clone(), text.to_string());
+            this.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .text_size(px(META))
+                    .text_color(dim(theme))
+                    .child("Waits until the agent is free")
+                    .child(named(
+                        round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0)
+                            .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
+                            }),
+                        move || format!("chat-unqueue-{ix}"),
+                    )),
+            )
+        })
         .into_any_element()
 }
 
 /// A line that stands for what an agent thought, which opens.
 fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
     let key = format!("thought-{ix}");
     let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
     let toggle = view.clone();
@@ -1534,13 +2008,17 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .id(("thought", ix))
         .flex()
         .items_center()
-        .gap(px(5.0))
+        .gap(px(S2))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
         .cursor_pointer()
-        .text_size(px(12.0))
-        .text_color(theme.text_faint)
-        .hover(|style| style.text_color(theme.text_dim))
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint))
+        .text_size(px(ROW))
+        .text_color(dim)
+        .hover(|style| style.bg(theme.pill_hover))
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, 14.0, dim)))
         .child("Thinking")
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
@@ -1550,23 +2028,33 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(4.0))
-        .child(header)
+        .gap(px(S1))
+        .child(div().flex().child(header))
         .when(open, |this| {
             this.child(
                 div()
-                    .pl(px(16.0))
-                    .text_size(px(12.5))
-                    .text_color(theme.text_dim)
-                    .line_height(relative(1.5))
+                    .pl(px(S2 + 16.0 + S2))
+                    .text_size(px(CODE))
+                    .text_color(dim)
+                    .line_height(relative(PROSE_LINE))
                     .child(TextView::markdown(("thinking", ix), text.to_string())),
             )
         })
         .into_any_element()
 }
 
-/// What the agent did: a line with its mark, which opens to show what came of it.
+/// The first line that a tool printed that has something in it: what its row says under its title, while it is shut.
+fn first_line(lines: &[Detail]) -> Option<String> {
+    lines.iter().find_map(|line| match line {
+        Detail::Output(text) if !text.trim().is_empty() => Some(text.trim().to_string()),
+        _ => None,
+    })
+}
+
+/// What the agent did: a line with a picture of what kind of thing it was, its title, what came of it in a line, and how long it took;
+/// it opens to show what came of it. While it is at work its picture is the spinner.
 fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
     // By its place in the conversation: an agent may number its tools again in the next turn.
     let key = format!("tool-{ix}");
     // What changed a file is shown, as it is what is looked for; what was printed is not.
@@ -1577,23 +2065,31 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     let exit = exit_of(&tool.details);
     let lines = lines_of(&tool.details);
     let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
+    let took = view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let mark: AnyElement = match tool.state {
-        ToolState::Running => widgets::breathing(widgets::dot(theme.accent, 7.0), ("tool-dot", ix)),
-        ToolState::Done => glyph(assets::CHECK, 12.0, theme.ok).into_any_element(),
-        ToolState::Failed => glyph(assets::CLOSE, 12.0, theme.danger).into_any_element(),
-        ToolState::Stopped => glyph(assets::STOP, 10.0, theme.text_faint).into_any_element(),
+        ToolState::Running => widgets::spinner(14.0, theme.accent, ("tool-spin", ix)),
+        ToolState::Done => glyph(kind_icon(&tool.kind), 14.0, dim).into_any_element(),
+        ToolState::Failed => glyph(assets::CLOSE, 14.0, theme.danger).into_any_element(),
+        ToolState::Stopped => glyph(assets::STOP, 12.0, dim).into_any_element(),
     };
-    let more = lines.len();
+    let time = match (tool.state, took) {
+        (ToolState::Stopped, _) => Some("Stopped".to_string()),
+        (_, Some(took)) => Some(took_words(took.how_long())),
+        _ => None,
+    };
+    let more = !lines.is_empty();
+    let preview = first_line(lines).filter(|_| !open);
     let toggle = view.clone();
     let header = div()
         .id(("tool", ix))
         .w_full()
         .flex()
-        .items_center()
-        .gap(px(8.0))
-        .px(px(10.0))
-        .py(px(6.0))
-        .when(more > 0, |this| {
+        .flex_col()
+        .gap(px(1.0))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .when(more, |this| {
             this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click({
                 let key = key.clone();
                 move |_: &ClickEvent, _, cx| {
@@ -1602,47 +2098,104 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                 }
             })
         })
-        .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(mark))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(12.5))
-                .text_color(match tool.state {
-                    ToolState::Failed => theme.danger,
-                    ToolState::Stopped => theme.text_dim,
-                    _ => theme.text,
-                })
-                .child(SharedString::from(tool.title.clone())),
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(mark))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(ROW))
+                        .text_color(match tool.state {
+                            ToolState::Failed => theme.danger,
+                            _ => theme.text,
+                        })
+                        .child(SharedString::from(tool.title.clone())),
+                )
+                .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
+                .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
+                .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
+                .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))),
         )
-        .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
-        .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
-        .when(!edits && tool.kind != "other" && !tool.kind.is_empty(), |this| {
-            this.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tool.kind.clone())))
-        })
-        .when(more > 0, |this| {
-            this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint))
+        .when_some(preview, |this, line| {
+            this.child(
+                div()
+                    .pl(px(16.0 + S2))
+                    .min_w_0()
+                    .truncate()
+                    .font_family(mono.clone())
+                    .text_size(px(CODE))
+                    .text_color(dim)
+                    .child(SharedString::from(line)),
+            )
         });
     let header = named(header, move || format!("chat-tool-{ix}"));
-    let mut card = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .rounded(px(widgets::RADIUS))
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
-        .child(header);
-    // Where the card has only a part of what was printed, it has a way to the rest of it, and back.
-    let can_open = !tool.whole.is_empty();
+    let mut card = div().w_full().flex().flex_col().child(header);
+    // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
+    let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
+    let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
+    let can_open = !tool.whole.is_empty() || kept + left > cut;
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open {
-        card = card.child(if all { details_most(&tool.whole, usize::MAX, theme, mono) } else { details(lines, theme, mono) });
+        let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
+        card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(if all { details_most(whole, usize::MAX, theme, mono) } else { details_most(lines, cut, theme, mono) }));
     }
-    card = card.children(all_control(tool, ix, open && can_open, all, theme, view));
+    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
+    card = card.children(all_control(ix, open && can_open, all, words, theme, view));
     card.into_any_element()
+}
+
+/// A run of finished tools, as one line that says what they did (`Ran 4 commands, read 2 files`) and opens to show them.
+fn fold_row(ix: usize, count: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let kinds: Vec<String> = view
+        .read_with(cx, |this, cx| {
+            this.terminal
+                .read(cx)
+                .chat()
+                .map(|log| {
+                    log.items
+                        .iter()
+                        .skip(ix)
+                        .take(count)
+                        .filter_map(|item| match item {
+                            Item::Tool(tool) => Some(tool.kind.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    let key = format!("fold-{ix}");
+    let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+    let words = fold_words(&kinds.iter().map(String::as_str).collect::<Vec<_>>());
+    let toggle = view.clone();
+    let line = div()
+        .id(("fold", ix))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .text_size(px(ROW))
+        .text_color(dim)
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::STACK, 14.0, dim)))
+        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(words)))
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
+        });
+    named(line, move || format!("chat-fold-{ix}")).into_any_element()
 }
 
 /// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
@@ -1679,7 +2232,7 @@ fn exit_chip(code: i32, ix: usize, theme: Theme, mono: &SharedString) -> Div {
     named(
         div()
             .flex_none()
-            .text_size(px(11.0))
+            .text_size(px(META))
             .font_family(mono.clone())
             .text_color(theme.danger)
             .child(SharedString::from(format!("exit {code}"))),
@@ -1692,8 +2245,8 @@ fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedStri
     div()
         .flex_none()
         .flex()
-        .gap(px(5.0))
-        .text_size(px(11.0))
+        .gap(px(S1))
+        .text_size(px(META))
         .font_family(mono.clone())
         .child(div().text_color(theme.ok).child(SharedString::from(format!("+{added}"))))
         .child(div().text_color(theme.danger).child(SharedString::from(format!("\u{2212}{removed}"))))
@@ -1704,47 +2257,64 @@ fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
     details_most(lines, MOST_DETAIL, theme, mono)
 }
 
-/// The same, with so many lines of them at most: a card that was opened to show all it has is let show them all.
+/// The lines of what a step printed or changed, as a code view shows them. A change is a diff block: the file is its head, the lines it
+/// added are green and the lines it took away red. It is a card like the others.
 fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
+    let dim = dim(theme);
     let shown = lines.iter().take(most);
     div()
         .w_full()
         .flex()
         .flex_col()
-        .py(px(4.0))
-        .border_t_1()
+        .py(px(S2))
+        .rounded(px(CARD))
+        .overflow_hidden()
+        .bg(theme.chip)
+        .border_1()
         .border_color(theme.card_border)
         .font_family(mono.clone())
-        .text_size(px(SMALL))
+        .text_size(px(CODE))
+        .line_height(relative(1.45))
         .children(shown.map(|line| {
-            let (mark, text, color, fill) = match line {
-                Detail::Output(text) => ("\u{2502}", text.clone(), theme.text_dim, None),
-                Detail::File(path) => ("~", path.clone(), theme.accent, None),
-                Detail::Added(text) => ("+", text.clone(), theme.ok, Some(theme.ok.opacity(0.10))),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.danger, Some(theme.danger.opacity(0.10))),
-                Detail::Same(text) => (" ", text.clone(), theme.text_dim, None),
-                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), theme.text_faint, None),
-                Detail::More(count) => ("\u{2026}", format!("{count} more lines"), theme.text_faint, None),
-                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), theme.text_faint, None),
-                Detail::Exit(code) => (" ", format!("exit {code}"), theme.danger, None),
+            if let Detail::File(path) = line {
+                // The head of a change: which file it is of, with a rule under it.
+                return div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .px(px(S3))
+                    .pb(px(S2))
+                    .mb(px(S1))
+                    .border_b_1()
+                    .border_color(theme.card_border)
+                    .text_color(dim)
+                    .child(glyph(assets::FILE, 12.0, dim))
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(path.clone())));
+            }
+            let (mark, text, color, fill, sign) = match line {
+                Detail::Output(text) => ("\u{2502}", text.clone(), dim, None, dim),
+                Detail::File(path) => ("~", path.clone(), theme.accent, None, theme.accent),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.ok.opacity(0.14)), theme.ok),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(theme.danger.opacity(0.14)), theme.danger),
+                Detail::Same(text) => (" ", text.clone(), dim, None, dim),
+                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None, dim),
+                Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None, dim),
+                Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
+                Detail::Exit(code) => (" ", format!("exit {code}"), theme.danger, None, theme.danger),
             };
             div()
                 .w_full()
                 .flex()
-                .gap(px(8.0))
-                .px(px(10.0))
+                .gap(px(S2))
+                .px(px(S3))
                 .when_some(fill, |this, fill| this.bg(fill))
                 .text_color(color)
-                .child(div().w(px(10.0)).flex_none().child(mark))
+                .child(div().w(px(S3)).flex_none().text_color(sign).child(mark))
                 .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text)))
         }))
         .when(lines.len() > most, |this| {
-            this.child(
-                div()
-                    .px(px(28.0))
-                    .text_color(theme.text_faint)
-                    .child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - most))),
-            )
+            this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - most))))
         })
 }
 
@@ -1754,93 +2324,104 @@ fn all_words(kept: usize, left: usize) -> String {
     if left == 0 { format!("Show all {kept} lines") } else { format!("Show {kept} of {} lines", kept + left) }
 }
 
-/// The way to the whole of what a tool printed, under the lines that its card shows of it, and the way back. A script
+/// The way to the whole of what a tool printed or changed, under the lines that its card shows of it, and the way back. A script
 /// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there.
-fn all_control(tool: &Tool, ix: usize, shown: bool, all: bool, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+fn all_control(ix: usize, shown: bool, all: bool, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
     let (way, other) = if all { ("less", "all") } else { ("all", "less") };
-    crate::probe::forget_named(&format!("chat-tool-{other}-{ix}"));
+    forget_named(&format!("chat-tool-{other}-{ix}"));
     if !shown {
-        crate::probe::forget_named(&format!("chat-tool-{way}-{ix}"));
+        forget_named(&format!("chat-tool-{way}-{ix}"));
         return None;
     }
-    let (kept, left) = tool.whole_lines();
-    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     let key = format!("all-{ix}");
     let toggle = view.clone();
     let control = div()
         .id(("tool-all", ix))
-        .w_full()
-        .px(px(28.0))
-        .py(px(5.0))
-        .border_t_1()
-        .border_color(theme.card_border)
+        .flex_none()
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(S1))
         .cursor_pointer()
-        .text_size(px(11.5))
-        .text_color(theme.accent)
+        .text_size(px(META))
+        .text_color(legible(theme.accent, theme))
         .hover(|style| style.bg(theme.pill_hover))
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
             toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
         });
-    Some(named(control, move || format!("chat-tool-{way}-{ix}")).into_any_element())
+    Some(div().w_full().flex().px(px(S2)).child(named(control, move || format!("chat-tool-{way}-{ix}"))).into_any_element())
 }
 
-/// What it means to do, as a list that is ticked off.
-fn plan_row(steps: &[Step], theme: Theme) -> AnyElement {
+/// What it means to do, as a list that is ticked off: a card with a head that says how far it has come (a ring, and `2/3`), which
+/// shuts and opens. It is shut once all of it is done, when what is left of it is its head.
+fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
     let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
+    let percent = (done * 100 / steps.len().max(1)) as u32;
+    let key = format!("plan-{ix}");
+    let open = view.read_with(cx, |this, _| this.is_open(&key, done < steps.len())).unwrap_or(true);
+    let toggle = view.clone();
+    let head = div()
+        .id(("plan", ix))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .px(px(S3))
+        .py(px(S2))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.pill_hover))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let key = key.clone();
+            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+        })
+        .child(widgets::ring(percent, 16.0, theme.accent))
+        .child(div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"))
+        .child(div().text_size(px(META)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))))
+        .child(div().flex_1())
+        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint));
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(5.0))
-        .px(px(12.0))
-        .py(px(9.0))
-        .rounded(px(widgets::RADIUS))
+        .overflow_hidden()
+        .rounded(px(CARD))
         .bg(theme.chip)
         .border_1()
         .border_color(theme.card_border)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .text_size(px(12.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text_dim)
-                .child("Plan")
-                .child(div().text_color(theme.text_faint).child(SharedString::from(format!("{done}/{}", steps.len())))),
-        )
-        .children(steps.iter().map(|step| {
-            let (mark, color): (AnyElement, _) = match step.status {
-                StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), theme.text_faint),
-                StepStatus::Doing => (widgets::dot(theme.accent, 7.0).into_any_element(), theme.text),
-                StepStatus::Pending => (
-                    div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(),
-                    theme.text_dim,
-                ),
-            };
-            div()
-                .flex()
-                .items_start()
-                .gap(px(8.0))
-                .text_size(px(12.5))
-                .text_color(color)
-                .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
-                .child(div().w(px(14.0)).h(px(18.0)).flex_none().flex().items_center().justify_center().child(mark))
-                .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
-        }))
+        .child(named(head, move || format!("chat-plan-{ix}")))
+        .when(open, |this| {
+            this.child(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
+                let (mark, color): (AnyElement, _) = match step.status {
+                    StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
+                    StepStatus::Doing => (widgets::dot(theme.accent, 7.0).into_any_element(), theme.text),
+                    StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
+                };
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(S2))
+                    .text_size(px(ROW))
+                    .text_color(color)
+                    .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
+                    .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
+                    .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
+            })))
+        })
         .into_any_element()
 }
 
-/// What was asked and answered: a line with what the answer was, which opens to show what it was about.
+/// What was asked and answered: a line with what the answer was, which opens to show what it was about. It is set like the line of a
+/// tool, which a permission stands for: the change that was asked to be let is its diff block.
 fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
     // Its buttons are gone: a script is not to find them where they were.
-    crate::probe::forget_named(&format!("chat-ask-{}-", ask.id));
+    forget_named(&format!("chat-ask-{}-", ask.id));
     let (icon, color) = match (answer.ok, &answer.label) {
         (true, _) => (assets::CHECK, theme.ok),
         (false, Some(_)) => (assets::CLOSE, theme.danger),
-        (false, None) => (assets::CLOSE, theme.text_faint),
+        (false, None) => (assets::CLOSE, dim),
     };
     let said = answer.label.clone().unwrap_or_else(|| "Left unanswered".to_string());
     // What a change was is what is looked for, as it is with the tools: it stays open.
@@ -1849,17 +2430,22 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
     let counts = change_counts(&ask.details);
     let more = !ask.details.is_empty();
     let open = more && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
+    let (kept, left) = chat::count_lines(&ask.details);
+    let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
+    let can_open = kept + left > cut;
+    let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     let toggle = view.clone();
     let header = div()
         .id(("answered", ix))
         .w_full()
         .flex()
         .items_center()
-        .gap(px(8.0))
-        .px(px(10.0))
-        .py(px(6.0))
-        .text_size(px(12.5))
-        .text_color(theme.text_dim)
+        .gap(px(S2))
+        .px(px(S2))
+        .py(px(S1))
+        .rounded(px(CARD))
+        .text_size(px(ROW))
+        .text_color(dim)
         .when(more, |this| {
             this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)).on_click({
                 let key = key.clone();
@@ -1869,17 +2455,17 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
                 }
             })
         })
-        .child(div().w(px(14.0)).flex_none().flex().items_center().justify_center().child(glyph(icon, 12.0, color)))
+        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(icon, 14.0, color)))
         .map(|header| {
-            // What is asked to be let is the tool, which the card above it is of: the answer is the news.
+            // What is asked to be let is the tool: the answer is the news.
             if ask.what == AskKind::Permission {
                 header
-                    .child(div().flex_none().child(SharedString::from(said)))
-                    .child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(ask.title.clone())))
+                    .child(div().flex_none().text_color(theme.text).child(SharedString::from(said)))
+                    .child(div().min_w_0().truncate().child(SharedString::from(ask.title.clone())))
             } else {
                 header
-                    .child(div().min_w_0().truncate().child(SharedString::from(ask.title.clone())))
-                    .child(div().flex_none().ml_auto().text_color(theme.text_faint).child(SharedString::from(said)))
+                    .child(div().min_w_0().truncate().text_color(theme.text).child(SharedString::from(ask.title.clone())))
+                    .child(div().flex_none().ml_auto().child(SharedString::from(said)))
             }
         })
         .when(more, |this| {
@@ -1889,26 +2475,23 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
                     .ml_auto()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(S2))
                     .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
-                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint)),
+                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)),
             )
         });
     let header = named(header, move || format!("chat-answered-{ix}"));
-    let mut card = div()
+    let words = if all { "Show less".to_string() } else { all_words(kept, left) };
+    div()
         .w_full()
         .flex()
         .flex_col()
-        .overflow_hidden()
-        .rounded(px(widgets::RADIUS))
-        .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
-        .child(header);
-    if open {
-        card = card.child(details(&ask.details, theme, mono));
-    }
-    card.into_any_element()
+        .child(header)
+        .when(open, |this| {
+            this.child(div().w_full().px(px(S2)).py(px(S1)).child(details_most(&ask.details, if all { usize::MAX } else { cut }, theme, mono)))
+        })
+        .children(all_control(ix, open && can_open, all, words, theme, view))
+        .into_any_element()
 }
 
 /// What the agent asks: what it wants to do, and the buttons to answer with. Once it is answered it is a line.
@@ -1938,7 +2521,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
         div()
             .flex()
             .flex_col()
-            .gap(px(5.0))
+            .gap(px(S1))
             .children(ask.offers.iter().enumerate().map(|(at, offer)| {
                 let note = shape.notes.get(at).filter(|note| !note.is_empty()).cloned();
                 let chosen = picks.contains(&at);
@@ -1977,10 +2560,10 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                     .w_full()
                     .flex()
                     .items_start()
-                    .gap(px(10.0))
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(8.0))
+                    .gap(px(S3))
+                    .px(px(S3))
+                    .py(px(S2))
+                    .rounded(px(CARD))
                     .border_1()
                     .border_color(if chosen { tone.opacity(0.7) } else { theme.card_border })
                     .bg(if chosen { tone.opacity(0.12) } else { theme.chip })
@@ -1998,8 +2581,8 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(7.0))
-                                    .text_size(px(13.0))
+                                    .gap(px(S2))
+                                    .text_size(px(ROW))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme.text)
                                     .child(div().min_w_0().child(SharedString::from(offer.clone())))
@@ -2007,10 +2590,10 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                                         this.child(
                                             div()
                                                 .flex_none()
-                                                .px(px(6.0))
-                                                .rounded(px(4.0))
+                                                .px(px(S2))
+                                                .rounded(px(S1))
                                                 .bg(tone.opacity(0.16))
-                                                .text_size(px(10.5))
+                                                .text_size(px(META))
                                                 .text_color(tone)
                                                 .child("Recommended"),
                                         )
@@ -2019,9 +2602,9 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                             .when_some(note, |this, note| {
                                 this.child(
                                     div()
-                                        .text_size(px(12.0))
+                                        .text_size(px(META))
                                         .line_height(relative(1.45))
-                                        .text_color(theme.text_dim)
+                                        .text_color(dim(theme))
                                         .child(SharedString::from(note)),
                                 )
                             }),
@@ -2044,7 +2627,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
         div()
             .flex()
             .flex_wrap()
-            .gap(px(6.0))
+            .gap(px(S2))
             .children(ask.offers.iter().enumerate().map(|(at, offer)| {
                 let lowered = offer.to_lowercase();
                 let rejects = ["reject", "deny", "no", "don't", "do not", "cancel", "skip"]
@@ -2055,8 +2638,8 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                     .label(SharedString::from(offer.clone()))
                     .with_size(Size::Small)
                     .h(px(28.0))
-                    .px(px(12.0))
-                    .text_size(px(12.5))
+                    .px(px(S3))
+                    .text_size(px(ROW))
                     .font_weight(FontWeight::MEDIUM)
                     .tab_stop(false)
                     .map(|button| {
@@ -2089,9 +2672,9 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 .label("Skip")
                 .with_size(Size::Small)
                 .h(px(28.0))
-                .px(px(12.0))
-                .text_size(px(12.5))
-                .ghost()
+                .px(px(S3))
+                .text_size(px(ROW))
+                .outline()
                 .tab_stop(false)
                 .on_click(move |_: &ClickEvent, _, cx| {
                     answer.update(cx, |this, cx| this.answer(id, None, cx)).ok();
@@ -2107,8 +2690,8 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 .label(SharedString::from(if count == 0 { "Send".to_string() } else { format!("Send {count}") }))
                 .with_size(Size::Small)
                 .h(px(28.0))
-                .px(px(14.0))
-                .text_size(px(12.5))
+                .px(px(S4))
+                .text_size(px(ROW))
                 .font_weight(FontWeight::MEDIUM)
                 .primary()
                 .tab_stop(false)
@@ -2125,22 +2708,22 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(8.0))
-        .px(px(12.0))
-        .py(px(10.0))
-        .rounded(px(widgets::RADIUS))
+        .gap(px(S2))
+        .px(px(S3))
+        .py(px(S3))
+        .rounded(px(CARD))
         .bg(tone.opacity(0.07))
         .border_1()
-        .border_color(tone.opacity(0.35))
+        .border_color(theme.card_border)
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
-                .child(div().flex_none().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(tone).child(kind))
+                .gap(px(S2))
+                .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::SEMIBOLD).text_color(tone).child(kind))
                 .when_some(shape.step, |this, (at, of)| {
                     this.child(
-                        div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(format!("{} of {of}", at + 1))),
+                        div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))),
                     )
                 })
                 .when_some(shape.head.clone(), |this, head| {
@@ -2149,12 +2732,12 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                             .ml_auto()
                             .max_w(px(200.0))
                             .truncate()
-                            .px(px(7.0))
+                            .px(px(S2))
                             .py(px(1.0))
-                            .rounded(px(5.0))
+                            .rounded(px(S1))
                             .bg(theme.card_border)
-                            .text_size(px(11.0))
-                            .text_color(theme.text_dim)
+                            .text_size(px(META))
+                            .text_color(dim(theme))
                             .child(SharedString::from(head)),
                     )
                 }),
@@ -2163,10 +2746,10 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(px(S1))
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(px(PROSE))
                         .line_height(relative(1.4))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.text)
@@ -2174,19 +2757,14 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 )
                 .children(more.into_iter().map(|part| {
                     div()
-                        .text_size(px(12.5))
+                        .text_size(px(ROW))
                         .line_height(relative(1.45))
-                        .text_color(theme.text_dim)
+                        .text_color(dim(theme))
                         .child(SharedString::from(part))
                 })),
         )
         .when(!ask.details.is_empty(), |this| {
-            this.child(
-                div()
-                    .rounded(px(widgets::RADIUS - 2.0))
-                    .bg(theme.card_border)
-                    .child(details(&ask.details, theme, mono).border_t_0()),
-            )
+            this.child(details(&ask.details, theme, mono))
         })
         .when(has_choices, |this| this.child(options))
         .when_some(shape.free.clone().filter(|_| true), |this, words| {
@@ -2194,10 +2772,10 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
-                    .text_size(px(11.5))
-                    .text_color(theme.text_faint)
-                    .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))
+                    .gap(px(S1))
+                    .text_size(px(META))
+                    .text_color(dim(theme))
+                    .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
                     .child(SharedString::from(if has_choices { format!("Or write your own below \u{b7} {words}") } else { "Write the answer below".to_string() })),
             )
         })
@@ -2205,7 +2783,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(S2))
                 .children(send)
                 .when(ask.what == AskKind::Question, |this| this.child(skip)),
         )
@@ -2215,6 +2793,8 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::Assets;
+    use gpui_kit::AssetSource as _;
 
     #[test]
     fn a_row_that_is_different_is_not_the_same_row() {
@@ -2404,14 +2984,12 @@ mod tests {
         log.apply(chat::Event::Started);
         log.apply(chat::Event::Done { how: How::Failed, words: "failed".into(), secs: 1 });
         let row = log.retry().expect("it failed").row;
-        let failed = signatures(&log);
-        assert_eq!(failed[row], signature(&log.items[row]).wrapping_add(1), "the button is on it");
+        let failed = signatures(&log, &slots(&log.items));
         // Said again, it is the turn that is at work, and what failed has no button: it is not the same row.
         log.apply(chat::Event::User { text: "go".into(), queued: false, files: vec![] });
         log.apply(chat::Event::Started);
-        let after = signatures(&log);
-        assert_eq!(after[row], signature(&log.items[row]));
-        assert_ne!(after[row], failed[row]);
+        let after = signatures(&log, &slots(&log.items));
+        assert_ne!(after[row], failed[row], "the button is gone from it");
         // Only the rows at the end that wait can be taken back.
         assert_eq!(waiting_at_end(&log), 0);
         log.apply(chat::Event::User { text: "one".into(), queued: true, files: vec![] });
@@ -2426,5 +3004,164 @@ mod tests {
         // The names that scripted runs click by are made of the ask and the offer.
         assert_eq!(format!("chat-ask-{}-{}", 3, 1), "chat-ask-3-1");
         assert_eq!(crate::probe::slug("Allow once", || "x".to_string()), "allow-once");
+    }
+
+    fn tool(id: &str, title: &str, kind: &str, state: ToolState) -> Item {
+        Item::Tool(Tool { id: id.into(), title: title.into(), kind: kind.into(), state, details: Vec::new(), whole: Vec::new() })
+    }
+
+    fn user(text: &str) -> Item {
+        Item::User { text: text.into(), queued: false, files: Vec::new() }
+    }
+
+    fn footer() -> Item {
+        Item::Footer { how: How::Fine, words: "done".into(), secs: 1 }
+    }
+
+    fn permission(title: &str, answered: bool) -> Item {
+        Item::Ask(Ask {
+            id: 1,
+            what: AskKind::Permission,
+            title: title.into(),
+            details: Vec::new(),
+            offers: vec!["Allow".into()],
+            shape: Default::default(),
+            answer: answered.then(|| chat::Answer { label: Some("Allowed".into()), ok: true }),
+        })
+    }
+
+    #[test]
+    fn a_turn_of_the_agent_has_one_head_and_is_set_apart_from_the_turn_before() {
+        let items = vec![user("a"), Item::Said("x".into()), tool("1", "Read", "read", ToolState::Done), Item::Said("y".into()), footer(), user("b"), Item::Said("z".into()), footer()];
+        let slots = slots(&items);
+        let heads: Vec<usize> = (0..items.len()).filter(|&at| slots[at].head).collect();
+        assert_eq!(heads, vec![1, 6], "the first thing the agent does after the user speaks has the head, and no other");
+        assert_eq!(slots[0].gap, 0.0, "the first row has nothing above it");
+        assert_eq!(slots[1].gap, S4, "the head is near what was said to it");
+        assert_eq!(slots[2].gap, S3);
+        assert_eq!(slots[4].gap, S2, "the end of a turn is close to what it ends");
+        assert_eq!(slots[5].gap, S5, "the user begins a new turn");
+    }
+
+    #[test]
+    fn a_run_of_three_finished_tools_is_one_line_and_two_are_not() {
+        let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);
+        let two = slots(&[user("a"), done(1), done(2), Item::Said("x".into())]);
+        assert!(two.iter().all(|slot| slot.shown == Shown::Plain), "two are as they are");
+        let items = vec![user("a"), done(1), done(2), done(3), done(4), Item::Said("x".into())];
+        let slots = slots(&items);
+        assert_eq!(slots[1].shown, Shown::Run(4));
+        assert!(slots[2..=4].iter().all(|slot| slot.shown == Shown::Inside(1)));
+        assert_eq!(slots[3].gap, S1, "the tools in a run are a tight list");
+        assert_eq!(slots[5].shown, Shown::Plain);
+        assert_eq!(slots[5].gap, S3, "what is said after a run is as far from it as from any work");
+        assert_eq!(slots[1].head, true, "the line of the run begins the turn");
+    }
+
+    #[test]
+    fn a_tool_that_waits_for_leave_or_failed_or_is_at_work_is_never_folded() {
+        let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);
+        for odd in [tool("x", "Run", "execute", ToolState::Failed), tool("x", "Run", "execute", ToolState::Running), tool("x", "Run", "execute", ToolState::Stopped)] {
+            let slots = slots(&[done(1), done(2), odd, done(3), done(4)]);
+            assert!(slots.iter().all(|slot| slot.shown == Shown::Plain), "{slots:?}");
+        }
+        // A tool that a question asks to let has no row: the question is its row, answered or not.
+        for answered in [false, true] {
+            let items = vec![done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", answered), done(3)];
+            let slots = slots(&items);
+            assert_eq!(slots[2].shown, Shown::Hidden);
+            assert!(slots.iter().enumerate().all(|(at, slot)| at == 2 || slot.shown == Shown::Plain), "no run of three is made around it");
+        }
+        // The question of another tool is not for it.
+        let slots = slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)]);
+        assert_eq!(slots[0].shown, Shown::Plain);
+    }
+
+    #[test]
+    fn a_row_that_is_set_otherwise_is_not_the_same_row() {
+        let (a, b) = (vec![user("a"), Item::Said("x".into())], vec![Item::Said("x".into())]);
+        let signature_of = |items: Vec<Item>| {
+            let mut log = chat::ChatLog::default();
+            log.items = items;
+            let slots = slots(&log.items);
+            *signatures(&log, &slots).last().unwrap()
+        };
+        assert_ne!(signature_of(a), signature_of(b), "the same words with a head over them are measured again");
+    }
+
+    #[test]
+    fn what_a_run_did_is_said_by_the_kinds_of_its_tools() {
+        assert_eq!(fold_words(&["execute", "execute", "read", "execute", "read", "execute"]), "Ran 4 commands, read 2 files");
+        assert_eq!(fold_words(&["edit", "move", "delete"]), "Changed 3 files");
+        assert_eq!(fold_words(&["search", "fetch", "think", "other", "mcp"]), "Searched 1 time, fetched 1 page, thought 1 time, used 2 other tools");
+        assert_eq!(fold_words(&[]), "");
+    }
+
+    #[test]
+    fn a_tool_has_the_picture_of_its_kind() {
+        for kind in ["execute", "read", "edit", "delete", "move", "search", "fetch", "think", "other", "", "anything else"] {
+            assert!(Assets.load(kind_icon(kind)).unwrap().is_some(), "{kind}");
+        }
+        assert_ne!(kind_icon("execute"), kind_icon("read"));
+        assert_eq!(kind_icon("edit"), kind_icon("delete"));
+        assert_eq!(kind_icon("other"), kind_icon("something new"));
+    }
+
+    #[test]
+    fn what_the_agent_said_in_a_turn_is_copied_from_the_end_of_it() {
+        let items = vec![user("a"), Item::Said("one".into()), footer(), user("b"), Item::Said("two".into()), tool("1", "Read", "read", ToolState::Done), Item::Said("three".into()), footer()];
+        assert_eq!(turn_answer(&items, 2), Some((1, "one".to_string())));
+        assert_eq!(turn_answer(&items, 7), Some((6, "two\n\nthree".to_string())), "the button is named by the last of the messages");
+        assert_eq!(turn_answer(&[user("a"), footer()], 1), None, "a turn that said nothing has nothing to copy");
+    }
+
+    #[test]
+    fn what_a_tool_took_is_noted_when_it_is_seen_and_kept() {
+        let mut took = HashMap::new();
+        let running = [user("a"), tool("1", "Run", "execute", ToolState::Running)];
+        note_times(&mut took, &running);
+        assert!(took.get(&1).is_some_and(|took| took.took.is_none()), "it is at work");
+        let done = [user("a"), tool("1", "Run", "execute", ToolState::Done)];
+        note_times(&mut took, &done);
+        let fixed = took[&1].took.expect("it stopped");
+        note_times(&mut took, &done);
+        assert_eq!(took[&1].took, Some(fixed), "a time that was taken stays");
+        // A tool that was never seen at work has none, and neither has another that comes to its place.
+        let mut other = HashMap::new();
+        note_times(&mut other, &done);
+        assert!(other.is_empty());
+        note_times(&mut took, &[user("a"), tool("2", "Run", "execute", ToolState::Done)]);
+        assert!(took.is_empty(), "the times of a conversation that went are not lent to the next");
+    }
+
+    #[test]
+    fn how_long_a_tool_took_is_said_in_few_words() {
+        assert_eq!(took_words(Duration::from_millis(300)), "<1 s");
+        assert_eq!(took_words(Duration::from_millis(2340)), "2.3 s");
+        assert_eq!(took_words(Duration::from_secs(12)), "12 s");
+        assert_eq!(took_words(Duration::from_secs(75)), "1 min 15 s");
+    }
+
+    #[test]
+    fn contrast_is_counted_as_the_web_counts_it() {
+        let (black, white) = (gpui_kit::black(), gpui_kit::white());
+        assert!((contrast(black, white) - 21.0).abs() < 0.01);
+        assert!((contrast(white, white) - 1.0).abs() < 0.001);
+        assert!((contrast(white, black) - contrast(black, white)).abs() < 0.001, "it does not matter which is the ink");
+        // Ink that lets the ground through is read on what it comes to.
+        assert!(contrast(black.opacity(0.5), white) < contrast(black, white));
+    }
+
+    #[test]
+    fn the_words_of_the_conversation_can_be_read_on_its_pane_in_both_themes() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let theme = Theme::new(appearance);
+            assert!(contrast(theme.text, pane(theme)) >= READABLE, "{appearance:?}: text");
+            assert!(contrast(dim(theme), pane(theme)) >= READABLE, "{appearance:?}: the quiet words");
+            assert!(contrast(legible(theme.accent, theme), pane(theme)) >= READABLE, "{appearance:?}: a word in the accent");
+        }
+        // What does not pass is not used for words: the text is taken where the dim one would not do.
+        let theme = Theme::new(Appearance::Light);
+        assert_eq!(legible(gpui_kit::rgb(0xd0d0d0).into(), theme), theme.text);
     }
 }
