@@ -656,6 +656,15 @@ pub fn tile(tint: gpui_kit::Hsla) -> gpui_kit::Background {
     )
 }
 
+/// How big the letters of a disc are set, for a disc of `disc` points with `letters` letters in it. One letter
+/// fills more of the circle than two do. A disc of 16 or more never gets letters under 8.5 points: the tab
+/// strip's is 16, and at 0.42 of it the letters were a smudge. Two letters stay inside the circle: two capitals of
+/// a semibold system font are about 1.25 times the size wide and 0.72 times it high.
+pub fn initials_size(disc: f32, letters: usize) -> f32 {
+    let wanted = if letters <= 1 { disc * 0.56 } else { disc * 0.46 };
+    if disc >= 16.0 { wanted.max(8.5) } else { wanted }
+}
+
 /// The disc an agent is told by: its colour, filled, with its letters or the
 /// picture that was chosen for it drawn on it. A ring in the colour of how it
 /// stands goes round it when it is at work, wants something, or failed. It is
@@ -683,7 +692,7 @@ pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, them
         })
         .child(match face {
             Face::Initials(letters) => div()
-                .text_size(px(size * 0.42))
+                .text_size(px(initials_size(size, letters.chars().count())))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(on)
                 .child(SharedString::from(letters))
@@ -709,6 +718,38 @@ mod tests {
         // More than all of it, or less than none, is all, or none.
         assert!((mix(black, white, 3.0).to_rgb().r - 1.0).abs() < 1e-4);
         assert_eq!(mix(black, white, -2.0).to_rgb().r, 0.0);
+    }
+
+    #[test]
+    fn the_letters_of_a_disc_are_as_big_as_the_disc_allows_and_never_a_smudge() {
+        // One letter about 0.56 of the disc, two about 0.46.
+        for disc in [20.0_f32, 22.0, 28.0, 32.0, 40.0] {
+            assert!((initials_size(disc, 1) - disc * 0.56).abs() < 1e-3, "{disc}");
+            assert!((initials_size(disc, 2) - disc * 0.46).abs() < 1e-3, "{disc}");
+        }
+        // The tab strip's disc is 16: its two letters are held at the floor, one letter is above it.
+        assert_eq!(initials_size(16.0, 2), 8.5);
+        assert!((initials_size(16.0, 1) - 8.96).abs() < 1e-3);
+        // Never under 8.5 for a disc of 16 or more, and a smaller disc keeps its proportion.
+        for tenths in 160..=640 {
+            let disc = tenths as f32 / 10.0;
+            for letters in 1..=2 {
+                assert!(initials_size(disc, letters) >= 8.5, "{disc} with {letters}");
+            }
+        }
+        assert!((initials_size(12.0, 2) - 5.52).abs() < 1e-3);
+        // Nothing is no letters: it is set as one.
+        assert_eq!(initials_size(32.0, 0), initials_size(32.0, 1));
+        // Two capitals are about 1.25 times the size wide and 0.72 high, one about half as wide: the box they fill
+        // sits inside the circle of the disc.
+        for tenths in 120..=640 {
+            let disc = tenths as f32 / 10.0;
+            for (letters, wide) in [(1, 0.625), (2, 1.25)] {
+                let size = initials_size(disc, letters);
+                let (across, up) = (size * wide, size * 0.72);
+                assert!(across.hypot(up) <= disc, "{disc} with {letters}: {across} x {up}");
+            }
+        }
     }
 
     #[test]
