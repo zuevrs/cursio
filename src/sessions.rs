@@ -674,7 +674,7 @@ pub struct UsedTold {
 }
 
 impl UsedTold {
-    /// What was read of the session, as the card holds it.
+    /// What was read of the session, as the sessions' panel holds it.
     pub fn digest(&self) -> Digest {
         Digest { usage: self.usage, recap: self.recap.clone() }
     }
@@ -2544,7 +2544,7 @@ mod tests {
         assert_eq!(spend.today().total(), 300 + 2100 + 300 + 50);
         assert_eq!(spend.days[3].total(), 300 + 400);
         assert_eq!(spend.projects[0].0, Path::new("/w/app"));
-        // What was read of it is what the card holds of a session.
+        // What was read of it is what the sessions' panel holds of a session.
         assert_eq!(first.digest(), Digest { usage: first.usage, recap: first.recap.clone() });
         let _ = std::fs::remove_dir_all(&dir);
     }

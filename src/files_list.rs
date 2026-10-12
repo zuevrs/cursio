@@ -222,7 +222,7 @@ pub struct Shown {
     pub menu: Menu,
 }
 
-/// The tree to put in the card: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
+/// The tree to put in the files' panel: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
 /// files are. The library's own wrapper of the tree is not used, because it has a menu of its own on the right
 /// button, which would take the keyboard from the menu of a file as soon as it is opened.
 pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoElement {

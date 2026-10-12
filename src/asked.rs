@@ -1,4 +1,4 @@
-//! The sessions that agents say they had, for the Earlier list of the card.
+//! The sessions that agents say they had, for the Earlier list of the sessions' panel.
 //!
 //! Claude Code, Codex and omp keep their sessions in files that `sessions` reads. The other agents keep theirs where
 //! only they can read them, and the Agent Client Protocol has a way to ask: `session/list`. `cursio acp --list` does the
@@ -610,7 +610,7 @@ impl Place {
         Place { candidates, found, exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("cursio")) }
     }
 
-    /// The agents that can be asked here, as the card of this computer would ask them.
+    /// The agents that can be asked here, as the sessions' panel of this computer would ask them.
     pub fn askers_told(&self) -> Vec<AskerTold> {
         askers(&self.candidates, &self.found)
             .into_iter()

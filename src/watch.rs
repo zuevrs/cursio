@@ -1,6 +1,6 @@
 //! Hearing that the files of a project change, as it happens.
 //!
-//! The card beside the panes shows what git says has changed in the project and the diff of a file, and it used to look
+//! The panels beside the panes show what git says has changed in the project and the diff of a file, and they used to look
 //! at them again on a timer: two to six seconds late, and by asking git every time, whether or not anything had moved.
 //! Here the folder is listened to instead (`notify`: FSEvents on a Mac), and what is heard is sorted. What git leaves out
 //! is not news, nor is what a build writes, thousands of files at a time; a `git add` or a commit is, for it changes the
@@ -109,7 +109,7 @@ fn ignore_of(root: &Path, common: &Path) -> Gitignore {
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
-/// Whether a change to this path is news for the card. `root` and `git` are the project and its git folder, as they
+/// Whether a change to this path is news for the panels. `root` and `git` are the project and its git folder, as they
 /// really are (a link followed), for that is how the system names what it heard.
 pub fn relevant(root: &Path, git: &Path, path: &Path, ignore: &Gitignore) -> bool {
     if let Ok(inside) = path.strip_prefix(git) {
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn with_no_quiet_the_first_thing_wakes_at_once_and_a_burst_after_it_is_one_more() {
-        // What the card asks for when an agent says something: at once, and then no more than a wake a second.
+        // What the panels ask for when an agent says something: at once, and then no more than a wake a second.
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let mut debounce = Debounce::new(Duration::ZERO, EVERY);
