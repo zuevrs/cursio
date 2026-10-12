@@ -914,6 +914,20 @@ pub fn status_command(args: &[String]) -> i32 {
     }
 }
 
+/// Whether what an agent said is a turn that begins or ends, for the checkpoints of the project (`checkpoints = true`):
+/// what the person asked, said as work with its task, begins one; done or failed ends it (checked first: Codex says
+/// the end of a turn with the task in it). A helper's word is not the agent's, and a step or a wait is neither.
+fn turn_edge(verdict: &Verdict) -> Option<crate::checkpoint::Edge> {
+    use crate::checkpoint::Edge;
+    let Verdict::Say(told) = verdict else { return None };
+    match told.state {
+        _ if told.subagent.is_some() => None,
+        Some(AgentState::Done | AgentState::Error) => Some(Edge::End),
+        Some(AgentState::Working) if told.task.is_some() => Some(Edge::Start),
+        _ => None,
+    }
+}
+
 /// `cursio hook claude`, `codex`, `warp`, `dsh` ...: what the agents run. They never
 /// fail the agent: outside Cursio, or with no server to tell, they do nothing.
 pub fn hook_command(args: &[String]) -> i32 {
@@ -951,7 +965,9 @@ pub fn hook_command(args: &[String]) -> i32 {
     };
     let report = serde_json::from_str::<Value>(&report).ok();
     if let (Some(target), Some(report)) = (&target, &report) {
-        let told = match with_session(read(report), report) {
+        let verdict = with_session(read(report), report);
+        let edge = turn_edge(&verdict);
+        let told = match verdict {
             Verdict::Say(told) => tell(target, told),
             Verdict::Clear => tell(target, Told::default()),
             Verdict::Nothing => Ok(()),
@@ -960,6 +976,10 @@ pub fn hook_command(args: &[String]) -> i32 {
             && std::env::var_os("CURSIO_DEBUG").is_some() {
                 eprintln!("cursio: hook: {error}");
             }
+        // A turn begins or ends: the project is kept as it is, after the pane was told. Nothing, unless the config says so.
+        if let Some(edge) = edge {
+            crate::checkpoint::hook(target.pane, first_text(report, &["cwd"]), edge);
+        }
     } else if let (Some(socket), Some(report)) = (&elsewhere, &report)
         && let Err(error) = tell_outside(agent, socket, report, read(report))
         && std::env::var_os("CURSIO_DEBUG").is_some()
@@ -2492,5 +2512,69 @@ mod tests {
         // a report that is nothing is all that is tried.
         assert_eq!(hook_command(&["dsh".to_string(), "{\"event\":\"mystery\"}".to_string()]), 0);
         assert_eq!(hook_command(&["nonesuch".to_string()]), 2);
+    }
+
+    // ---- the checkpoints of a turn -----------------------------------------------------
+
+    #[test]
+    fn what_the_person_asks_begins_a_turn_and_a_stop_ends_it_for_every_agent() {
+        use crate::checkpoint::Edge::{End, Start};
+        let grok_says = |event: &str, pascal: &str, more: Value| {
+            let mut report = json!({"hookEventName": event, "hook_event_name": pascal, "sessionId": "s", "cwd": "/w"});
+            for (key, value) in more.as_object().unwrap() {
+                report[key] = value.clone();
+            }
+            report
+        };
+        // What each says when the person asks, and when it stops.
+        type Agent = (&'static str, fn(&Value) -> Verdict, Value, Value);
+        let agents: [Agent; 8] = [
+            ("claude", claude, json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix it"}), json!({"hook_event_name": "Stop"})),
+            ("codex", codex, json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix it"}), json!({"hook_event_name": "Stop"})),
+            ("codex notify", codex, json!({"hook_event_name": "UserPromptSubmit", "prompt": "fix it"}), json!({"type": "agent-turn-complete", "input-messages": ["fix it"]})),
+            ("gemini", gemini, json!({"hook_event_name": "BeforeAgent", "prompt": "fix it"}), json!({"hook_event_name": "AfterAgent"})),
+            ("cursor", cursor, json!({"hook_event_name": "beforeSubmitPrompt", "prompt": "fix it"}), json!({"hook_event_name": "stop", "status": "completed"})),
+            ("grok", grok, grok_says("user_prompt_submit", "UserPromptSubmit", json!({"prompt": "fix it"})), grok_says("stop", "Stop", json!({}))),
+            ("warp", warp, json!({"event": "prompt_submit", "query": "fix it"}), json!({"event": "stop"})),
+            ("dsh", dsh, json!({"event": "prompt", "prompt": "fix it"}), json!({"event": "done"})),
+        ];
+        for (name, read, asked, stopped) in agents {
+            assert_eq!(turn_edge(&read(&asked)), Some(Start), "{name}: the person asked");
+            assert_eq!(turn_edge(&read(&stopped)), Some(End), "{name}: it stopped");
+        }
+        // A turn that went wrong, or that the person stopped, is over too.
+        assert_eq!(turn_edge(&cursor(&json!({"hook_event_name": "stop", "status": "error"}))), Some(End));
+        assert_eq!(turn_edge(&cursor(&json!({"hook_event_name": "stop", "status": "aborted"}))), Some(End));
+        assert_eq!(turn_edge(&dsh(&json!({"event": "error"}))), Some(End));
+        assert_eq!(turn_edge(&grok(&grok_says("stop_failure", "StopFailure", json!({"error": "rate_limit"})))), Some(End));
+        assert_eq!(turn_edge(&codex(&json!({"hook_event_name": "Interrupt"}))), Some(End));
+    }
+
+    #[test]
+    fn a_step_a_wait_a_helper_and_a_session_are_not_the_edge_of_a_turn() {
+        let none = |report: Value| assert_eq!(turn_edge(&claude(&report)), None, "{report}");
+        none(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}));
+        none(json!({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": "x.rs"}}));
+        none(json!({"hook_event_name": "Notification", "notification_type": "permission_prompt"}));
+        none(json!({"hook_event_name": "SessionStart", "source": "startup"}));
+        none(json!({"hook_event_name": "SessionEnd"}));
+        none(json!({"hook_event_name": "Mystery"}));
+        // What a helper does is not what the agent does: not its start, its steps or its stop.
+        none(json!({"hook_event_name": "SubagentStart", "agent_id": "h1", "agent_type": "explore"}));
+        none(json!({"hook_event_name": "SubagentStop", "agent_id": "h1", "agent_type": "explore"}));
+        none(json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "x.rs"}, "agent_id": "h1"}));
+        // What a helper found, put to the agent as if it were a prompt, is not a new thing that the person asked.
+        none(json!({"hook_event_name": "UserPromptSubmit", "prompt": "<agent-message>\nhi"}));
+        // A prompt with nothing in it is a turn with no task: the agent's own word is all that is known of it.
+        assert_eq!(turn_edge(&dsh(&json!({"event": "prompt", "prompt": "  "}))), None);
+        assert_eq!(turn_edge(&dsh(&json!({"event": "tool", "tool_name": "bash"}))), None);
+        assert_eq!(turn_edge(&dsh(&json!({"event": "waiting", "kind": "question"}))), None);
+        assert_eq!(turn_edge(&warp(&json!({"event": "permission_request", "tool_name": "bash"}))), None);
+        assert_eq!(turn_edge(&warp(&json!({"event": "subagent_stop", "session_id": "ses_child"}))), None);
+        assert_eq!(turn_edge(&Verdict::Clear), None);
+        assert_eq!(turn_edge(&Verdict::Nothing), None);
+        // The Stop that comes as a Grok session ends is not a turn that ended.
+        let shutdown = json!({"hookEventName": "stop", "hook_event_name": "Stop", "reason": "shutdown"});
+        assert_eq!(turn_edge(&grok(&shutdown)), None);
     }
 }
