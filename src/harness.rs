@@ -16,6 +16,7 @@
 //! ctl theme-1         click the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are)
 //! ctlr tab-disc-0-0   the same with the right button
+//! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
@@ -333,6 +334,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     match crate::probe::centre(name) {
                         Some((x, y)) => {
                             mouse_click(&window, cx, point(px(x), px(y)), MouseButton::Right, 1, Modifiers::none()).await;
+                        }
+                        None => eprintln!("cursio: there is no control called {name:?}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "ctlm" => {
+                    let name = rest.split_whitespace().next().unwrap_or("");
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            mouse_click(&window, cx, point(px(x), px(y)), MouseButton::Middle, 1, Modifiers::none()).await;
                         }
                         None => eprintln!("cursio: there is no control called {name:?}"),
                     }
