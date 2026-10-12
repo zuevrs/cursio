@@ -226,7 +226,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             let mut row = div()
                 .id(("machine", ix))
                 .group(group.clone())
-                .h(px(28.0))
+                .h(px(crate::tabs::HEIGHT))
                 .px(px(11.0))
                 .flex_none()
                 .flex()
