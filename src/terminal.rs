@@ -56,11 +56,7 @@ pub const LIGHT_LINES: usize = 400;
 
 /// What the emulator is set to, for a terminal that keeps `scrollback` lines.
 fn emulator(scrollback: usize) -> Config {
-    Config {
-        scrolling_history: scrollback,
-        osc52: Osc52::OnlyCopy,
-        ..Config::default()
-    }
+    crate::osc::emulator(scrollback, Osc52::OnlyCopy)
 }
 
 /// Whether the program is running yet.

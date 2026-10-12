@@ -19,7 +19,7 @@ use crate::tsp::Tsp;
 use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::term::{Config, Osc52, Term};
+use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use std::collections::HashMap;
 use std::fs::File;
@@ -397,11 +397,7 @@ impl Server {
         let events = Events::default();
         let scrollback = spec.scrollback.min(100_000);
         let term = Term::new(
-            Config {
-                scrolling_history: scrollback,
-                osc52: Osc52::OnlyCopy,
-                ..Config::default()
-            },
+            osc::emulator(scrollback, Osc52::OnlyCopy),
             &GridSize(size.cols as usize, size.rows as usize),
             events.clone(),
         );
