@@ -58,6 +58,9 @@ pub enum Change {
     AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
     /// Takes out the `[[array]]` entries whose `key` is `value`.
     RemoveEntry { array: &'static str, key: &'static str, value: String },
+    /// Sets `chat_tools` to this level, but only where chats are given tools already (it is not `none`): what is off stays
+    /// off, and what is on follows what the Tools page chooses.
+    FollowTools(&'static str),
 }
 
 /// The shortcuts that work from anywhere.
@@ -135,6 +138,8 @@ pub enum Pick {
     /// A computer to be reached over ssh: what its chip says, and where to go.
     AddMachine { name: String, host: String },
     ForgetMachine(String),
+    /// What the agent of a chat is given of Cursio's tools when the chat begins; none is off.
+    ChatTools(config::ChatTools),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -205,18 +210,22 @@ impl Pick {
                 ),
             ),
             Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
-            Pick::Tools(set) => one(
-                "tools",
-                "set",
-                Setting::Text(
-                    match set {
-                        config::ToolsSet::Panes => "panes",
-                        config::ToolsSet::Look => "look",
-                        config::ToolsSet::Screen => "screen",
-                    }
-                    .to_string(),
-                ),
-            ),
+            Pick::Tools(set) => vec![
+                Change::Set {
+                    table: "tools",
+                    key: "set",
+                    value: Setting::Text(
+                        match set {
+                            config::ToolsSet::Panes => "panes",
+                            config::ToolsSet::Look => "look",
+                            config::ToolsSet::Screen => "screen",
+                        }
+                        .to_string(),
+                    ),
+                },
+                // The chats that are given tools are given what is chosen here.
+                Change::FollowTools(config::ChatTools::of(*set).word()),
+            ],
             Pick::Track(program) => vec![Change::AddProgram(program.clone())],
             Pick::Forget(program) => vec![Change::RemoveProgram(program.clone())],
             Pick::Shortcut(which, key) => {
@@ -275,6 +284,7 @@ impl Pick {
             Pick::ForgetMachine(name) => {
                 vec![Change::RemoveEntry { array: "machine", key: "name", value: name.clone() }]
             }
+            Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
         }
     }
 }
@@ -500,6 +510,12 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,
             Change::RemoveEntry { array, key, value } => remove_entries(&mut doc, array, key, value),
             Change::RemoveProgram(program) => remove_word(&mut doc, "agent_programs", "a program", program)?,
+            Change::FollowTools(level) => {
+                let on = doc.as_table().get("chat_tools").and_then(Item::as_str).is_some_and(|now| now != "none");
+                if on {
+                    set(&mut doc, "", "chat_tools", Value::from(*level))?;
+                }
+            }
         }
     }
     let mut after = doc.to_string();
@@ -803,6 +819,42 @@ mod tests {
             // The key is set once; in the template, its comment is the other mention.
             assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");
         }
+    }
+
+    #[test]
+    fn the_switch_for_the_chats_is_a_key_that_follows_the_tools_page_only_while_it_is_on() {
+        use config::{ChatTools, ToolsSet};
+        let keys = |text: &str| text.lines().filter(|line| line.starts_with("chat_tools")).count();
+        for start in [config::TEMPLATE, SAMPLE] {
+            assert_eq!(Config::parse(start).unwrap().chat_tools, ChatTools::None, "off is what a file does not say");
+            // A choice on the page, with the switch off, does not turn it on, nor write the key.
+            let chosen = apply(start, &Pick::Tools(ToolsSet::Look).changes()).unwrap();
+            assert_eq!((Config::parse(&chosen).unwrap().tools.set, keys(&chosen)), (ToolsSet::Look, 0), "{chosen}");
+            // On is the level that goes with what the page has chosen.
+            let mut text = apply(&chosen, &Pick::ChatTools(ChatTools::of(ToolsSet::Look)).changes()).unwrap();
+            assert!(text.lines().any(|line| line == "chat_tools = \"read\""), "{text}");
+            assert_eq!(Config::parse(&text).unwrap().chat_tools, ChatTools::Read);
+            // While it is on, what the page chooses is what the chats are given.
+            for (set, level) in [(ToolsSet::Screen, ChatTools::All), (ToolsSet::Panes, ChatTools::Panes), (ToolsSet::Look, ChatTools::Read)] {
+                text = apply(&text, &Pick::Tools(set).changes()).unwrap();
+                let config = Config::parse(&text).unwrap();
+                assert_eq!((config.tools.set, config.chat_tools), (set, level), "{text}");
+            }
+            // Off is `none`, and the page's choice does not turn it on again.
+            text = apply(&text, &Pick::ChatTools(ChatTools::None).changes()).unwrap();
+            text = apply(&text, &Pick::Tools(ToolsSet::Screen).changes()).unwrap();
+            let config = Config::parse(&text).unwrap();
+            assert_eq!((config.tools.set, config.chat_tools), (ToolsSet::Screen, ChatTools::None), "{text}");
+            // One key, however often it was turned over; what the file said besides is where it was.
+            assert_eq!(keys(&text), 1, "{text}");
+            if start == SAMPLE {
+                assert!(text.starts_with("# my own settings\ntheme = \"dark\"  # I like it so\n"), "{text}");
+                assert!(text.contains("# the font\n[font]\nsize = 14 # points\n"), "{text}");
+            }
+        }
+        // A comment after the key stays when it follows the page.
+        let after = apply("chat_tools = \"panes\"  # for the chats\n[tools]\nset = \"panes\"\n", &Pick::Tools(ToolsSet::Look).changes()).unwrap();
+        assert_eq!(after, "chat_tools = \"read\"  # for the chats\n[tools]\nset = \"look\"\n");
     }
 
     #[test]
