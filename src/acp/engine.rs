@@ -27,6 +27,9 @@ pub enum Ev {
     /// The sign-in that was run at the terminal (`Out::Login`) ended: well, or with the words of how it did not. Where it
     /// went well, the connection to the agent is a new one, which has to be begun.
     LoginDone(Result<(), String>),
+    /// A line that the engine said to the agent was not written, for the agent does not read (so much of what was said to it waits
+    /// already, see `cli::Outbox`): the line, given back. A request in it is answered as a failure, and the pane says it once.
+    NotRead(String),
 }
 
 /// What the engine would have done.
@@ -563,6 +566,8 @@ pub struct Engine {
     titled: Option<String>,
     /// The way that is gone through at the terminal, while it is.
     signing: Option<Signing>,
+    /// Whether it was said that the agent does not read, for the connection that is (it is said once, and not at every line).
+    not_read_said: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -629,6 +634,7 @@ impl Engine {
             signed_in: false,
             titled: None,
             signing: None,
+            not_read_said: false,
         }
     }
 
@@ -674,6 +680,7 @@ impl Engine {
             Ev::Tick => self.tick(&mut out),
             Ev::Resize(width) => self.width = width,
             Ev::LoginDone(result) => self.login_over(result, &mut out),
+            Ev::NotRead(line) => self.not_read(&line, &mut out),
         }
         out
     }

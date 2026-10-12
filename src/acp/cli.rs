@@ -250,12 +250,63 @@ pub fn command(args: &[String]) -> i32 {
     run(options)
 }
 
+/// How much of what is said to an agent may be waiting to be written to it, in bytes. The largest thing said to an agent is a
+/// prompt with a picture in it (at most `MOST_IMAGE`, and a third more as base64), which an agent that reads takes at once; this is
+/// twice that, and what the other direction is bounded by (`MOST_QUEUED`). Past it the agent has not read for as long as it takes
+/// to answer a hundred thousand of its requests (one that floods them is answered each time), and one that is only busy has taken
+/// some of it by then.
+pub(super) const MOST_WAITING: usize = 16 << 20;
+
+/// What each line said to an agent costs besides its text: its end, and what holds it while it waits.
+const PER_LINE: usize = 64;
+
+/// What is said to an agent on its way to the thread that writes it, and how much of it waits there. The engine's loop is not to
+/// wait for an agent (a write that waited for room would stop the keys, the clock and Stop), and it is not to fill the memory
+/// for one that does not read either: a line that finds `MOST_WAITING` or more waiting is given back, so that the one who said
+/// it can decide what it means that it was not written (see `Ev::NotRead`). A line is let through whole whenever less than that
+/// is waiting, as in the other direction (`Backlog`), so a prompt with a picture in it is not held up by it.
+#[derive(Clone)]
+pub(super) struct Outbox {
+    lines: mpsc::Sender<String>,
+    waiting: Arc<AtomicUsize>,
+    most: usize,
+}
+
+impl Outbox {
+    /// Hands a line to the thread that writes it, without waiting for it to be written. The line comes back when it was not
+    /// handed over: the agent does not read (too much waits already), or there is nobody to write it (its input is closed).
+    pub(super) fn send(&self, line: String) -> Result<(), String> {
+        if self.waiting.load(Ordering::Acquire) >= self.most {
+            return Err(line);
+        }
+        let cost = line.len() + PER_LINE;
+        self.waiting.fetch_add(cost, Ordering::AcqRel);
+        self.lines.send(line).map_err(|failed| {
+            self.waiting.fetch_sub(cost, Ordering::AcqRel);
+            failed.0
+        })
+    }
+
+    #[cfg(test)]
+    fn waiting(&self) -> usize {
+        self.waiting.load(Ordering::Acquire)
+    }
+}
+
+/// Says a line to the agent; the engine is told when it was not written (the agent does not read), to answer whoever it was for.
+/// Nothing waits here: what the engine says is never held up by an agent.
+fn say(to: &Outbox, line: String, tx: &mpsc::Sender<Ev>) {
+    if let Err(unsaid) = to.send(line) {
+        let _ = tx.send(Ev::NotRead(unsaid));
+    }
+}
+
 /// An agent that runs: what is said to it, and what ends it.
 pub(super) struct Agent {
     pub(super) pid: i32,
     /// What is said to it, a line at a time. It is written from a thread of its own: an agent that does not read (it is busy, or
     /// stuck) fills the pipe, and a write that waited for room would stop the keys, the clock and Stop with it.
-    pub(super) to: mpsc::Sender<String>,
+    pub(super) to: Outbox,
     /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
     retired: Arc<AtomicBool>,
     /// Set when it was waited for: there is nothing left of it to end.
@@ -303,12 +354,18 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
     let retired = Arc::new(AtomicBool::new(false));
     let reaped = Arc::new(AtomicBool::new(false));
 
-    let (to, written) = mpsc::channel::<String>();
+    let (lines, written) = mpsc::channel::<String>();
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let to = Outbox { lines, waiting: waiting.clone(), most: MOST_WAITING };
     std::thread::spawn(move || {
         let mut stdin = stdin;
         for line in written {
-            // A line goes out whole with its end, in one write.
-            if stdin.write_all(format!("{line}\n").as_bytes()).and_then(|()| stdin.flush()).is_err() {
+            // A line goes out whole with its end, in one write. It waits, and is counted, until it is written: one that a
+            // full pipe holds up is not room for more.
+            let cost = line.len() + PER_LINE;
+            let wrote = stdin.write_all(format!("{line}\n").as_bytes()).and_then(|()| stdin.flush());
+            waiting.fetch_sub(cost, Ordering::AcqRel);
+            if wrote.is_err() {
                 return;
             }
         }
@@ -501,9 +558,7 @@ fn run(mut options: Options) -> i32 {
                     let _ = stdout.write_all(text.as_bytes());
                     let _ = stdout.flush();
                 }
-                Out::Agent(line) => {
-                    let _ = agent.to.send(line);
-                }
+                Out::Agent(line) => say(&agent.to, line, &tx),
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
                 }
@@ -763,6 +818,110 @@ mod tests {
         let waited = over.recv_timeout(Duration::from_secs(5));
         agent.retire();
         assert!(waited.is_ok(), "saying a line waited for the agent to read it");
+    }
+
+    /// What is said to an agent, with no thread that writes it, and a bound of its own: whatever is said waits.
+    fn unwritten(most: usize) -> (Outbox, mpsc::Receiver<String>) {
+        let (lines, written) = mpsc::channel();
+        (Outbox { lines, waiting: Arc::new(AtomicUsize::new(0)), most }, written)
+    }
+
+    #[test]
+    fn what_waits_to_be_written_to_an_agent_is_counted_by_bytes_and_a_line_past_the_bound_is_given_back_whole() {
+        let (to, written) = unwritten(1000);
+        let line = "x".repeat(100);
+        // Each costs its text and `PER_LINE`: the first six leave less than the bound waiting, the seventh is let through whole
+        // (what waits is less than the bound when it is said), and the eighth finds the bound reached.
+        for n in 1..=7 {
+            assert_eq!(to.send(line.clone()), Ok(()), "line {n}");
+        }
+        assert_eq!(to.waiting(), 7 * (100 + PER_LINE));
+        assert_eq!(to.send(line.clone()), Err(line.clone()));
+        assert_eq!(to.send("another".to_string()), Err("another".to_string()));
+        assert_eq!(to.waiting(), 7 * (100 + PER_LINE), "a line that was given back is not counted");
+        assert_eq!(written.try_iter().count(), 7, "and is not queued");
+        // A line larger than the bound is let through when nothing waits (a prompt with a picture), and then the bound is reached.
+        let (to, _written) = unwritten(1000);
+        assert_eq!(to.send("y".repeat(5000)), Ok(()));
+        assert_eq!(to.send("next".to_string()), Err("next".to_string()));
+    }
+
+    #[test]
+    fn a_line_that_was_not_written_is_told_to_the_engine_as_it_was_said_and_the_rest_is_not() {
+        let (to, _written) = unwritten(1);
+        let (tx, rx) = mpsc::channel();
+        say(&to, "first".to_string(), &tx);
+        say(&to, "second".to_string(), &tx);
+        say(&to, "third".to_string(), &tx);
+        let told: Vec<String> = rx.try_iter().map(|ev| format!("{ev:?}")).collect();
+        assert_eq!(told, [r#"NotRead("second")"#, r#"NotRead("third")"#]);
+    }
+
+    #[test]
+    fn an_agent_that_never_reads_is_said_no_more_to_than_the_bound_and_the_saying_does_not_wait() {
+        let (tx, _rx) = mpsc::channel();
+        // It never reads: what is said is far more than a pipe holds, and than the bound.
+        let agent = start_agent(&words(&["sh", "-c", "sleep 20"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        let line = "x".repeat(100_000);
+        let began = Instant::now();
+        let (mut taken, mut refused_at) = (0, None);
+        for n in 0..400 {
+            match agent.to.send(line.clone()) {
+                Ok(()) => taken += 1,
+                Err(back) => {
+                    assert_eq!(back, line, "the line is given back as it was said");
+                    refused_at = Some(n);
+                    break;
+                }
+            }
+        }
+        let took = began.elapsed();
+        let waiting = agent.to.waiting();
+        agent.retire();
+        // The pipe holds a little; what the bound lets through is what waits when it is reached, and the line that crossed it.
+        let cost = line.len() + PER_LINE;
+        assert!(refused_at.is_some(), "400 lines of 100 KB were all taken, which is {} bytes", 400 * cost);
+        assert!(waiting >= MOST_WAITING && waiting < MOST_WAITING + cost, "{waiting} bytes wait, for a bound of {MOST_WAITING}");
+        assert_eq!(taken * cost, waiting, "what waits is what was taken, as nothing was read");
+        assert!(took < Duration::from_secs(5), "saying waited for the agent: {took:?}");
+    }
+
+    #[test]
+    fn an_agent_that_reads_is_never_refused_however_much_is_said_to_it_over_time() {
+        let (tx, _rx) = mpsc::channel();
+        let agent = start_agent(&words(&["sh", "-c", "cat > /dev/null"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        let line = "z".repeat(1 << 20);
+        // Twice the bound, a line at a time, each once the one before it was written: what was written is no longer counted.
+        for n in 0..40 {
+            assert_eq!(agent.to.send(line.clone()), Ok(()), "line {n} was refused with {} waiting", agent.to.waiting());
+            let until = Instant::now() + Duration::from_secs(10);
+            while agent.to.waiting() > 0 && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(agent.to.waiting(), 0, "line {n} was not written");
+        }
+        agent.retire();
+    }
+
+    #[test]
+    fn a_line_said_to_an_agent_whose_input_is_closed_is_given_back_and_not_counted() {
+        let (tx, rx) = mpsc::channel();
+        let agent = start_agent(&words(&["sh", "-c", "exit 0"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        heard_until_gone(&rx);
+        // The first line that is said finds the writer thread there, and ends it (the write fails: nobody reads); the next finds
+        // nobody.
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut back = None;
+        while back.is_none() && Instant::now() < until {
+            back = agent.to.send("hello".to_string()).err();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(back.as_deref(), Some("hello"));
+        // What is given back is not counted as waiting (nothing is, when nobody is there to write it).
+        let before = agent.to.waiting();
+        assert_eq!(agent.to.send("again".to_string()), Err("again".to_string()));
+        assert_eq!(agent.to.waiting(), before);
+        agent.retire();
     }
 
     #[test]

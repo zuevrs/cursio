@@ -3105,3 +3105,106 @@ fn an_agent_that_never_opens_the_session_is_given_up_on_and_one_that_goes_on_say
     }
     assert_eq!(talk.exit, None, "{}", talk.plain());
 }
+
+// ---- an agent that does not read what is said to it
+
+/// The line that the engine said last, as the world gives it back when it could not be written to the agent.
+fn unwritten(talk: &Talk) -> Ev {
+    Ev::NotRead(talk.sent.last().expect("something was said").to_string())
+}
+
+const NOT_READ_WORDS: &str = "the agent does not read what is said to it";
+
+/// How many times a window was told that the agent does not read.
+fn notes_of_not_reading(told: &[chat::Event]) -> usize {
+    told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: true } if text == NOT_READ_WORDS)).count()
+}
+
+#[test]
+fn a_request_that_could_not_be_written_is_answered_as_a_failure_and_the_pane_says_the_agent_does_not_read_once() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "fix it".into(), files: vec![] });
+    assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
+    // The agent does not read, and the prompt is given back: the turn is over with the failure, and nothing waits for the agent.
+    let ev = unwritten(&talk);
+    talk.ev(ev);
+    let screen = talk.plain();
+    assert!(screen.contains(&format!("\u{2717} {NOT_READ_WORDS}")), "{screen}");
+    assert!(screen.contains(&format!("it failed: {NOT_READ_WORDS}")), "{screen}");
+    let told = talk.heard();
+    assert_eq!(notes_of_not_reading(&told), 1, "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Failed, .. })), "{told:?}");
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Error));
+    assert_eq!(talk.exit, None);
+    // What is said next is a turn of its own and fails the same, and the pane does not say it again.
+    talk.says(chat::Input::Say { text: "and again".into(), files: vec![] });
+    assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 2);
+    let ev = unwritten(&talk);
+    talk.ev(ev);
+    let told = talk.heard();
+    assert_eq!(notes_of_not_reading(&told), 0, "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Failed, .. })), "{told:?}");
+    assert_eq!(talk.plain().matches(&format!("\u{2717} {NOT_READ_WORDS}")).count(), 1, "{}", talk.plain());
+    assert_eq!(talk.plain().matches(&format!("it failed: {NOT_READ_WORDS}")).count(), 2, "{}", talk.plain());
+    // An agent that reads again is said to, and the turn goes as any: the answer to this prompt is taken up.
+    talk.says(chat::Input::Say { text: "now".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Fine, .. })));
+}
+
+#[test]
+fn an_answer_or_a_notice_that_could_not_be_written_is_left_out_with_nothing_to_wait_for_and_the_pane_says_it_once() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.says(chat::Input::Say { text: "go".into(), files: vec![] });
+    talk.heard();
+    let turn = last_id(&talk);
+    // The answer to a request of the agent's (what an agent that floods them is answered with), and the notice that cancels.
+    for line in [refuse(&json!(7), NO_SUCH_METHOD, "x: this client does not do that"), notice("session/cancel", json!({"sessionId": "s1"}))] {
+        talk.ev(Ev::NotRead(line));
+    }
+    for n in 0..100 {
+        talk.ev(Ev::NotRead(refuse(&json!(100 + n), NO_SUCH_METHOD, "y: this client does not do that")));
+    }
+    // A line that is not one is nothing either.
+    talk.ev(Ev::NotRead("not json".to_string()));
+    let told = talk.heard();
+    assert_eq!(notes_of_not_reading(&told), 1, "{told:?}");
+    assert_eq!(told.len(), 1, "nothing else came of it: {told:?}");
+    assert!(!talk.plain().contains("it failed"), "{}", talk.plain());
+    assert_eq!(talk.plain().matches(NOT_READ_WORDS).count(), 1, "{}", talk.plain());
+    assert_eq!(talk.exit, None);
+    // The turn that was going on is still going on, and ends as the agent says.
+    talk.hears(json!({"jsonrpc": "2.0", "id": turn, "result": {"stopReason": "end_turn"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Fine, .. })));
+}
+
+#[test]
+fn a_connection_that_is_not_read_is_said_so_once_each_and_an_initialize_that_was_not_written_is_the_end() {
+    // The first request, given back: it is the end, said with why.
+    let mut talk = Talk::new(options(false));
+    talk.ev(Ev::Start);
+    let ev = unwritten(&talk);
+    talk.ev(ev);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains(&format!("the agent did not take `initialize`: {NOT_READ_WORDS}")), "{}", talk.plain());
+
+    // A connection that is begun again after a sign-in is another one: it is said of it too.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    talk.heard();
+    talk.ev(Ev::NotRead(r#"{"jsonrpc":"2.0","method":"session/cancel","params":{}}"#.to_string()));
+    talk.ev(Ev::NotRead(r#"{"jsonrpc":"2.0","method":"session/cancel","params":{}}"#.to_string()));
+    assert_eq!(notes_of_not_reading(&talk.heard()), 1);
+    talk.ev(Ev::LoginDone(Ok(())));
+    talk.heard();
+    talk.ev(Ev::NotRead(r#"{"jsonrpc":"2.0","method":"session/cancel","params":{}}"#.to_string()));
+    assert_eq!(notes_of_not_reading(&talk.heard()), 1);
+}
