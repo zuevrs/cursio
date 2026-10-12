@@ -28,9 +28,14 @@ impl Workspace {
                 PaletteEvent::Dismiss => this.close_palette(window, cx),
                 PaletteEvent::Run { choice, alternate, other } => {
                     let (choice, alternate, other) = (choice.clone(), *alternate, *other);
+                    // A scheme that is chosen stays: the palette going away must not put the old one back.
+                    if let Choice::Scheme(id) = choice {
+                        this.keep_scheme(id, window, cx);
+                    }
                     this.close_palette(window, cx);
                     this.run_choice(choice, alternate, other, window, cx);
                 }
+                PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
             },
         ));
         self.palette = Some(palette);
@@ -156,6 +161,8 @@ impl Workspace {
     }
 
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A scheme the picker was only trying on goes back to the one in use.
+        self.end_preview(window, cx);
         self.palette = None;
         self.palette_events = None;
         self.focus_current(window, cx);
@@ -361,6 +368,8 @@ impl Workspace {
                     self.switch_form(id, window, cx);
                 }
             }
+            // Kept already, as the palette was going away (see `show_palette`).
+            Choice::Scheme(_) => {}
             Choice::History(command) => self.put_on_line(&command, alternate, cx),
             Choice::Project(root) => self.open_project(root, alternate, window, cx),
             Choice::Setup(setup) => {

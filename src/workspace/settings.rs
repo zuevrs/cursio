@@ -42,10 +42,7 @@ impl Workspace {
                         .collect(),
                 })
                 .collect(),
-            appearance: self.appearance_chosen.then(|| match self.theme.appearance {
-                Appearance::Light => "light".to_string(),
-                Appearance::Dark => "dark".to_string(),
-            }),
+            appearance: self.appearance_chosen.then(|| self.kept_scheme().to_string()),
             font_size: ((self.font_size - self.default_font_size).abs() > f32::EPSILON)
                 .then_some(self.font_size),
             window: self.window_state,
@@ -133,32 +130,26 @@ impl Workspace {
         self.set_font_size(size, cx);
     }
 
-    /// Light or dark, or what the system says, as it is chosen in the settings.
+    /// A scheme, light or dark, or what the system says, as it is chosen in the settings.
     pub fn choose_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
-        let appearance = match choice {
-            ThemeChoice::Light => Appearance::Light,
-            ThemeChoice::Dark => Appearance::Dark,
-            ThemeChoice::Auto => match cx.window_appearance() {
-                gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
-                _ => Appearance::Light,
-            },
+        let system = match cx.window_appearance() {
+            gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+            _ => Appearance::Light,
         };
+        let scheme = choice.scheme(system);
         self.appearance_chosen = choice != ThemeChoice::Auto;
-        if self.theme.appearance == appearance {
-            self.touch(cx);
-        } else {
-            self.set_theme(appearance, window, cx);
+        self.look.settle();
+        if self.theme.scheme != scheme.id {
+            self.set_scheme(scheme, window, cx);
         }
+        self.look.remember(scheme);
+        self.touch(cx);
     }
 
-    /// What the theme is: light or dark when it was chosen (with the
-    /// keyboard, or in the settings), and what the config says otherwise.
+    /// What the theme is: the scheme when one was chosen (with the keyboard, in the picker, or in the settings), and
+    /// what the config says otherwise.
     pub fn theme_choice(&self) -> ThemeChoice {
-        match (self.appearance_chosen, self.theme.appearance) {
-            (false, _) => self.config.theme,
-            (true, Appearance::Light) => ThemeChoice::Light,
-            (true, Appearance::Dark) => ThemeChoice::Dark,
-        }
+        if self.appearance_chosen { ThemeChoice::from_word(self.kept_scheme()) } else { self.config.theme }
     }
 
     /// The config was changed: what can be taken up while the window is open
@@ -256,32 +247,12 @@ impl Workspace {
         }
     }
 
+    /// The family is changed, and with it the scheme: the one the family was last in.
     fn set_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
-        self.theme = Theme::new(appearance);
-        let theme = self.theme;
-        for pane in self.panes.values() {
-            pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
-            if let Some(chat) = &pane.chat {
-                chat.update(cx, |chat, cx| chat.set_theme(theme, cx));
-            }
-        }
-        self.session.set_palette(&theme.term);
-        if let Some(palette) = &self.palette {
-            palette.update(cx, |palette, cx| palette.set_theme(theme, cx));
-        }
-        if let Some(field) = &self.files.search {
-            field.update(cx, |field, cx| field.set_theme(theme, cx));
-        }
-        if let Some(field) = self.files.card.field() {
-            field.update(cx, |field, cx| field.set_theme(theme, cx));
-        }
+        let scheme = self.look.scheme_of(appearance);
+        self.look.settle();
+        self.set_scheme(scheme, window, cx);
         self.touch(cx);
-        crate::theme::apply_component_theme(appearance, cx);
-        #[cfg(target_os = "macos")]
-        crate::macos::set_appearance(window, appearance);
-        #[cfg(not(target_os = "macos"))]
-        let _ = window;
-        cx.notify();
     }
 
     // ---- what the window around it asks of it ------------------------------

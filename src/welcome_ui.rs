@@ -63,7 +63,7 @@ impl WelcomeView {
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
-        if self.theme.appearance != theme.appearance {
+        if self.theme != theme {
             self.theme = theme;
             cx.notify();
         }

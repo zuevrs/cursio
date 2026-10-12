@@ -214,7 +214,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(
-        appearance: theme::Appearance,
+        scheme: &'static theme::Scheme,
         config: Config,
         session: Session,
         state: State,
@@ -245,7 +245,7 @@ impl Shell {
         let machines = cx.new(|_| Machines::new(this_mac.clone(), known));
         let local = cx.new(|cx| {
             Workspace::new(
-                appearance,
+                scheme,
                 config.clone(),
                 session,
                 state.clone(),
@@ -470,10 +470,12 @@ impl Shell {
         };
         match outcome {
             Ok(session) => {
-                let (appearance, font_size) = {
+                let (scheme, font_size) = {
                     let local = self.local();
                     let local = local.read(cx);
-                    (local.theme.appearance, local.font_size())
+                    let scheme = theme::schemes::find(local.theme.scheme)
+                        .unwrap_or_else(|| theme::schemes::default_for(local.theme.appearance));
+                    (scheme, local.font_size())
                 };
                 let mut state = State::load_for(Some(name));
                 state.font_size = Some(font_size);
@@ -481,7 +483,7 @@ impl Shell {
                 let machines = self.machines.clone();
                 let machine = name.to_string();
                 let workspace = cx.new(|cx| {
-                    Workspace::new(appearance, config, session, state, Some(machine), machines, window, cx)
+                    Workspace::new(scheme, config, session, state, Some(machine), machines, window, cx)
                 });
                 let events = cx.subscribe_in(&workspace, window, Self::on_workspace);
                 self._subscriptions.push(
@@ -671,7 +673,7 @@ impl Shell {
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
-            WorkspaceEvent::RailPick(pick) => self.pick(pick, window, cx),
+            WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
             WorkspaceEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             WorkspaceEvent::AddComputer => {
                 self.open_settings(window, cx);
@@ -848,6 +850,12 @@ impl Shell {
                 self.point_at_screen(window, cx);
             }
             SettingsEvent::AllowVoice => self.allow_voice(window, cx),
+            SettingsEvent::PickTheme => {
+                self.close_settings(window, cx);
+                if let Some(workspace) = self.workspace() {
+                    workspace.update(cx, |workspace, cx| workspace.open_themes(window, cx));
+                }
+            }
             SettingsEvent::OpenMachine(name) => {
                 self.close_settings(window, cx);
                 self.open_machine(name, true, window, cx);
@@ -917,6 +925,13 @@ impl Shell {
             for machine in &self.list {
                 if let Slot::Ready { workspace, .. } = &machine.slot {
                     workspace.update(cx, |workspace, cx| workspace.choose_theme(new.theme, window, cx));
+                }
+            }
+        }
+        if new.glass != old.glass {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_glass(new.glass, window, cx));
                 }
             }
         }

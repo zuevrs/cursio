@@ -51,6 +51,8 @@ impl Workspace {
                 let appearance = self.theme.appearance.toggled();
                 self.apply_theme(appearance, window, cx);
             }
+            Command::ChangeTheme => self.open_themes(window, cx),
+            Command::ToggleGlass => self.toggle_glass(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
             Command::Smaller => self.apply_font_size(self.font_size - FONT_STEP, cx),
             Command::ActualSize => self.apply_font_size(self.default_font_size, cx),

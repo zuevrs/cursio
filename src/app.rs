@@ -107,23 +107,22 @@ pub fn run() {
         })
         .detach();
 
-        let appearance = match std::env::var("CURSIO_THEME").as_deref() {
-            Ok("dark") => Appearance::Dark,
-            Ok("light") => Appearance::Light,
-            _ => match state.appearance.as_deref().filter(|_| session.persistent()) {
-                Some("dark") => Appearance::Dark,
-                Some("light") => Appearance::Light,
-                _ => match config.theme {
-                    ThemeChoice::Dark => Appearance::Dark,
-                    ThemeChoice::Light => Appearance::Light,
-                    ThemeChoice::Auto => match cx.window_appearance() {
-                        WindowAppearance::Dark | WindowAppearance::VibrantDark => Appearance::Dark,
-                        _ => Appearance::Light,
-                    },
-                },
-            },
+        // What the window opens in: a test's word (`CURSIO_THEME`), else what was picked last time (a scheme's id,
+        // `dark` or `light`), else what the file says; the system's light or dark when none of them says.
+        let system = match cx.window_appearance() {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Appearance::Dark,
+            _ => Appearance::Light,
         };
-        theme::apply_component_theme(appearance, cx);
+        let picked = |word: Option<String>| {
+            word.map(|word| ThemeChoice::from_word(&word)).filter(|choice| *choice != ThemeChoice::Auto)
+        };
+        let scheme = picked(std::env::var("CURSIO_THEME").ok())
+            .or_else(|| picked(state.appearance.clone().filter(|_| session.persistent())))
+            .unwrap_or(config.theme)
+            .scheme(system);
+        let glass = config.glass && theme::glass_supported();
+        let look = theme::Theme::from_scheme(scheme);
+        theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
 
         let window_size = (config.window.width, config.window.height);
         let bounds = match env_pair("CURSIO_POS") {
@@ -146,7 +145,11 @@ pub fn run() {
             focus: !scripted,
             show: true,
             kind: WindowKind::Normal,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: if glass {
+                WindowBackgroundAppearance::Blurred
+            } else {
+                WindowBackgroundAppearance::Transparent
+            },
             window_min_size: Some(size(px(560.0), px(360.0))),
             app_id: Some("cursio".into()),
             app_owns_titlebar_drag: true,
@@ -155,9 +158,9 @@ pub fn run() {
 
         let opened = theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
-            macos::prepare_window(window, appearance);
+            macos::prepare_window(window, scheme.family, look.tint);
             let shell =
-                cx.new(|cx| Shell::new(appearance, config, session, state, scripted, window, cx));
+                cx.new(|cx| Shell::new(scheme, config, session, state, scripted, window, cx));
             // Whatever ends the window, what it keeps is written down first.
             window.on_window_should_close(cx, {
                 let shell = shell.downgrade();

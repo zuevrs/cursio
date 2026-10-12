@@ -3,7 +3,7 @@ use super::*;
 impl Workspace {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        appearance: Appearance,
+        scheme: &'static Scheme,
         config: Config,
         session: Session,
         state: State,
@@ -22,7 +22,8 @@ impl Workspace {
         };
         let persist = session.persistent();
         let appearance_chosen = persist && state.appearance.is_some();
-        let theme = Theme::new(appearance);
+        let look = look::Look::new(scheme, config.glass);
+        let theme = look.dress(scheme);
         session.set_palette(&theme.term);
 
         let mut subscriptions = Vec::new();
@@ -94,6 +95,7 @@ impl Workspace {
             screen_first: persist && state.screen_first,
             switching: None,
             appearance_chosen,
+            look,
             save_task: None,
             last_saved: String::new(),
             window_state: state.window,

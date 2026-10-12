@@ -140,6 +140,8 @@ pub enum Pick {
     ForgetMachine(String),
     /// What the agent of a chat is given of Cursio's tools when the chat begins; none is off.
     ChatTools(config::ChatTools),
+    /// The desktop shows faintly through the window.
+    Glass(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -152,18 +154,8 @@ impl Pick {
     pub fn changes(&self) -> Vec<Change> {
         let one = |table, key, value| vec![Change::Set { table, key, value }];
         match self {
-            Pick::Theme(choice) => one(
-                "",
-                "theme",
-                Setting::Text(
-                    match choice {
-                        config::ThemeChoice::Auto => "auto",
-                        config::ThemeChoice::Light => "light",
-                        config::ThemeChoice::Dark => "dark",
-                    }
-                    .to_string(),
-                ),
-            ),
+            Pick::Theme(choice) => one("", "theme", Setting::Text(choice.word().to_string())),
+            Pick::Glass(on) => one("", "glass", Setting::Bool(*on)),
             // A whole number is written as one, as a person would.
             Pick::FontSize(size) if size.fract() == 0.0 => one("font", "size", Setting::Int(*size as i64)),
             Pick::FontSize(size) => one("font", "size", Setting::Float(tidy(*size))),
@@ -566,6 +558,24 @@ mod tests {
 
     fn set_bool(table: &'static str, key: &'static str, on: bool) -> Change {
         Change::Set { table, key, value: Setting::Bool(on) }
+    }
+
+    #[test]
+    fn a_scheme_and_the_glass_are_written_where_they_are_and_the_rest_is_left() {
+        let mine = "# my look\ntheme = \"light\"  # I like it so\n\n[font]\nsize = 14\n";
+        let after = apply(mine, &Pick::Theme(config::ThemeChoice::Scheme("nord")).changes()).unwrap();
+        assert!(after.starts_with("# my look\n"), "{after}");
+        assert!(after.contains("theme = \"nord\"  # I like it so"), "{after}");
+        assert!(after.contains("[font]\nsize = 14"), "{after}");
+        let after = apply(&after, &Pick::Glass(true).changes()).unwrap();
+        assert!(after.contains("glass = true"), "{after}");
+        assert!(after.find("theme").unwrap() < after.find("[font]").unwrap(), "the new key is above the tables: {after}");
+        let config = Config::parse(&after).unwrap();
+        assert_eq!(config.theme, config::ThemeChoice::Scheme("nord"));
+        assert!(config.glass);
+        // And off again, in the same place.
+        let off = apply(&after, &Pick::Glass(false).changes()).unwrap();
+        assert!(off.contains("glass = false") && !Config::parse(&off).unwrap().glass, "{off}");
     }
 
     fn lines(text: &str) -> Vec<&str> {

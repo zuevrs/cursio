@@ -1,0 +1,246 @@
+//! The named looks of the window. The first two are what Cursio was before there were names (written out by hand,
+//! in `Theme::dark` and `Theme::light`); every other one is twenty numbers, from a published palette: sixteen ANSI
+//! colours, the background, the text, the cursor, the selection and an accent. The window's colours are worked out from
+//! them (`Theme::from_scheme`).
+//!
+//! Where a published palette gives the same colour twice (its bright row repeats the normal one), the bright one here
+//! is that colour made a little lighter (a little darker on a light background), so that the sixteen are all different
+//! and a program that tells them apart still can.
+
+use super::{Appearance, Chrome, Scheme, TermPalette, c, to_hsla};
+use std::sync::OnceLock;
+
+/// The id of the look a window has when nothing else is said, by family.
+pub const CURSIO_DARK: &str = "dark";
+pub const CURSIO_LIGHT: &str = "light";
+
+/// Every scheme, in the order the picker lists them: Cursio's two first.
+pub fn all() -> &'static [Scheme] {
+    static CATALOG: OnceLock<Vec<Scheme>> = OnceLock::new();
+    CATALOG.get_or_init(build)
+}
+
+/// The scheme with this id (the config's `theme = "..."`), as it is written, in any case.
+pub fn find(id: &str) -> Option<&'static Scheme> {
+    let id = id.trim().to_ascii_lowercase();
+    // What the two first were called when they were the only two.
+    let id = match id.as_str() {
+        "cursio-dark" => CURSIO_DARK,
+        "cursio-light" => CURSIO_LIGHT,
+        other => other,
+    };
+    all().iter().find(|scheme| scheme.id == id)
+}
+
+/// The scheme a family has when none of its others was picked.
+pub fn default_for(family: Appearance) -> &'static Scheme {
+    &all()[match family {
+        Appearance::Dark => 0,
+        Appearance::Light => 1,
+    }]
+}
+
+/// The terminal's side of a scheme, and the numbers the rest is worked out from.
+struct Numbers {
+    bg: u32,
+    fg: u32,
+    cursor: u32,
+    selection: u32,
+    accent: u32,
+    ansi: [u32; 16],
+}
+
+fn scheme(id: &'static str, name: &'static str, family: Appearance, n: Numbers) -> Scheme {
+    Scheme {
+        id,
+        name,
+        family,
+        term: TermPalette {
+            fg: c(n.fg),
+            bg: c(n.bg),
+            cursor: c(n.cursor),
+            cursor_text: c(n.bg),
+            selection: to_hsla(c(n.selection)),
+            ansi: n.ansi.map(c),
+        },
+        chrome: Chrome::Derived { accent: c(n.accent) },
+    }
+}
+
+/// The two looks Cursio began with: their terminal colours are those of `Theme::dark` and `Theme::light`, and so are
+/// all the rest of their colours (`Chrome::Hand`).
+fn cursio(id: &'static str, name: &'static str, family: Appearance) -> Scheme {
+    let hand = match family {
+        Appearance::Dark => super::Theme::dark(),
+        Appearance::Light => super::Theme::light(),
+    };
+    Scheme { id, name, family, term: hand.term, chrome: Chrome::Hand }
+}
+
+fn build() -> Vec<Scheme> {
+    use Appearance::{Dark, Light};
+    vec![
+        cursio(CURSIO_DARK, "Cursio Dark", Dark),
+        cursio(CURSIO_LIGHT, "Cursio Light", Light),
+        // Ethan Schoonover's palette, with the ANSI colours placed as terminals place them.
+        scheme("solarized-dark", "Solarized Dark", Dark, Numbers {
+            bg: 0x002b36, fg: 0x839496, cursor: 0x93a1a1, selection: 0x0b4552, accent: 0x268bd2,
+            ansi: [
+                0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
+                0x002b36, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
+            ],
+        }),
+        // Its text is base01, the emphasised one: base00 on this paper is only 4.1 to 1. The accent is the blue a little
+        // deeper, so that white can be written on it.
+        scheme("solarized-light", "Solarized Light", Light, Numbers {
+            bg: 0xfdf6e3, fg: 0x586e75, cursor: 0x586e75, selection: 0xe6dfc8, accent: 0x1e6fa8,
+            ansi: [
+                0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
+                0x002b36, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
+            ],
+        }),
+        scheme("gruvbox-dark", "Gruvbox Dark", Dark, Numbers {
+            bg: 0x282828, fg: 0xebdbb2, cursor: 0xebdbb2, selection: 0x504945, accent: 0x83a598,
+            ansi: [
+                0x282828, 0xcc241d, 0x98971a, 0xd79921, 0x458588, 0xb16286, 0x689d6a, 0xa89984,
+                0x928374, 0xfb4934, 0xb8bb26, 0xfabd2f, 0x83a598, 0xd3869b, 0x8ec07c, 0xebdbb2,
+            ],
+        }),
+        // Black is Gruvbox's dark0 here, and not its paper, which a light window cannot print on.
+        scheme("gruvbox-light", "Gruvbox Light", Light, Numbers {
+            bg: 0xfbf1c7, fg: 0x3c3836, cursor: 0x3c3836, selection: 0xd5c4a1, accent: 0x076678,
+            ansi: [
+                0x282828, 0xcc241d, 0x98971a, 0xd79921, 0x458588, 0xb16286, 0x689d6a, 0x7c6f64,
+                0x928374, 0x9d0006, 0x79740e, 0xb57614, 0x076678, 0x8f3f71, 0x427b58, 0x3c3836,
+            ],
+        }),
+        scheme("nord", "Nord", Dark, Numbers {
+            bg: 0x2e3440, fg: 0xd8dee9, cursor: 0xd8dee9, selection: 0x434c5e, accent: 0x88c0d0,
+            ansi: [
+                0x3b4252, 0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xe5e9f0,
+                0x4c566a, 0xcd848b, 0xb7cca5, 0xefd6a5, 0x9db6cf, 0xc4a7bf, 0x8fbcbb, 0xeceff4,
+            ],
+        }),
+        scheme("dracula", "Dracula", Dark, Numbers {
+            bg: 0x282a36, fg: 0xf8f8f2, cursor: 0xf8f8f2, selection: 0x44475a, accent: 0xbd93f9,
+            ansi: [
+                0x21222c, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xf8f8f2,
+                0x6272a4, 0xff6e6e, 0x69ff94, 0xffffa5, 0xd6acff, 0xff92df, 0xa4ffff, 0xffffff,
+            ],
+        }),
+        scheme("tokyo-night", "Tokyo Night", Dark, Numbers {
+            bg: 0x1a1b26, fg: 0xc0caf5, cursor: 0xc0caf5, selection: 0x283457, accent: 0x7aa2f7,
+            ansi: [
+                0x15161e, 0xf7768e, 0x9ece6a, 0xe0af68, 0x7aa2f7, 0xbb9af7, 0x7dcfff, 0xa9b1d6,
+                0x414868, 0xff899d, 0x9fe044, 0xfaba4a, 0x8db0ff, 0xc7a9ff, 0xa4daff, 0xc0caf5,
+            ],
+        }),
+        scheme("catppuccin-mocha", "Catppuccin Mocha", Dark, Numbers {
+            bg: 0x1e1e2e, fg: 0xcdd6f4, cursor: 0xf5e0dc, selection: 0x45475a, accent: 0xcba6f7,
+            ansi: [
+                0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de,
+                0x585b70, 0xf6a5bb, 0xbae9b6, 0xfae8c1, 0xa3c4fb, 0xf7cfec, 0xace8de, 0xa6adc8,
+            ],
+        }),
+        scheme("catppuccin-latte", "Catppuccin Latte", Light, Numbers {
+            bg: 0xeff1f5, fg: 0x4c4f69, cursor: 0xdc8a78, selection: 0xccd0da, accent: 0x8839ef,
+            ansi: [
+                0x5c5f77, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xacb0be,
+                0x6c6f85, 0xac0c2f, 0x348323, 0xb77418, 0x1954c9, 0xc061a6, 0x13787d, 0xbcc0cc,
+            ],
+        }),
+        scheme("one-dark", "One Dark", Dark, Numbers {
+            bg: 0x282c34, fg: 0xabb2bf, cursor: 0x528bff, selection: 0x3e4451, accent: 0x61afef,
+            ansi: [
+                0x1e2127, 0xe06c75, 0x98c379, 0xd19a66, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
+                0x5c6370, 0xe78c93, 0xafd096, 0xdbb088, 0x84c1f3, 0xd396e4, 0x7bc6cf, 0xffffff,
+            ],
+        }),
+        scheme("rose-pine", "Rose Pine", Dark, Numbers {
+            bg: 0x191724, fg: 0xe0def4, cursor: 0xe0def4, selection: 0x403d52, accent: 0xc4a7e7,
+            ansi: [
+                0x26233a, 0xeb6f92, 0x31748f, 0xf6c177, 0x9ccfd8, 0xc4a7e7, 0xebbcba, 0xe0def4,
+                0x6e6a86, 0xef8faa, 0x5e93a8, 0xf8cf95, 0xb2dae1, 0xd1baec, 0xefcbc9, 0xe7e5f6,
+            ],
+        }),
+        scheme("everforest-dark", "Everforest Dark", Dark, Numbers {
+            bg: 0x2d353b, fg: 0xd3c6aa, cursor: 0xd3c6aa, selection: 0x475258, accent: 0x7fbbb3,
+            ansi: [
+                0x343f44, 0xe67e80, 0xa7c080, 0xdbbc7f, 0x7fbbb3, 0xd699b6, 0x83c092, 0xd3c6aa,
+                0x859289, 0xec9a9c, 0xbace9c, 0xe3cb9b, 0x9bcac4, 0xdfafc6, 0x9eceaa, 0xddd3bd,
+            ],
+        }),
+        scheme("kanagawa", "Kanagawa", Dark, Numbers {
+            bg: 0x1f1f28, fg: 0xdcd7ba, cursor: 0xc8c093, selection: 0x2d4f67, accent: 0x7e9cd8,
+            ansi: [
+                0x090618, 0xc34043, 0x76946a, 0xc0a36e, 0x7e9cd8, 0x957fb8, 0x6a9589, 0xc8c093,
+                0x727169, 0xe82424, 0x98bb6c, 0xe6c384, 0x7fb4ca, 0x938aa9, 0x7aa89f, 0xdcd7ba,
+            ],
+        }),
+        scheme("ayu-mirage", "Ayu Mirage", Dark, Numbers {
+            bg: 0x1f2430, fg: 0xcccac2, cursor: 0xffcc66, selection: 0x34455a, accent: 0x73d0ff,
+            ansi: [
+                0x171b24, 0xed8274, 0x87d96c, 0xfacc6e, 0x6dcbfa, 0xdabafa, 0x90e1c6, 0xc7c7c7,
+                0x686868, 0xf28779, 0xd5ff80, 0xffd173, 0x73d0ff, 0xdfbfff, 0x95e6cb, 0xffffff,
+            ],
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::contrast;
+    use std::collections::HashSet;
+
+    #[test]
+    fn there_are_the_two_of_cursio_and_a_dozen_more() {
+        let names: Vec<&str> = all().iter().map(|scheme| scheme.name).collect();
+        assert_eq!(&names[..2], ["Cursio Dark", "Cursio Light"]);
+        assert!((14..=16).contains(&names.len()), "{names:?}");
+        for wanted in [
+            "Solarized Dark", "Solarized Light", "Gruvbox Dark", "Gruvbox Light", "Nord", "Dracula", "Tokyo Night",
+            "Catppuccin Mocha", "Catppuccin Latte", "One Dark", "Rose Pine", "Everforest Dark", "Kanagawa", "Ayu Mirage",
+        ] {
+            assert!(names.contains(&wanted), "{wanted} is missing from {names:?}");
+        }
+        assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len(), "a name is repeated");
+        let ids: HashSet<&str> = all().iter().map(|scheme| scheme.id).collect();
+        assert_eq!(ids.len(), all().len(), "an id is repeated");
+        assert!(all().iter().filter(|scheme| scheme.family == Appearance::Light).count() >= 3);
+    }
+
+    #[test]
+    fn every_scheme_has_sixteen_different_ansi_colours() {
+        for scheme in all() {
+            let colours: HashSet<(u8, u8, u8)> = scheme.term.ansi.iter().map(|color| (color.r, color.g, color.b)).collect();
+            assert_eq!(colours.len(), 16, "{} has an ANSI colour twice", scheme.name);
+        }
+    }
+
+    #[test]
+    fn text_is_readable_on_the_background_of_every_scheme() {
+        for scheme in all() {
+            let ratio = contrast(to_hsla(scheme.term.fg), to_hsla(scheme.term.bg));
+            assert!(ratio >= 4.5, "{}: text on the background is {ratio:.2}:1", scheme.name);
+        }
+    }
+
+    #[test]
+    fn an_id_is_found_as_it_is_written_and_a_wrong_one_is_not_found() {
+        assert_eq!(find("nord").map(|scheme| scheme.name), Some("Nord"));
+        assert_eq!(find("  Tokyo-Night ").map(|scheme| scheme.name), Some("Tokyo Night"));
+        assert_eq!(find("cursio-dark").map(|scheme| scheme.id), Some(CURSIO_DARK));
+        assert_eq!(find("cursio-light").map(|scheme| scheme.id), Some(CURSIO_LIGHT));
+        assert!(find("no-such-scheme").is_none());
+        assert!(find("").is_none());
+    }
+
+    #[test]
+    fn each_family_begins_in_the_scheme_of_cursio() {
+        assert_eq!(default_for(Appearance::Dark).id, CURSIO_DARK);
+        assert_eq!(default_for(Appearance::Light).id, CURSIO_LIGHT);
+        assert_eq!(default_for(Appearance::Dark).family, Appearance::Dark);
+        assert_eq!(default_for(Appearance::Light).family, Appearance::Light);
+    }
+}

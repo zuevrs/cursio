@@ -103,11 +103,22 @@ pub fn window_number(window: &Window) -> Option<u32> {
     ns_window(window).map(|window| window.windowNumber() as u32)
 }
 
-fn glass_tint(appearance: Appearance) -> Retained<NSColor> {
+/// What the glass of the rail's windows is tinted with: those follow the family, light or dark, and not the look.
+fn family_tint(appearance: Appearance) -> [f32; 4] {
     match appearance {
-        Appearance::Light => NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 0.26),
-        Appearance::Dark => NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.03, 0.06, 0.34),
+        Appearance::Light => [1.0, 1.0, 1.0, 0.26],
+        Appearance::Dark => [0.03, 0.03, 0.06, 0.34],
     }
+}
+
+/// What the glass is tinted with: the theme's `tint`, as red, green, blue and alpha.
+fn glass_tint(tint: [f32; 4]) -> Retained<NSColor> {
+    NSColor::colorWithSRGBRed_green_blue_alpha(
+        f64::from(tint[0]),
+        f64::from(tint[1]),
+        f64::from(tint[2]),
+        f64::from(tint[3]),
+    )
 }
 
 fn apply_appearance(window: &NSWindow, appearance: Appearance) {
@@ -123,7 +134,7 @@ fn apply_appearance(window: &NSWindow, appearance: Appearance) {
 
 /// Puts glass behind everything GPUI paints and gives the window the
 /// appearance that goes with the theme.
-pub fn prepare_window(window: &Window, appearance: Appearance) {
+pub fn prepare_window(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     let Some(ns_window) = ns_window(window) else {
         return;
     };
@@ -155,7 +166,7 @@ pub fn prepare_window(window: &Window, appearance: Appearance) {
     {
         let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
         glass.setStyle(NSGlassEffectViewStyle::Regular);
-        glass.setTintColor(Some(&glass_tint(appearance)));
+        glass.setTintColor(Some(&glass_tint(tint)));
         Retained::into_super(glass)
     } else {
         let blur = NSVisualEffectView::initWithFrame(main_thread.alloc(), frame);
@@ -176,8 +187,8 @@ pub fn prepare_window(window: &Window, appearance: Appearance) {
     });
 }
 
-/// Switches the window, and its glass tint, to the other appearance.
-pub fn set_appearance(window: &Window, appearance: Appearance) {
+/// Switches the window, and its glass tint, to another look.
+pub fn set_appearance(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     let Some(ns_window) = ns_window(window) else {
         return;
     };
@@ -185,7 +196,7 @@ pub fn set_appearance(window: &Window, appearance: Appearance) {
     GLASS.with(|glasses| {
         if let Some(glass) = glasses.borrow().get(&ns_window.windowNumber())
             && let Some(liquid) = glass.downcast_ref::<NSGlassEffectView>() {
-                liquid.setTintColor(Some(&glass_tint(appearance)));
+                liquid.setTintColor(Some(&glass_tint(tint)));
             }
     });
 }
@@ -512,7 +523,7 @@ pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) 
         {
             let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
             glass.setStyle(NSGlassEffectViewStyle::Regular);
-            glass.setTintColor(Some(&glass_tint(appearance)));
+            glass.setTintColor(Some(&glass_tint(family_tint(appearance))));
             Retained::into_super(glass)
         } else {
             let blur = NSVisualEffectView::initWithFrame(main_thread.alloc(), frame);
@@ -557,7 +568,7 @@ pub fn retint_panel(native: &NSWindow, appearance: Appearance) {
         if let Some(views) = panels.borrow().get(&native.windowNumber()) {
             for view in views {
                 if let Some(liquid) = view.downcast_ref::<NSGlassEffectView>() {
-                    liquid.setTintColor(Some(&glass_tint(appearance)));
+                    liquid.setTintColor(Some(&glass_tint(family_tint(appearance))));
                 }
             }
         }

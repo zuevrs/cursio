@@ -1,9 +1,11 @@
-//! Colours: one set for the window chrome and one for the terminal text, each
-//! in a light and a dark version.
+//! Colours: one set for the window chrome and one for the terminal text. There are named looks of them (`schemes`),
+//! each of a light or a dark family: `Appearance` says which family the window is in, and a `Scheme` which look.
+
+pub mod schemes;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
-use gpui_kit::{Hsla, black, hsla, rgb, rgba, white};
+use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Appearance {
@@ -18,10 +20,52 @@ impl Appearance {
             Appearance::Dark => Appearance::Light,
         }
     }
+
+    /// As the picker says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Appearance::Light => "Light",
+            Appearance::Dark => "Dark",
+        }
+    }
+}
+
+/// One named look of the whole window: how a terminal is coloured, and what the frame round it is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scheme {
+    /// What the config file calls it: `theme = "nord"`.
+    pub id: &'static str,
+    /// What the picker calls it.
+    pub name: &'static str,
+    /// Light or dark: what `Appearance` says of the window while this is in use.
+    pub family: Appearance,
+    pub term: TermPalette,
+    pub chrome: Chrome,
+}
+
+/// Where a scheme's colours for the window (not the terminal) come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Chrome {
+    /// Written out by hand, as `Theme::dark` and `Theme::light` are: the two looks Cursio began with, which a user
+    /// who touches nothing keeps.
+    Hand,
+    /// Worked out from the terminal's background and text and this accent (`Theme::from_scheme`).
+    Derived { accent: Rgb },
+}
+
+/// How much of a card is its own colour, and how much of the window behind shows through it, when the window is
+/// glass: the desktop is meant to be seen faintly, and words are held to the worst desktop there could be.
+const GLASS_DARK: f32 = 0.84;
+const GLASS_LIGHT: f32 = 0.72;
+
+/// Whether this build can have the desktop show through the window: the blur is the system's, on macOS, in the app.
+/// A picture drawn offscreen has no desktop, and nothing else draws a blur.
+pub const fn glass_supported() -> bool {
+    cfg!(all(target_os = "macos", not(feature = "offscreen")))
 }
 
 /// How text is coloured inside a terminal pane.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TermPalette {
     pub fg: Rgb,
     /// What the pane's background looks like, for programs that ask
@@ -33,9 +77,18 @@ pub struct TermPalette {
     pub ansi: [Rgb; 16],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub appearance: Appearance,
+    /// Which look of the family this is: the id of its `Scheme`.
+    pub scheme: &'static str,
+    /// Whether the desktop is meant to show through (`glassy`).
+    pub glass: bool,
+    /// What the strip at the top of the window (the title bar, with the tabs) is filled with: nothing, unless the window
+    /// is glass, where it is as much a surface as a card.
+    pub bar: Hsla,
+    /// What the system's glass behind the whole window is tinted with, as red, green, blue and alpha.
+    pub tint: [f32; 4],
 
     // Window chrome.
     pub card: Hsla,
@@ -87,6 +140,8 @@ const fn c(hex: u32) -> Rgb {
 }
 
 impl Theme {
+    /// A family in the scheme of Cursio's own, as the tests want one.
+    #[cfg(test)]
     pub fn new(appearance: Appearance) -> Self {
         match appearance {
             Appearance::Light => Self::light(),
@@ -97,6 +152,10 @@ impl Theme {
     fn light() -> Self {
         Theme {
             appearance: Appearance::Light,
+            scheme: schemes::CURSIO_LIGHT,
+            glass: false,
+            bar: transparent_black(),
+            tint: [1.0, 1.0, 1.0, 0.26],
             card: white().opacity(0.74),
             card_border: black().opacity(0.07),
             card_focus_border: rgba(0x0a84ff66).into(),
@@ -153,6 +212,10 @@ impl Theme {
     fn dark() -> Self {
         Theme {
             appearance: Appearance::Dark,
+            scheme: schemes::CURSIO_DARK,
+            glass: false,
+            bar: transparent_black(),
+            tint: [0.03, 0.03, 0.06, 0.34],
             card: hsla(235.0 / 360.0, 0.22, 0.10, 0.54),
             card_border: white().opacity(0.09),
             card_focus_border: rgba(0x7aa2f799).into(),
@@ -207,6 +270,152 @@ impl Theme {
     }
 }
 
+impl Theme {
+    /// The window's colours for a scheme: written out for the two that Cursio began with, and worked out from the
+    /// scheme's background, text and accent for every other one, so that a new scheme is twenty numbers and no more.
+    pub fn from_scheme(scheme: &Scheme) -> Theme {
+        match scheme.chrome {
+            Chrome::Hand => match scheme.family {
+                Appearance::Dark => Theme::dark(),
+                Appearance::Light => Theme::light(),
+            },
+            Chrome::Derived { accent } => Theme::derive(scheme, accent),
+        }
+    }
+
+    /// What the card is laid on, as far as words go: the scheme's background, and the two surfaces that float or
+    /// stand apart from it. How the quieter words are made is the one thing here that is worked out, not chosen: each is
+    /// moved only as far as keeps it readable on the worst of the three.
+    fn derive(scheme: &Scheme, accent: Rgb) -> Theme {
+        let dark = scheme.family == Appearance::Dark;
+        let (bg, fg, accent) = (to_hsla(scheme.term.bg), to_hsla(scheme.term.fg), to_hsla(accent));
+        let overlay = if dark { mix(bg, fg, 0.05) } else { mix(bg, white(), 0.5) };
+        let sidebar = mix(bg, black(), if dark { 0.06 } else { 0.04 });
+        let surfaces = [bg, overlay, sidebar];
+        let text = readable(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
+        let text_dim = firm(text, &surfaces, if dark { 0.62 } else { 0.60 }, 4.6);
+        let text_faint = firm(text, &surfaces, 0.44, 3.1);
+        // What is written on the accent: white when the accent is deep, a dark of the background's own tone when not.
+        let ink = mix(bg, black(), 0.85);
+        let on_fill = if contrast(white(), accent) >= contrast(ink, accent) { white() } else { ink };
+        // How an agent stands is told by the same colours in every scheme (an orange that waits, a green that is
+        // done), moved only as far as a background needs: dots to 3:1, words to 4.5:1.
+        let (danger, waiting, done, warn, ok): (Hsla, Hsla, Hsla, Hsla, Hsla) = if dark {
+            (
+                rgb(0xff6b63).into(),
+                hsla(28.0 / 360.0, 0.95, 0.58, 1.0),
+                hsla(145.0 / 360.0, 0.62, 0.50, 1.0),
+                rgb(0xf0b45a).into(),
+                rgb(0x62d08c).into(),
+            )
+        } else {
+            (
+                rgb(0xe5352b).into(),
+                hsla(28.0 / 360.0, 0.95, 0.54, 1.0),
+                hsla(145.0 / 360.0, 0.62, 0.42, 1.0),
+                rgb(0xa86200).into(),
+                rgb(0x1a7a42).into(),
+            )
+        };
+        let tint = mix(bg, if dark { black() } else { white() }, 0.5).to_rgb();
+        Theme {
+            appearance: scheme.family,
+            scheme: scheme.id,
+            glass: false,
+            bar: transparent_black(),
+            tint: [tint.r, tint.g, tint.b, if dark { 0.34 } else { 0.26 }],
+            card: bg.opacity(if dark { 0.54 } else { 0.74 }),
+            card_border: fg.opacity(if dark { 0.09 } else { 0.07 }),
+            card_focus_border: accent.opacity(if dark { 0.60 } else { 0.40 }),
+            card_shadow: black().opacity(if dark { 0.35 } else { 0.10 }),
+            text,
+            text_dim,
+            text_faint,
+            pill_active: if dark { fg.opacity(0.15) } else { white().opacity(0.92) },
+            pill_active_border: fg.opacity(if dark { 0.10 } else { 0.06 }),
+            pill_hover: fg.opacity(if dark { 0.08 } else { 0.055 }),
+            chip: fg.opacity(if dark { 0.08 } else { 0.05 }),
+            accent,
+            on_fill,
+            danger: readable(danger, &surfaces, 4.5),
+            waiting: readable(waiting, &surfaces, 3.0),
+            done: readable(done, &surfaces, 3.0),
+            warn: readable(warn, &surfaces, 4.5),
+            ok: readable(ok, &surfaces, 4.5),
+            overlay,
+            overlay_border: fg.opacity(if dark { 0.12 } else { 0.10 }),
+            sidebar,
+            scrim: black().opacity(if dark { 0.30 } else { 0.10 }),
+            row_selected: accent.opacity(if dark { 0.19 } else { 0.12 }),
+            find_match: if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() },
+            find_current: if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() },
+            term: scheme.term,
+        }
+    }
+
+    /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top
+    /// take an alpha (a dark card keeps 0.84 of itself, a light one 0.72), and the words on them are held to the worst
+    /// desktop there could be behind (white behind a dark card, black behind a light one), as far as is needed: a look
+    /// that was readable already is not changed.
+    pub fn glassy(self) -> Theme {
+        let dark = self.appearance == Appearance::Dark;
+        let mut theme = self;
+        theme.card = Hsla { a: if dark { GLASS_DARK } else { GLASS_LIGHT }, ..self.card };
+        theme.bar = theme.card;
+        theme.glass = true;
+        let worst = [over(theme.card, if dark { white() } else { black() })];
+        theme.text = readable(self.text, &worst, 7.0);
+        // A quieter colour is made more of itself; when all of itself is not enough, it becomes the text's colour.
+        let fit = |old: Hsla, least: f32| {
+            let held = firm(Hsla { a: 1.0, ..old }, &worst, old.a, least);
+            if contrast(over(held, worst[0]), worst[0]) >= least { held } else { firm(theme.text, &worst, old.a, least) }
+        };
+        theme.text_dim = fit(self.text_dim, 4.6);
+        theme.text_faint = fit(self.text_faint, 3.1);
+        theme
+    }
+}
+
+/// How bright a colour is, as the web counts it (its alpha is not looked at).
+pub fn luminance(color: Hsla) -> f32 {
+    let rgb = color.to_rgb();
+    let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+    0.2126 * line(rgb.r) + 0.7152 * line(rgb.g) + 0.0722 * line(rgb.b)
+}
+
+/// How far apart two colours are to the eye, as the web counts it: 1 for one colour, 21 for black on white. Both are
+/// taken as solid: lay a see-through one on what is behind it first (`over`).
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// What `top` looks like laid on the solid `base`.
+pub fn over(top: Hsla, base: Hsla) -> Hsla {
+    mix(Hsla { a: 1.0, ..base }, Hsla { a: 1.0, ..top }, top.a)
+}
+
+/// A solid colour moved towards white or black (whichever the surfaces are far from), in small steps and no further
+/// than it takes, until it is at least `least` to 1 against every one of the surfaces.
+fn readable(color: Hsla, surfaces: &[Hsla], least: f32) -> Hsla {
+    let lit = surfaces.iter().map(|surface| luminance(*surface)).sum::<f32>() / surfaces.len().max(1) as f32;
+    let towards = if lit < 0.4 { white() } else { black() };
+    (0..=25)
+        .map(|step| mix(color, towards, step as f32 * 0.04))
+        .find(|moved| surfaces.iter().all(|surface| contrast(*moved, *surface) >= least))
+        .unwrap_or(towards)
+}
+
+/// A colour that is laid over the surfaces with `alpha` of itself, made more of itself, in small steps and no more
+/// than it takes, until it is at least `least` to 1 against every one of them.
+fn firm(color: Hsla, surfaces: &[Hsla], alpha: f32, least: f32) -> Hsla {
+    let mut alpha = alpha;
+    while alpha < 1.0 && !surfaces.iter().all(|surface| contrast(over(Hsla { a: alpha, ..color }, *surface), *surface) >= least) {
+        alpha = (alpha + 0.02).min(1.0);
+    }
+    Hsla { a: alpha, ..color }
+}
+
 /// Opens a window the way the library has it opened (its `Root` is what the
 /// dialogs, the tooltips and the focus keys hang from), with the root see-through:
 /// `Root` paints `theme.background` over the whole window, which would hide the glass.
@@ -228,16 +437,21 @@ pub fn open_window<V: gpui_kit::Render>(
 /// Points the component library at the matching theme, painted in the colours
 /// of Cursio's own, so that a switch, a button or a menu of the library is not
 /// of another make than the card it is on.
-pub fn apply_component_theme(appearance: Appearance, cx: &mut gpui_kit::App) {
+///
+/// The library's own theme is loaded afresh when the window goes from one family to the other; between two looks of
+/// one family (the picker previews one at every step) only the colours are painted over again, which is all that
+/// changes and costs a good deal less.
+pub fn apply_component_theme(ours: &Theme, cx: &mut gpui_kit::App) {
     use gpui_kit::component::{Theme as ComponentTheme, ThemeMode};
-    let mode = match appearance {
+    let mode = match ours.appearance {
         Appearance::Light => ThemeMode::Light,
         Appearance::Dark => ThemeMode::Dark,
     };
-    ComponentTheme::change(mode, None, cx);
-    let ours = Theme::new(appearance);
+    if !cx.has_global::<ComponentTheme>() || ComponentTheme::global(cx).mode != mode {
+        ComponentTheme::change(mode, None, cx);
+    }
     ComponentTheme::update(cx, |theme| {
-        paint_component_theme(theme, &ours);
+        paint_component_theme(theme, ours);
     });
 }
 
@@ -398,5 +612,120 @@ fn dim(color: Rgb) -> Rgb {
         r: f(color.r),
         g: f(color.g),
         b: f(color.b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn derived() -> impl Iterator<Item = &'static Scheme> {
+        schemes::all().iter().filter(|scheme| matches!(scheme.chrome, Chrome::Derived { .. }))
+    }
+
+    /// What a quiet colour reads as on a surface, as the web counts contrast.
+    fn reads(color: Hsla, on: Hsla) -> f32 {
+        contrast(over(color, on), on)
+    }
+
+    #[test]
+    fn cursio_dark_and_light_are_what_there_were_before_the_names() {
+        let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
+        let light = Theme::from_scheme(schemes::default_for(Appearance::Light));
+        assert_eq!(dark, Theme::dark());
+        assert_eq!(light, Theme::light());
+        assert_eq!(dark.term, Theme::dark().term);
+        assert_eq!(light.term, Theme::light().term);
+        assert!(!dark.glass && !light.glass, "the glass is off until it is asked for");
+        assert_eq!((dark.scheme, light.scheme), ("dark", "light"));
+    }
+
+    #[test]
+    fn the_words_of_a_derived_scheme_are_readable_on_all_it_lies_on() {
+        for scheme in derived() {
+            let theme = Theme::from_scheme(scheme);
+            let ground = to_hsla(scheme.term.bg);
+            for surface in [ground, theme.overlay, theme.sidebar] {
+                let name = scheme.name;
+                assert!(reads(theme.text, surface) >= 4.5, "{name}: text {}", reads(theme.text, surface));
+                assert!(reads(theme.text_dim, surface) >= 4.5, "{name}: dim {}", reads(theme.text_dim, surface));
+                assert!(reads(theme.text_faint, surface) >= 3.0, "{name}: faint {}", reads(theme.text_faint, surface));
+                // Words of a state are read, so 4.5; the dot of a state is only seen, so 3.
+                for (what, color) in [("danger", theme.danger), ("warn", theme.warn), ("ok", theme.ok)] {
+                    assert!(reads(color, surface) >= 4.5, "{name}: {what} {}", reads(color, surface));
+                }
+                for (what, color) in [("waiting", theme.waiting), ("done", theme.done)] {
+                    assert!(reads(color, surface) >= 3.0, "{name}: {what} {}", reads(color, surface));
+                }
+            }
+            assert!(contrast(theme.on_fill, theme.accent) >= 4.5, "{}: what is written on the accent", scheme.name);
+            assert!(contrast(theme.accent, ground) >= 3.0, "{}: the accent on the ground", scheme.name);
+        }
+    }
+
+    #[test]
+    fn what_is_derived_follows_the_family() {
+        for scheme in derived() {
+            let theme = Theme::from_scheme(scheme);
+            assert_eq!(theme.appearance, scheme.family, "{}", scheme.name);
+            assert_eq!(theme.scheme, scheme.id);
+            let ground = luminance(to_hsla(scheme.term.bg));
+            match scheme.family {
+                Appearance::Dark => assert!(ground < 0.2, "{}: a dark scheme's ground is dark ({ground})", scheme.name),
+                Appearance::Light => assert!(ground > 0.4, "{}: a light scheme's ground is light ({ground})", scheme.name),
+            }
+        }
+    }
+
+    #[test]
+    fn a_scheme_with_the_glass_keeps_its_words_readable_on_the_worst_desktop() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme).glassy();
+            assert!(theme.glass, "{}", scheme.name);
+            let wanted = if scheme.family == Appearance::Dark { GLASS_DARK } else { GLASS_LIGHT };
+            assert!((theme.card.a - wanted).abs() < 1e-6 && theme.bar == theme.card, "{}", scheme.name);
+            // White behind a dark card and black behind a light one are the worst there is; both are tried.
+            for desktop in [white(), black()] {
+                let ground = over(theme.card, desktop);
+                let name = scheme.name;
+                assert!(reads(theme.text, ground) >= 4.5, "{name}: text on {desktop:?}: {}", reads(theme.text, ground));
+                assert!(reads(theme.text_dim, ground) >= 4.5, "{name}: dim on {desktop:?}: {}", reads(theme.text_dim, ground));
+                assert!(reads(theme.text_faint, ground) >= 3.0, "{name}: faint on {desktop:?}: {}", reads(theme.text_faint, ground));
+            }
+        }
+    }
+
+    #[test]
+    fn the_glass_asks_for_the_alpha_that_was_chosen() {
+        assert!((0.80..=0.88).contains(&GLASS_DARK), "dark cards: {GLASS_DARK}");
+        assert!((GLASS_LIGHT - 0.72).abs() < 1e-6, "light cards: {GLASS_LIGHT}");
+        let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
+        assert!(dark.glassy().card.a > dark.card.a, "a dark card is the more solid for it");
+        assert_eq!(dark.bar.a, 0.0, "the bar has no fill without the glass");
+    }
+
+    #[test]
+    fn what_lies_over_a_surface_is_mixed_with_it() {
+        let half = over(white().opacity(0.5), black());
+        assert!((luminance(half) - luminance(rgb(0x808080).into())).abs() < 0.01);
+        assert!((contrast(white(), black()) - 21.0).abs() < 0.01);
+        assert!((contrast(white(), white()) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn working_out_a_scheme_takes_next_to_no_time() {
+        // The picker does this at every step: it must not be anything one would feel.
+        let (rounds, count) = (200, schemes::all().len() as u32);
+        let began = Instant::now();
+        let mut colours = 0;
+        for _ in 0..rounds {
+            for scheme in schemes::all() {
+                colours += Theme::from_scheme(scheme).glassy().term.ansi.len();
+            }
+        }
+        let each = began.elapsed() / (rounds * count);
+        eprintln!("one scheme worked out, with the glass: {each:?} ({colours} colours)");
+        assert!(each < Duration::from_millis(2), "{each:?}");
     }
 }

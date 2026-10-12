@@ -82,14 +82,60 @@ pub fn config_path() -> PathBuf {
 
 // ---- config --------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+/// What the `theme` key says: the system's light or dark, Cursio's own light or dark, or the id of one of the named
+/// schemes (`theme::schemes`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeChoice {
     /// Follow the system.
     #[default]
     Auto,
     Light,
     Dark,
+    /// One of the named schemes, by its id.
+    Scheme(&'static str),
+}
+
+impl ThemeChoice {
+    /// What a word of the file means. An id that is not one of the schemes is the default (the system's), and no
+    /// error: a file written by a Cursio that has more schemes still opens in one that has fewer.
+    pub fn from_word(word: &str) -> ThemeChoice {
+        if word.trim().eq_ignore_ascii_case("auto") {
+            return ThemeChoice::Auto;
+        }
+        match crate::theme::schemes::find(word) {
+            Some(scheme) if scheme.id == crate::theme::schemes::CURSIO_DARK => ThemeChoice::Dark,
+            Some(scheme) if scheme.id == crate::theme::schemes::CURSIO_LIGHT => ThemeChoice::Light,
+            Some(scheme) => ThemeChoice::Scheme(scheme.id),
+            None => ThemeChoice::Auto,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThemeChoice::Auto => "auto",
+            ThemeChoice::Light => crate::theme::schemes::CURSIO_LIGHT,
+            ThemeChoice::Dark => crate::theme::schemes::CURSIO_DARK,
+            ThemeChoice::Scheme(id) => id,
+        }
+    }
+
+    /// The look this asks for, when the system is in `system`.
+    pub fn scheme(self, system: crate::theme::Appearance) -> &'static crate::theme::Scheme {
+        use crate::theme::{Appearance, schemes};
+        match self {
+            ThemeChoice::Auto => schemes::default_for(system),
+            ThemeChoice::Light => schemes::default_for(Appearance::Light),
+            ThemeChoice::Dark => schemes::default_for(Appearance::Dark),
+            ThemeChoice::Scheme(id) => schemes::find(id).unwrap_or_else(|| schemes::default_for(system)),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ThemeChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(|word| ThemeChoice::from_word(&word))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -582,6 +628,8 @@ fn rig_word(name: &str) -> String {
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
+    /// Whether the desktop shows faintly through the window (macOS).
+    pub glass: bool,
     pub font: FontConfig,
     pub terminal: TerminalConfig,
     pub window: WindowConfig,
@@ -759,8 +807,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # for the next time Cursio opens is said to be). `cursio doctor` (Check
 # Setup, in the palette) says what is set up for Cursio, and what is not.
 
-# "auto" follows the system; "light" and "dark" fix it.
+# "auto" follows the system; "light" and "dark" fix it. Or the id of a named
+# look for the whole window, as "Change Theme..." in the palette lists them:
+# solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, nord, dracula,
+# tokyo-night, catppuccin-mocha, catppuccin-latte, one-dark, rose-pine,
+# everforest-dark, kanagawa, ayu-mirage. An id that is not known is "auto".
 # theme = "auto"
+
+# Whether the desktop shows faintly through the window, blurred (macOS).
+# glass = false
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -1208,6 +1263,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Appearance;
 
     #[test]
     fn an_empty_config_is_all_defaults() {
@@ -1484,6 +1540,39 @@ mod tests {
     #[test]
     fn a_broken_config_says_where() {
         assert!(Config::parse("theme = 3").is_err());
+    }
+
+    #[test]
+    fn a_scheme_is_named_by_the_theme_key() {
+        let theme = |text: &str| Config::parse(text).unwrap().theme;
+        assert_eq!(theme(""), ThemeChoice::Auto);
+        assert_eq!(theme("theme = \"auto\""), ThemeChoice::Auto);
+        assert_eq!(theme("theme = \"dark\""), ThemeChoice::Dark);
+        assert_eq!(theme("theme = \"light\""), ThemeChoice::Light);
+        assert_eq!(theme("theme = \"nord\""), ThemeChoice::Scheme("nord"));
+        assert_eq!(theme("theme = \"Tokyo-Night\""), ThemeChoice::Scheme("tokyo-night"));
+        // The name of a scheme Cursio does not have is the same as no name: the default, with nothing said against it.
+        assert_eq!(theme("theme = \"no-such-scheme\""), ThemeChoice::Auto);
+        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Dark).id, "dark");
+        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Light).id, "light");
+        assert_eq!(ThemeChoice::Scheme("nord").scheme(Appearance::Light).id, "nord");
+    }
+
+    #[test]
+    fn every_scheme_comes_back_as_itself_from_the_word_that_is_written_for_it() {
+        for scheme in crate::theme::schemes::all() {
+            let choice = ThemeChoice::from_word(scheme.id);
+            assert_eq!(ThemeChoice::from_word(choice.word()), choice, "{}", scheme.name);
+            assert_eq!(choice.scheme(Appearance::Dark).id, scheme.id, "{}", scheme.name);
+        }
+    }
+
+    #[test]
+    fn the_glass_is_off_unless_the_file_asks_for_it() {
+        assert!(!Config::parse("").unwrap().glass);
+        assert!(!Config::default().glass);
+        assert!(Config::parse("glass = true").unwrap().glass);
+        assert!(Config::parse("glass = 1").is_err());
     }
 
     #[test]
