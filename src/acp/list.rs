@@ -776,7 +776,7 @@ mod tests {
             let mut words = vec!["--list"];
             words.extend_from_slice(other);
             words.extend(["--", "agent"]);
-            let error = parse_args(&args(&words), false, false, 80).err().expect("an error");
+            let error = parse_args(&args(&words), false, false, 80).expect_err("an error");
             assert!(error.contains("--list"), "{error}");
         }
     }
