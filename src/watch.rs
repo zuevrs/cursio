@@ -68,7 +68,7 @@ impl Debounce {
 
     /// Whether it is time to wake, now. When it is, what was waiting is answered.
     pub fn take(&mut self, now: Instant) -> bool {
-        if !self.due().is_some_and(|due| now >= due) {
+        if self.due().is_none_or(|due| now < due) {
             return false;
         }
         self.heard = None;

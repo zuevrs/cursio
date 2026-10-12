@@ -329,7 +329,7 @@ impl Workspace {
         let in_project = self
             .panes
             .get(&pane)
-            .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)));
+            .is_some_and(|held| held.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)));
         if !in_front && !in_project {
             return;
         }
