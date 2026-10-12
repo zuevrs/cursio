@@ -440,6 +440,8 @@ pub enum Choice {
     More { narrow: Narrow, count: usize },
     /// A prefix, as the help lists them: it is typed in the field.
     Prefix(Narrow),
+    /// A computer that ssh knows by this name and Cursio has not been to: it is added to the list, and gone to.
+    SshHost(String),
 }
 
 impl Choice {
@@ -449,7 +451,7 @@ impl Choice {
             Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
             Choice::Command(_) | Choice::Teach(_) => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
-            Choice::Machine(_) => Kind::Computer,
+            Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
             Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
             Choice::Project(_) => Kind::Project,
             Choice::Session(_) => Kind::Session,
@@ -472,6 +474,23 @@ impl Choice {
             _ => return None,
         })
     }
+}
+
+/// The rows for computers that ssh knows by a name and Cursio has not been to: first the ones that the ssh config names (the
+/// person wrote those down), then, fewer and saying so, the ones that only `known_hosts` remembers. What `used` has (by name
+/// or by what ssh is told) has a row of its own already.
+pub fn ssh_rows(hosts: &[crate::machines::SshHost], used: &[(String, String)]) -> Vec<Entry> {
+    use crate::machines::Found;
+    let rows = |found: Found, most: usize| {
+        hosts.iter().filter(move |host| host.found == found && !host.is_used(used)).take(most)
+    };
+    rows(Found::Config, 12)
+        .map(|host| {
+            let detail = host.detail().map_or("in your ssh config".to_string(), |detail| format!("{detail}, in your ssh config"));
+            Entry::ssh_host(&host.name, &detail)
+        })
+        .chain(rows(Found::KnownHosts, 6).map(|host| Entry::ssh_host(&host.name, "ssh has been there")))
+        .collect()
 }
 
 /// What a row says at its right edge besides its keys.
@@ -536,6 +555,21 @@ impl Entry {
             choice: Choice::Machine(name.to_string()),
             title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
+            keywords: "machine computer remote ssh server host".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// A computer that ssh knows by a name and Cursio has not been to: picking it adds it to the list and connects. The
+    /// detail says where ssh found the name.
+    pub fn ssh_host(name: &str, detail: &str) -> Entry {
+        Entry {
+            choice: Choice::SshHost(name.to_string()),
+            title: format!("Connect to {name}"),
+            detail: Some(detail.to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
             urgent: false,
             tint: None,
@@ -1693,7 +1727,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) => assets::PROMPT,
-        Choice::Machine(_) => assets::SERVER,
+        Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
@@ -2698,6 +2732,33 @@ mod tests {
     }
 
     #[test]
+    fn computers_that_ssh_knows_are_offered_when_cursio_has_not_been_there() {
+        use crate::machines::{Found, SshHost};
+        let host = |name: &str, found| SshHost {
+            name: name.into(),
+            host_name: Some(format!("{name}.example.org")),
+            user: Some("me".into()),
+            port: None,
+            proxy_jump: None,
+            found,
+        };
+        let hosts = [host("box", Found::Config), host("mini", Found::Config), host("old", Found::KnownHosts)];
+        // Cursio has been to `box` already, under a name of its own.
+        let used = [("devbox".to_string(), "box".to_string())];
+        let rows = ssh_rows(&hosts, &used);
+        let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, ["Connect to mini", "Connect to old"]);
+        assert_eq!(rows[0].detail.as_deref(), Some("me@mini.example.org, in your ssh config"));
+        assert_eq!(rows[1].detail.as_deref(), Some("ssh has been there"));
+        assert_eq!(rows[0].choice, Choice::SshHost("mini".into()));
+        assert!(ssh_rows(&hosts, &[]).len() == 3);
+        // A long list is cut short, the quiet part more than the other.
+        let many: Vec<SshHost> =
+            (0..30).map(|n| host(&format!("c{n}"), Found::Config)).chain((0..30).map(|n| host(&format!("k{n}"), Found::KnownHosts))).collect();
+        assert_eq!(ssh_rows(&many, &[]).len(), 12 + 6);
+    }
+
+    #[test]
     fn rows_come_under_headings_where_the_kind_changes() {
         let kinds = [
             Choice::Agent(Agent { twin: None, name: "A".into(), command: "a".into(), listed: false }),
@@ -2709,11 +2770,12 @@ mod tests {
             Choice::Setup(Setup::Doctor),
             Choice::Rig { name: "r".into(), down: false },
             Choice::Project(PathBuf::from("/p")),
+            Choice::SshHost("h".into()),
         ];
         let names: Vec<&str> = kinds.iter().map(|choice| choice.kind().map_or("", Kind::heading)).collect();
         assert_eq!(
             names,
-            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects"]
+            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects", "Computers"]
         );
         // What the one search looks through has its groups too; a scheme is in none.
         assert_eq!(Choice::History("ls".into()).kind().map(Kind::heading), Some("History"));

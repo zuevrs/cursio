@@ -361,6 +361,15 @@ impl Workspace {
         for known in machines.unopened() {
             entries.push(Entry::machine(&known.name, Some(&known.host), false));
         }
+        // The computers that ssh knows by a name, and Cursio has not been to; the ones that only its known_hosts
+        // remembers are fewer, and say so.
+        let used: Vec<(String, String)> = machines
+            .chips
+            .iter()
+            .map(|chip| (chip.name.to_string(), chip.host.as_deref().unwrap_or_default().to_string()))
+            .chain(machines.known.iter().map(|known| (known.name.to_string(), known.host.to_string())))
+            .collect();
+        entries.extend(crate::palette::ssh_rows(&crate::machines::ssh_hosts(), &used));
         entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
         for rig in self.config.rigs.iter().filter(|rig| !rig.seats.is_empty()) {
             entries.push(Entry::rig(&rig.name, rig.seats.len(), false));
@@ -445,6 +454,11 @@ impl Workspace {
             }
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
+            // Written into the config first, and then gone to: the window takes the events in this order.
+            Choice::SshHost(name) => {
+                cx.emit(WorkspaceEvent::Setting(Pick::AddMachine { name: name.clone(), host: name.clone() }));
+                cx.emit(WorkspaceEvent::OpenMachine(name));
+            }
             Choice::Rig { name, down } => self.run_rig(name, down, cx),
             Choice::Teach(program) => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
