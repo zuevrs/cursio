@@ -142,6 +142,8 @@ mod terminal;
 #[cfg(feature = "gui")]
 mod theme;
 #[cfg(feature = "gui")]
+mod thumb;
+#[cfg(feature = "gui")]
 mod view;
 #[cfg(feature = "gui")]
 mod voice;

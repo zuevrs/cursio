@@ -1,0 +1,793 @@
+//! All the tabs at once, as small cards, each with a live miniature of what its screen shows. With six agents going the
+//! one that needs you is found by seeing it, and not by reading names.
+//!
+//! It is a panel over the panes, under the bar, with the panes dimmed behind it. While it is open the cards are made
+//! again every half second (the tabs go on working); closed, there is no timer and no miniature is made. Only the
+//! rows of cards that are in view are drawn, so that forty tabs open as quickly as six.
+
+use super::*;
+use crate::theme::{mix, to_hsla};
+use crate::thumb;
+use gpui_kit::{BorderStyle, Bounds, ContentMask, Div, Pixels, fill, quad, size};
+
+/// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
+/// most.
+const CARD_MIN: f32 = 220.0;
+const CARD_MAX: f32 = 280.0;
+const CARD_GAP: f32 = 12.0;
+/// The room between the panel's edge and the cards.
+const PANEL_PAD: f32 = 24.0;
+/// The room under the last row, for the line of keys.
+const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
+/// The row under the picture: the mark, the title, how it stands, the close button.
+const TITLE_HEIGHT: f32 = 34.0;
+/// The picture of a card is 16 wide to 10 high.
+const PICTURE_RATIO: f32 = 0.625;
+const CARD_CORNER: f32 = 10.0;
+/// How often the miniatures are made again while the overview is open.
+const REPAINT_EVERY: Duration = Duration::from_millis(500);
+
+/// How many cards lie in a row of a panel `width` wide, and how wide each is: as many as fit at the least width, filling
+/// the room up to the most. A window narrower than a card gets one, as wide as the window.
+pub(super) fn columns_for(width: f32) -> (usize, f32) {
+    let cols = (((width + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).max(1);
+    let card = (width - CARD_GAP * (cols - 1) as f32) / cols as f32;
+    (cols, if width < CARD_MIN { width.max(1.0) } else { card.clamp(CARD_MIN, CARD_MAX) })
+}
+
+/// Which way an arrow goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Where an arrow takes the keyboard among `count` cards that lie `cols` to a row. Left and right go card by card and
+/// wrap round the whole grid; up and down go by rows and wrap round the column: past the last row it is the first, and
+/// where the row that is gone to is short, its last card is.
+pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let cols = cols.clamp(1, count);
+    let at = at.min(count - 1);
+    let last_row = (count - 1) / cols;
+    match way {
+        Way::Left => (at + count - 1) % count,
+        Way::Right => (at + 1) % count,
+        Way::Down if at + cols < count => at + cols,
+        // On the last row: round to the top of the column. Above it, and the row below is short: its last card.
+        Way::Down if at / cols == last_row => at % cols,
+        Way::Down => count - 1,
+        Way::Up if at >= cols => at - cols,
+        Way::Up => (last_row * cols + at).min(count - 1),
+    }
+}
+
+/// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
+/// rows of `row_h`: the ones that are even partly in view.
+pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usize, usize) {
+    if rows == 0 || row_h <= 0.0 {
+        return (0, 0);
+    }
+    let first = ((top.max(0.0) / row_h).floor() as usize).min(rows - 1);
+    let last = (((top + room).max(0.0) / row_h).ceil() as usize).clamp(first + 1, rows);
+    (first, last)
+}
+
+/// What a pane of a card shows.
+enum Show {
+    Screen(thumb::Picture),
+    Chat(Vec<thumb::Block>),
+}
+
+/// A pane's place in the picture of a card, and what is drawn there.
+struct Art {
+    rect: Rect,
+    show: Show,
+}
+
+/// The overview, while it is open.
+pub(super) struct Overview {
+    /// The card the keys are on: a tab's, or the one after them all, which makes a new tab.
+    cursor: usize,
+    /// The tab in front when it was last looked at: when another comes to the front from somewhere else, it is over.
+    front: usize,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    /// How the cards lie, as the last frame worked it out: the arrows and the scrolling are by it.
+    cols: usize,
+    card_w: f32,
+    room: f32,
+    /// What the last frame cost, for a script to see that a long list is not drawn whole and what a repaint takes: how
+    /// many cards it drew, how many runs those were, how long the cards took to make, and how long to paint.
+    drawn: Cell<usize>,
+    runs: Cell<usize>,
+    built: Cell<Duration>,
+    painted: Rc<Cell<Duration>>,
+    /// Makes the miniatures again every little while. It ends with the overview.
+    _tick: Task<()>,
+}
+
+impl Workspace {
+    pub(super) fn on_show_all_tabs(&mut self, _: &ShowAllTabs, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ShowAllTabs, window, cx);
+    }
+
+    /// The key that opens the overview closes it too.
+    pub(super) fn toggle_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overview.is_some() {
+            self.close_overview(window, cx);
+        } else {
+            self.open_overview(window, cx);
+        }
+    }
+
+    fn open_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.is_empty() {
+            return;
+        }
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        // The tick is the only thing that runs while it is open, and it goes with it.
+        let tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(REPAINT_EVERY).await;
+                let open = this.update(cx, |this, cx| {
+                    let open = this.overview.is_some();
+                    if open {
+                        cx.notify();
+                    }
+                    open
+                });
+                if !open.unwrap_or(false) {
+                    break;
+                }
+            }
+        });
+        self.overview = Some(Overview {
+            cursor: self.active,
+            front: self.active,
+            focus,
+            scroll: ScrollHandle::new(),
+            cols: 1,
+            card_w: CARD_MIN,
+            room: 0.0,
+            drawn: Cell::new(0),
+            runs: Cell::new(0),
+            built: Cell::new(Duration::ZERO),
+            painted: Rc::default(),
+            _tick: tick,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overview.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// A card is taken: its tab comes to the front, or the "+" card makes a new one; and the overview is over.
+    fn pick_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.overview = None;
+        if ix < self.tabs.len() {
+            self.select_tab_at(ix, window, cx);
+        } else {
+            let cwd = self.current_directory(cx);
+            self.open_tab(cwd, None, window, cx);
+        }
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// The tab of a card is closed, and the overview stays, with the keyboard still in it.
+    fn close_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() {
+            return;
+        }
+        self.close_tab_at(ix, window, cx);
+        let (count, front) = (self.tabs.len(), self.active);
+        let Some(overview) = self.overview.as_mut() else {
+            return;
+        };
+        overview.front = front;
+        if ix < overview.cursor {
+            overview.cursor -= 1;
+        }
+        overview.cursor = overview.cursor.min(count);
+        let focus = overview.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The keys of the overview: the arrows move, Return takes the card, Escape puts it away.
+    pub(super) fn overview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(overview) = self.overview.as_mut() else {
+            return;
+        };
+        let way = match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.stop_propagation();
+                self.close_overview(window, cx);
+                return;
+            }
+            "enter" => {
+                cx.stop_propagation();
+                let at = overview.cursor;
+                self.pick_card(at, window, cx);
+                return;
+            }
+            "left" => Way::Left,
+            "right" => Way::Right,
+            "up" => Way::Up,
+            "down" => Way::Down,
+            _ => return,
+        };
+        cx.stop_propagation();
+        let count = self.tabs.len() + 1;
+        overview.cursor = step(overview.cursor, count, overview.cols, way);
+        // The card that is on is brought into view.
+        let row_h = overview.card_w * PICTURE_RATIO + TITLE_HEIGHT + CARD_GAP;
+        let row = overview.cursor / overview.cols.max(1);
+        let (top, bottom) = (row as f32 * row_h, row as f32 * row_h + row_h - CARD_GAP);
+        let seen = -f32::from(overview.scroll.offset().y);
+        let seen = if top < seen {
+            top
+        } else if bottom > seen + overview.room - FOOT_ROOM {
+            bottom - overview.room + FOOT_ROOM
+        } else {
+            seen
+        };
+        let most = f32::from(overview.scroll.max_offset().y);
+        overview.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most.max(0.0)))));
+        cx.notify();
+    }
+
+    /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
+    pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(overview) = self.overview.as_mut() else {
+            return;
+        };
+        // The palette has the keyboard when it is open; the keyboard gone somewhere else, or another tab in front by
+        // a click on the strip, means the person has moved on.
+        let moved_on = self.palette.is_some() || overview.front != self.active || !overview.focus.is_focused(window);
+        if moved_on {
+            self.overview = None;
+            if self.palette.is_none() {
+                cx.notify();
+            }
+            return;
+        }
+        let (cols, card_w) = columns_for((viewport.0 - 2.0 * PANEL_PAD).max(1.0));
+        overview.cols = cols;
+        overview.card_w = card_w;
+        overview.room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        overview.cursor = overview.cursor.min(self.tabs.len());
+    }
+
+    /// The picture a pane has in a card.
+    fn art_of(&self, id: PaneId, rect: Rect, cx: &gpui_kit::App) -> Option<Art> {
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        let show = match terminal.chat().filter(|_| pane.shows_chat()) {
+            Some(log) => Show::Chat(thumb::blocks(&thumb::messages(&log.items), rect.w, rect.h)),
+            None => {
+                // The lock is held for the copy, and no longer.
+                let screen = {
+                    let term = terminal.term.lock();
+                    thumb::Screen::of(&term, &self.theme.term)
+                };
+                Show::Screen(screen.picture(thumb::RUNS_PER_ROW))
+            }
+        };
+        Some(Art { rect, show })
+    }
+
+    /// The whole overview: the panel over the panes, with the grid of cards in it.
+    pub(super) fn render_overview(&self, viewport: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let Some(overview) = self.overview.as_ref() else {
+            return div().into_any_element();
+        };
+        let theme = self.theme;
+        let (cols, card_w) = (overview.cols, overview.card_w);
+        let card_h = card_w * PICTURE_RATIO + TITLE_HEIGHT;
+        let row_h = card_h + CARD_GAP;
+        let count = self.tabs.len() + 1;
+        let rows = count.div_ceil(cols);
+        let room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        let top = -f32::from(overview.scroll.offset().y);
+        let (first, last) = visible_rows(top, room, row_h, rows);
+        let began = Instant::now();
+        overview.runs.set(0);
+        overview.painted.set(Duration::ZERO);
+        let agents = self.agents(cx);
+        let mut drawn = 0;
+        let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
+        for row in first..last {
+            let cards: Vec<gpui_kit::AnyElement> = (row * cols..((row + 1) * cols).min(count))
+                .map(|ix| {
+                    drawn += 1;
+                    if ix < self.tabs.len() {
+                        self.overview_card(ix, card_w, overview, &agents, cx)
+                    } else {
+                        self.new_card(card_w, card_h, overview.cursor == ix, cx)
+                    }
+                })
+                .collect();
+            lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
+        }
+        overview.drawn.set(drawn);
+        overview.built.set(began.elapsed());
+        let grid = div()
+            .w(px(cols as f32 * card_w + (cols - 1) as f32 * CARD_GAP))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(div().h(px(first as f32 * row_h)).flex_none())
+            .children(lines)
+            .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
+        let area = div()
+            .id("overview-scroll")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&overview.scroll)
+            .child(div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid));
+        let content = div()
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(widgets::scrolling(area, &overview.scroll))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(9.0))
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .text_color(theme.text_dim)
+                    .child("Arrows to move  \u{b7}  Return to go to it  \u{b7}  Esc to close  \u{b7}  middle click closes a tab"),
+            );
+        // The panes stay, dimmed: what is behind is still what the tabs are doing.
+        let dim = match theme.appearance {
+            Appearance::Dark => gpui_kit::black().opacity(0.62),
+            Appearance::Light => gpui_kit::black().opacity(0.30),
+        };
+        div()
+            .id("overview")
+            .absolute()
+            .top(px(BAR_HEIGHT))
+            .left_0()
+            .w(px(viewport.0))
+            .h(px(room))
+            .occlude()
+            .bg(dim)
+            .track_focus(&overview.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)))
+            .child(widgets::arrive(content, "overview"))
+            .into_any_element()
+    }
+
+    /// The outline of a card: the accent when the keys are on it, else a hairline. It lies over the card and takes no room.
+    fn card_outline(&self, picked: bool, asks: bool) -> Div {
+        let theme = self.theme;
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(px(CARD_CORNER))
+            .border(px(if picked || asks { 2.0 } else { 1.0 }))
+            .border_color(if picked {
+                theme.accent
+            } else if asks {
+                theme.waiting.opacity(0.85)
+            } else {
+                theme.overlay_border
+            })
+    }
+
+    /// The card of the tab at `ix`: the miniature of its panes, and under it the mark, the title, how it stands, and a
+    /// button to close it.
+    fn overview_card(&self, ix: usize, card_w: f32, overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let picked = overview.cursor == ix;
+        let tab = &self.tabs[ix];
+        let (name, folder) = self.tab_label(ix, cx);
+        let picture_h = card_w * PICTURE_RATIO;
+        // The panes as they are split, a hairline between them.
+        let arts: Vec<Art> = tab
+            .root
+            .layout(Rect::new(0.0, 0.0, card_w, picture_h), 1.0)
+            .panes
+            .into_iter()
+            .filter_map(|(id, rect)| self.art_of(id, rect, cx))
+            .collect();
+        let made: usize = arts
+            .iter()
+            .map(|art| match &art.show {
+                Show::Screen(picture) => picture.runs(),
+                Show::Chat(blocks) => blocks.len(),
+            })
+            .sum();
+        overview.runs.set(overview.runs.get() + made);
+        let mut badges = self.badges(&tab.root.leaves(), agents);
+        badges.sort_by_key(|badge| badge.pane != tab.focused);
+        // What it asks, then what failed, then what is at work, as the list of tabs puts them.
+        let stands = badges
+            .iter()
+            .find(|badge| badge.look == rail::Look::Waiting)
+            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Error))
+            .or_else(|| badges.iter().find(|badge| badge.look == rail::Look::Working))
+            .map(|badge| badge.look);
+        let asks = stands == Some(rail::Look::Waiting);
+        let chip = stands.map(|look| match look {
+            rail::Look::Waiting => (look.word(), theme.warn, theme.waiting.opacity(0.2)),
+            rail::Look::Error => (look.word(), theme.danger, theme.danger.opacity(0.16)),
+            _ => (look.word(), theme.accent, theme.accent.opacity(0.16)),
+        });
+        let disc = badges.into_iter().next().map(|badge| {
+            let ring = match badge.look {
+                rail::Look::Working => Some(theme.accent),
+                rail::Look::Waiting => Some(theme.waiting),
+                rail::Look::Error => Some(theme.danger),
+                _ => None,
+            };
+            widgets::disc(18.0, badge.tint, badge.face, ring, theme)
+        });
+        let group = SharedString::from(format!("overview-{ix}"));
+        let ground = to_hsla(theme.term.bg);
+        let card = div()
+            .id(("overview-card", ix))
+            .group(group.clone())
+            .relative()
+            .w(px(card_w))
+            .h(px(picture_h + TITLE_HEIGHT))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .rounded(px(CARD_CORNER))
+            .overflow_hidden()
+            .bg(theme.overlay)
+            .cursor_pointer()
+            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.05)))
+            // What is on a card is not "anywhere else".
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.close_card(ix, window, cx);
+                }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(picture_h))
+                    .flex_none()
+                    .bg(ground)
+                    .child(thumbnail(arts, theme, overview.painted.clone())),
+            )
+            .child(
+                div()
+                    .h(px(TITLE_HEIGHT))
+                    .flex_none()
+                    .pl(px(9.0))
+                    .pr(px(5.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .children(disc)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(6.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_shrink(1.0)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .text_size(px(12.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(theme.text)
+                                    .child(SharedString::from(name)),
+                            )
+                            .when_some(folder, |this, folder| {
+                                this.child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_shrink(2.0)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .text_size(px(11.0))
+                                        .text_color(theme.text_faint)
+                                        .child(SharedString::from(folder)),
+                                )
+                            }),
+                    )
+                    .when_some(chip, |this, (word, colour, fill)| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .px(px(7.0))
+                                .py(px(1.0))
+                                .rounded_full()
+                                .bg(fill)
+                                .text_size(px(11.0))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(colour)
+                                .child(word),
+                        )
+                    })
+                    .child(probe::named(
+                        div()
+                            .id(("overview-close", ix))
+                            .size(px(18.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .opacity(if picked { 0.7 } else { 0.0 })
+                            .group_hover(group, |style| style.opacity(0.9))
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .active(|style| style.bg(theme.pill_active))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.close_card(ix, window, cx);
+                            }))
+                            .child(glyph(assets::CLOSE, 10.0, theme.text_dim)),
+                        move || format!("overview-close-{ix}"),
+                    )),
+            )
+            .child(self.card_outline(picked, asks && !picked));
+        probe::named(card, move || format!("overview-card-{ix}")).into_any_element()
+    }
+
+    /// The card after the others: a click on it makes a new tab.
+    fn new_card(&self, card_w: f32, card_h: f32, picked: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let card = div()
+            .id("overview-new-card")
+            .relative()
+            .w(px(card_w))
+            .h(px(card_h))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .rounded(px(CARD_CORNER))
+            .cursor_pointer()
+            .bg(theme.overlay.opacity(0.45))
+            .hover(|style| style.bg(theme.overlay.opacity(0.8)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                let at = this.tabs.len();
+                this.pick_card(at, window, cx);
+            }))
+            .child(glyph(assets::PLUS, 22.0, theme.text_dim))
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("New tab"))
+            .child(self.card_outline(picked, false));
+        probe::named(card, || "overview-new".to_string()).into_any_element()
+    }
+
+    /// What the overview says of itself, for a script: whether it is open, how the cards lie, where the keys are, how
+    /// many cards were drawn, and a line for each card.
+    pub(super) fn overview_describe(&self, out: &mut String, cx: &gpui_kit::App) {
+        let Some(overview) = &self.overview else {
+            return;
+        };
+        out.push_str(&format!(
+            "overview: open, {} tabs, {} to a row, cards {:.0} wide, on {}, drawn {}\n",
+            self.tabs.len(),
+            overview.cols,
+            overview.card_w,
+            if overview.cursor < self.tabs.len() { format!("card {}", overview.cursor) } else { "the new card".to_string() },
+            overview.drawn.get(),
+        ));
+        out.push_str(&format!(
+            "overview cost: {} runs, made in {:.2} ms, painted in {:.2} ms\n",
+            overview.runs.get(),
+            overview.built.get().as_secs_f64() * 1000.0,
+            overview.painted.get().as_secs_f64() * 1000.0,
+        ));
+        let agents = self.agents(cx);
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            let badges = self.badges(&tab.root.leaves(), &agents);
+            let word = [rail::Look::Waiting, rail::Look::Error, rail::Look::Working]
+                .into_iter()
+                .find(|look| badges.iter().any(|badge| badge.look == *look))
+                .map(|look| format!(" [{}]", look.word()))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  {} card {ix}: {}{word}\n",
+                if overview.cursor == ix { ">" } else { " " },
+                self.tab_label(ix, cx).0
+            ));
+        }
+        out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
+    }
+}
+
+/// The miniature of a tab, painted straight to the screen: the bars of text, the blocks, the cursor, over the pane's own
+/// colour. Nothing is shaped, so a card is a few hundred rectangles.
+fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let began = Instant::now();
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for art in &arts {
+                    let area = Bounds::new(
+                        point(bounds.origin.x + px(art.rect.x), bounds.origin.y + px(art.rect.y)),
+                        size(px(art.rect.w), px(art.rect.h)),
+                    );
+                    match &art.show {
+                        Show::Screen(picture) => paint_screen(window, area, picture),
+                        Show::Chat(blocks) => paint_chat(window, area, blocks, theme),
+                    }
+                }
+            });
+            painted.set(painted.get() + began.elapsed());
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+/// How much of its colour the bars of text are painted in: enough to read as text from a distance, not as lines.
+const TEXT_ALPHA: f32 = 0.72;
+
+/// A bar, with its ends round.
+fn bar(window: &mut Window, at: Bounds<Pixels>, colour: Hsla) {
+    let round = f32::from(at.size.height.min(at.size.width)) / 2.0;
+    window.paint_quad(quad(at, px(round), colour, 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+}
+
+fn paint_screen(window: &mut Window, area: Bounds<Pixels>, picture: &thumb::Picture) {
+    window.paint_quad(quad(area, px(3.0), to_hsla(picture.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+    if picture.cols == 0 || picture.lines == 0 {
+        return;
+    }
+    let (cell_w, cell_h) = (f32::from(area.size.width) / picture.cols as f32, f32::from(area.size.height) / picture.lines as f32);
+    let place = |col: f32, row: f32, w: f32, h: f32, down: f32| {
+        Bounds::new(
+            point(area.origin.x + px(col * cell_w), area.origin.y + px(row * cell_h + down)),
+            size(px(w), px(h)),
+        )
+    };
+    // The text is a bar a little over half as high as a row, in the middle of it.
+    let height = (cell_h * 0.55).max(1.0);
+    // The backgrounds first, so that the text is painted over them.
+    for back in [true, false] {
+        for (row, runs) in picture.rows.iter().enumerate() {
+            for run in runs.iter().filter(|run| run.back == back) {
+                let (col, width) = (f32::from(run.col), f32::from(run.len) * cell_w);
+                if back {
+                    window.paint_quad(fill(place(col, row as f32, width, cell_h, 0.0), to_hsla(run.colour).opacity(0.92)));
+                } else {
+                    // A hair off each bar, so that two next to one another are two.
+                    let width = (width - (cell_w * 0.3).min(0.8)).max(1.0);
+                    bar(window, place(col, row as f32, width, height, (cell_h - height) / 2.0), to_hsla(run.colour).opacity(TEXT_ALPHA));
+                }
+            }
+        }
+    }
+    if let Some((row, col)) = picture.cursor {
+        window.paint_quad(fill(place(col as f32, row as f32, cell_w.max(2.0), cell_h, 0.0), to_hsla(picture.cursor_colour).opacity(0.9)));
+    }
+}
+
+fn paint_chat(window: &mut Window, area: Bounds<Pixels>, blocks: &[thumb::Block], theme: Theme) {
+    window.paint_quad(quad(area, px(3.0), to_hsla(theme.term.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+    for block in blocks {
+        let at = Bounds::new(point(area.origin.x + px(block.x), area.origin.y + px(block.y)), size(px(block.w), px(block.h)));
+        match block.shape {
+            thumb::Shape::User => bar(window, at, theme.accent.opacity(0.85)),
+            thumb::Shape::Agent => bar(window, at, theme.text.opacity(0.5)),
+            thumb::Shape::Tool => bar(window, at, theme.text_dim.opacity(0.6)),
+            thumb::Shape::Ask => bar(window, at, theme.waiting.opacity(0.9)),
+            thumb::Shape::Square => {
+                window.paint_quad(quad(at, px(1.0), theme.accent.opacity(0.75), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_width_has_as_many_columns_as_fit_at_the_least_and_the_cards_fill_it_up_to_the_most() {
+        // 1000 wide: four at 241 (a fifth would be 188).
+        let (cols, card) = columns_for(1000.0);
+        assert_eq!(cols, 4);
+        assert!((card - 241.0).abs() < 0.5, "{card}");
+        // The cards are never narrower than the least, nor wider than the most, wherever the width falls.
+        for width in (220..3000).step_by(7) {
+            let (cols, card) = columns_for(width as f32);
+            assert!((CARD_MIN..=CARD_MAX).contains(&card), "{width}: {cols} of {card}");
+            assert!(cols as f32 * card + (cols - 1) as f32 * CARD_GAP <= width as f32 + 0.01, "{width}: {cols} of {card}");
+        }
+        // Few columns would be wider than the most: they stop there.
+        assert_eq!(columns_for(300.0), (1, CARD_MAX));
+        // Just enough for two, and just short of it.
+        assert_eq!(columns_for(2.0 * CARD_MIN + CARD_GAP).0, 2);
+        assert_eq!(columns_for(2.0 * CARD_MIN + CARD_GAP - 1.0).0, 1);
+        // A window narrower than a card gets one, as wide as the window.
+        assert_eq!(columns_for(180.0), (1, 180.0));
+    }
+
+    #[test]
+    fn left_and_right_go_card_by_card_and_wrap_round_the_whole_grid() {
+        // Seven cards, three to a row: 0 1 2 / 3 4 5 / 6.
+        assert_eq!(step(0, 7, 3, Way::Right), 1);
+        assert_eq!(step(2, 7, 3, Way::Right), 3, "the end of a row goes on to the next");
+        assert_eq!(step(6, 7, 3, Way::Right), 0, "the last wraps to the first");
+        assert_eq!(step(0, 7, 3, Way::Left), 6, "the first wraps to the last");
+        assert_eq!(step(4, 7, 3, Way::Left), 3);
+    }
+
+    #[test]
+    fn up_and_down_go_by_rows_and_wrap_round_the_column() {
+        assert_eq!(step(1, 7, 3, Way::Down), 4);
+        assert_eq!(step(4, 7, 3, Way::Up), 1);
+        // Down from the last row is the top of the column; up from the top is the bottom of it.
+        assert_eq!(step(6, 7, 3, Way::Down), 0);
+        assert_eq!(step(0, 7, 3, Way::Up), 6);
+        // The last row is short: below the second column there is nothing, and its last card is what is gone to.
+        assert_eq!(step(5, 7, 3, Way::Down), 6);
+        assert_eq!(step(1, 7, 3, Way::Up), 6);
+        assert_eq!(step(2, 7, 3, Way::Up), 6);
+        // A full last row keeps the column.
+        assert_eq!(step(4, 6, 3, Way::Down), 1);
+        assert_eq!(step(1, 6, 3, Way::Up), 4);
+    }
+
+    #[test]
+    fn the_arrows_are_safe_with_one_card_none_and_a_cursor_past_the_end() {
+        for way in [Way::Left, Way::Right, Way::Up, Way::Down] {
+            assert_eq!(step(0, 1, 4, way), 0);
+            assert_eq!(step(0, 0, 4, way), 0);
+            assert!(step(99, 5, 2, way) < 5);
+            // One column is a list: left and right are as up and down but for the wrap.
+            assert!(step(2, 5, 1, way) < 5);
+        }
+        assert_eq!(step(2, 5, 1, Way::Down), 3);
+        assert_eq!(step(4, 5, 1, Way::Down), 0);
+    }
+
+    #[test]
+    fn only_the_rows_in_view_are_drawn() {
+        let row = 196.0;
+        // At the top of a room that holds two rows and a bit: three rows touch it.
+        assert_eq!(visible_rows(0.0, 500.0, row, 10), (0, 3));
+        // Scrolled a row and a half down: the second row is half in view, and three more follow.
+        assert_eq!(visible_rows(1.5 * row, 500.0, row, 10), (1, 5));
+        // At the end there is no more than there is.
+        assert_eq!(visible_rows(9.0 * row, 500.0, row, 10), (9, 10));
+        // Forty tabs, four to a row: eleven rows, and a room of five of them draws five or six, not all.
+        let (first, last) = visible_rows(0.0, 5.0 * row, row, 11);
+        assert_eq!((first, last), (0, 5));
+        assert_eq!(visible_rows(0.0, 500.0, row, 0), (0, 0));
+        // Always at least the row it is at.
+        assert_eq!(visible_rows(0.0, 0.0, row, 3), (0, 1));
+    }
+}

@@ -17,6 +17,8 @@ actions!(
         SplitDown,
         NextTab,
         PreviousTab,
+        // Every tab at once, as pictures.
+        ShowAllTabs,
         FocusNextPane,
         FocusPreviousPane,
         FocusPaneLeft,

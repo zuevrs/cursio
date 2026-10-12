@@ -74,6 +74,7 @@ impl Workspace {
             Command::ToolsForAgents => cx.emit(WorkspaceEvent::Tools),
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
+            Command::ShowAllTabs => self.toggle_overview(window, cx),
         }
     }
 

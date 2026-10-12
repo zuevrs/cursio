@@ -259,6 +259,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-shift-d", SplitDown, Some("Workspace")),
         KeyBinding::new("cmd-shift-]", NextTab, Some("Workspace")),
         KeyBinding::new("cmd-shift-[", PreviousTab, Some("Workspace")),
+        // What a browser has for all its tabs at once.
+        KeyBinding::new("cmd-shift-\\", ShowAllTabs, Some("Workspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
         KeyBinding::new("cmd-]", FocusNextPane, Some("Workspace")),
@@ -306,7 +308,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd--", "cmd-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
-        "cmd-shift-a",
+        "cmd-shift-a", "cmd-shift-\\",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
