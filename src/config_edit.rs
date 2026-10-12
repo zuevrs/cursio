@@ -142,6 +142,8 @@ pub enum Pick {
     ChatTools(config::ChatTools),
     /// The desktop shows faintly through the window.
     Glass(bool),
+    /// The tabs along the top of the window, or down its left side.
+    Tabs(config::TabsLayout),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -277,6 +279,17 @@ impl Pick {
                 vec![Change::RemoveEntry { array: "machine", key: "name", value: name.clone() }]
             }
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
+            Pick::Tabs(layout) => one(
+                "",
+                "tabs",
+                Setting::Text(
+                    match layout {
+                        config::TabsLayout::Horizontal => "horizontal",
+                        config::TabsLayout::Vertical => "vertical",
+                    }
+                    .to_string(),
+                ),
+            ),
         }
     }
 }
@@ -959,6 +972,16 @@ mod tests {
         // None left: as if none had ever been.
         let none = apply(&less, &Pick::ForgetMachine("box".into()).changes()).unwrap();
         assert!(!none.contains("machine"), "{none}");
+    }
+
+    #[test]
+    fn the_layout_of_the_tabs_is_one_key_at_the_top_and_nothing_else_moves() {
+        let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
+        let vertical = apply(text, &Pick::Tabs(config::TabsLayout::Vertical).changes()).unwrap();
+        assert_eq!(Config::parse(&vertical).unwrap().tabs, config::TabsLayout::Vertical);
+        assert!(vertical.contains("# mine") && vertical.contains("size = 14"), "{vertical}");
+        let back = apply(&vertical, &Pick::Tabs(config::TabsLayout::Horizontal).changes()).unwrap();
+        assert_eq!(Config::parse(&back).unwrap().tabs, config::TabsLayout::Horizontal);
     }
 
     #[test]

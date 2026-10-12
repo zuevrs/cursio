@@ -132,6 +132,8 @@ mod settings_ui;
 #[cfg(feature = "gui")]
 mod shell;
 #[cfg(feature = "gui")]
+mod sidebar;
+#[cfg(feature = "gui")]
 mod speech;
 #[cfg(feature = "gui")]
 mod summon;

@@ -376,6 +376,16 @@ pub enum RailShow {
     Never,
 }
 
+/// Where the tabs are: in a strip along the top of the window, or in a list down its left side (the sidebar), where
+/// every tab says how its agent is.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TabsLayout {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -639,6 +649,8 @@ pub struct Config {
     pub theme: ThemeChoice,
     /// Whether the desktop shows faintly through the window (macOS).
     pub glass: bool,
+    /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar).
+    pub tabs: TabsLayout,
     pub font: FontConfig,
     pub terminal: TerminalConfig,
     pub window: WindowConfig,
@@ -1240,6 +1252,12 @@ pub struct State {
     /// what the user chose last with the two words at the top of a pane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub screen_first: bool,
+    /// How wide the sidebar of vertical tabs was made, once it was taken by its edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar_width: Option<f32>,
+    /// Whether the sidebar listed only what the agents are doing (the eye at its top).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_activity: bool,
 }
 
 impl State {
@@ -1703,6 +1721,21 @@ mod tests {
         // The projects that were folded likewise.
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
         assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains("folded"));
+    }
+
+    #[test]
+    fn the_tabs_are_along_the_top_unless_the_config_says_vertical() {
+        assert_eq!(Config::parse("").unwrap().tabs, TabsLayout::Horizontal);
+        assert_eq!(Config::parse("tabs = \"vertical\"").unwrap().tabs, TabsLayout::Vertical);
+        assert_eq!(Config::parse("tabs = \"horizontal\"").unwrap().tabs, TabsLayout::Horizontal);
+        assert!(Config::parse("tabs = \"diagonal\"").is_err());
+        // What the sidebar keeps is in the layout only once it differs from what it starts as.
+        let state = State { sidebar_width: Some(300.0), sidebar_activity: true, ..State::default() };
+        let text = serde_json::to_string(&state).unwrap();
+        assert!(text.contains("sidebar_width") && text.contains("sidebar_activity"));
+        let plain = serde_json::to_string(&State::default()).unwrap();
+        assert!(!plain.contains("sidebar"));
+        assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
     }
 
     #[test]

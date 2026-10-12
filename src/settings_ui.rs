@@ -2584,6 +2584,13 @@ impl SettingsView {
         } else {
             "The macOS app lets the desktop show through the panes and the bar. This build cannot show it, and keeps the choice"
         };
+        let tabs_layout = self.segments(
+            "tabs-layout",
+            &[("Horizontal", config::TabsLayout::Horizontal), ("Vertical", config::TabsLayout::Vertical)],
+            config.tabs,
+            Pick::Tabs,
+            cx,
+        );
         let text_size = self.stepper(
             "size",
             format!("{size:.0} pt"),
@@ -2607,6 +2614,12 @@ impl SettingsView {
                 Some((SharedString::from(glass_detail), self.theme.text_dim)),
                 "glass blur transparent translucent frosted vibrancy desktop see through",
                 glass,
+            ),
+            self.row(
+                "Tabs",
+                "Along the top of the window, or down its left side, where every tab says how its agent is",
+                "vertical horizontal sidebar side top strip list agents",
+                tabs_layout,
             ),
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
             self.row(
