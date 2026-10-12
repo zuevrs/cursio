@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
-const ROW_HEIGHT: f32 = controls::MENU_ROW;
+const ROW_HEIGHT: f32 = controls::ROW;
 /// The line a group of rows is named on.
 const HEAD_HEIGHT: f32 = 28.0;
 /// The narrowest the card is, and the widest it grows to for long titles.
-const MIN_WIDTH: f32 = 460.0;
+const MIN_WIDTH: f32 = 480.0;
 const MAX_WIDTH: f32 = 620.0;
 
 /// Things the window can do by itself.
