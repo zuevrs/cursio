@@ -97,9 +97,29 @@ impl Telling {
         }
     }
 
-    /// Keeps an event to be told again. What is said in pieces is kept as
-    /// one, up to a size.
+    /// Keeps an event to be told again. What is said in pieces is kept as one, up to a size; what comes in one piece that is longer
+    /// is kept as several (the end of it is what a window that comes late wants most), and a message of the user that long is cut.
     fn keep(&mut self, event: &chat::Event) {
+        match event {
+            chat::Event::Said { text, fresh } if text.len() > MOST_PIECE => {
+                for (n, piece) in pieces(text).enumerate() {
+                    self.keep_one(&chat::Event::Said { text: piece.to_string(), fresh: *fresh && n == 0 });
+                }
+            }
+            chat::Event::Thought { text } if text.len() > MOST_PIECE => {
+                for piece in pieces(text) {
+                    self.keep_one(&chat::Event::Thought { text: piece.to_string() });
+                }
+            }
+            chat::Event::User { text, queued, files } if text.len() > MOST_PIECE => {
+                let cut = cut_at(text, MOST_PIECE);
+                self.keep_one(&chat::Event::User { text: format!("{}\u{2026}", &text[..cut]), queued: *queued, files: files.clone() });
+            }
+            _ => self.keep_one(event),
+        }
+    }
+
+    fn keep_one(&mut self, event: &chat::Event) {
         match (self.kept.back_mut(), event) {
             (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if kept.len() < MOST_PIECE => {
                 kept.push_str(text);
@@ -114,13 +134,38 @@ impl Telling {
                 self.kept.push_back(event.clone());
             }
         }
-        while self.size > MOST_KEPT || self.kept.len() > MOST_KEPT_EVENTS {
+        // The oldest go first, and the newest never does: one update that was heavier than all that is kept would take every other
+        // with it, and itself, and leave a window that comes late with a conversation that has nothing in it (an agent that tells
+        // an old session of 4,000 turns, all at once, does as much).
+        while (self.size > MOST_KEPT || self.kept.len() > MOST_KEPT_EVENTS) && self.kept.len() > 1 {
             let Some(old) = self.kept.pop_front() else {
                 break;
             };
             self.size = self.size.saturating_sub(Self::weight(&old));
         }
     }
+}
+
+/// The longest length, up to `most` bytes, at which a text can be cut: where a character ends.
+fn cut_at(text: &str, most: usize) -> usize {
+    let mut at = most.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+/// A text in pieces of at most `MOST_PIECE` bytes, each of which ends where a character does.
+fn pieces(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let (piece, tail) = rest.split_at(cut_at(rest, MOST_PIECE));
+        rest = tail;
+        Some(piece)
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
