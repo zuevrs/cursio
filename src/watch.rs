@@ -158,17 +158,39 @@ impl Drop for Watch {
 struct Rules {
     root: PathBuf,
     git: PathBuf,
+    /// The git folder that has the exclude file: the same as `git`, but for a linked worktree.
+    common: PathBuf,
     ignore: Gitignore,
 }
 
 impl Rules {
-    fn hears(&self, event: &Event) -> bool {
+    fn new(root: PathBuf, git: PathBuf) -> Rules {
+        let common = common_dir(&git);
+        Rules { ignore: ignore_of(&root, &common), root, git, common }
+    }
+
+    /// Whether this is one of the two files that say what the project leaves out: when one is written, what was read
+    /// from it when the listening began is not what it says.
+    fn says_what_is_left_out(&self, path: &Path) -> bool {
+        match path.file_name().and_then(|name| name.to_str()) {
+            Some(".gitignore") => path == self.root.join(".gitignore"),
+            Some("exclude") => path == self.common.join("info").join("exclude"),
+            _ => false,
+        }
+    }
+
+    fn hears(&mut self, event: &Event) -> bool {
         // The system lost some events: what changed is not known, so something did.
         if event.need_rescan() {
             return true;
         }
-        matters(&event.kind)
-            && (event.paths.is_empty() || event.paths.iter().any(|path| relevant(&self.root, &self.git, path, &self.ignore)))
+        if !matters(&event.kind) {
+            return false;
+        }
+        if event.paths.iter().any(|path| self.says_what_is_left_out(path)) {
+            self.ignore = ignore_of(&self.root, &self.common);
+        }
+        event.paths.is_empty() || event.paths.iter().any(|path| relevant(&self.root, &self.git, path, &self.ignore))
     }
 }
 
@@ -190,7 +212,7 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
         return Err("it is the home folder".to_string());
     }
     let git = git_dir(&root).ok_or("it is not a clone")?;
-    let rules = Rules { ignore: ignore_of(&root, &common_dir(&git)), root, git };
+    let rules = Rules::new(root, git);
     let (heard, sorted) = mpsc::channel();
     let sender = heard.clone();
     let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
@@ -214,7 +236,7 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
 
 /// Sorts what the system heard, and wakes when it is time. It ends when it is told to, when the listening is let go of
 /// (nothing can come then), or when nobody is waiting for the wakes.
-fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, rules: Rules, mut debounce: Debounce) {
+fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, mut debounce: Debounce) {
     loop {
         let got = match debounce.due() {
             Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
@@ -453,6 +475,27 @@ mod tests {
         fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
         fs::write(root.join(".git/info/exclude"), "!keep.tmp\n").unwrap();
         assert!(!matters_to(&root, "keep.tmp"), "git does not list keep.tmp");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_the_gitignore_leaves_out_is_read_again_when_it_is_written() {
+        use ::notify::event::DataChange;
+        let root = project("rewritten");
+        let mut rules = Rules::new(root.clone(), git_dir(&root).unwrap());
+        let written = |path: PathBuf| Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content))).add_path(path);
+        assert!(!rules.hears(&written(root.join("debug.log"))), "a log is left out by the .gitignore the listening began with");
+        // The person takes the logs back into the project: the file that says so is news, and so are the logs from then on.
+        fs::write(root.join(".gitignore"), "build/\n").unwrap();
+        assert!(rules.hears(&written(root.join(".gitignore"))));
+        assert!(rules.hears(&written(root.join("debug.log"))), "the listening went on with what the .gitignore said before");
+        // What is left out newly stops being news, and so does what the exclude file leaves out (it is no news in itself).
+        fs::write(root.join(".gitignore"), "build/\n*.tmp\n").unwrap();
+        assert!(rules.hears(&written(root.join(".gitignore"))));
+        assert!(!rules.hears(&written(root.join("scratch.tmp"))));
+        fs::write(root.join(".git/info/exclude"), "scratch.txt\n").unwrap();
+        assert!(!rules.hears(&written(root.join(".git/info/exclude"))));
+        assert!(!rules.hears(&written(root.join("scratch.txt"))), "the exclude file was written and its words are not known");
         let _ = fs::remove_dir_all(&root);
     }
 
