@@ -3579,9 +3579,12 @@ fn run(mut options: Options) -> i32 {
     // In a pane of Cursio, which may show the conversation in its own way.
     options.chat = interactive && chat::window_may_hear();
 
-    let program = options.command[0].clone();
+    // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
+    // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
+    let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
+    let program = command[0].clone();
     let mut child = match Command::new(&program)
-        .args(&options.command[1..])
+        .args(&command[1..])
         .current_dir(&options.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

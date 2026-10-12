@@ -20,6 +20,7 @@ mod agents;
 mod ask;
 mod browser;
 mod chat;
+mod codex_bridge;
 mod codex_hooks;
 mod complete;
 mod config;
@@ -252,6 +253,10 @@ fn main() {
             std::process::exit(on_machine("hooks", &rest()).unwrap_or_else(|| hooks::hooks_command(&rest())))
         }
         Some("acp") => std::process::exit(acp::command(&rest())),
+        // What Codex's chat goes through to be the shared server's client (see `codex_bridge`); the adapter starts the
+        // second one in the place of `codex app-server`.
+        Some("codex-bridge") => std::process::exit(codex_bridge::command(&rest())),
+        Some("app-server") => std::process::exit(codex_bridge::relay(&rest())),
         Some("doctor") => {
             std::process::exit(on_machine("doctor", &rest()).unwrap_or_else(|| doctor::command(&rest())))
         }
