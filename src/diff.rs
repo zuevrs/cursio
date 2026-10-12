@@ -195,6 +195,18 @@ fn sign(side: Side) -> &'static str {
     }
 }
 
+/// The fence of a block of code that nothing in the block can end: three backticks, or one more than the longest run
+/// of them in the block.
+fn fence_for(block: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for ch in block.chars() {
+        run = if ch == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    "`".repeat(longest.max(2) + 1)
+}
+
 /// A line of a block of a diff, safe to hand to an agent, with its sign and no line break.
 fn quoted(side: Side, text: &str) -> String {
     format!("{}{}", sign(side), plain(text, MOST_QUOTED))
@@ -206,23 +218,25 @@ fn quoted(side: Side, text: &str) -> String {
 pub fn review_for_agent(comments: &[Comment]) -> String {
     let mut out = String::from("Review comments on the uncommitted changes (git diff):\n");
     for comment in comments.iter().take(MOST_COMMENTS) {
-        out.push_str(&format!("\n`{}`, {}:\n```diff\n", plain(&comment.path, MOST_QUOTED), comment.place()));
+        let mut block = String::new();
         if !comment.head.is_empty() {
-            out.push_str(&plain(&comment.head, MOST_QUOTED));
-            out.push('\n');
+            block.push_str(&plain(&comment.head, MOST_QUOTED));
+            block.push('\n');
         }
         for line in &comment.before {
-            out.push_str(&quoted(line.side, &line.text));
-            out.push('\n');
+            block.push_str(&quoted(line.side, &line.text));
+            block.push('\n');
         }
-        out.push_str(&quoted(comment.side, &comment.line));
-        out.push_str(HERE);
-        out.push('\n');
+        block.push_str(&quoted(comment.side, &comment.line));
+        block.push_str(HERE);
+        block.push('\n');
         for line in &comment.after {
-            out.push_str(&quoted(line.side, &line.text));
-            out.push('\n');
+            block.push_str(&quoted(line.side, &line.text));
+            block.push('\n');
         }
-        out.push_str("```\n");
+        // A line of the change may be a fence itself (a markdown file's), and the block is not ended by it.
+        let fence = fence_for(&block);
+        out.push_str(&format!("\n`{}`, {}:\n{fence}diff\n{block}{fence}\n", plain(&comment.path, MOST_QUOTED), comment.place()));
         out.push_str(&plain(&comment.said, MOST_SAID));
         out.push('\n');
     }
@@ -669,6 +683,39 @@ mod tests {
         let long = Line { side: Side::Context, text: "w".repeat(500), old: Some(1), new: Some(1) };
         let said = review_for_agent(&[Comment::on("a.rs", &long, &"s".repeat(2000))]);
         assert!(said.contains(&format!("\n{}\u{2026}\n", "s".repeat(MOST_SAID - 1))));
+    }
+
+    #[test]
+    fn a_line_of_the_change_that_is_a_fence_does_not_end_the_block_that_quotes_it() {
+        // A comment on a line of a markdown file, between the two lines that open and close a block of code there.
+        let line = |side, text: &str, old, new| Line { side, text: text.to_string(), old, new };
+        let hunk = Hunk {
+            head: "@@ -1,4 +1,4 @@".to_string(),
+            lines: vec![
+                line(Side::Context, "```", Some(1), Some(1)),
+                line(Side::Removed, "old", Some(2), None),
+                line(Side::Added, "new", None, Some(2)),
+                line(Side::Context, "```", Some(3), Some(3)),
+            ],
+        };
+        let said = review_for_agent(&[Comment::on("README.md", &hunk.lines[2], "Say why.").in_hunk(&hunk, 2)]);
+        assert_eq!(
+            said,
+            "Review comments on the uncommitted changes (git diff):\n\
+             \n\
+             `README.md`, line 2 (added):\n\
+             ````diff\n\
+             @@ -1,4 +1,4 @@\n\
+             \x20```\n\
+             -old\n\
+             +new  <-- here\n\
+             \x20```\n\
+             ````\n\
+             Say why.\n"
+        );
+        // Where no line has backticks, the fence is the usual three.
+        let usual = review_for_agent(&[Comment::on("a.rs", &hunk.lines[1], "ok")]);
+        assert!(usual.contains("\n```diff\n-old  <-- here\n```\n"), "{usual}");
     }
 
     #[test]
