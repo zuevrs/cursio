@@ -31,7 +31,7 @@ impl Workspace {
         let join = root.clone();
         let chip = div()
             .id(("tab-folded", id))
-            .h(px(28.0))
+            .h(px(tabs::HEIGHT))
             .pl(px(9.0))
             .pr(px(8.0))
             .max_w(px(220.0))
@@ -188,16 +188,16 @@ impl Workspace {
             // The discs of the panes, the first in front of the rest; with more than
             // three, how many more there are.
             let stack = discs.then(|| {
-                const DISC: f32 = 20.0;
+                const DISC: f32 = tabs::DISC;
                 // How much of a disc shows from behind the one in front of it.
-                const PEEK: f32 = 8.0;
+                const PEEK: f32 = tabs::PEEK;
                 let shown = badges.len().min(3);
                 let more = badges.len() - shown;
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(3.0))
                     .child(
                         div()
                             .relative()
@@ -260,9 +260,9 @@ impl Workspace {
                 .id(("tab", tab.id))
                 .group(group.clone())
                 .relative()
-                .h(px(28.0))
-                .pl(px(if discs { 6.0 } else { 11.0 }))
-                .pr(px(5.0))
+                .h(px(tabs::HEIGHT))
+                .pl(px(if discs { 5.0 } else { 10.0 }))
+                .pr(px(4.0))
                 // When there are more tabs than fit, they all give way a little, down
                 // to a width at which a name can still be read; past that the strip scrolls,
                 // by whole tabs (`cell`).
@@ -278,7 +278,7 @@ impl Workspace {
                 })
                 .flex()
                 .items_center()
-                .gap(px(7.0))
+                .gap(px(6.0))
                 .rounded(px(widgets::RADIUS))
                 .cursor_pointer()
                 .border_1()
@@ -331,7 +331,7 @@ impl Workspace {
                     this.child(probe::named(
                         widgets::pill(
                             ("tab-fold", tab.id),
-                            18.0,
+                            16.0,
                             widgets::Colours {
                                 fill: colour.opacity(0.16),
                                 text: colour,
@@ -520,7 +520,7 @@ impl Workspace {
             .pr(px(14.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(6.0))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job.
             .child(
@@ -549,7 +549,7 @@ impl Workspace {
                 this.child(probe::named(
                     div()
                         .id("tabs-all")
-                        .h(px(28.0))
+                        .h(px(tabs::HEIGHT))
                         .px(px(8.0))
                         .flex_none()
                         .flex()
@@ -573,7 +573,7 @@ impl Workspace {
                 ))
             })
             .child(probe::named(
-                round_button("new-tab", assets::PLUS, theme, 28.0)
+                round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
                     .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         let cwd = this.current_directory(cx);
@@ -605,7 +605,7 @@ impl Workspace {
             // With the files beside the panes, the project is told there, in the card.
             .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
             .child(probe::named(
-                round_button("files", assets::FILES, theme, 28.0)
+                round_button("files", assets::FILES, theme, tabs::BUTTON)
                     .selected(self.files.open)
                     .tooltip(widgets::tip(
                         "Files",
@@ -617,7 +617,7 @@ impl Workspace {
                 || "files".to_string(),
             ))
             .child(probe::named(
-                round_button("palette", assets::COMMAND, theme, 28.0)
+                round_button("palette", assets::COMMAND, theme, tabs::BUTTON)
                     .tooltip(widgets::tip(
                         "Commands",
                         Some("All that Cursio does, by name"),
@@ -630,7 +630,7 @@ impl Workspace {
                 || "palette".to_string(),
             ))
             .child(probe::named(
-                round_button("point-screen", assets::SCAN, theme, 28.0)
+                round_button("point-screen", assets::SCAN, theme, tabs::BUTTON)
                     // On another computer the picture could not be read there.
                     .when(self.machine.is_some(), |this| this.opacity(0.45))
                     .tooltip(widgets::tip(
@@ -651,7 +651,7 @@ impl Workspace {
             ))
             .child(
                 probe::named(
-                    round_button("rail-menu", assets::RAIL, theme, 28.0)
+                    round_button("rail-menu", assets::RAIL, theme, tabs::BUTTON)
                         .selected(self.rail_menu)
                         .tooltip(widgets::tip(
                             "Agent rail",
@@ -664,7 +664,7 @@ impl Workspace {
                 ),
             )
             .child(probe::named(
-                round_button("settings", assets::SETTINGS, theme, 28.0)
+                round_button("settings", assets::SETTINGS, theme, tabs::BUTTON)
                     .tooltip(widgets::tip(
                         "Settings",
                         Some("Shortcuts, agents, computers, the look; a click on it again puts it away"),
@@ -815,7 +815,7 @@ impl Workspace {
         probe::named(
             div()
                 .id("projects-chip")
-                .h(px(28.0))
+                .h(px(tabs::HEIGHT))
                 .pl(px(9.0))
                 .pr(px(10.0))
                 .max_w(px(240.0))

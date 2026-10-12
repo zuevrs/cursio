@@ -135,6 +135,15 @@ pub fn grouped_order(projects: &[Option<&Path>]) -> Vec<usize> {
 pub const MIN_WIDTH: f32 = 92.0;
 pub const GAP: f32 = 4.0;
 
+/// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
+/// tabs, the project's chip): a thing to click is never lower than this.
+pub const HEIGHT: f32 = 24.0;
+/// How wide and high the round buttons of the bar are.
+pub const BUTTON: f32 = 24.0;
+/// The disc of a pane in a tab, and how much of it shows from behind the disc in front of it.
+pub const DISC: f32 = 16.0;
+pub const PEEK: f32 = 6.0;
+
 /// How wide each tab is when there are more of them than the row shows, so
 /// that the row shows whole tabs and not a piece of one at its edge: as many
 /// as fit, each of the same width, which is at least `MIN_WIDTH`. A row that
@@ -274,8 +283,8 @@ impl Render for TabGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         div()
-            .h(px(28.0))
-            .px(px(14.0))
+            .h(px(HEIGHT))
+            .px(px(12.0))
             .max_w(px(200.0))
             .flex()
             .items_center()
@@ -452,6 +461,17 @@ mod tests {
                 assert!(count as f32 > shown, "{count} tabs, {shown} shown in {room}");
             }
         }
+    }
+
+    #[test]
+    fn what_is_clicked_in_the_bar_is_at_least_24_px_and_fits_in_it() {
+        // The floor of a thing to click; a tab is far wider than that, even at its least.
+        assert!(HEIGHT >= 24.0 && BUTTON >= 24.0 && MIN_WIDTH >= 24.0);
+        // The bar has air above and below them, and a tab (with its 1 px border) has some round its disc.
+        assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(BUTTON) + 12.0);
+        assert!(HEIGHT - 2.0 - DISC >= 4.0, "{DISC} px discs in {HEIGHT} px tabs");
+        // The disc behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
+        assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "{PEEK} px of a {DISC} px disc");
     }
 
     #[test]

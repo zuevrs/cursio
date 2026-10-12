@@ -70,8 +70,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Height of the bar with the tabs; the traffic lights sit in its left end.
-pub(crate) const BAR_HEIGHT: f32 = 46.0;
+/// Height of the bar with the tabs; the traffic lights sit in its left end (`traffic_light_position` in `app.rs` is
+/// worked out from it).
+pub(crate) const BAR_HEIGHT: f32 = 38.0;
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
