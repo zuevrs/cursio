@@ -58,6 +58,8 @@ impl Workspace {
             projects: self.projects.recents.list().to_vec(),
             session_names: self.files.card.names.clone(),
             screen_first: self.screen_first,
+            sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
+            sidebar_activity: self.sidebar.activity,
             folded: {
                 let mut open: Vec<PathBuf> = self
                     .folded
@@ -157,6 +159,9 @@ impl Workspace {
     /// once when Cursio opens, are for the next time.)
     pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.config, new.clone());
+        if new.tabs != old.tabs {
+            self.tabs_layout_changed(new.tabs);
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

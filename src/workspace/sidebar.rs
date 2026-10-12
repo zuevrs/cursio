@@ -1,0 +1,952 @@
+//! The sidebar of vertical tabs: every tab of the window as one list on its left, grouped by machine and project, with how
+//! its agent is. The model (`crate::sidebar`) says what is in it and in what order; this draws it, and does what its
+//! clicks, drags and menu ask.
+
+use super::*;
+use crate::sidebar as model;
+use model::Row;
+
+/// How tall a row is with the second line, and with the title alone.
+const ROW_TWO: f32 = 48.0;
+const ROW_ONE: f32 = 34.0;
+/// The heading of a project, and the heading of a machine.
+const HEADING: f32 = 28.0;
+const MACHINE: f32 = 32.0;
+/// How big the mark of a tab is, and how much of the column is left clear on each side of the rows.
+const FACE: f32 = 22.0;
+const SIDE: f32 = 8.0;
+/// How wide the edge is that is taken to make the column wider or narrower.
+const EDGE: f32 = 6.0;
+/// How often the ages are painted again while the window is in front.
+const AGES_EVERY: Duration = Duration::from_secs(60);
+
+/// The menu of a tab, open where it was asked for.
+pub(super) struct TabMenu {
+    tab: u64,
+    /// Where, across the window and down it.
+    at: (f32, f32),
+    popup: Entity<PopupMenu>,
+    _let_go: Subscription,
+}
+
+/// What the menu of a tab does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabDo {
+    Rename,
+    Mark,
+    Pin,
+    Unpin,
+    Close,
+}
+
+/// What the window keeps of the sidebar.
+pub(super) struct SidebarState {
+    /// How wide it was made, once its edge was taken.
+    pub(super) width: Option<f32>,
+    /// Only the tabs with an agent in them are listed, two lines each.
+    pub(super) activity: bool,
+    /// Its edge is being dragged.
+    resizing: bool,
+    /// The menu of a tab, while it is open.
+    pub(super) menu: Option<TabMenu>,
+    /// Where the keyboard was put while the menu was open, to be taken out of it if the menu goes without being closed.
+    menu_focus: Option<FocusHandle>,
+    scroll: ScrollHandle,
+    /// Paints the ages again every little while, as long as the window is in front.
+    ages: Option<Task<()>>,
+    /// It came to be by a switch, and not with the window: it slides in.
+    slide: bool,
+}
+
+impl SidebarState {
+    pub(super) fn new(width: Option<f32>, activity: bool) -> Self {
+        SidebarState {
+            width,
+            activity,
+            resizing: false,
+            menu: None,
+            menu_focus: None,
+            scroll: ScrollHandle::new(),
+            ages: None,
+            slide: false,
+        }
+    }
+}
+
+/// What the menu of a tab has, in the order it is shown: the label, the name the probes know it by, and what it does.
+fn tab_menu_items(pinned: bool, in_project: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+    let mut items = vec![("Rename Tab", "rename", TabDo::Rename), ("Mark Agent\u{2026}", "mark", TabDo::Mark)];
+    if pinned {
+        items.push(("Unpin from Its Project", "unpin", TabDo::Unpin));
+    } else if in_project {
+        items.push(("Pin to Its Project", "pin", TabDo::Pin));
+    }
+    items.push(("Close Tab", "close", TabDo::Close));
+    items
+}
+
+impl Workspace {
+    /// Whether the tabs are asked to be in the sidebar.
+    pub(super) fn vertical(&self) -> bool {
+        self.config.tabs == crate::config::TabsLayout::Vertical
+    }
+
+    /// How wide the sidebar is in a window this wide: nothing where there is none, which is when the tabs are along the
+    /// top, and when the card has the room (a window that is narrow).
+    pub(super) fn side_width(&self, window_width: f32) -> f32 {
+        if !self.vertical() || !model::drawn(window_width, self.files.open) {
+            return 0.0;
+        }
+        let most = (window_width * 0.5).max(model::LEAST);
+        model::clamp_width(self.sidebar.width.unwrap_or(model::WIDTH)).min(most)
+    }
+
+    /// What the config says of the tabs was changed.
+    pub(super) fn tabs_layout_changed(&mut self, now: crate::config::TabsLayout) {
+        self.sidebar.menu = None;
+        self.sidebar.slide = now == crate::config::TabsLayout::Vertical;
+        // The strip comes back where it was left: what room it has is looked at again.
+        self.strip_seen = (0.0, 0, false);
+        self.strip_settling = true;
+    }
+
+    /// The eye was clicked: only what the agents do, or every tab.
+    pub(super) fn toggle_activity(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.activity = !self.sidebar.activity;
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// The edge of the sidebar is being taken along: it is as wide as the pointer is from the left of the window.
+    pub(super) fn drag_sidebar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.sidebar.resizing {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.sidebar.resizing = false;
+            self.touch(cx);
+            cx.notify();
+            return;
+        }
+        self.sidebar.width = Some(model::clamp_width(f32::from(event.position.x)));
+        cx.notify();
+    }
+
+    /// The button went up: the edge is let go.
+    pub(super) fn let_go_of_sidebar_edge(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.sidebar.resizing) {
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// While the window is in front and the tabs are in the sidebar, the ages in it are painted again once a minute. A
+    /// window that is away has no timer at all (it paints when it is brought back, and that sets the timer going again),
+    /// and a strip has no ages.
+    pub(super) fn keep_ages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.vertical() || !window.is_window_active() {
+            self.sidebar.ages = None;
+            return;
+        }
+        if self.sidebar.ages.is_some() {
+            return;
+        }
+        self.sidebar.ages = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(AGES_EVERY).await;
+                let Ok(go_on) = this.update_in(cx, |this, window, cx| {
+                    if !this.vertical() || !window.is_window_active() {
+                        this.sidebar.ages = None;
+                        return false;
+                    }
+                    cx.notify();
+                    true
+                }) else {
+                    return;
+                };
+                if !go_on {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// The tabs as the rows of the sidebar: what each says, as the strip knows it.
+    pub(super) fn sidebar_rows(&self, cx: &gpui_kit::App) -> Vec<Row> {
+        let agents = self.agents(cx);
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(ix, tab)| {
+                let leaves = tab.root.leaves();
+                let badges = self.badges(&leaves, &agents);
+                let agent_of = |id: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
+                let wants = |id: &PaneId| {
+                    self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+                };
+                // The pane that speaks for the tab: what asks, then what failed, then what is done, then what works; of two
+                // alike an agent's, then the one in front.
+                let lead = badges.iter().min_by_key(|badge| {
+                    (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused)
+                });
+                let agent = lead.and_then(|badge| agent_of(badge.pane));
+                let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
+                let (title, folder) = self.tab_label(ix, cx);
+                let second = match agent {
+                    Some(agent) => {
+                        model::second_line(look, agent.message.as_deref(), agent.activity.as_deref(), agent.task.as_deref())
+                    }
+                    None => folder.clone().unwrap_or_else(|| title.clone()),
+                };
+                Row {
+                    tab: tab.id,
+                    place: ix,
+                    second,
+                    folder: folder.filter(|_| agent.is_none()),
+                    face: lead.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
+                    tint: lead.map_or(SHELL_GREY, |badge| badge.tint),
+                    look,
+                    agents: leaves.iter().filter(|id| agent_of(**id).is_some()).count(),
+                    held: agent.map(|agent| agent.for_secs),
+                    unread: leaves.iter().any(wants),
+                    machine: self.machine.clone(),
+                    project: self.tab_group(tab).map(Path::to_path_buf),
+                    front: ix == self.active,
+                    title,
+                }
+            })
+            .collect()
+    }
+
+    /// The mark of a tab: its colour, with a ring when it works, asks or failed, and a dot when something is news.
+    fn side_face(&self, row: &Row) -> gpui_kit::Div {
+        let theme = self.theme;
+        let ring = match row.look {
+            rail::Look::Working => Some(theme.accent),
+            rail::Look::Waiting => Some(theme.waiting),
+            rail::Look::Error => Some(theme.danger),
+            _ => None,
+        };
+        div()
+            .relative()
+            .flex_none()
+            // A square with round corners, as the marks of Rex are: a tab is a place, and not a person.
+            .child(widgets::disc(FACE, row.tint, row.face.clone(), ring, theme).rounded(px(7.0)))
+            .when(row.unread, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(-3.0))
+                        .right(px(-3.0))
+                        .size(px(9.0))
+                        .rounded_full()
+                        .bg(theme.accent),
+                )
+            })
+    }
+
+    /// One tab: its mark, its title, and under it what the agent does; at the right the "..." button and how long ago.
+    fn side_row(&self, row: &Row, two: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (id, ix, picked) = (row.tab, row.place, row.front);
+        let group = SharedString::from(format!("side-row-{id}"));
+        let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
+        let renaming = field.is_some();
+        let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
+        let tone = match row.look {
+            rail::Look::Waiting => theme.warn,
+            rail::Look::Error => theme.danger,
+            _ => theme.text_dim,
+        };
+        let title = match field {
+            Some(field) => div()
+                .flex_1()
+                .min_w_0()
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
+                    "enter" => {
+                        cx.stop_propagation();
+                        this.finish_rename(true, true, window, cx);
+                    }
+                    "escape" => {
+                        cx.stop_propagation();
+                        this.finish_rename(false, true, window, cx);
+                    }
+                    _ => {}
+                }))
+                .child(field)
+                .into_any_element(),
+            None => div()
+                .flex()
+                .items_baseline()
+                .gap(px(7.0))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_shrink(1.0)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_size(px(13.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        // A tab that has an agent in it is what the list is for; a shell is a little further back.
+                        .text_color(if picked || row.agents > 0 || row.look != rail::Look::Idle {
+                            theme.text
+                        } else {
+                            theme.text_dim
+                        })
+                        .child(SharedString::from(row.title.clone())),
+                )
+                .when(!two, |this| {
+                    this.when_some(row.folder.clone(), |this, folder| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .flex_shrink(2.0)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(folder)),
+                        )
+                    })
+                })
+                .into_any_element(),
+        };
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(1.0))
+            .child(title)
+            .when(two && !renaming, |this| {
+                this.child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.5))
+                        .line_height(px(15.0))
+                        .text_color(tone)
+                        .child(SharedString::from(row.second.clone())),
+                )
+            });
+        let more = probe::named(
+            div()
+                .id(("side-more", id))
+                .size(px(22.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .opacity(0.0)
+                .when(picked, |this| this.opacity(0.85))
+                .group_hover(group.clone(), |style| style.opacity(0.85))
+                .hover(|style| style.bg(theme.pill_hover).opacity(1.0))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_tab_menu(id, event.position, window, cx);
+                    }),
+                )
+                .child(glyph(assets::MORE, 15.0, theme.text_dim)),
+            move || format!("side-more-{ix}"),
+        );
+        let age = row.held.filter(|_| two).map(model::ago);
+        let right = div()
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_end()
+            .when(two, |this| this.justify_between().py(px(5.0)))
+            .when(!two, |this| this.justify_center())
+            .child(more)
+            .when(two, |this| {
+                this.child(
+                    div()
+                        .h(px(15.0))
+                        .text_size(px(11.0))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(age.unwrap_or_default())),
+                )
+            });
+        // A title that is cut says what it is, and how the agent is, when it is rested on.
+        let tip = widgets::tip_with(row.title.clone(), row.second.clone(), theme);
+        let body = div()
+            .id(("side-tab", id))
+            .group(group)
+            .relative()
+            .mx(px(SIDE))
+            .pl(px(10.0))
+            .pr(px(6.0))
+            .h(px(if two { ROW_TWO } else { ROW_ONE }))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .cursor_pointer()
+            .when(picked, |this| this.bg(theme.pill_active))
+            .when(!picked, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
+            .when(!renaming, |this| {
+                this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if event.click_count() >= 2 {
+                        this.start_rename(ix, window, cx);
+                    } else {
+                        this.select_tab_at(ix, window, cx);
+                    }
+                }))
+                .on_drag(carried, move |carried, _, _, cx| cx.new(|_| TabGhost::new(carried.label.clone(), theme)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_tab_menu(id, event.position, window, cx);
+                    }),
+                )
+                // A press of the wheel closes the tab, as it does in a browser.
+                .on_mouse_up(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _: &gpui_kit::MouseUpEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close_tab_at(ix, window, cx);
+                    }),
+                )
+            })
+            // Where a carried tab would land: on this one, taking its project if it is of another.
+            .drag_over::<DraggedTab>(move |style, carried, _, _| {
+                if carried.from == ix { style } else { style.bg(theme.pill_hover).border_color(theme.accent) }
+            })
+            .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
+                cx.stop_propagation();
+                this.drop_tab_on(carried.id, ix, cx);
+            }))
+            .when(!renaming, |this| this.tooltip(tip))
+            .child(self.side_face(row))
+            .child(words)
+            .child(right);
+        let body = probe::named(body, move || format!("side-tab-{ix}"));
+        if widgets::moves() && self.arrived == Some(id) {
+            body.with_animation(("side-arrives", id), Animation::new(widgets::ARRIVAL), |row, done| {
+                row.opacity(widgets::settle(done))
+            })
+            .into_any_element()
+        } else {
+            body.into_any_element()
+        }
+    }
+
+    /// The name of a machine, with its icon: the one that is in front is a heading, and the others are what to click to
+    /// go there.
+    fn side_machine(&self, ix: usize, first: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (chip, front) = {
+            let machines = self.machines.read(cx);
+            (machines.chips[ix].clone(), machines.active == ix)
+        };
+        let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
+        let marker = match (chip.status, chip.attention > 0 && !front) {
+            (crate::machines::Status::Connecting, _) => Some(theme.accent),
+            (crate::machines::Status::Failed, _) => Some(theme.danger),
+            (crate::machines::Status::Ready, true) => Some(theme.waiting),
+            _ => None,
+        };
+        let machines = self.machines.clone();
+        probe::named(
+            div()
+                .id(("side-machine", ix))
+                .mx(px(SIDE))
+                .mt(px(if first { 2.0 } else { 14.0 }))
+                .px(px(10.0))
+                .h(px(MACHINE))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(9.0))
+                .rounded(px(10.0))
+                .when(!front, |this| {
+                    this.cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
+                        .on_click(move |_: &ClickEvent, _, cx| machines.update(cx, |machines, cx| machines.select(ix, cx)))
+                })
+                .child(glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, 15.0, theme.text_dim))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if front { theme.text } else { theme.text_dim })
+                        .child(SharedString::from(name)),
+                )
+                .children(marker.map(|colour| widgets::dot(colour, 7.0))),
+            move || format!("side-machine-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// The name of a project over its tabs, small and quiet.
+    fn side_heading(name: &str, theme: Theme, at: usize) -> gpui_kit::AnyElement {
+        probe::named(
+            div()
+                .mx(px(SIDE))
+                .px(px(10.0))
+                .h(px(HEADING))
+                .pt(px(8.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text_faint)
+                .child(div().truncate().child(SharedString::from(name.to_string()))),
+            move || format!("side-heading-{at}"),
+        )
+        .into_any_element()
+    }
+
+    /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
+    /// left of the window from top to bottom, so that the traffic lights are on it.
+    pub(super) fn render_sidebar(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let rows = self.sidebar_rows(cx);
+        let activity = self.sidebar.activity;
+        let news = model::unread(&rows);
+        let (count, front) = {
+            let machines = self.machines.read(cx);
+            (machines.chips.len(), machines.active)
+        };
+
+        let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
+        let mut heading = 0;
+        for machine in 0..count {
+            list.push(self.side_machine(machine, machine == 0, cx));
+            if machine != front {
+                continue;
+            }
+            let sections = model::sections(&rows, activity, &[]);
+            if sections.is_empty() {
+                list.push(
+                    probe::named(
+                        div()
+                            .mx(px(SIDE))
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .text_size(px(12.0))
+                            .text_color(theme.text_faint)
+                            .child("No agent is running here"),
+                        || "side-empty".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            for section in &sections {
+                for group in &section.groups {
+                    if group.headed {
+                        list.push(Self::side_heading(&group.name, theme, heading));
+                        heading += 1;
+                    }
+                    for at in &group.rows {
+                        list.push(self.side_row(&rows[*at], activity, cx));
+                    }
+                }
+            }
+        }
+
+        let eye = div()
+            .relative()
+            .flex_none()
+            .child(probe::named(
+                round_button("side-eye", assets::EYE, theme, 26.0)
+                    .selected(activity)
+                    .tooltip(widgets::tip(
+                        if activity { "Every tab" } else { "Only what the agents do" },
+                        Some(if activity {
+                            "Back to all the tabs, a line each"
+                        } else {
+                            "List only the tabs with an agent in them, and how each is"
+                        }),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx))),
+                || "side-eye".to_string(),
+            ))
+            .when(news > 0, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top(px(1.0))
+                        .right(px(1.0))
+                        .size(px(8.0))
+                        .rounded_full()
+                        .bg(theme.accent),
+                )
+            });
+        let top = div()
+            .relative()
+            .h(px(BAR_HEIGHT))
+            .flex_none()
+            .pl(px(BAR_LEFT))
+            .pr(px(12.0))
+            .flex()
+            .items_center()
+            .justify_end()
+            // The window has no title bar of its own to drag it by: the empty part of this row does the job.
+            .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
+            .child(eye);
+        let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
+            round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
+                .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    let cwd = this.current_directory(cx);
+                    this.open_tab(cwd, None, window, cx);
+                }))
+                // Dropped here, a tab goes to the end.
+                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(theme.pill_hover))
+                .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                    let last = this.tabs.len().saturating_sub(1);
+                    this.move_tab(carried.id, last, cx);
+                })),
+            || "new-tab".to_string(),
+        ));
+        let scrolling = div()
+            .id("side-list")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&self.sidebar.scroll)
+            .pb(px(6.0))
+            .children(list);
+        let edge_group = SharedString::from("side-edge");
+        let edge = probe::named(
+            div()
+                .id("side-edge")
+                .group(edge_group.clone())
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(EDGE))
+                .flex()
+                .justify_center()
+                .cursor_col_resize()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.sidebar.resizing = true;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .w(px(2.0))
+                        .h_full()
+                        .rounded_full()
+                        .bg(gpui_kit::transparent_black())
+                        .group_hover(edge_group, |style| style.bg(theme.text_faint.opacity(0.5))),
+                ),
+            || "side-edge".to_string(),
+        );
+        let bar = probe::named(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(width))
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(top)
+                .child(scrolling)
+                .child(foot)
+                .child(edge),
+            || "sidebar".to_string(),
+        );
+        if widgets::moves() && self.sidebar.slide {
+            bar.with_animation("sidebar-in", Animation::new(widgets::ARRIVAL), move |bar, done| {
+                bar.opacity(widgets::arriving(done).0).left(px(-(1.0 - widgets::settle(done)) * 36.0))
+            })
+            .into_any_element()
+        } else {
+            bar.into_any_element()
+        }
+    }
+
+    /// The tab in front as the bar says it, at its left, where the strip would have been: its mark, its name, and where it
+    /// is; and, where the sidebar was put away for the card, a way to the other tabs.
+    pub(super) fn render_front_tab(&self, with_list: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let rows = self.sidebar_rows(cx);
+        let Some(row) = rows.iter().find(|row| row.front) else {
+            return div().into_any_element();
+        };
+        let count = rows.len();
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    // Empty parts of the bar drag the window; so does the name of the tab.
+                    .on_mouse_down(MouseButton::Left, drag_window)
+                    .child(self.side_face_small(row))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(
+                        div()
+                            .min_w_0()
+                            .flex_shrink(1.0)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(row.title.clone())),
+                    )
+                            .when_some(row.folder.clone(), |this, folder| {
+                                this.child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_shrink(2.0)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .text_size(px(11.5))
+                                        .text_color(theme.text_faint)
+                                        .child(SharedString::from(folder)),
+                                )
+                            }),
+                    ),
+            )
+            .when(with_list, |this| {
+                this.child(probe::named(
+                    div()
+                        .id("tabs-all")
+                        .h(px(tabs::HEIGHT))
+                        .px(px(8.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded(px(widgets::RADIUS))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .active(|style| style.bg(theme.pill_active))
+                        .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(count.to_string())),
+                        )
+                        .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint)),
+                    || "tabs-all".to_string(),
+                ))
+            })
+            .into_any_element()
+    }
+
+    /// The same mark, as small as the discs of the strip.
+    fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
+        let theme = self.theme;
+        let ring = match row.look {
+            rail::Look::Working => Some(theme.accent),
+            rail::Look::Waiting => Some(theme.waiting),
+            rail::Look::Error => Some(theme.danger),
+            _ => None,
+        };
+        div().flex_none().child(widgets::disc(tabs::DISC, row.tint, row.face.clone(), ring, theme).rounded(px(5.0)))
+    }
+
+    // ---- the menu of a tab -------------------------------------------------
+
+    /// Opens the menu of a tab where it was asked for. The keyboard goes to it, to be given back when it is closed.
+    pub(super) fn open_tab_menu(
+        &mut self,
+        tab: u64,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
+            return;
+        };
+        let items = tab_menu_items(self.tabs[ix].pinned.is_some(), self.tab_group(&self.tabs[ix]).is_some());
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(236.0));
+            for (label, key, what) in items {
+                if what == TabDo::Close {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        probe::named(widgets::menu_line(label, None, true, theme), move || format!("tab-menu-{key}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.tab_menu_do(what, tab, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_tab_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        self.sidebar.menu_focus = Some(focus);
+        self.sidebar.menu = Some(TabMenu { tab, at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.pane_menu = None;
+        self.files_menu = None;
+        self.mark_menu = None;
+        self.rail_menu = false;
+        cx.notify();
+    }
+
+    pub(super) fn close_tab_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sidebar.menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Does what was picked in the menu of a tab, and closes the menu.
+    fn tab_menu_do(&mut self, what: TabDo, tab: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
+            return;
+        };
+        match what {
+            TabDo::Rename => self.start_rename(ix, window, cx),
+            TabDo::Mark => {
+                let pane = self.tabs[ix].focused;
+                let at = self.side_width(f32::from(window.viewport_size().width)) + 24.0;
+                self.open_mark_menu(pane, at, window, cx);
+            }
+            TabDo::Pin => {
+                if let Some(root) = self.tab_root_at(ix) {
+                    self.set_pin(tab, Some(root), cx);
+                }
+            }
+            TabDo::Unpin => self.set_pin(tab, None, cx),
+            TabDo::Close => self.close_tab_at(ix, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// The menu of a tab, open where it was asked for.
+    pub(super) fn render_tab_menu(&self, menu: &TabMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let this = cx.entity();
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.close_tab_menu(window, cx));
+        });
+        widgets::popup_layer("tab-menu", &menu.popup, menu.at, away)
+    }
+
+    /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
+    pub(super) fn keep_sidebar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sidebar.menu.as_ref().is_some_and(|menu| !self.tabs.iter().any(|tab| tab.id == menu.tab)) {
+            self.sidebar.menu = None;
+        }
+        if self.sidebar.menu.is_none() && self.sidebar.menu_focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
+            self.focus_current(window, cx);
+        }
+    }
+
+    // ---- for a scripted run --------------------------------------------------
+
+    /// What the sidebar says, as text: how it is, and each machine with its groups and rows.
+    pub(super) fn describe_sidebar(&self, cx: &gpui_kit::App) -> String {
+        // A window with the tabs along the top says nothing of it: what it said before is what it says.
+        if !self.vertical() {
+            return String::new();
+        }
+        let rows = self.sidebar_rows(cx);
+        let mut out = format!(
+            "sidebar: {:.0} wide{}, {} unread\n",
+            self.sidebar.width.unwrap_or(model::WIDTH),
+            if self.sidebar.activity { ", activity" } else { "" },
+            model::unread(&rows)
+        );
+        let machines = self.machines.read(cx);
+        for (ix, chip) in machines.chips.iter().enumerate() {
+            let front = ix == machines.active;
+            let name = if chip.is_remote() { chip.name.to_string() } else { model::machine_name(None) };
+            out.push_str(&format!("  machine {name}{}\n", if front { " (front)" } else { "" }));
+            if !front {
+                continue;
+            }
+            for section in model::sections(&rows, self.sidebar.activity, &[]) {
+                for group in &section.groups {
+                    if group.headed {
+                        out.push_str(&format!("    heading {}\n", group.name));
+                    }
+                    for at in &group.rows {
+                        let row = &rows[*at];
+                        out.push_str(&format!(
+                            "      row {} tab {}: {} | {} | {}{}{}{}\n",
+                            row.place,
+                            row.tab,
+                            row.title,
+                            row.second,
+                            row.look.word(),
+                            row.held.map(|secs| format!(" | {}", model::ago(secs))).unwrap_or_default(),
+                            if row.unread { " | unread" } else { "" },
+                            if row.front { " | picked" } else { "" },
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_of_a_tab_offers_the_pin_that_fits() {
+        let keys = |pinned, in_project| -> Vec<&'static str> {
+            tab_menu_items(pinned, in_project).into_iter().map(|(_, key, _)| key).collect()
+        };
+        assert_eq!(keys(false, true), ["rename", "mark", "pin", "close"]);
+        assert_eq!(keys(true, true), ["rename", "mark", "unpin", "close"]);
+        // Pinned to a project, a tab is let go of it even when its shell is in none.
+        assert_eq!(keys(true, false), ["rename", "mark", "unpin", "close"]);
+        // No project, nothing to pin to.
+        assert_eq!(keys(false, false), ["rename", "mark", "close"]);
+        // Closing is the last, and the only one that is not a small thing.
+        assert_eq!(tab_menu_items(false, false).last().map(|item| item.2), Some(TabDo::Close));
+    }
+}

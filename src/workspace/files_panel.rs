@@ -535,8 +535,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let most = (window_width * FILES_MOST).max(FILES_LEAST);
-        self.files.width = Some((f32::from(event.position.x) - INSET).clamp(FILES_LEAST, most));
+        // The sidebar, when there is one, is what the card is measured from.
+        let left = self.side_width(window_width);
+        let most = ((window_width - left) * FILES_MOST).max(FILES_LEAST);
+        self.files.width = Some((f32::from(event.position.x) - left - INSET).clamp(FILES_LEAST, most));
         cx.notify();
     }
 

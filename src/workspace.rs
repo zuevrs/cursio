@@ -20,6 +20,7 @@ mod rail_agents;
 mod rail_menus;
 mod send;
 mod settings;
+mod sidebar;
 mod tab_ops;
 
 use crate::actions::*;
@@ -660,6 +661,8 @@ pub struct Workspace {
     /// strip itself, the room the tabs have.
     spare: Rc<Cell<f32>>,
     files: FilesPanel,
+    /// The sidebar of vertical tabs: how wide it is, what it lists, its menu.
+    sidebar: sidebar::SidebarState,
     projects: Projects,
     files_menu: Option<FilesMenu>,
     /// Where the keyboard was put while that menu was open, to be taken out of it if the menu goes without being closed.
@@ -1039,16 +1042,22 @@ impl Render for Workspace {
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
+        probe::forget_named("side-");
+        probe::forget_named("tab-menu-");
         probe::forget_tabs();
+        self.keep_sidebar_menu(window, cx);
+        self.keep_ages(window, cx);
         self.follow_files(cx);
         self.follow_projects(cx);
-        // The files take the left of the window, and the panes what is left of it.
-        let files_width = self.files_width(f32::from(viewport.width));
+        // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
+        let left = self.side_width(f32::from(viewport.width));
+        // The files take the left of what is left, and the panes what is left of it.
+        let files_width = self.files_width(f32::from(viewport.width) - left);
         let beside = if self.files.open { files_width + GAP } else { 0.0 };
         let area = Rect::new(
-            INSET + beside,
+            left + INSET + beside,
             BAR_HEIGHT,
-            (f32::from(viewport.width) - 2.0 * INSET - beside).max(0.0),
+            (f32::from(viewport.width) - left - 2.0 * INSET - beside).max(0.0),
             (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
         );
         if self.sync_focus(window, cx) {
@@ -1109,6 +1118,7 @@ impl Render for Workspace {
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_files(event, f32::from(window.viewport_size().width), cx);
+                this.drag_sidebar(event, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -1121,16 +1131,20 @@ impl Render for Workspace {
                         this.touch(cx);
                         cx.notify();
                     }
+                    this.let_go_of_sidebar_edge(cx);
                 }),
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
             .when(self.theme.glass, |root| {
-                root.child(div().absolute().top_0().left_0().right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
+                root.child(div().absolute().top_0().left(px(left)).right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
             })
-            .child(self.render_bar(cx));
+            .child(self.render_bar(left, cx));
+        if left > 0.0 {
+            root = root.child(self.render_sidebar(left, cx));
+        }
         if self.files.open {
             let rect = Rect::new(
-                INSET,
+                left + INSET,
                 BAR_HEIGHT,
                 files_width,
                 (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
@@ -1167,6 +1181,9 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.pane_menu {
             root = root.child(self.render_pane_menu(menu, cx));
+        }
+        if let Some(menu) = &self.sidebar.menu {
+            root = root.child(self.render_tab_menu(menu, cx));
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());

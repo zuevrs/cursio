@@ -66,8 +66,20 @@ pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
 pub const CHAT: &str = "cursio/chat.svg";
 pub const CLIP: &str = "cursio/clip.svg";
+pub const EYE: &str = "cursio/eye.svg";
+pub const MORE: &str = "cursio/more.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    // An eye: to look only at what is going on.
+    icon!(
+        "eye",
+        r#"<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>"#
+    ),
+    // Three dots in a row: more to do with it.
+    icon!(
+        "more",
+        r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
+    ),
     // A speech bubble: the conversation, as against the screen.
     icon!("chat", r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#),
     // A paper clip: a file that goes along.

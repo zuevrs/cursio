@@ -233,6 +233,7 @@ impl Workspace {
             f32::from(strip.size.height),
             -f32::from(self.tab_scroll.offset().x),
         ));
+        out.push_str(&self.describe_sidebar(cx));
         // The projects whose tabs are folded into one chip, and what each chip stands for.
         for item in self.strip_items() {
             if let tabs::Item::Folded { root, tabs: members } = item {

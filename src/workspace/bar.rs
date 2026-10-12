@@ -109,8 +109,12 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    pub(super) fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
+    pub(super) fn render_bar(&self, left: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // With the tabs in the sidebar the strip is not drawn: the bar says which tab is in front, and keeps its buttons.
+        let vertical = self.vertical();
+        let front = vertical.then(|| self.render_front_tab(left == 0.0, cx));
 
         let host = machines::chips(&self.machines, theme, cx);
         let agents = self.agents(cx);
@@ -513,39 +517,44 @@ impl Workspace {
         div()
             .absolute()
             .top_0()
-            .left_0()
-            .w_full()
+            .left(px(left))
+            .right_0()
             .h(px(BAR_HEIGHT))
-            .pl(px(BAR_LEFT))
+            .pl(px(if left > 0.0 { 16.0 } else { BAR_LEFT }))
             .pr(px(14.0))
             .flex()
             .items_center()
             .gap(px(6.0))
             // The window has no title bar of its own to drag it by, so the
-            // empty parts of this one do the job.
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(px(BAR_LEFT - 8.0))
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, drag_window),
-            )
-            .child(host)
-            .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(theme.card_border))
-            .child(
-                div()
-                    .id("tab-strip")
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tab_scroll)
-                    .children(tabs),
-            )
-            .when(hidden, |this| {
+            // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
+            .when(left == 0.0, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(px(BAR_LEFT - 8.0))
+                        .h_full()
+                        .on_mouse_down(MouseButton::Left, drag_window),
+                )
+            })
+            .when(!vertical, |this| {
+                this.child(host)
+                    .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(theme.card_border))
+                    .child(
+                        div()
+                            .id("tab-strip")
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .overflow_x_scroll()
+                            .track_scroll(&self.tab_scroll)
+                            .children(tabs),
+                    )
+            })
+            .children(front)
+            .when(hidden && !vertical, |this| {
                 this.child(probe::named(
                     div()
                         .id("tabs-all")
@@ -572,35 +581,37 @@ impl Workspace {
                     || "tabs-all".to_string(),
                 ))
             })
-            .child(probe::named(
-                round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
-                    .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        let cwd = this.current_directory(cx);
-                        this.open_tab(cwd, None, window, cx);
-                    }))
-                    // Dropped past the last tab, a tab goes to the end.
-                    .drag_over::<DraggedTab>(move |style, _, _, _| {
-                        style.bg(theme.pill_hover)
-                    })
-                    .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
-                        let last = this.tabs.len().saturating_sub(1);
-                        this.move_tab(carried.id, last, cx);
-                    })),
-                || "new-tab".to_string(),
-            ))
-            .child({
-                let spare = self.spare.clone();
-                div()
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, drag_window)
-                    // Takes no room: it is how wide the free space is.
-                    .child(
-                        canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
+            .when(!vertical, |this| {
+                this.child(probe::named(
+                    round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
+                        .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            let cwd = this.current_directory(cx);
+                            this.open_tab(cwd, None, window, cx);
+                        }))
+                        // Dropped past the last tab, a tab goes to the end.
+                        .drag_over::<DraggedTab>(move |style, _, _, _| {
+                            style.bg(theme.pill_hover)
+                        })
+                        .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
+                            let last = this.tabs.len().saturating_sub(1);
+                            this.move_tab(carried.id, last, cx);
+                        })),
+                    || "new-tab".to_string(),
+                ))
+                .child({
+                    let spare = self.spare.clone();
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .on_mouse_down(MouseButton::Left, drag_window)
+                        // Takes no room: it is how wide the free space is.
+                        .child(
+                            canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
+                                .absolute()
+                                .size_full(),
+                        )
+                })
             })
             // With the files beside the panes, the project is told there, in the card.
             .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
