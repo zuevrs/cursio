@@ -3109,7 +3109,7 @@ mod tests {
         assert_eq!(slots[3].gap, S1, "the tools in a run are a tight list");
         assert_eq!(slots[5].shown, Shown::Plain);
         assert_eq!(slots[5].gap, S3, "what is said after a run is as far from it as from any work");
-        assert_eq!(slots[1].head, true, "the line of the run begins the turn");
+        assert!(slots[1].head, "the line of the run begins the turn");
     }
 
     #[test]
@@ -3141,8 +3141,7 @@ mod tests {
     fn a_row_that_is_set_otherwise_is_not_the_same_row() {
         let (a, b) = (vec![user("a"), Item::Said("x".into())], vec![Item::Said("x".into())]);
         let signature_of = |items: Vec<Item>| {
-            let mut log = chat::ChatLog::default();
-            log.items = items;
+            let log = chat::ChatLog { items, ..Default::default() };
             let slots = slots(&log.items);
             *signatures(&log, &slots).last().unwrap()
         };
