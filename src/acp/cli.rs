@@ -216,6 +216,22 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
 /// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
 /// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program.
 fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+    // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
+    unsafe {
+        libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
+    }
+    let result = run_login(command, cwd, args, env);
+    // SAFETY: as above.
+    unsafe {
+        libc::signal(libc::SIGINT, ended_by as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGQUIT, libc::SIG_DFL);
+    }
+    result
+}
+
+/// The program, as it is run: with the terminal of this one, and an answer that is how it ended.
+fn run_login(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
     let Some(program) = command.first() else {
         return Err("there is no program to run".to_string());
     };
@@ -224,30 +240,15 @@ fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String,
     for (name, value) in env {
         run.env(name, value);
     }
-    // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
-    unsafe {
-        libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
+    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {error}"))?;
+    LOGIN.store(child.id() as i32, Ordering::Relaxed);
+    let status = child.wait();
+    LOGIN.store(0, Ordering::Relaxed);
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
+        Err(error) => Err(format!("cannot wait for {program}: {error}")),
     }
-    let result = match run.spawn() {
-        Ok(mut child) => {
-            LOGIN.store(child.id() as i32, Ordering::Relaxed);
-            let status = child.wait();
-            LOGIN.store(0, Ordering::Relaxed);
-            match status {
-                Ok(status) if status.success() => Ok(()),
-                Ok(status) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
-                Err(error) => Err(format!("cannot wait for {program}: {error}")),
-            }
-        }
-        Err(error) => Err(format!("cannot run {program}: {error}")),
-    };
-    // SAFETY: as above.
-    unsafe {
-        libc::signal(libc::SIGINT, ended_by as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGQUIT, libc::SIG_DFL);
-    }
-    result
 }
 
 /// Lends the keys, and waits (a moment at most) until the thread that reads them has let go.
@@ -462,5 +463,42 @@ mod tests {
         for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
             assert!(agent_env(program, nothing_set).is_empty(), "{program}");
         }
+    }
+
+    fn words(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|part| part.to_string()).collect()
+    }
+
+    #[test]
+    fn a_sign_in_is_the_agents_program_with_what_the_way_adds_and_how_it_ends_is_the_answer() {
+        let here = std::env::temp_dir();
+        // `sh -c SCRIPT agent ARGS...`: the script sees the arguments that the way adds, and the variables it sets.
+        let program = words(&["sh", "-c", r#"test "$1" = --terminal-login && test "$SIGN_IN_WAY" = "a b""#, "agent"]);
+        let env = vec![("SIGN_IN_WAY".to_string(), "a b".to_string())];
+        assert_eq!(run_login(&program, &here, &words(&["--terminal-login"]), &env), Ok(()));
+        // What the way does not add is not there: the program ends badly, and that is said.
+        assert_eq!(run_login(&program, &here, &[], &env), Err("it ended with exit code 1".to_string()));
+        assert_eq!(run_login(&program, &here, &words(&["--terminal-login"]), &[]), Err("it ended with exit code 1".to_string()));
+        // An exit code is what it says; a signal is named.
+        assert_eq!(run_login(&words(&["sh", "-c", "exit 7"]), &here, &[], &[]), Err("it ended with exit code 7".to_string()));
+        assert_eq!(run_login(&words(&["sh", "-c", "kill -9 $$"]), &here, &[], &[]), Err("it was ended by signal 9 (kill)".to_string()));
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_run_or_is_not_named_is_a_way_that_failed_too() {
+        let here = std::env::temp_dir();
+        let Err(words_of_it) = run_login(&words(&["/nonexistent/agent"]), &here, &[], &[]) else {
+            panic!("it ran");
+        };
+        assert!(words_of_it.starts_with("cannot run /nonexistent/agent: "), "{words_of_it}");
+        assert_eq!(run_login(&[], &here, &[], &[]), Err("there is no program to run".to_string()));
+    }
+
+    #[test]
+    fn the_program_is_run_in_the_folder_of_the_chat() {
+        let folder = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let program = words(&["sh", "-c", &format!(r#"test "$(pwd -P)" = '{}'"#, folder.display())]);
+        assert_eq!(run_login(&program, &folder, &[], &[]), Ok(()));
+        assert_eq!(run_login(&program, Path::new("/"), &[], &[]), Err("it ended with exit code 1".to_string()));
     }
 }
