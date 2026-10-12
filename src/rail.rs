@@ -154,24 +154,15 @@ impl Agent {
 }
 
 /// Two letters to tell an agent by in a small circle: the initials of two
-/// words, else the first two letters.
+/// words, else the first two letters. Always capitals (a small lower-case letter is a smudge in the disc of a
+/// tab) and never more than two (a letter that capitals make several of, as ß is SS, still counts as one).
 pub fn monogram(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    match words.as_slice() {
-        [] => "?".to_string(),
-        [one] => {
-            let mut letters = one.chars();
-            let first = letters.next().into_iter().flat_map(char::to_uppercase);
-            let second = letters.next().into_iter().flat_map(char::to_lowercase);
-            first.chain(second).collect()
-        }
-        [first, second, ..] => first
-            .chars()
-            .next()
-            .into_iter()
-            .chain(second.chars().next())
-            .flat_map(char::to_uppercase)
-            .collect(),
+    let capital = |ch: char| ch.to_uppercase().next();
+    let mut words = name.split_whitespace();
+    match (words.next(), words.next()) {
+        (None, _) => "?".to_string(),
+        (Some(first), Some(second)) => first.chars().take(1).chain(second.chars().take(1)).filter_map(capital).collect(),
+        (Some(one), None) => one.chars().take(2).filter_map(capital).collect(),
     }
 }
 
@@ -907,7 +898,7 @@ mod tests {
         assert_eq!(builder.monogram(), "CC");
         builder.seat = Some("builder".to_string());
         assert_eq!(builder.title(), "builder");
-        assert_eq!(builder.monogram(), "Bu");
+        assert_eq!(builder.monogram(), "BU");
         assert_eq!(builder.name, "Claude Code");
         // Two of a kind are told apart by their seats.
         let mut reviewer = agent(2, Look::Working);
@@ -1144,11 +1135,21 @@ mod tests {
     fn an_agent_has_a_monogram() {
         assert_eq!(monogram("Claude Code"), "CC");
         assert_eq!(monogram("Gemini CLI"), "GC");
-        assert_eq!(monogram("Codex"), "Co");
-        assert_eq!(monogram("aider"), "Ai");
+        // The letters of a disc are capitals: a small lower-case letter cannot be read at the size of a tab's.
+        assert_eq!(monogram("Codex"), "CO");
+        assert_eq!(monogram("aider"), "AI");
         assert_eq!(monogram("x"), "X");
         assert_eq!(monogram("  "), "?");
-        assert_eq!(monogram("Помощник"), "По");
+        assert_eq!(monogram("Помощник"), "ПО");
+        // Never more than two: of a long name, of many words, and of letters that capitals make several of.
+        assert_eq!(monogram("one two three"), "OT");
+        assert_eq!(monogram("ßeta"), "SE");
+        assert_eq!(monogram("\u{fb03}x \u{fb01}y"), "FF");
+        for name in ["Claude Code", "aider", "a b c d", "ßß ßß", "\u{fb03}\u{fb03}", "  spaced   out  "] {
+            let letters = monogram(name);
+            assert!((1..=2).contains(&letters.chars().count()), "{name}: {letters}");
+            assert!(letters.chars().all(|ch| !ch.is_lowercase()), "{name}: {letters}");
+        }
     }
 
     #[test]
