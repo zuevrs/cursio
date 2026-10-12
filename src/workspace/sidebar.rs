@@ -973,7 +973,6 @@ impl Workspace {
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;
-        self.rail_menu = false;
         cx.notify();
     }
 

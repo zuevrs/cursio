@@ -642,18 +642,6 @@ impl Workspace {
                         || "point-screen".to_string(),
                     ))
                     .child(probe::named(
-                        controls::icon_button("rail-menu", assets::RAIL, theme)
-                            .selected(self.rail_menu)
-                            .tooltip(widgets::tip(
-                                "Agent rail",
-                                Some("The strip at the edge of the screen that tells how the agents are"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
-                        || "rail-menu".to_string(),
-                    ))
-                    .child(probe::named(
                         controls::icon_button("settings", assets::SETTINGS, theme)
                             .tooltip(widgets::tip(
                                 "Settings",
