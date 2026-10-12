@@ -25,6 +25,8 @@ pub const EVERY: Duration = Duration::from_secs(600);
 /// (it may have to be fetched first).
 pub const WITHIN_AUTO: Duration = Duration::from_secs(30);
 pub const WITHIN_CLICK: Duration = Duration::from_secs(120);
+/// How many agents are asked at the same time.
+pub const AT_ONCE: usize = 3;
 /// The most that is read of what an agent printed.
 const MOST_PRINTED: u64 = 4 << 20;
 /// The most that is read of a file that keeps an answer.
