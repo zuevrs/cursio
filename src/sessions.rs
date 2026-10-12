@@ -8,6 +8,10 @@
 //! newest first, each with the first thing the user asked, so that one can be
 //! picked from the list. What a file has in it is not understood any further, and
 //! what is not as expected is skipped: the formats are the agents' to change.
+//!
+//! Cursor Agent and OpenCode are here too, for the commands only: they keep their sessions where only they read them, so
+//! none is listed from a file (the ones they say they have come from `session/list`, see `asked`), but each can be told to
+//! go back to one in its own screen (`cursor-agent --resume <id>`, `opencode --session <id>`), as well as as a chat.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -47,6 +51,11 @@ pub enum Product {
     /// where it was): they are taken to be omp's, as omp's own files show them to have been made, but for the
     /// title line that omp adds before the header (see `omp_head` for what else is assumed).
     Pi,
+    /// Cursor Agent. It keeps its sessions where only it can read them, so none is listed from a file: the ones it says it
+    /// has (ACP `session/list`, see `asked`) are gone back to here, in its own screen (`cursor-agent --resume`) or as a chat.
+    Cursor,
+    /// OpenCode: the same as Cursor Agent, for its own screen goes back to a session by its id (`opencode --session`).
+    OpenCode,
 }
 
 impl Product {
@@ -57,17 +66,27 @@ impl Product {
             Product::Codex => "Codex",
             Product::Omp => "omp",
             Product::Pi => "pi",
+            Product::Cursor => "Cursor Agent",
+            Product::OpenCode => "OpenCode",
         }
     }
 
-    /// What the agent is called in what is kept of the user's choices.
+    /// What the agent is called in what is kept of the user's choices: also the program that runs it in its own screen.
     pub fn key(self) -> &'static str {
         match self {
             Product::Claude => "claude",
             Product::Codex => "codex",
             Product::Omp => "omp",
             Product::Pi => "pi",
+            Product::Cursor => "cursor-agent",
+            Product::OpenCode => "opencode",
         }
+    }
+
+    /// Whether the agent keeps each session in a file of its own that `earlier` reads. Cursor Agent and OpenCode do not:
+    /// what they had is what they say when asked, which is how their sessions come to be listed.
+    pub fn keeps_files(self) -> bool {
+        !matches!(self, Product::Cursor | Product::OpenCode)
     }
 
     /// What is typed in a shell to go back to a session. An id is only ever
@@ -84,19 +103,25 @@ impl Product {
             Product::Omp => format!("omp --resume {id}"),
             // pi's flag for going back to the session that has this id (not tried on a real pi).
             Product::Pi => format!("pi --session {id}"),
+            // Cursor Agent's `--resume` takes the id of the chat, which is the session its ACP server lists.
+            Product::Cursor => format!("cursor-agent --resume {id}"),
+            // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
+            Product::OpenCode => format!("opencode --session {id}"),
         })
     }
 }
 
 impl Product {
-    /// The agent that a name or a program is of: `claude`, `Claude Code`, `omp` and `pi`, as the rail and the shell
-    /// say them.
+    /// The agent that a name or a program is of: `claude`, `Claude Code`, `omp`, `pi`, `cursor-agent` and `opencode`, as the
+    /// rail and the shell say them. A bare `cursor` is no one's: it is as likely to be the editor.
     pub fn named(name: &str) -> Option<Product> {
         match name.trim().to_ascii_lowercase().as_str() {
             "claude" | "claude code" | "claude-code" => Some(Product::Claude),
             "codex" => Some(Product::Codex),
             "omp" => Some(Product::Omp),
             "pi" => Some(Product::Pi),
+            "cursor-agent" | "cursor agent" => Some(Product::Cursor),
+            "opencode" => Some(Product::OpenCode),
             _ => None,
         }
     }
@@ -104,13 +129,16 @@ impl Product {
     /// The adapter that runs the agent over ACP, and the name it is shown by: omp speaks ACP itself, and
     /// Claude Code, Codex and pi through the adapters of the ACP registry, which tell what was said in a session as
     /// omp does (and which need `npx`; `pi-acp` runs the `pi` that is installed, so that has to be there as well).
-    fn adapter(self) -> (&'static str, &'static str) {
-        match self {
+    /// Cursor Agent and OpenCode speak it themselves, and their command is the one that the list of known agents has for
+    /// their chat (`agents::chat_command_of`), so that what a session is gone back to as and what the palette starts are one.
+    fn adapter(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
             Product::Omp => ("omp", "omp acp"),
             Product::Claude => ("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
             Product::Codex => ("Codex", "npx -y @agentclientprotocol/codex-acp"),
             Product::Pi => ("pi", "npx -y pi-acp"),
-        }
+            Product::Cursor | Product::OpenCode => (self.name(), crate::agents::chat_command_of(self.name())?),
+        })
     }
 
     /// What is typed in a shell to run the agent in its own screen: going back to a session, when there is one. A
@@ -126,7 +154,7 @@ impl Product {
     /// Protocol, where it tells what was said, and the window shows it as a chat. Going back to a session of its
     /// own (`loadSession`), when there is one.
     pub fn chat(self, session: Option<&str>) -> Option<String> {
-        let (name, agent) = self.adapter();
+        let (name, agent) = self.adapter()?;
         let resume = match session {
             Some(id) => {
                 self.resume(id)?;
@@ -765,7 +793,7 @@ pub fn digest(past: &Past) -> Option<Digest> {
 /// A file read a line at a time, each handed to what makes a digest of the lines of an agent.
 fn digest_file(product: Product, path: &Path) -> Option<Digest> {
     let mut reader = BufReader::with_capacity(256 * 1024, open_regular(path)?);
-    let mut fold = Fold::of(product);
+    let mut fold = Fold::of(product)?;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -789,13 +817,15 @@ enum Fold {
 }
 
 impl Fold {
-    fn of(product: Product) -> Fold {
-        match product {
+    /// None for an agent that has no file to read (Cursor Agent, OpenCode).
+    fn of(product: Product) -> Option<Fold> {
+        Some(match product {
             Product::Claude => Fold::Claude(ClaudeFold::default()),
             Product::Codex => Fold::Codex(CodexFold::default()),
             // pi is omp's fork, and is taken to say what a message used as omp does (not seen in a real pi).
             Product::Omp | Product::Pi => Fold::Omp(OmpFold::default()),
-        }
+            Product::Cursor | Product::OpenCode => return None,
+        })
     }
 
     fn line(&mut self, text: &str) {
@@ -839,6 +869,9 @@ impl Kinds {
             Product::Codex => self.codex.add(usage),
             Product::Omp => self.omp.add(usage),
             Product::Pi => self.pi.add(usage),
+            // What was used is read from files, and these keep none that Cursio reads (see `keeps_files`): there is
+            // no row of them to add.
+            Product::Cursor | Product::OpenCode => {}
         }
     }
 
@@ -1247,7 +1280,7 @@ mod tests {
 
     #[test]
     fn an_agent_is_known_by_the_name_the_rail_and_the_shell_say() {
-        let all = [Product::Claude, Product::Codex, Product::Omp, Product::Pi];
+        let all = [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode];
         for product in all {
             assert_eq!(Product::named(product.key()), Some(product));
             assert_eq!(Product::named(product.name()), Some(product));
@@ -1257,7 +1290,13 @@ mod tests {
         }
         assert_eq!(Product::named(" Pi "), Some(Product::Pi));
         assert_eq!(Product::named("claude-code"), Some(Product::Claude));
-        for other in ["", "pipeline", "pi-acp", "oh my pi", "omp2", "opencode"] {
+        // Cursor Agent is `cursor-agent` to a shell and Cursor Agent to the rail; OpenCode is the same word in both.
+        assert_eq!(Product::named("cursor-agent"), Some(Product::Cursor));
+        assert_eq!(Product::named(" Cursor Agent "), Some(Product::Cursor));
+        assert_eq!(Product::named("opencode"), Some(Product::OpenCode));
+        assert_eq!(Product::named("OpenCode"), Some(Product::OpenCode));
+        // Not the editor, not the chat's own program, not a word that merely has theirs in it.
+        for other in ["", "pipeline", "pi-acp", "oh my pi", "omp2", "cursor", "Cursor", "cursor-agent-acp", "open code", "opencode-acp", "agent"] {
             assert_eq!(Product::named(other), None, "{other:?}");
         }
     }
@@ -1377,7 +1416,7 @@ mod tests {
     #[test]
     fn an_id_that_would_be_an_option_of_the_agent_is_not_typed() {
         for bad in ["--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions", "-p", "-", "--"] {
-            for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
+            for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode] {
                 assert_eq!(product.resume(bad), None, "{product:?} {bad:?}");
                 assert_eq!(product.terminal(Some(bad)), None, "{product:?} {bad:?}");
                 assert_eq!(product.chat(Some(bad)), None, "{product:?} {bad:?}");
@@ -1385,6 +1424,55 @@ mod tests {
         }
         // A dash inside is part of an id (they are mostly made of them).
         assert_eq!(Product::Codex.resume("a-b-c").as_deref(), Some("codex resume a-b-c"));
+    }
+
+    #[test]
+    fn cursor_agent_and_opencode_are_gone_back_to_in_their_own_screen_or_as_a_chat_and_keep_no_file_that_is_read() {
+        let (cursor_id, opencode_id) = ("5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44", "ses_5f0b3e3b8ffeB6ZfF1d4ulWqHk");
+        // Their own screen: the program alone, or the program told which session (OpenCode's flag is `--session`, which is
+        // in its help; Cursor Agent's is `--resume`).
+        assert_eq!(Product::Cursor.terminal(None).as_deref(), Some("cursor-agent"));
+        assert_eq!(Product::Cursor.resume(cursor_id).as_deref(), Some("cursor-agent --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
+        assert_eq!(Product::Cursor.terminal(Some(cursor_id)), Product::Cursor.resume(cursor_id));
+        assert_eq!(Product::OpenCode.terminal(None).as_deref(), Some("opencode"));
+        assert_eq!(Product::OpenCode.resume(opencode_id).as_deref(), Some("opencode --session ses_5f0b3e3b8ffeB6ZfF1d4ulWqHk"));
+        assert_eq!(Product::OpenCode.terminal(Some(opencode_id)), Product::OpenCode.resume(opencode_id));
+        // As a chat: `cursio acp` runs the agent's own ACP server (what the list of known agents says), told the session.
+        assert_eq!(Product::Cursor.chat(None).as_deref(), Some(r#""$CURSIO_BIN" acp --name "Cursor Agent" -- cursor-agent acp"#));
+        assert_eq!(
+            Product::Cursor.resume_as_chat(cursor_id).as_deref(),
+            Some(r#""$CURSIO_BIN" acp --name "Cursor Agent" --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- cursor-agent acp"#)
+        );
+        assert_eq!(Product::OpenCode.chat(None).as_deref(), Some(r#""$CURSIO_BIN" acp --name "OpenCode" -- opencode acp"#));
+        assert_eq!(
+            Product::OpenCode.resume_as_chat(opencode_id).as_deref(),
+            Some(r#""$CURSIO_BIN" acp --name "OpenCode" --resume ses_5f0b3e3b8ffeB6ZfF1d4ulWqHk -- opencode acp"#)
+        );
+        // Neither lists a file, and what is read of a file is not read for them (they have none): not even a file that is there.
+        let file = std::env::temp_dir().join(format!("cursio-no-fold-{}", std::process::id()));
+        std::fs::write(&file, "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n").unwrap();
+        for product in [Product::Cursor, Product::OpenCode] {
+            assert!(!product.keeps_files(), "{product:?}");
+            assert!(Fold::of(product).is_none(), "{product:?}");
+            assert_eq!(digest_file(product, &file), None, "{product:?}");
+            let mut kinds = Kinds::default();
+            kinds.add(product, Usage { fresh: 5, out: 5, cached: 5 });
+            assert_eq!(kinds, Kinds::default(), "{product:?} has no row of what was used");
+        }
+        let _ = std::fs::remove_file(&file);
+        for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
+            assert!(product.keeps_files(), "{product:?}");
+        }
+        // Their sessions are named like the others', under the agent.
+        assert_eq!(name_key(Product::Cursor, cursor_id), format!("cursor-agent:{cursor_id}"));
+        assert_ne!(name_key(Product::OpenCode, "a"), name_key(Product::Cursor, "a"));
+        // An id that a shell would do more with, or that the agent would take for an option, is not typed in either form.
+        for bad in ["", "a b", "a;rm -rf ~", "$(x)", "a\nb", "-s", "--resume", "a.b", "a:b"] {
+            for product in [Product::Cursor, Product::OpenCode] {
+                assert_eq!(product.terminal(Some(bad)), None, "{product:?} {bad:?}");
+                assert_eq!(product.resume_as_chat(bad), None, "{product:?} {bad:?}");
+            }
+        }
     }
 
     #[test]
