@@ -11,6 +11,7 @@ use crate::control;
 use crate::hooks::{self, Verdict};
 use crate::menu;
 use crate::osc::{self, Heard};
+use crate::outside;
 use crate::procinfo;
 use crate::pty::{self, Size};
 use crate::snapshot;
@@ -48,6 +49,8 @@ struct Client {
     out: SyncSender<Frame>,
     stream: UnixStream,
     alive: Arc<AtomicBool>,
+    /// Whether it said it wants to hear of the agents that run outside Cursio.
+    outside: bool,
 }
 
 impl Client {
@@ -83,6 +86,27 @@ impl Client {
         self.alive.store(false, Ordering::Release);
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
+}
+
+// ---- agents that run outside Cursio --------------------------------------
+
+/// How long the windows wait for news of the agents outside: what is said in a burst is told once.
+const TELL_AFTER: Duration = Duration::from_millis(60);
+
+/// How long a reading of the setting `[rail] outside` is believed: a hook says something after every step.
+const WANTED_FOR: Duration = Duration::from_secs(5);
+
+/// What the server keeps of the agents that run outside Cursio, and what it needs to tell of them.
+struct Outside {
+    table: outside::Table,
+    /// Counts what was said, so that what changed is told apart.
+    serial: u64,
+    /// Whether a thread is waiting to tell the windows.
+    telling: bool,
+    /// Whether a thread is looking after the table: there is one while it has anything in it, and none when it has not.
+    sweeping: bool,
+    /// Whether the setting lets such agents be taken in, and when that was looked at.
+    wanted: Option<(Instant, bool)>,
 }
 
 // ---- one pane ------------------------------------------------------------
@@ -273,6 +297,8 @@ pub struct Server {
     naming: Mutex<()>,
     /// Whether the process ends with the server: the standalone one does.
     standalone: bool,
+    /// The agents that were started outside Cursio, and said so through their hooks.
+    outside: Mutex<Outside>,
 }
 
 impl Server {
@@ -291,6 +317,13 @@ impl Server {
             launched: AtomicU32::new(wire::LAUNCHED_FROM),
             naming: Mutex::new(()),
             standalone,
+            outside: Mutex::new(Outside {
+                table: outside::Table::new(outside::Rules::current()),
+                serial: 0,
+                telling: false,
+                sweeping: false,
+                wanted: None,
+            }),
         })
     }
 
@@ -731,6 +764,106 @@ impl Server {
         }
     }
 
+    // ---- agents that run outside Cursio -------------------------------------
+
+    /// Whether the setting `[rail] outside` lets them be taken in. It is read from the file, a few times a minute at
+    /// most: the server may be on a computer whose window is somewhere else.
+    fn outside_wanted(&self) -> bool {
+        let mut state = lock(&self.outside);
+        if let Some((at, wanted)) = state.wanted
+            && at.elapsed() < WANTED_FOR
+        {
+            return wanted;
+        }
+        let wanted = config::Config::load().0.rail.outside;
+        state.wanted = Some((Instant::now(), wanted));
+        wanted
+    }
+
+    /// An agent that is in no pane of Cursio said how it is.
+    fn said_outside(self: &Arc<Self>, word: outside::Word) {
+        if !self.outside_wanted() {
+            return;
+        }
+        let (changed, sweep) = {
+            let mut state = lock(&self.outside);
+            state.serial += 1;
+            let serial = state.serial;
+            let changed = state.table.tell(Instant::now(), serial, word);
+            let sweep = !state.table.is_empty() && !state.sweeping;
+            state.sweeping |= sweep;
+            (changed, sweep)
+        };
+        if sweep {
+            self.sweep_outside();
+        }
+        if changed {
+            self.outside_changed();
+        }
+    }
+
+    /// The table changed: the windows are told of it a moment from now, once for all that changed by then.
+    fn outside_changed(self: &Arc<Self>) {
+        {
+            let mut state = lock(&self.outside);
+            if state.telling {
+                return;
+            }
+            state.telling = true;
+        }
+        let server = self.clone();
+        let spawned = std::thread::Builder::new().name("elsewhere tells".into()).spawn(move || {
+            std::thread::sleep(TELL_AFTER);
+            server.tell_outside();
+        });
+        if spawned.is_err() {
+            self.tell_outside();
+        }
+    }
+
+    /// Tells the windows that want to hear of it what the agents outside are, all of them.
+    fn tell_outside(&self) {
+        let list = {
+            let mut state = lock(&self.outside);
+            state.telling = false;
+            state.table.list(Instant::now())
+        };
+        let frame = Arc::new(wire::control(&Reply::Elsewhere(list)));
+        for client in lock(&self.clients).clone() {
+            if client.outside {
+                client.send(frame.clone());
+            }
+        }
+    }
+
+    /// Looks after the table once a minute, for as long as it has anything in it and not a moment longer: an agent
+    /// that is killed says nothing, and is found out by its process being gone.
+    fn sweep_outside(self: &Arc<Self>) {
+        let server = self.clone();
+        let spawned = std::thread::Builder::new().name("elsewhere sweeps".into()).spawn(move || {
+            loop {
+                let every = lock(&server.outside).table.rules().every;
+                std::thread::sleep(every);
+                let (changed, empty) = {
+                    let mut state = lock(&server.outside);
+                    let changed = state.table.sweep(Instant::now(), outside::is_alive);
+                    let empty = state.table.is_empty();
+                    state.sweeping = !empty;
+                    (changed, empty)
+                };
+                if changed {
+                    server.outside_changed();
+                }
+                if empty {
+                    break;
+                }
+            }
+        });
+        if spawned.is_err() {
+            lock(&self.outside).sweeping = false;
+        }
+    }
+
     /// Whether a pane that is still running already has this name.
     fn name_taken(&self, name: &str, except: Option<u32>) -> bool {
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
@@ -893,6 +1026,10 @@ impl Server {
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
         match request {
             Request::Hello { .. } => {}
+            Request::Outside { agent, key, state, message, task, activity, session, cwd, host, pid } => {
+                self.said_outside(outside::Word { key, agent, host, cwd, state, message, task, activity, session, pid });
+                client.reply(&Reply::Ok);
+            }
             Request::Spawn(spec) => {
                 if let Err(message) = self.spawn(client, &spec) {
                     client.reply(&Reply::Error {
@@ -1011,9 +1148,9 @@ impl Server {
 
         // The first word must be a greeting from a build that speaks this
         // language.
-        match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
-            Ok(Incoming::Request(Request::Hello { version })) if version == wire::VERSION => {}
-            Ok(Incoming::Request(Request::Hello { version })) => {
+        let outside = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
+            Ok(Incoming::Request(Request::Hello { version, outside })) if version == wire::VERSION => outside,
+            Ok(Incoming::Request(Request::Hello { version, .. })) => {
                 let mut stream = stream;
                 let _ = stream.write_all(&wire::control(&Reply::Error {
                     pane: None,
@@ -1026,7 +1163,7 @@ impl Server {
                 return;
             }
             _ => return,
-        }
+        };
 
         let (out, queue) = mpsc::sync_channel::<Frame>(1024);
         let alive = Arc::new(AtomicBool::new(true));
@@ -1035,6 +1172,7 @@ impl Server {
             out,
             stream,
             alive: alive.clone(),
+            outside,
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -1058,6 +1196,13 @@ impl Server {
             pid: std::process::id(),
             panes: self.infos(),
         });
+        // A window that joins is told what is there at once, not at the next change.
+        if outside {
+            let list = lock(&self.outside).table.list(Instant::now());
+            if !list.is_empty() {
+                client.reply(&Reply::Elsewhere(list));
+            }
+        }
 
         while client.alive.load(Ordering::Acquire) {
             match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
@@ -1485,6 +1630,7 @@ pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
     let mut stream = UnixStream::connect(config::socket_path())?;
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
+        outside: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome.
@@ -1528,7 +1674,7 @@ pub fn probe() -> Probe {
     let timeout = Some(Duration::from_secs(3));
     let _ = stream.set_read_timeout(timeout);
     let _ = stream.set_write_timeout(timeout);
-    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION })) {
+    if let Err(error) = stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false })) {
         return Probe::Troubled(error.to_string());
     }
     let Ok(read_half) = stream.try_clone() else {
@@ -1605,6 +1751,7 @@ impl Line {
         };
         line.stream.write_all(&wire::control(&Request::Hello {
             version: wire::VERSION,
+            outside: false,
         }))?;
         // The welcome, or the refusal of a server of another build.
         loop {
@@ -1639,6 +1786,7 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
     stream.set_write_timeout(timeout)?;
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
+        outside: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     // The welcome, or the refusal of a server of another build.
@@ -1655,6 +1803,32 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
                 return Err(std::io::Error::other(message));
             }
             _ => continue,
+        }
+    }
+}
+
+/// What a hook of an agent that is in no pane says to the server, in no more than `within` altogether: one write
+/// of the greeting and the word, and then what is heard until it is answered. A server that does not know the word
+/// closes the connection, and that is an error here like any other, which the hook does not mind.
+pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration) -> std::io::Result<()> {
+    let started = Instant::now();
+    let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_write_timeout(Some(left()))?;
+    let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false });
+    both.extend(wire::control(request));
+    stream.write_all(&both)?;
+    let mut reader = BufReader::new(stream);
+    loop {
+        reader.get_ref().set_read_timeout(Some(left()))?;
+        match wire::read_raw(&mut reader)?.into_outgoing()? {
+            wire::Outgoing::Reply(Reply::Ok) => return Ok(()),
+            wire::Outgoing::Reply(Reply::Error { message, .. }) => return Err(std::io::Error::other(message)),
+            _ => {
+                if started.elapsed() >= within {
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+            }
         }
     }
 }
@@ -1706,6 +1880,11 @@ mod tests {
     /// said, as `SKIPPED`, and the answer is `None`, so that the test ends.
     /// Any other failure to listen is the test's to fail on.
     fn serve_in(dir: &Path) -> Option<PathBuf> {
+        serve_with(dir, None).map(|(path, _)| path)
+    }
+
+    /// The same, with the server as well, and with the times of the agents outside Cursio as a test wants them.
+    fn serve_with(dir: &Path, rules: Option<outside::Rules>) -> Option<(PathBuf, Arc<Server>)> {
         let path = dir.join("cursio.sock");
         let listener = match UnixListener::bind(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -1717,14 +1896,18 @@ mod tests {
             other => other.unwrap(),
         };
         let server = Server::new(false);
+        if let Some(rules) = rules {
+            lock(&server.outside).table = outside::Table::new(rules);
+        }
         start_watching(&server);
+        let serving = server.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let server = server.clone();
+                let server = serving.clone();
                 std::thread::spawn(move || server.serve(stream));
             }
         });
-        Some(path)
+        Some((path, server))
     }
 
     /// A window: what the server says to it arrives on a channel.
@@ -1735,9 +1918,18 @@ mod tests {
 
     impl Window {
         fn open(path: &Path) -> Window {
+            Window::connect(path, false)
+        }
+
+        /// A window that said it wants to hear of the agents outside Cursio.
+        fn hearing(path: &Path) -> Window {
+            Window::connect(path, true)
+        }
+
+        fn connect(path: &Path, outside: bool) -> Window {
             let mut stream = UnixStream::connect(path).unwrap();
             stream
-                .write_all(&wire::control(&Request::Hello { version: wire::VERSION }))
+                .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside }))
                 .unwrap();
             let reader_stream = stream.try_clone().unwrap();
             let (tx, heard) = mpsc::channel();
@@ -2645,7 +2837,7 @@ sleep 6
     fn ask_at(path: &Path, request: Request) -> Option<Reply> {
         let mut stream = UnixStream::connect(path).ok()?;
         stream
-            .write_all(&wire::control(&Request::Hello { version: wire::VERSION }))
+            .write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false }))
             .ok()?;
         let mut reader = BufReader::new(stream.try_clone().ok()?);
         let _ = wire::read_raw(&mut reader).ok()?;
@@ -2656,5 +2848,173 @@ sleep 6
                 _ => continue,
             }
         }
+    }
+
+    // ---- agents that run outside Cursio ------------------------------------------
+
+    fn outside_word(key: &str, state: Option<AgentState>, message: Option<&str>, pid: Option<u32>) -> Request {
+        Request::Outside {
+            agent: "Claude Code".into(),
+            key: key.into(),
+            state,
+            message: message.map(str::to_string),
+            task: None,
+            activity: None,
+            session: Some("0b1c-22".into()),
+            cwd: Some("/work/app".into()),
+            host: "iTerm".into(),
+            pid,
+        }
+    }
+
+    /// The next list of the agents outside that satisfies `wanted`, within `within`.
+    fn elsewhere_heard(window: &Window, within: Duration, wanted: impl Fn(&[wire::Elsewhere]) -> bool) -> Option<Vec<wire::Elsewhere>> {
+        window.wait_for(within, |reply| match reply {
+            Reply::Elsewhere(list) if wanted(list) => Some(list.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn an_agent_outside_is_told_to_the_windows_that_asked_and_to_no_other() {
+        let dir = folder("outside-told");
+        let Some(path) = serve_in(&dir) else { return };
+        let watcher = Window::hearing(&path);
+        let plain = Window::open(&path);
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), Some("Wants to run ls"), None), Duration::from_secs(2)).unwrap();
+        let list = elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).expect("the window that asked is told");
+        assert_eq!((list[0].key.as_str(), list[0].state, list[0].host.as_str()), ("claude:a", AgentState::Waiting, "iTerm"));
+        assert_eq!((list[0].message.as_deref(), list[0].cwd.as_deref(), list[0].session.as_deref()), (Some("Wants to run ls"), Some("/work/app"), Some("0b1c-22")));
+        // One that did not ask hears nothing of it, as a window of an older build would not.
+        assert!(elsewhere_heard(&plain, Duration::from_millis(400), |_| true).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_window_that_joins_later_is_told_what_is_there_at_once_and_the_end_of_a_session_takes_the_row_away() {
+        let dir = folder("outside-joins");
+        let Some(path) = serve_in(&dir) else { return };
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, None), Duration::from_secs(2)).unwrap();
+        let late = Window::hearing(&path);
+        assert!(elsewhere_heard(&late, Duration::from_secs(3), |list| list.len() == 1).is_some(), "told on joining");
+        // The session ends: no state is the end of it.
+        tell_within(&path, &outside_word("claude:a", None, None, None), Duration::from_secs(2)).unwrap();
+        assert!(elsewhere_heard(&late, Duration::from_secs(3), |list| list.is_empty()).is_some(), "the row is gone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_said_in_a_burst_is_told_in_a_few_lists_and_the_last_has_all() {
+        let dir = folder("outside-burst");
+        let Some(path) = serve_in(&dir) else { return };
+        let watcher = Window::hearing(&path);
+        for n in 0..10 {
+            tell_within(&path, &outside_word(&format!("claude:{n}"), Some(AgentState::Working), None, None), Duration::from_secs(2)).unwrap();
+        }
+        let mut lists = Vec::new();
+        let until = Instant::now() + Duration::from_millis(800);
+        while let Some(list) = elsewhere_heard(&watcher, until.saturating_duration_since(Instant::now()), |_| true) {
+            lists.push(list.len());
+        }
+        assert_eq!(lists.last(), Some(&10), "{lists:?}");
+        assert!(lists.len() <= 4, "ten words were told in {} lists: {lists:?}", lists.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_whose_process_is_gone_is_found_out_and_the_sweep_ends_with_the_last_of_them() {
+        let dir = folder("outside-gone");
+        let Some((path, server)) = serve_with(&dir, Some(outside::Rules::scaled(Duration::from_millis(1000)))) else { return };
+        let watcher = Window::hearing(&path);
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, Some(child.id())), Duration::from_secs(2)).unwrap();
+        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
+        assert!(lock(&server.outside).sweeping, "something is kept, so something looks after it");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(elsewhere_heard(&watcher, Duration::from_secs(5), |list| list.is_empty()).is_some(), "found out by its process being gone");
+        for _ in 0..40 {
+            if !lock(&server.outside).sweeping {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!lock(&server.outside).sweeping, "nothing is kept, so nothing is waited for");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_that_is_done_is_let_go_of_after_its_time() {
+        let dir = folder("outside-linger");
+        let Some((path, _server)) = serve_with(&dir, Some(outside::Rules::scaled(Duration::from_millis(600)))) else { return };
+        let watcher = Window::hearing(&path);
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Done), None, None), Duration::from_secs(2)).unwrap();
+        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
+        assert!(elsewhere_heard(&watcher, Duration::from_secs(5), |list| list.is_empty()).is_some(), "gone after it was done");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_told_not_to_take_them_in_says_nothing_of_them() {
+        let dir = folder("outside-off");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        // What the setting says, as it was last read.
+        lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), false));
+        let watcher = Window::hearing(&path);
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2)).unwrap();
+        assert!(elsewhere_heard(&watcher, Duration::from_millis(500), |_| true).is_none());
+        assert!(lock(&server.outside).table.is_empty());
+        lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), true));
+        tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2)).unwrap();
+        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hook_waits_no_longer_than_it_is_given_for_a_server_that_is_silent_or_old() {
+        let dir = folder("outside-old");
+        let path = dir.join("old.sock");
+        let listener = match UnixListener::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                println!("SKIPPED: this place does not let a program listen on a socket ({error})");
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        // One that takes the greeting, and does not know the word: it closes the connection (an older build).
+        // One that takes it all and never answers: the first connection after is held.
+        let silent = std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for (n, stream) in listener.incoming().flatten().enumerate() {
+                if n == 0 {
+                    let mut reader = BufReader::new(stream);
+                    let _ = wire::read_raw(&mut reader);
+                    let _ = wire::read_raw(&mut reader);
+                    // Dropped: closed.
+                } else {
+                    held.push(stream);
+                    if held.len() == 1 {
+                        break;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        });
+        let word = outside_word("claude:a", Some(AgentState::Waiting), None, None);
+        let started = Instant::now();
+        assert!(tell_within(&path, &word, Duration::from_millis(150)).is_err(), "an old server's closing is an error");
+        assert!(started.elapsed() < Duration::from_millis(150), "and a quick one");
+        let started = Instant::now();
+        assert!(tell_within(&path, &word, Duration::from_millis(150)).is_err(), "no answer is an error");
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_millis(600), "waited {waited:?} for a silent server");
+        // No socket at all costs nothing to speak of.
+        let started = Instant::now();
+        assert!(tell_within(&dir.join("not-there.sock"), &word, Duration::from_millis(150)).is_err());
+        assert!(started.elapsed() < Duration::from_millis(50));
+        let _ = silent.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

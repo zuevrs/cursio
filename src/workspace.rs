@@ -5,6 +5,7 @@ mod actions;
 mod attention;
 mod bar;
 mod card;
+pub mod elsewhere;
 mod files_panel;
 mod files_view;
 mod forms;
@@ -730,6 +731,8 @@ pub struct Workspace {
     _quiet: Option<Task<()>>,
     /// Hears of panes that something else started, named, or closed.
     _news: Option<Task<()>>,
+    /// The agents that run outside Cursio, as the server last said.
+    elsewhere: elsewhere::Elsewhere,
     /// Asks another computer for the commands that were run in its shell.
     remote_history: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,

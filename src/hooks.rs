@@ -799,6 +799,54 @@ fn tell(target: &Target, told: Told) -> std::io::Result<()> {
     )
 }
 
+// ---- agents that were not started in a pane ------------------------------------
+
+/// The longest a hook waits for the server when it is not in a pane: it is an agent that is being held up, and the
+/// word is of use to nobody a moment late.
+pub const OUTSIDE_WITHIN: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The socket of a server that is listening for this user, when there is one: a file that is a socket, which one
+/// `stat` says. Where there is none the hook costs no more than that.
+fn outside_socket() -> Option<PathBuf> {
+    socket_at(server::socket())
+}
+
+fn socket_at(socket: PathBuf) -> Option<PathBuf> {
+    use std::os::unix::fs::FileTypeExt as _;
+    std::fs::metadata(&socket).ok().filter(|meta| meta.file_type().is_socket()).map(|_| socket)
+}
+
+/// What an agent that runs outside Cursio says is put to the server as it is: the agent is found among the
+/// processes above the hook (the hook is run by a shell it started), and its session, or failing that its terminal
+/// and process, tells which agent it is. Never anything for a helper of the agent, and never a fault: the agent is not
+/// to be held up by a server that is slow or old.
+fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: Verdict) -> std::io::Result<()> {
+    let told = match with_session(verdict, report) {
+        Verdict::Say(told) if told.subagent.is_none() => told,
+        Verdict::Say(_) | Verdict::Nothing => return Ok(()),
+        Verdict::Clear => Told::default(),
+    };
+    let parent = std::os::unix::process::parent_id();
+    let (pid, tty) = crate::outside::find_agent(parent, crate::outside::proc_of).unwrap_or((parent, "??".to_string()));
+    let session = told.session.clone().or_else(|| session_of(report));
+    let cwd = first_text(report, &["cwd"])
+        .map(str::to_string)
+        .or_else(|| std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned()));
+    let request = Request::Outside {
+        agent: told.agent.clone().unwrap_or_else(|| agent_name(agent)),
+        key: crate::outside::key_of(agent, session.as_deref(), &tty, pid),
+        state: told.state,
+        message: told.message.as_deref().and_then(tidy_message),
+        task: told.task,
+        activity: told.activity,
+        session,
+        cwd,
+        host: crate::outside::host_here(),
+        pid: Some(pid),
+    };
+    server::tell_within(socket, &request, OUTSIDE_WITHIN)
+}
+
 /// What a program that runs in a pane says about itself when it is the one
 /// that knows: nothing is said, and nothing fails, outside a Cursio pane or
 /// with no server to tell.
@@ -883,10 +931,11 @@ pub fn hook_command(args: &[String]) -> i32 {
             return 2;
         }
     };
-    // Outside Cursio there is nobody to tell, and nothing to read for: but
-    // the agents that want an answer on standard output are given it.
+    // Outside a pane there is nobody in it to tell, and nothing to read for: but a server may be listening, to be told
+    // of an agent that was started in iTerm, and the agents that want an answer on standard output are given it.
     let target = target(None);
-    if target.is_none() && reply_of(agent, None).is_none() {
+    let elsewhere = if target.is_none() { outside_socket() } else { None };
+    if target.is_none() && elsewhere.is_none() && reply_of(agent, None).is_none() {
         return 0;
     }
     let report = match rest.first() {
@@ -908,6 +957,11 @@ pub fn hook_command(args: &[String]) -> i32 {
             && std::env::var_os("CURSIO_DEBUG").is_some() {
                 eprintln!("cursio: hook: {error}");
             }
+    } else if let (Some(socket), Some(report)) = (&elsewhere, &report)
+        && let Err(error) = tell_outside(agent, socket, report, read(report))
+        && std::env::var_os("CURSIO_DEBUG").is_some()
+    {
+        eprintln!("cursio: hook: {error}");
     }
     if let Some(reply) = reply_of(agent, report.as_ref()) {
         println!("{reply}");
@@ -915,9 +969,42 @@ pub fn hook_command(args: &[String]) -> i32 {
     0
 }
 
-/// What an agent is set to run: nothing at all outside a Cursio pane, so that
-/// the same settings can be used everywhere.
-const RUN: &str = r#"[ -z \"$CURSIO_BIN\" ] || \"$CURSIO_BIN\" hook claude"#;
+/// Where this build is and where its server listens, to be written in the settings of an agent so that a hook can
+/// tell the server of an agent that runs outside a pane: the program that does it, and the socket. None when either
+/// has a character in it that could not be quoted; the settings are then as they were before this was. A test is
+/// never given the program it runs as (it would be run as a hook, with the names of tests for its arguments).
+fn outside_paths() -> Option<(String, String)> {
+    #[cfg(test)]
+    let bin = Some("/nonexistent/cursio".to_string());
+    #[cfg(not(test))]
+    let bin = std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned());
+    let socket = config::socket_path().to_string_lossy().into_owned();
+    let plain = |path: &str| path.starts_with('/') && !path.contains(['\'', '\n', '\r', '\0']);
+    let bin = bin.filter(|path| plain(path))?;
+    plain(&socket).then_some((bin, socket))
+}
+
+/// What an agent is set to run: in a Cursio pane its `CURSIO_BIN` says what the pane's agent says; outside one, where
+/// a server is listening (a socket there, which is a test of one file), this very program does, for the agent that
+/// was started in iTerm. With no server, and no Cursio, it does nothing at all and succeeds, so that the same
+/// settings can be used everywhere. `agent` is `claude`, `codex`, `gemini`, `cursor` or `grok`.
+pub fn run_for(agent: &str) -> String {
+    let Some((bin, socket)) = outside_paths() else {
+        return match agent {
+            "claude" => RUN_CLAUDE.to_string(),
+            "codex" => RUN_CODEX.to_string(),
+            "gemini" => RUN_GEMINI.to_string(),
+            "cursor" => RUN_CURSOR.to_string(),
+            "grok" => RUN_GROK.to_string(),
+            other => format!(r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook {other}"#),
+        };
+    };
+    // Gemini CLI wants an object on standard output from whoever runs the command, and a hook says it.
+    let otherwise = if agent == "gemini" { " else echo '{}';" } else { "" };
+    format!(
+        r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook {agent}; elif [ -S '{socket}' ] && [ -x '{bin}' ]; then '{bin}' hook {agent};{otherwise} fi"#
+    )
+}
 
 /// The same, as the command itself, rather than as it is written in JSON.
 pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
@@ -939,9 +1026,10 @@ pub const CLAUDE_EVENTS: [&str; 8] = [
 
 /// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
 pub fn claude_settings() -> String {
+    let command = serde_json::to_string(&run_for("claude")).unwrap_or_default();
     let hook = |event: &str| {
         format!(
-            r#"    "{event}": [{{ "hooks": [{{ "type": "command", "command": "{RUN}" }}] }}]"#
+            r#"    "{event}": [{{ "hooks": [{{ "type": "command", "command": {command} }}] }}]"#
         )
     };
     format!(
@@ -968,7 +1056,7 @@ pub const CODEX_TIMEOUT: u64 = 3;
 
 /// One of Cursio's hooks, as it stands in Codex's `~/.codex/hooks.json`.
 pub fn codex_hook() -> Value {
-    serde_json::json!({ "type": "command", "command": RUN_CODEX, "timeout": CODEX_TIMEOUT })
+    serde_json::json!({ "type": "command", "command": run_for("codex"), "timeout": CODEX_TIMEOUT })
 }
 
 /// Codex's `~/.codex/hooks.json`, with only what tells Cursio in it.
@@ -997,7 +1085,7 @@ pub const GEMINI_TIMEOUT: u64 = 5000;
 
 /// One of Cursio's hooks, as it stands in Gemini CLI's `settings.json`.
 pub fn gemini_hook() -> Value {
-    serde_json::json!({ "name": "cursio", "type": "command", "command": RUN_GEMINI, "timeout": GEMINI_TIMEOUT })
+    serde_json::json!({ "name": "cursio", "type": "command", "command": run_for("gemini"), "timeout": GEMINI_TIMEOUT })
 }
 
 /// What Cursor Agent is set to run: nothing at all outside a Cursio pane.
@@ -1025,7 +1113,7 @@ pub const CURSOR_TIMEOUT: u64 = 5;
 
 /// One of Cursio's hooks, as it stands in Cursor's `~/.cursor/hooks.json`.
 pub fn cursor_hook() -> Value {
-    serde_json::json!({ "command": RUN_CURSOR, "timeout": CURSOR_TIMEOUT })
+    serde_json::json!({ "command": run_for("cursor"), "timeout": CURSOR_TIMEOUT })
 }
 
 /// What Grok is set to run: nothing at all outside a Cursio pane.
@@ -1053,7 +1141,7 @@ pub const GROK_TIMEOUT: u64 = 5;
 
 /// One of Cursio's hooks, as it stands in a file of Grok's `hooks` folder.
 pub fn grok_hook() -> Value {
-    serde_json::json!({ "type": "command", "command": RUN_GROK, "timeout": GROK_TIMEOUT })
+    serde_json::json!({ "type": "command", "command": run_for("grok"), "timeout": GROK_TIMEOUT })
 }
 
 fn pretty_json(value: &Value) -> String {
@@ -1218,10 +1306,125 @@ mod tests {
 
     #[test]
     fn the_command_is_the_same_as_written_and_as_run() {
-        assert_eq!(RUN.replace("\\\"", "\""), RUN_CLAUDE);
         let settings: Value = serde_json::from_str(&claude_settings()).unwrap();
-        assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], RUN_CLAUDE);
+        assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], run_for("claude"));
         assert_eq!(settings["hooks"].as_object().unwrap().len(), CLAUDE_EVENTS.len());
+    }
+
+    #[test]
+    fn the_command_reaches_a_server_from_outside_a_pane_and_costs_a_test_of_a_file_when_there_is_none() {
+        let command = run_for("claude");
+        // In a pane it is what it was; outside one it is told only where a socket is, and the program is there.
+        assert!(command.starts_with(r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook claude; elif [ -S '"#), "{command}");
+        assert!(command.contains("cursio.sock") && command.contains("' hook claude; fi"), "{command}");
+        // What recognises Cursio's hooks still does.
+        for agent in ["claude", "codex", "gemini", "cursor", "grok"] {
+            let command = run_for(agent);
+            assert!(command.contains("CURSIO_BIN") && command.contains(&format!("hook {agent}")), "{command}");
+        }
+        // Gemini CLI is still given the object it wants, from whoever runs the command.
+        assert!(run_for("gemini").contains("else echo '{}'; fi"));
+        assert!(!run_for("claude").contains("echo"));
+        // Nothing in it is of the machine it is written on that another could not be: no home folder is written as `~`.
+        assert!(!command.contains('~'));
+        let status = std::process::Command::new("sh")
+            .args(["-c", &command])
+            .env_remove("CURSIO_BIN")
+            .stdin(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "no server and no program: nothing is done, and well");
+    }
+
+    /// A server that is only listening: it keeps what it is told, and says it is done with it.
+    fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
+        use std::io::Write as _;
+        let dir = std::env::temp_dir().join(format!("cursio-hook-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cursio.sock");
+        let listener = match std::os::unix::net::UnixListener::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                println!("SKIPPED: this place does not let a program listen on a socket ({error})");
+                return None;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let (told, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut writer = stream.try_clone().unwrap();
+                let mut reader = std::io::BufReader::new(stream);
+                let _ = crate::wire::read_raw(&mut reader);
+                if let Ok(crate::wire::Incoming::Request(request)) =
+                    crate::wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming())
+                {
+                    let _ = told.send(request);
+                    let _ = writer.write_all(&crate::wire::control(&crate::wire::Reply::Ok));
+                }
+            }
+        });
+        Some((path, heard))
+    }
+
+    #[test]
+    fn an_agent_outside_a_pane_is_told_to_a_server_that_is_listening_with_who_and_where_it_is() {
+        let Some((path, heard)) = listening("told") else { return };
+        let report = json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "0b1c-22",
+            "cwd": "/work/app",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls"},
+        });
+        let started = Instant::now();
+        tell_outside("claude", &path, &report, with_session(claude(&report), &report)).unwrap();
+        assert!(started.elapsed() < OUTSIDE_WITHIN, "{:?}", started.elapsed());
+        let Request::Outside { agent, key, state, message, session, cwd, host, pid, .. } =
+            heard.recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("not the word");
+        };
+        assert_eq!((agent.as_str(), key.as_str()), ("Claude Code", "claude:0b1c-22"));
+        assert_eq!((state, session.as_deref(), cwd.as_deref()), (Some(AgentState::Waiting), Some("0b1c-22"), Some("/work/app")));
+        assert!(message.is_some_and(|message| message.contains("Bash") || message.contains("ls")));
+        assert!(!host.is_empty() && pid.is_some_and(|pid| pid > 1));
+        // The end of a session says no state; a helper's words, and what means nothing, say nothing at all.
+        tell_outside("claude", &path, &report, Verdict::Clear).unwrap();
+        let Request::Outside { state, .. } = heard.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!() };
+        assert_eq!(state, None);
+        tell_outside("claude", &path, &report, Verdict::Nothing).unwrap();
+        let helper = Told { state: Some(AgentState::Working), subagent: Some(SubagentNote::default()), ..Told::default() };
+        tell_outside("claude", &path, &report, Verdict::Say(helper)).unwrap();
+        assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "nothing more was said");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_hook_that_finds_no_server_says_nothing_and_fails_not() {
+        let dir = std::env::temp_dir().join(format!("cursio-hook-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Nothing there, a file, a folder: none is a socket, which one `stat` says.
+        assert_eq!(socket_at(dir.join("cursio.sock")), None);
+        std::fs::write(dir.join("file.sock"), b"x").unwrap();
+        assert_eq!(socket_at(dir.join("file.sock")), None);
+        assert_eq!(socket_at(dir.clone()), None);
+        // A socket that nobody listens at (a server that was killed) is found by the stat, and refused at once.
+        let stale = dir.join("stale.sock");
+        match std::os::unix::net::UnixListener::bind(&stale) {
+            Ok(listener) => {
+                drop(listener);
+                assert_eq!(socket_at(stale.clone()), Some(stale.clone()));
+                let report = json!({"hook_event_name": "Stop", "session_id": "s"});
+                let started = Instant::now();
+                assert!(tell_outside("claude", &stale, &report, with_session(claude(&report), &report)).is_err());
+                assert!(started.elapsed() < Duration::from_millis(100), "{:?}", started.elapsed());
+            }
+            Err(error) => println!("SKIPPED: no socket here ({error})"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn said(report: Value) -> Verdict {
@@ -2100,15 +2303,15 @@ mod tests {
         let gemini: Value = serde_json::from_str(&gemini_settings()).unwrap();
         assert_eq!(gemini["hooks"].as_object().unwrap().len(), GEMINI_EVENTS.len());
         assert_eq!(gemini["hooks"]["AfterAgent"][0]["matcher"], "*");
-        assert_eq!(gemini["hooks"]["AfterAgent"][0]["hooks"][0]["command"], RUN_GEMINI);
+        assert_eq!(gemini["hooks"]["AfterAgent"][0]["hooks"][0]["command"], run_for("gemini"));
         assert_eq!(gemini["hooks"]["AfterAgent"][0]["hooks"][0]["timeout"], GEMINI_TIMEOUT);
         let cursor: Value = serde_json::from_str(&cursor_settings()).unwrap();
         assert_eq!(cursor["version"], 1);
         assert_eq!(cursor["hooks"].as_object().unwrap().len(), CURSOR_EVENTS.len());
-        assert_eq!(cursor["hooks"]["stop"][0]["command"], RUN_CURSOR);
+        assert_eq!(cursor["hooks"]["stop"][0]["command"], run_for("cursor"));
         let grok: Value = serde_json::from_str(&grok_settings()).unwrap();
         assert_eq!(grok["hooks"].as_object().unwrap().len(), GROK_EVENTS.len());
-        assert_eq!(grok["hooks"]["Stop"][0]["hooks"][0]["command"], RUN_GROK);
+        assert_eq!(grok["hooks"]["Stop"][0]["hooks"][0]["command"], run_for("grok"));
         // Nothing among Cursor's can allow or refuse an action: what it tells is what has happened.
         for event in CURSOR_EVENTS {
             assert!(!event.starts_with("before") || event == "beforeSubmitPrompt", "{event}");

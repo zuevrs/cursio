@@ -10,7 +10,7 @@
 
 use crate::codex_hooks;
 use crate::hooks::{
-    CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, GEMINI_EVENTS, GROK_EVENTS, RUN_CLAUDE, cursor_hook, gemini_hook, grok_hook,
+    CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, GEMINI_EVENTS, GROK_EVENTS, cursor_hook, gemini_hook, grok_hook,
 };
 use crate::plugins;
 use crate::procinfo;
@@ -131,8 +131,22 @@ fn has_ours(entry: &Value, agent: &str) -> bool {
         .is_some_and(|hooks| hooks.iter().any(|hook| is_ours(hook, agent)))
 }
 
+/// Puts `hook` where an entry has a hook of Cursio's that is not it. Whether anything was changed.
+fn refresh(entry: &mut Value, agent: &str, hook: &Value) -> bool {
+    let Some(list) = entry.get_mut("hooks").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for old in list.iter_mut().filter(|old| is_ours(old, agent) && *old != hook) {
+        *old = hook.clone();
+        changed = true;
+    }
+    changed
+}
+
 /// The settings with Cursio's hook in them for each of the events, and which
-/// events it was added to. `None` when it was in all of them already.
+/// events it was added to (or brought up to date in). `None` when it was in
+/// all of them already, as it is now.
 pub(crate) fn hooks_add(
     text: Option<&str>,
     agent: &str,
@@ -164,7 +178,12 @@ pub(crate) fn hooks_add_matching(
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or_else(|| format!("has hooks for {event} that are not a list"))?;
-        if entries.iter().any(|entry| has_ours(entry, agent)) {
+        if let Some(entry) = entries.iter_mut().find(|entry| has_ours(entry, agent)) {
+            // Cursio's hook is there. One that an earlier build wrote may say less than this one's does (it did not
+            // reach an agent that runs outside a pane): it is brought up to date, and counts as added to.
+            if refresh(entry, agent, hook) {
+                added.push(event);
+            }
             continue;
         }
         entries.push(match matcher {
@@ -239,7 +258,7 @@ pub(crate) fn hooks_has(text: Option<&str>, agent: &str, events: &[&'static str]
 // ---- Claude Code ---------------------------------------------------------------------
 
 fn claude_hook() -> Value {
-    json!({ "type": "command", "command": RUN_CLAUDE })
+    json!({ "type": "command", "command": crate::hooks::run_for("claude") })
 }
 
 /// The settings with Cursio's hooks in them, and which events were added to.
@@ -1342,7 +1361,7 @@ mod tests {
         // A hook of the user's beside Cursio's in one entry stays.
         let mixed = json!({"hooks": {"Stop": [{"hooks": [
             {"type": "command", "command": "say done"},
-            {"type": "command", "command": RUN_CLAUDE},
+            {"type": "command", "command": crate::hooks::RUN_CLAUDE},
         ]}]}})
         .to_string();
         let (left, _) = claude_remove(Some(&mixed)).unwrap().unwrap();
@@ -1604,7 +1623,7 @@ mod tests {
         assert_eq!(added, CURSOR_EVENTS);
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["version"], 1);
-        assert_eq!(value["hooks"]["stop"][0]["command"], crate::hooks::RUN_CURSOR);
+        assert_eq!(value["hooks"]["stop"][0]["command"], crate::hooks::run_for("cursor"));
         // What is his stays where it was, whatever the version he gave.
         let before = r#"{"version": 2, "hooks": {"stop": [{"command": "./audit.sh", "loop_limit": 3}], "preToolUse": [{"command": "./guard.sh"}]}}"#;
         let (after, _) = cursor_add(Some(before)).unwrap().unwrap();

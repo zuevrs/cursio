@@ -39,6 +39,7 @@ mod mcp;
 mod mcp_setup;
 mod menu;
 mod osc;
+mod outside;
 mod plugins;
 mod procinfo;
 mod pty;

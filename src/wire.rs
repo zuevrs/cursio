@@ -175,7 +175,7 @@ pub const MAX_AGENT: usize = 40;
 pub const MAX_TASK: usize = 240;
 
 /// Text as it is kept: one line, without control characters, short.
-fn tidy(text: &str, most: usize) -> Option<String> {
+pub fn tidy(text: &str, most: usize) -> Option<String> {
     let flat: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -266,9 +266,51 @@ pub struct Launch {
     pub input: Option<String>,
 }
 
+/// An agent that was not started in a pane of Cursio (in iTerm, in the terminal of an IDE, over ssh), as the server
+/// tells the windows of it: what its hooks said last, and how long ago.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Elsewhere {
+    /// What makes it one agent: its session when it said one, else where it runs.
+    pub key: String,
+    /// What it is called: `Claude Code`.
+    pub agent: String,
+    /// The app that holds its terminal: `iTerm`, `Cursor`, `ssh`.
+    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    pub state: AgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
+    /// The session, as the agent knows it by: what `claude --resume` and `codex resume` are told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Changes when something of it that is to be seen does.
+    #[serde(default)]
+    pub serial: u64,
+    /// How long it has been in this state, when this was said.
+    #[serde(default)]
+    pub for_secs: u64,
+    /// How long it had been without a word, when this was said.
+    #[serde(default)]
+    pub quiet_ms: u64,
+    /// At work and this long without a word, it is shown as quiet.
+    #[serde(default)]
+    pub stale_after_ms: u64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Request {
-    Hello { version: u32 },
+    /// `outside` is a window saying it wants to hear of the agents that run outside Cursio: a server that does not
+    /// know the word does not mind it, and says nothing of them.
+    Hello {
+        version: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
+    },
     Spawn(Spawn),
     /// A new pane that no window asked for: answered with `Launched`.
     Launch(Launch),
@@ -336,6 +378,32 @@ pub enum Request {
     },
     /// End the server and everything it runs.
     Shutdown,
+    /// An agent that is in no pane of Cursio says how it is, through the hook its own settings have: answered with
+    /// `Ok`. A server that does not know of it closes the connection, which the hook does not mind.
+    Outside {
+        /// What it is called.
+        agent: String,
+        /// What makes it one agent.
+        key: String,
+        /// No state is the end of its session.
+        state: Option<AgentState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activity: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+        /// The app that holds its terminal.
+        #[serde(default)]
+        host: String,
+        /// Its process, for the server to look for later: an agent that is killed says nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -391,6 +459,9 @@ pub enum Reply {
     Named { pane: u32, name: Option<String> },
     /// A pane was closed: told to every window.
     Gone { pane: u32 },
+    /// The agents that run outside Cursio, all of them as they are now: told to the windows that said they want to
+    /// hear of them, when it changes, and once when they join.
+    Elsewhere(Vec<Elsewhere>),
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -776,6 +847,9 @@ mod tests {
             Request::Rename { pane: 5, name: None },
             Request::Say { pane: 2, text: "run the tests".into(), enter: true },
             Request::Keys { pane: 2, keys: vec!["down".into(), "enter".into()] },
+            Request::Hello { version: VERSION, outside: true },
+            Request::Hello { version: VERSION, outside: false },
+            outside_word(),
         ];
         for request in requests {
             let bytes = control(&request);
@@ -804,6 +878,8 @@ mod tests {
             Reply::Named { pane: 7, name: None },
             Reply::Gone { pane: 7 },
             Reply::Panes(vec![info]),
+            Reply::Elsewhere(vec![elsewhere_row()]),
+            Reply::Elsewhere(Vec::new()),
         ];
         for reply in replies {
             let bytes = control(&reply);
@@ -816,6 +892,85 @@ mod tests {
         let old = br#"{"id":1,"pid":2,"cols":80,"rows":24,"scrollback":100,"process":"zsh","cwd":null,"title":null,"exited":null}"#;
         let info: PaneInfo = serde_json::from_slice(old).unwrap();
         assert_eq!(info.name, None);
+    }
+
+    fn outside_word() -> Request {
+        Request::Outside {
+            agent: "Claude Code".into(),
+            key: "claude:0b1c-22".into(),
+            state: Some(AgentState::Waiting),
+            message: Some("Wants to run ls".into()),
+            task: Some("fix the build".into()),
+            activity: Some("Ran cargo test".into()),
+            session: Some("0b1c-22".into()),
+            cwd: Some("/work/app".into()),
+            host: "iTerm".into(),
+            pid: Some(4242),
+        }
+    }
+
+    fn elsewhere_row() -> Elsewhere {
+        Elsewhere {
+            key: "claude:0b1c-22".into(),
+            agent: "Claude Code".into(),
+            host: "iTerm".into(),
+            cwd: Some("/work/app".into()),
+            state: AgentState::Waiting,
+            message: Some("Wants to run ls".into()),
+            task: None,
+            activity: None,
+            session: Some("0b1c-22".into()),
+            serial: 9,
+            for_secs: 12,
+            quiet_ms: 3400,
+            stale_after_ms: 90_000,
+        }
+    }
+
+    /// What a server and a window of the build before this one make of the words that are new.
+    #[test]
+    fn what_is_new_for_agents_outside_does_not_break_an_old_server_or_an_old_window() {
+        // The word is a variant that a server of the build before this has no name for: it cannot decode it, and
+        // the connection ends there (`serve` ends on what it cannot read), which the hook does not mind.
+        #[derive(Deserialize, Debug)]
+        #[allow(dead_code)]
+        enum OldRequest {
+            Hello { version: u32 },
+            List,
+        }
+        let word = serde_json::to_string(&outside_word()).unwrap();
+        assert!(word.starts_with(r#"{"Outside":{"#), "{word}");
+        assert!(serde_json::from_str::<OldRequest>(&word).is_err());
+        // The greeting of a window that does not ask is what every build before this sent, byte for byte; and one that
+        // asks says more, which an old server does not mind.
+        let plain = serde_json::to_string(&Request::Hello { version: VERSION, outside: false }).unwrap();
+        assert_eq!(plain, format!(r#"{{"Hello":{{"version":{VERSION}}}}}"#));
+        let asks = serde_json::to_string(&Request::Hello { version: VERSION, outside: true }).unwrap();
+        assert!(matches!(serde_json::from_str::<OldRequest>(&asks), Ok(OldRequest::Hello { .. })), "{asks}");
+        // The greeting of an old window is a window that does not ask.
+        assert_eq!(serde_json::from_str::<Request>(&plain).unwrap(), Request::Hello { version: VERSION, outside: false });
+        assert_eq!(serde_json::from_str::<Request>(&asks).unwrap(), Request::Hello { version: VERSION, outside: true });
+        // A word with only what it must have is read, and what a later build adds is left.
+        let least = r#"{"Outside":{"agent":"Codex","key":"k","state":null}}"#;
+        let Request::Outside { agent, state, host, pid, .. } = serde_json::from_str::<Request>(least).unwrap() else {
+            panic!("not the word");
+        };
+        assert_eq!((agent.as_str(), state, host.as_str(), pid), ("Codex", None, "", None));
+        let more = r#"{"Outside":{"agent":"Codex","key":"k","state":"done","next_year":1}}"#;
+        assert!(serde_json::from_str::<Request>(more).is_ok());
+        // A row from a server that counts less is read (what it does not say is nothing).
+        let row: Elsewhere = serde_json::from_str(r#"{"key":"k","agent":"Codex","host":"iTerm","state":"working"}"#).unwrap();
+        assert_eq!((row.serial, row.quiet_ms, row.stale_after_ms, row.cwd), (0, 0, 0, None));
+        // What a window of the build before this does with news it does not know is to stop listening: it is never
+        // sent any (a window that did not ask is not told), which is what the greeting is for.
+        #[derive(Deserialize, Debug)]
+        #[allow(dead_code)]
+        enum OldReply {
+            Ok,
+            Gone { pane: u32 },
+        }
+        let list = serde_json::to_string(&Reply::Elsewhere(vec![elsewhere_row()])).unwrap();
+        assert!(serde_json::from_str::<OldReply>(&list).is_err());
     }
 
     #[test]

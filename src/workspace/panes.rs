@@ -121,6 +121,7 @@ impl Workspace {
             _scan: None,
             _quiet: None,
             _news: None,
+            elsewhere: elsewhere::Elsewhere::default(),
             remote_history: None,
             _subscriptions: subscriptions,
         };
