@@ -479,6 +479,8 @@ pub const LINE: f64 = 18.0;
 pub const BUBBLE: f64 = 18.0;
 pub const LABEL: f64 = 16.0;
 pub const ACTIVITY: f64 = 18.0;
+/// The line of what is used of the limits of the agent (see `limits`), when it has told.
+pub const LIMITS: f64 = 16.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
 /// The note that says why an agent is not heard from, with its button.
@@ -531,8 +533,16 @@ pub fn helpers_height(agent: &Agent) -> f64 {
 
 /// How tall the card is, from what it has to say.
 pub fn card_height(card: &Card) -> f64 {
+    card_height_with(card, crate::limits::line_for(&card.agent.name).is_some())
+}
+
+/// The same, told whether it has a line of limits to say (the first thing in its body).
+pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let agent = &card.agent;
     let mut blocks: Vec<f64> = Vec::new();
+    if limits {
+        blocks.push(LIMITS);
+    }
     if agent.silence.is_some() {
         blocks.push(SILENCE);
     }
@@ -1337,6 +1347,20 @@ mod tests {
         many.menu.as_mut().unwrap().options = vec!["x".to_string(); 40];
         assert_eq!(card_height(&many), 640.0);
         assert!(card_height(&plain) >= 200.0);
+    }
+
+    #[test]
+    fn a_line_of_limits_is_a_block_of_the_body_and_the_card_is_taller_for_it() {
+        let mut asked = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None };
+        asked.agent.task = Some("fix the build".into());
+        // Another block in the body: it is what the block is, and the gap that goes with it.
+        let (bare, with) = (card_height_with(&asked, false), card_height_with(&asked, true));
+        assert_eq!(with - bare, LIMITS + BLOCK);
+        // Alone in the body, it is the block (and the few points over what is counted).
+        let idle = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None };
+        assert!(card_height_with(&idle, true) >= card_height_with(&idle, false));
+        // Nothing has been told in this test, so the card has no such line.
+        assert_eq!(card_height(&asked), bare);
     }
 
     #[test]

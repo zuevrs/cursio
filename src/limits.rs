@@ -116,7 +116,9 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
 /// What a line of a Codex rollout says of the limits, when it is a `token_count` event that has some: `primary` is the
 /// 5-hour window and `secondary` the week, each with `used_percent` and a reset time (`resets_at`, or `resets_in_seconds`
 /// from the time of the event), or `null` where the account has no limit of that kind. A window is told by its length
-/// (`window_minutes`) when that is given, and by its place when it is not.
+/// (`window_minutes`) when that is given, and by its place when it is not. (For a line on its own: the files are read
+/// with `codex_event`, which is told when the file was written for a line that has no time of its own.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn parse_codex_token_count(line: &str) -> Option<Limits> {
     codex_event(line, 0)
 }
@@ -421,10 +423,6 @@ pub struct Shown {
 }
 
 impl Shown {
-    pub fn is_empty(&self) -> bool {
-        self.claude.is_none() && self.codex.is_none()
-    }
-
     /// What the agent of this name (as the card and the rail call it) said, when it has.
     pub fn of(&self, name: &str) -> Option<&Limits> {
         match Product::named(name)? {
@@ -500,6 +498,14 @@ pub fn poll() -> Option<Shown> {
     feed.shown = found.clone();
     feed.reading = false;
     Some(found)
+}
+
+/// What the card of an agent on the rail says of its own windows, in one line: `5h 42% · week 15%`, and that it is old
+/// when it is. `None` when the agent has not told, which is no line at all.
+pub fn line_for(name: &str) -> Option<String> {
+    let shown = shown();
+    let told = shown.of(name)?;
+    Some(said(told, now(), crate::sessions::utc_offset(SystemTime::now()))?.brief())
 }
 
 /// Whether a read of the limits is due, and has not been started.
