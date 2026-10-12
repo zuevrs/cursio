@@ -104,6 +104,9 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
 pub(super) const MOST_MESSAGE: usize = 128 << 20;
 /// The same for its error output, where there is only talk.
 pub(super) const MOST_TALK: usize = 1 << 20;
+/// How long what an agent said last is given to be passed on once the agent itself is gone: what is in its pipes is at most
+/// the pipes' own size, and is passed on at once. A pipe that a child of the agent holds open is not waited for longer.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 
 /// Each line that `reader` gives, as text, until it ends or `each` says to stop by returning false: it is given the line, and
 /// whether it was longer than `most` bytes, in which case it is the first `most` bytes of it and the rest was let go of. A
@@ -243,25 +246,26 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
     let log = std::thread::spawn(move || {
         each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_tx.send(Ev::Log(line)).is_ok());
     });
-    let (says_tx, says_retired, says_reaped) = (tx.clone(), retired.clone(), reaped.clone());
+    let (says_tx, says_retired) = (tx.clone(), retired.clone());
+    let says = std::thread::spawn(move || {
+        // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
+        each_line(from_agent, MOST_MESSAGE, |line, long| says_retired.load(Ordering::Acquire) || says_tx.send(event_of(line, long)).is_ok());
+    });
+    let (end_tx, end_retired, end_reaped) = (tx.clone(), retired.clone(), reaped.clone());
     std::thread::spawn(move || {
-        let mut unheard = false;
-        each_line(from_agent, MOST_MESSAGE, |line, long| {
-            unheard = !says_retired.load(Ordering::Acquire) && says_tx.send(event_of(line, long)).is_err();
-            !unheard
-        });
-        if unheard {
-            return;
-        }
-        // What it said on its error output comes before that it ended.
-        let until = Instant::now() + Duration::from_millis(300);
-        while !log.is_finished() && Instant::now() < until {
+        // It is waited for itself and not for its pipes: a child of it that inherited them holds them open after it is gone,
+        // and what it says then has no end.
+        let code = child.wait().ok().and_then(|status| status.code());
+        end_reaped.store(true, Ordering::Release);
+        // What it said last is in the pipes still, and its error output comes before that it ended: the readers are given a
+        // moment to pass it on, and are not waited for after it.
+        let until = Instant::now() + LAST_WORDS;
+        while !(says.is_finished() && log.is_finished()) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let code = child.wait().ok().and_then(|status| status.code());
-        says_reaped.store(true, Ordering::Release);
-        if !says_retired.load(Ordering::Acquire) {
-            let _ = says_tx.send(Ev::Gone(code));
+        // What is said after its end (by what outlived it) is not heard.
+        if !end_retired.swap(true, Ordering::AcqRel) {
+            let _ = end_tx.send(Ev::Gone(code));
         }
     });
     Ok(Agent { pid, to, retired, reaped })
@@ -582,6 +586,25 @@ mod tests {
         assert!(heard.iter().any(|said| said == "log: \u{fffd} oops"), "{heard:?}");
         assert!(heard.iter().any(|said| said == "log: after it"), "{heard:?}");
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(0)"), "{heard:?}");
+    }
+
+    #[test]
+    fn an_agent_that_ended_is_gone_though_a_child_of_it_still_holds_its_output_open() {
+        let (tx, rx) = mpsc::channel();
+        // The agent says a line on each output and ends; a child of it, which inherited both, lives on for half a minute.
+        let script = "sleep 30 & echo said it; echo and this >&2; exit 3";
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let began = Instant::now();
+        let heard = heard_until_gone(&rx);
+        let took = began.elapsed();
+        // SAFETY: signals the group of the agent that was started here, so that the test does not leave the child running.
+        unsafe {
+            libc::kill(-agent.pid, libc::SIGKILL);
+        }
+        assert!(heard.iter().any(|said| said == "noise: said it"), "{heard:?}");
+        assert!(heard.iter().any(|said| said == "log: and this"), "{heard:?}");
+        assert_eq!(heard.last().map(String::as_str), Some("gone: Some(3)"), "{heard:?}");
+        assert!(took < Duration::from_secs(10), "its end was waited for for {took:?}");
     }
 
     #[test]
