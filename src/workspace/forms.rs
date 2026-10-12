@@ -1,4 +1,5 @@
 use super::*;
+use crate::sessions;
 
 impl Workspace {
     /// A program in the pane began to tell a conversation, or stopped: the conversation is shown, or the
@@ -111,7 +112,8 @@ impl Workspace {
 
     /// Puts the agent of a pane in its other form: its own screen, or a conversation. It goes back to the session
     /// it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on
-    /// from it; with no session yet, the other form starts anew. A turn that is going on is broken off, which
+    /// from it; with no session known, the files it wrote are looked at for it, and where there is none the other form starts anew.
+    /// A turn that is going on is broken off, which
     /// the user is asked once: the same ask again, in a few seconds, does it.
     pub(super) fn switch_form(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(switch) = self.switch_of(id, cx) else {
@@ -133,15 +135,42 @@ impl Workspace {
             return;
         }
         self.switching = None;
-        let session = switch.session.as_deref();
+        // A session that nobody said is looked for by what the agent wrote, so that the other form goes back to it and does not
+        // begin another conversation without a word.
+        let back = self.back_of(id, &switch, cx);
+        let session = back.session().map(str::to_string);
         let command = match switch.from.other() {
-            Form::Chat => switch.product.chat(session),
-            Form::Terminal => switch.product.terminal(session),
+            Form::Chat => switch.product.chat(session.as_deref()),
+            Form::Terminal => switch.product.terminal(session.as_deref()),
         };
         let Some(command) = command else {
             return;
         };
-        self.replace_pane(id, format!("{command}\r"), switch.cwd, switch.session.clone(), window, cx);
+        let new = self.replace_pane(id, format!("{command}\r"), switch.cwd, session, window, cx);
+        // Not found: the chat begins anew, and it says so (the agent in its own screen starts as it does, and is plainly new).
+        if back == sessions::Back::New
+            && switch.from.other() == Form::Chat
+            && let Some(pane) = new.and_then(|new| self.panes.get(&new))
+        {
+            pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
+        }
+    }
+
+    /// What a switch goes back to: the session of the pane, else the newest that the agent wrote in its folder since it began (not
+    /// one that another pane of this window is in). A computer far away keeps its own files, which are not looked into from here.
+    fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
+        sessions::back_to(switch.session.as_deref(), || {
+            let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
+            // The agent began a moment before the pane noticed it, and a file is written as it begins.
+            let since = self.panes.get(&id)?.terminal.read(cx).program_began().checked_sub(SWITCH_FOUND_SLACK)?;
+            let held: Vec<String> = self
+                .panes
+                .iter()
+                .filter(|(other, _)| **other != id)
+                .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
+                .collect();
+            sessions::live_here(switch.product, cwd, since, &held)
+        })
     }
 
     /// The agent that was just started in this pane goes back to `session`: the pane knows it from the first moment (see
@@ -163,13 +192,11 @@ impl Workspace {
         session: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
-            return;
-        };
+    ) -> Option<PaneId> {
+        let ix = self.tabs.iter().position(|tab| tab.root.contains(id))?;
         let (mark, project) = match self.panes.get(&id) {
             Some(pane) => (pane.mark, pane.project.clone()),
-            None => return,
+            None => return None,
         };
         // The old one goes first: a session is not to be in two agents at once.
         self.drop_pane(id, cx);
@@ -192,5 +219,9 @@ impl Workspace {
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
+        Some(new)
     }
 }
+
+/// How long before the pane noticed the agent that its files may have been written: the time that is looked back from.
+const SWITCH_FOUND_SLACK: Duration = Duration::from_secs(5);

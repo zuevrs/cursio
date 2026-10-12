@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod live;
+pub use live::{Back, back_to, live_here};
+
 /// The most of a file that is read to find what was asked first in it.
 const HEAD: u64 = 384 * 1024;
 
@@ -278,13 +281,13 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     {
         roots.push(real);
     }
-    let mut all = claude_sessions(&roots, &homes.claude);
-    all.extend(codex_sessions(&roots, &homes.codex, now));
-    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now));
+    let mut all = claude_sessions(&roots, &homes.claude, false);
+    all.extend(codex_sessions(&roots, &homes.codex, now, false));
+    all.extend(omp_sessions(Product::Omp, &roots, &homes.omp, now, false));
     // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
     // they were before pi was known (one that is listed twice would be gone back to as two).
     if homes.pi != homes.omp {
-        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now));
+        all.extend(omp_sessions(Product::Pi, &roots, &homes.pi, now, false));
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     all.truncate(most);
@@ -328,7 +331,8 @@ fn alive(pid: i64) -> bool {
     unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
-fn claude_sessions(roots: &[PathBuf], home: &Path) -> Vec<Past> {
+/// `going` asks for the sessions that are going on as well (see `live_in`): the lists of the earlier ones leave them out.
+fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool) -> Vec<Past> {
     let projects = home.join("projects");
     let own: Vec<String> = roots.iter().map(|root| claude_folder(root)).collect();
     let Ok(folders) = std::fs::read_dir(&projects) else {
@@ -345,7 +349,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path) -> Vec<Past> {
         })
         .map(|entry| entry.path())
         .collect();
-    let live = claude_live(home);
+    let live = if going { HashSet::new() } else { claude_live(home) };
     let mut found = Vec::new();
     for folder in mine {
         let Ok(files) = std::fs::read_dir(&folder) else { continue };
@@ -416,7 +420,7 @@ fn asked(content: &Value) -> Option<String> {
 
 // ---- Codex -----------------------------------------------------------------
 
-fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
+fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool) -> Vec<Past> {
     let mut rollouts = Vec::new();
     collect_rollouts(&home.join("sessions"), &mut rollouts, 0);
     // The names begin with the day and the time: the last is the newest.
@@ -426,7 +430,7 @@ fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> 
     for path in rollouts.into_iter().take(MOST_FILES) {
         let Some(at) = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok() else { continue };
         // Being written to: that session is going on.
-        if now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
             continue;
         }
         let Some(lines) = head_lines(&path) else { continue };
@@ -501,7 +505,7 @@ pub fn omp_folder(root: &Path) -> String {
 /// each one as `<time>_<id>.jsonl` in the folder of the place it was in, with
 /// the title it gave it on the first line and where it was on the second; pi (taken to do the same, in
 /// its own folder) has no title line, and begins with where it was.
-fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime) -> Vec<Past> {
+fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool) -> Vec<Past> {
     let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
         return Vec::new();
     };
@@ -528,7 +532,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
         files.sort_by_key(|file| std::cmp::Reverse(file.0));
         for (at, path) in files.into_iter().take(MOST_FILES) {
             // Being written to: that session is going on.
-            if now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+            if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
                 continue;
             }
             let Some(head) = omp_head(&path, product) else { continue };
