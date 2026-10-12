@@ -80,6 +80,8 @@ const CUT_DIFF: usize = 12;
 const ROUND: f32 = 14.0;
 /// How wide the bubble of what the user said may be, as a part of the column.
 const BUBBLE: f32 = 0.75;
+/// The most rows of the card of what a turn changed that are shown before the rest are counted.
+const MOST_EDITED: usize = 8;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
@@ -245,6 +247,8 @@ pub enum ChatEvent {
     OpenTerminal,
     /// A conversation that is new is wanted in the place of one that could not go back to its session.
     NewChat,
+    /// The card at the end of a turn that changed files was asked to show the changes (the list of them, which the window has).
+    Review,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1919,6 +1923,52 @@ fn turn_answer(items: &[Item], footer: usize) -> Option<(usize, String)> {
     Some((last, said.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n\n")))
 }
 
+/// A file that a turn changed, as the card at the end of the turn lists it: where it is, how many lines went in and how many came out of
+/// it in all the changes of the turn, and what the changes were.
+#[derive(Clone, Debug, PartialEq)]
+struct Edited {
+    path: String,
+    added: usize,
+    removed: usize,
+    lines: Vec<Detail>,
+}
+
+/// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
+/// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
+/// see `Detail::More`), so the counts are of the lines that were told.
+fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let mut files: Vec<Edited> = Vec::new();
+    for item in &items[start..end] {
+        let Item::Tool(tool) = item else { continue };
+        let mut at: Option<usize> = None;
+        for detail in &tool.details {
+            match detail {
+                Detail::File(path) => {
+                    at = Some(files.iter().position(|file| &file.path == path).unwrap_or_else(|| {
+                        files.push(Edited { path: path.clone(), added: 0, removed: 0, lines: Vec::new() });
+                        files.len() - 1
+                    }));
+                    files[at.unwrap()].lines.push(detail.clone());
+                }
+                Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) | Detail::Skip(_) | Detail::More(_) => {
+                    if let Some(file) = at.and_then(|at| files.get_mut(at)) {
+                        match detail {
+                            Detail::Added(_) => file.added += 1,
+                            Detail::Removed(_) => file.removed += 1,
+                            _ => {}
+                        }
+                        file.lines.push(detail.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    files
+}
+
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
 fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
@@ -2060,6 +2110,10 @@ fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
             let mut hasher = DefaultHasher::new();
             signature(item).hash(&mut hasher);
             slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
+            // The card of what a turn changed is part of the row that ends the turn.
+            if matches!(item, Item::Footer { .. }) {
+                turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
+            }
             (again == Some(at)).hash(&mut hasher);
             hasher.finish()
         })
@@ -2149,7 +2203,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
-            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, view, cx),
+            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, mono, view, cx),
             Item::Note { text, bad } => div()
                 .w_full()
                 .font_family(mono.clone())
@@ -2196,15 +2250,16 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
 /// copy what the agent said in the turn and the time of day it was said. Those two show when the pointer is on the line, and always
 /// on the last answer, where they are most wanted.
-fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, last, stamp) = view
+    let (again, answer, last, stamp, edits) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(ix));
             let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
-            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)), last, stamp)
+            let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
+            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)), last, stamp, edits)
         })
         .unwrap_or_default();
     let group: SharedString = format!("footer-{ix}").into();
@@ -2219,7 +2274,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &
             ))
         })
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
-    div()
+    let line = div()
         .w_full()
         .min_h(px(24.0))
         .group(group.clone())
@@ -2232,7 +2287,160 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &
             this.child(glyph(icon, 12.0, color)).child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
         })
         .when(again, |this| this.child(retry_button(theme, view)))
-        .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() })
+        .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
+    // What the turn changed is a card above the line, when it changed files.
+    let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
+    div().w_full().flex().flex_col().gap(px(S2)).children(card).child(line).into_any_element()
+}
+
+/// The card at the end of a turn that changed files: how many files, how many lines went in and came out, the way to review the
+/// changes in the list of the window, and a row for each file, which opens to show what was changed in it. The card is open, and its
+/// chevron shuts it.
+fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let dim = dim(theme);
+    let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
+    let key = format!("edits-{ix}");
+    let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
+    let title = format!("Edited {} {}", files.len(), if files.len() == 1 { "file" } else { "files" });
+    let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
+    let (shut, away, review) = (view.clone(), view.clone(), view.clone());
+    let header = div()
+        .w_full()
+        .h(px(36.0))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .text_size(px(ROW))
+        .child(
+            div()
+                .id(("edits", ix))
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .cursor_pointer()
+                .on_click({
+                    let key = key.clone();
+                    move |_: &ClickEvent, _, cx| {
+                        let key = key.clone();
+                        shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                    }
+                })
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
+                .child(counts_chip((added, removed), theme, mono)),
+        )
+        .child(named(
+            Button::new(("review", ix))
+                .label("Review")
+                .outline()
+                .compact()
+                .with_size(Size::XSmall)
+                .h(px(PILL - 2.0))
+                .px(px(S3))
+                .rounded(px(PILL / 2.0))
+                .text_size(px(META))
+                .text_color(theme.text)
+                .tab_stop(false)
+                .tooltip("See the changes in the list of changes")
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                }),
+            move || format!("chat-review-{ix}"),
+        ))
+        .child(
+            div()
+                .id(("edits-fold", ix))
+                .size(px(20.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(CARD))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .on_click({
+                    let key = key.clone();
+                    move |_: &ClickEvent, _, cx| {
+                        let key = key.clone();
+                        away.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                    }
+                })
+                .child(chevron(open)),
+        );
+    let rows = open.then(|| {
+        let shown = files.iter().take(MOST_EDITED).enumerate().map(|(at, file)| {
+            let key = format!("edit-{ix}-{at}");
+            let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+            let (dir, name) = match file.path.rfind('/') {
+                Some(cut) => (file.path[..=cut].to_string(), file.path[cut + 1..].to_string()),
+                None => (String::new(), file.path.clone()),
+            };
+            let toggle = view.clone();
+            let line = div()
+                .id(("edited", ix * 1000 + at))
+                .w_full()
+                .h(px(32.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .border_t_1()
+                .border_color(theme.card_border)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .text_size(px(ROW))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let key = key.clone();
+                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                })
+                .child(glyph(assets::FILE, 13.0, dim))
+                // The name is always in sight; the folder gives way to it.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .overflow_hidden()
+                        .child(div().min_w_0().truncate().text_color(dim).child(SharedString::from(dir)))
+                        .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
+                )
+                .child(counts_chip((file.added, file.removed), theme, mono))
+                .child(chevron(diff));
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(line)
+                .when(diff, |this| this.child(div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono))))
+        });
+        div().w_full().flex().flex_col().children(shown).when(files.len() > MOST_EDITED, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .px(px(S3))
+                    .py(px(S2))
+                    .border_t_1()
+                    .border_color(theme.card_border)
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .child(SharedString::from(format!("and {} more files", files.len() - MOST_EDITED))),
+            )
+        })
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(CARD + 2.0))
+        .bg(theme.chip)
+        .border_1()
+        .border_color(theme.card_border)
+        .overflow_hidden()
+        .child(header)
+        .children(rows)
         .into_any_element()
 }
 
@@ -3543,6 +3751,50 @@ mod tests {
         assert_eq!(hint_words(false, false), "Ask anything");
         assert_eq!(short("a long name of a model", 10), "a long na\u{2026}");
         assert_eq!(short("short", 10), "short");
+    }
+
+    fn edit(id: &str, lines: Vec<Detail>) -> Item {
+        Item::Tool(Tool { id: id.into(), title: "Edit".into(), kind: "edit".into(), state: ToolState::Done, details: lines, whole: Vec::new() })
+    }
+
+    #[test]
+    fn what_a_turn_changed_is_the_files_of_its_tools_with_the_lines_of_all_the_changes_to_each() {
+        let a = vec![Detail::File("src/a.rs".into()), Detail::Same("x".into()), Detail::Removed("old".into()), Detail::Added("new".into()), Detail::Added("newer".into())];
+        let b = vec![Detail::File("b.rs".into()), Detail::Added("1".into()), Detail::More(40)];
+        let again = vec![Detail::File("src/a.rs".into()), Detail::Removed("newer".into())];
+        let items = vec![
+            user("before"),
+            edit("0", vec![Detail::File("old.rs".into()), Detail::Added("not of this turn".into())]),
+            footer(),
+            user("a"),
+            edit("1", a),
+            tool("2", "Read", "read", ToolState::Done),
+            edit("3", b),
+            edit("4", again),
+            Item::Said("done".into()),
+            footer(),
+        ];
+        let files = turn_edits(&items, 9);
+        assert_eq!(files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["src/a.rs", "b.rs"], "in the order they were first changed, once each");
+        assert_eq!((files[0].added, files[0].removed), (2, 2), "the lines of both changes of the file");
+        assert_eq!((files[1].added, files[1].removed), (1, 0));
+        assert!(files[0].lines.contains(&Detail::Removed("newer".into())) && files[1].lines.contains(&Detail::More(40)));
+        let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
+        assert_eq!((added, removed), (3, 2), "the card says the sum");
+        assert_eq!(turn_edits(&items, 2).len(), 1, "the turn before is its own");
+        assert!(turn_edits(&[user("a"), tool("1", "Run", "execute", ToolState::Done), footer()], 2).is_empty(), "a turn that changed nothing has no card");
+    }
+
+    #[test]
+    fn the_signature_of_the_end_of_a_turn_has_what_the_turn_changed_in_it() {
+        let ends = |items: Vec<Item>| {
+            let log = chat::ChatLog { items, ..Default::default() };
+            let slots = slots(&log.items, &[]);
+            *signatures(&log, &slots).last().unwrap()
+        };
+        let plain = ends(vec![user("a"), footer()]);
+        let edited = ends(vec![user("a"), edit("1", vec![Detail::File("a.rs".into()), Detail::Added("x".into())]), footer()]);
+        assert_ne!(plain, edited, "the row that ends a turn that changed files has a card, and is measured again");
     }
 
     #[test]
