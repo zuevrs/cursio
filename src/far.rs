@@ -430,9 +430,19 @@ struct Waiting {
     id: u64,
     line: String,
     done: Done,
+    until: Instant,
 }
 
-type Answers = Arc<Mutex<HashMap<u64, Done>>>;
+/// A question that was asked, and is waited for until `until`: past that it is told there is no answer, and is not kept.
+struct Pending {
+    done: Done,
+    until: Instant,
+}
+
+type Answers = Arc<Mutex<HashMap<u64, Pending>>>;
+
+/// How often the questions that were not answered in their time are looked for.
+const WATCH: Duration = Duration::from_millis(500);
 
 enum State {
     /// Not tried yet.
@@ -458,6 +468,8 @@ pub struct Far {
     host: String,
     dial: Dial,
     retry: Duration,
+    /// How long a question may wait for its answer (`send`), unless it is asked to wait longer or shorter.
+    patience: Duration,
     me: Weak<Far>,
     state: Mutex<State>,
     next: AtomicU64,
@@ -473,10 +485,16 @@ impl Far {
 
     /// The far end over a connection that is made some other way.
     pub fn over(host: String, retry: Duration, dial: Dial) -> Arc<Far> {
+        Far::over_within(host, retry, PATIENCE, dial)
+    }
+
+    /// The same, where a question that is not answered in `patience` is told there is no answer.
+    pub fn over_within(host: String, retry: Duration, patience: Duration, dial: Dial) -> Arc<Far> {
         Arc::new_cyclic(|me| Far {
             host,
             dial,
             retry,
+            patience,
             me: me.clone(),
             state: Mutex::new(State::Idle),
             next: AtomicU64::new(1),
@@ -498,9 +516,15 @@ impl Far {
     }
 
     /// Asks a question; `done` is called with the answer, or with why there is
-    /// none. It does not wait: the connection is made, if it is not there, on
-    /// a thread of its own.
+    /// none (a far end that does not answer in time is one). It does not wait: the
+    /// connection is made, if it is not there, on a thread of its own.
     pub fn send(&self, question: Question, done: impl FnOnce(Result<Told, String>) + Send + 'static) {
+        self.send_within(question, self.patience, done);
+    }
+
+    /// The same, for a question that is given so long to be answered, which is as long as the one who asked it waits.
+    pub fn send_within(&self, question: Question, patience: Duration, done: impl FnOnce(Result<Told, String>) + Send + 'static) {
+        let until = Instant::now() + patience;
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let Ok(mut line) = serde_json::to_string(&Asked { id, question }) else {
             done(Err("that cannot be asked".to_string()));
@@ -511,7 +535,7 @@ impl Far {
         let mut state = self.state();
         match &mut *state {
             State::Up(up) => {
-                up.answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, done);
+                up.answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, Pending { done, until });
                 if up.to.send(line).is_err() {
                     // The writing end is gone: the reading end will say so.
                     let answers = up.answers.clone();
@@ -519,7 +543,7 @@ impl Far {
                     self.broke(&answers, "the connection was lost".to_string());
                 }
             }
-            State::Connecting(waiting, _) => waiting.push(Waiting { id, line, done }),
+            State::Connecting(waiting, _) => waiting.push(Waiting { id, line, done, until }),
             State::Down(at, why, failures) if at.elapsed() < self.pause(*failures) => {
                 let why = why.clone();
                 drop(state);
@@ -530,7 +554,7 @@ impl Far {
                     State::Down(_, _, failures) => *failures,
                     _ => 0,
                 };
-                *state = State::Connecting(vec![Waiting { id, line, done }], failures);
+                *state = State::Connecting(vec![Waiting { id, line, done, until }], failures);
                 drop(state);
                 self.connect();
             }
@@ -539,14 +563,14 @@ impl Far {
 
     /// Asks, and waits for the answer. Not for the thread of the window.
     pub fn ask(&self, question: Question) -> Result<Told, String> {
-        self.ask_within(question, PATIENCE)
+        self.ask_within(question, self.patience)
     }
 
     /// Asks, and waits so long for the answer: for a question that is to take longer than the rest (an agent that is
     /// run there is given a minute and more).
     pub fn ask_within(&self, question: Question, patience: Duration) -> Result<Told, String> {
         let (tx, rx) = mpsc::channel();
-        self.send(question, move |told| {
+        self.send_within(question, patience, move |told| {
             let _ = tx.send(told);
         });
         match rx.recv_timeout(patience) {
@@ -569,7 +593,7 @@ impl Far {
         }
         drop(tx);
         let mut answers: Vec<Option<Result<Told, String>>> = (0..count).map(|_| None).collect();
-        let until = Instant::now() + PATIENCE;
+        let until = Instant::now() + self.patience;
         for _ in 0..count {
             let left = until.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
@@ -628,10 +652,23 @@ impl Far {
             *state = State::Up(Up { to: to.clone(), answers: answers.clone(), hang_up: line.hang_up });
             waiting
         };
-        for Waiting { id, line: text, done } in waiting {
-            answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, done);
+        for Waiting { id, line: text, done, until } in waiting {
+            answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, Pending { done, until });
             let _ = to.send(text);
         }
+        // A question that is not answered in its time is told so and let go of: a far end that stays and never answers one
+        // would else keep it for ever, and whoever waited for it would wait as long. It ends when the connection has.
+        let watching = Arc::downgrade(&answers);
+        let late_host = self.host.clone();
+        let _ = std::thread::Builder::new().name("far patience".into()).spawn(move || {
+            loop {
+                std::thread::sleep(WATCH);
+                let Some(answers) = watching.upgrade() else { return };
+                for done in take_late(&answers, Instant::now()) {
+                    done(Err(format!("{late_host} did not answer")));
+                }
+            }
+        });
         // What it says is given to those who asked, as it comes.
         let said = line.said.clone();
         let host = self.host.clone();
@@ -646,8 +683,8 @@ impl Far {
                     Ok(LineRead::Line) => {}
                 }
                 let Ok(told) = serde_json::from_slice::<Told>(&bytes) else { continue };
-                let done = reading.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&told.id);
-                if let Some(done) = done {
+                let pending = reading.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&told.id);
+                if let Some(Pending { done, .. }) = pending {
                     done(match told.error.clone() {
                         Some(problem) => Err(problem),
                         None => Ok(told),
@@ -708,8 +745,16 @@ impl Drop for Far {
     }
 }
 
+/// The questions that are not answered by `now`, taken out of the ones that wait: what is done with each is done by the caller, not
+/// with the lock held.
+fn take_late(answers: &Answers, now: Instant) -> Vec<Done> {
+    let mut waiting = answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let late: Vec<u64> = waiting.iter().filter(|(_, pending)| pending.until <= now).map(|(id, _)| *id).collect();
+    late.into_iter().filter_map(|id| waiting.remove(&id)).map(|pending| pending.done).collect()
+}
+
 fn fail_all(answers: &Answers, why: &str) {
-    let all: Vec<Done> = answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain().map(|(_, done)| done).collect();
+    let all: Vec<Done> = answers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain().map(|(_, pending)| pending.done).collect();
     for done in all {
         done(Err(why.to_string()));
     }
@@ -929,6 +974,73 @@ mod tests {
                 }),
             })
         })
+    }
+
+    /// A far end that says it is ready, reads what it is asked, and never answers.
+    fn silent() -> Dial {
+        Arc::new(|| {
+            let (window_in, mut far_in) = UnixStream::pair()?;
+            let (far_out, window_out) = UnixStream::pair()?;
+            let mut talk = far_out.try_clone()?;
+            std::thread::spawn(move || {
+                let _ = talk.write_all(format!("{READY} {VERSION}\n").as_bytes());
+                let mut asked = Vec::new();
+                let _ = far_in.read_to_end(&mut asked);
+                drop(far_out);
+            });
+            let hangs = window_in.try_clone()?;
+            let hangs_too = window_out.try_clone()?;
+            Ok(Line {
+                input: Box::new(window_in),
+                output: Box::new(window_out),
+                said: Arc::new(Mutex::new(String::new())),
+                hang_up: Box::new(move || {
+                    let _ = hangs.shutdown(std::net::Shutdown::Both);
+                    let _ = hangs_too.shutdown(std::net::Shutdown::Both);
+                }),
+            })
+        })
+    }
+
+    /// How many questions the connection of `far` keeps for an answer.
+    fn kept(far: &Far) -> usize {
+        match &*far.state() {
+            State::Up(up) => up.answers.lock().unwrap().len(),
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn a_question_that_a_far_end_never_answers_is_not_kept_for_ever_by_the_connection() {
+        let far = Far::over("devbox".into(), Duration::from_millis(50), silent());
+        // Whoever waits for less than the far end has given up; what was asked is not left behind.
+        let error = far.ask_within(Question::Home, Duration::from_millis(300)).unwrap_err();
+        assert!(error.contains("did not answer"), "{error}");
+        let until = Instant::now() + Duration::from_secs(10);
+        while kept(&far) > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(kept(&far), 0, "the question was kept for ever");
+    }
+
+    #[test]
+    fn a_question_that_a_far_end_never_answers_is_told_so_when_its_time_is_over() {
+        let far = Far::over_within("devbox".into(), Duration::from_millis(50), Duration::from_millis(300), silent());
+        // The one who asked is told, with no one asking again and no one waiting for it.
+        let (tx, rx) = mpsc::channel();
+        far.send(Question::Home, move |told| {
+            let _ = tx.send(told);
+        });
+        let told = rx.recv_timeout(Duration::from_secs(10)).expect("the question was never given up on");
+        assert!(told.unwrap_err().contains("did not answer"));
+        assert_eq!(kept(&far), 0);
+        // One that is given longer is not told early; the connection is still there for what is asked next.
+        let (tx, rx) = mpsc::channel();
+        far.send_within(Question::Home, Duration::from_secs(60), move |told| {
+            let _ = tx.send(told);
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "told before its time");
+        assert_eq!(kept(&far), 1);
     }
 
     #[test]
