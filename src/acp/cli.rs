@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 // ---- the world -------------------------------------------------------------------------------
 
@@ -127,6 +127,78 @@ pub(super) fn each_line(reader: impl std::io::Read, most: usize, mut each: impl 
     }
 }
 
+/// How much of what an agent said may be waiting to be taken up by the engine: past it the readers stop reading, the pipes fill, and
+/// the agent waits in its own write, which is the way to slow down one that says more than the terminal takes. A line is let
+/// through whole whenever less than this is waiting, so a loaded session (one line) is not held up by it.
+pub(super) const MOST_QUEUED: usize = 16 << 20;
+
+/// What each event of the agent costs besides its text: the event, and what holds it.
+const PER_EVENT: usize = 128;
+
+/// How much of what the agent said is waiting for the engine, in bytes. Only what the agent's readers send is counted
+/// (`weight`), so the other senders of the channel (keys, the clock) are left as they were: the engine says what it has taken.
+pub(super) struct Backlog {
+    queued: AtomicUsize,
+    most: usize,
+}
+
+impl Backlog {
+    pub(super) fn new(most: usize) -> Backlog {
+        Backlog { queued: AtomicUsize::new(0), most }
+    }
+
+    /// Sends an event of the agent for the engine, after waiting while too much is waiting already (and no longer than the
+    /// agent is not let go of). False when nobody is there to hear it.
+    fn send(&self, tx: &mpsc::Sender<Ev>, ev: Ev, retired: &AtomicBool) -> bool {
+        while self.queued.load(Ordering::Acquire) >= self.most && !retired.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.queued.fetch_add(weight(&ev), Ordering::AcqRel);
+        tx.send(ev).is_ok()
+    }
+
+    /// The engine took this event up: it is not waiting any more.
+    pub(super) fn taken(&self, ev: &Ev) {
+        let cost = weight(ev);
+        if cost > 0 {
+            let _ = self.queued.fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| Some(now.saturating_sub(cost)));
+        }
+    }
+
+    #[cfg(test)]
+    fn queued(&self) -> usize {
+        self.queued.load(Ordering::Acquire)
+    }
+}
+
+/// What an event holds, about, in bytes: what the agent's readers send, and nothing of the rest.
+fn weight(ev: &Ev) -> usize {
+    let held = match ev {
+        Ev::Noise(text) | Ev::Log(text) => text.len(),
+        Ev::Agent(Message::Request { id, method, params }) => size_of_value(id) + method.len() + size_of_value(params),
+        Ev::Agent(Message::Notice { method, params }) => method.len() + size_of_value(params),
+        Ev::Agent(Message::Response { id, result }) => {
+            size_of_value(id)
+                + match result {
+                    Ok(value) => size_of_value(value),
+                    Err(failure) => failure.message.len() + failure.data.as_ref().map_or(0, size_of_value),
+                }
+        }
+        _ => return 0,
+    };
+    PER_EVENT + held
+}
+
+/// About how many bytes a value holds: its text and its keys, and a little for each place that holds them.
+fn size_of_value(value: &Value) -> usize {
+    match value {
+        Value::String(text) => text.len() + 24,
+        Value::Array(items) => 24 + items.iter().map(size_of_value).sum::<usize>(),
+        Value::Object(members) => 24 + members.iter().map(|(key, value)| key.len() + 24 + size_of_value(value)).sum::<usize>(),
+        _ => 24,
+    }
+}
+
 /// What a line of an agent's standard output is to the engine: a message, or talk. One that was too long is only talk, and what
 /// it says of itself is how it began and that the rest of it is not here (it is not read as a message: it would be a cut one).
 pub(super) fn event_of(line: String, long: bool) -> Ev {
@@ -179,11 +251,11 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 /// An agent that runs: what is said to it, and what ends it.
-struct Agent {
-    pid: i32,
+pub(super) struct Agent {
+    pub(super) pid: i32,
     /// What is said to it, a line at a time. It is written from a thread of its own: an agent that does not read (it is busy, or
     /// stuck) fills the pipe, and a write that waited for room would stop the keys, the clock and Stop with it.
-    to: mpsc::Sender<String>,
+    pub(super) to: mpsc::Sender<String>,
     /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
     retired: Arc<AtomicBool>,
     /// Set when it was waited for: there is nothing left of it to end.
@@ -214,7 +286,7 @@ impl Agent {
 }
 
 /// Runs the agent, and says what it says as events: its messages, what it writes on its error output, and its end.
-fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io::Result<Agent> {
+pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
     let mut child = Command::new(&command[0])
         .args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
@@ -242,14 +314,16 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
         }
     });
 
-    let (log_tx, log_retired) = (tx.clone(), retired.clone());
+    let (log_tx, log_retired, log_backlog) = (tx.clone(), retired.clone(), backlog.clone());
     let log = std::thread::spawn(move || {
-        each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_tx.send(Ev::Log(line)).is_ok());
+        each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired));
     });
-    let (says_tx, says_retired) = (tx.clone(), retired.clone());
+    let (says_tx, says_retired, says_backlog) = (tx.clone(), retired.clone(), backlog.clone());
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
-        each_line(from_agent, MOST_MESSAGE, |line, long| says_retired.load(Ordering::Acquire) || says_tx.send(event_of(line, long)).is_ok());
+        each_line(from_agent, MOST_MESSAGE, |line, long| {
+            says_retired.load(Ordering::Acquire) || says_backlog.send(&says_tx, event_of(line, long), &says_retired)
+        });
     });
     let (end_tx, end_retired, end_reaped) = (tx.clone(), retired.clone(), reaped.clone());
     std::thread::spawn(move || {
@@ -273,7 +347,7 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
 
 /// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
 /// that is killed. The agent's own end is not its group's: a child of it that ignores the request stays when the agent is gone.
-fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
+pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
     // SAFETY: signals the agent's group, which is ours to end.
     unsafe {
         libc::kill(-pid, libc::SIGTERM);
@@ -360,7 +434,8 @@ fn run(mut options: Options) -> i32 {
     // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
     let (configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
-    let mut agent = match start_agent(&command, &cwd, &tx) {
+    let backlog = Arc::new(Backlog::new(MOST_QUEUED));
+    let mut agent = match start_agent(&command, &cwd, &tx, &backlog) {
         Ok(agent) => agent,
         Err(error) => {
             drop(raw);
@@ -457,7 +532,7 @@ fn run(mut options: Options) -> i32 {
             let _ = stdout.flush();
             if result.is_ok() {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
-                match start_agent(&command, &cwd, &tx) {
+                match start_agent(&command, &cwd, &tx, &backlog) {
                     Ok(fresh) => {
                         // The new one is what ends with this program before the old one is let go of.
                         let old = std::mem::replace(&mut agent, fresh);
@@ -467,6 +542,7 @@ fn run(mut options: Options) -> i32 {
                         // terminal and the end of the keys are, and are said again.
                         let mut kept = Vec::new();
                         while let Ok(ev) = rx.try_recv() {
+                            backlog.taken(&ev);
                             if matches!(ev, Ev::Resize(_) | Ev::InputEnd) {
                                 kept.push(ev);
                             }
@@ -484,6 +560,7 @@ fn run(mut options: Options) -> i32 {
         let Ok(ev) = rx.recv() else {
             break 1;
         };
+        backlog.taken(&ev);
         // The keyboard going away is the terminal going away.
         if interactive && matches!(ev, Ev::InputEnd) {
             break 0;
@@ -554,6 +631,11 @@ mod tests {
         assert_eq!(run_login(&[], &here, &[], &[]), Err("there is no program to run".to_string()));
     }
 
+    /// A backlog as the window has it, for an agent that says little.
+    fn roomy() -> Arc<Backlog> {
+        Arc::new(Backlog::new(MOST_QUEUED))
+    }
+
     /// What the engine is told by an agent that was started, as words, until it is gone.
     fn heard_until_gone(rx: &mpsc::Receiver<Ev>) -> Vec<String> {
         let mut heard = Vec::new();
@@ -578,7 +660,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         // A line that is not UTF-8 on each of its outputs, and after it a message, and a line of talk.
         let script = r#"printf '\377\376 not text\n{"jsonrpc":"2.0","method":"session/update"}\n'; printf '\377 oops\nafter it\n' >&2"#;
-        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let heard = heard_until_gone(&rx);
         drop(agent);
         assert!(heard.iter().any(|said| said == "noise: \u{fffd}\u{fffd} not text"), "{heard:?}");
@@ -593,7 +675,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         // The agent says a line on each output and ends; a child of it, which inherited both, lives on for half a minute.
         let script = "sleep 30 & echo said it; echo and this >&2; exit 3";
-        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let began = Instant::now();
         let heard = heard_until_gone(&rx);
         let took = began.elapsed();
@@ -605,6 +687,34 @@ mod tests {
         assert!(heard.iter().any(|said| said == "log: and this"), "{heard:?}");
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(3)"), "{heard:?}");
         assert!(took < Duration::from_secs(10), "its end was waited for for {took:?}");
+    }
+
+    #[test]
+    fn an_agent_that_says_more_than_is_taken_up_is_not_read_further_until_it_is() {
+        let (tx, rx) = mpsc::channel();
+        let backlog = Arc::new(Backlog::new(1 << 20));
+        // It says a line of a hundred bytes after another, for ever, as fast as they are read.
+        let script = format!("yes {}", "x".repeat(99));
+        let agent = start_agent(&words(&["sh", "-c", &script]), &std::env::temp_dir(), &tx, &backlog).unwrap();
+        std::thread::sleep(Duration::from_millis(1000));
+        // Nothing was taken up: what waits is what the bound lets through, and the reader stopped there.
+        let waiting: usize = rx.try_iter().map(|ev| weight(&ev)).sum();
+        let (held, most) = (backlog.queued(), 1 << 20);
+        assert!(held >= most && held < most + 1024, "{held} bytes were let through, for a bound of {most}");
+        assert_eq!(held, waiting, "what is counted is what waits");
+        // It is read again when what waits is taken up.
+        backlog.taken(&Ev::Noise("x".repeat(held)));
+        let more = || backlog.queued();
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until && more() < most {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let said_again = more();
+        // SAFETY: signals the group of the agent that was started here, which is the test's own.
+        unsafe {
+            libc::kill(-agent.pid, libc::SIGKILL);
+        }
+        assert!(said_again >= most, "it was not read again after what waited was taken up: {said_again}");
     }
 
     #[test]
@@ -641,7 +751,7 @@ mod tests {
     fn an_agent_that_does_not_read_does_not_hold_up_what_is_said_to_it() {
         let (tx, _rx) = mpsc::channel();
         // It never reads: what is said is far more than a pipe holds.
-        let agent = start_agent(&words(&["sh", "-c", "sleep 20"]), &std::env::temp_dir(), &tx).unwrap();
+        let agent = start_agent(&words(&["sh", "-c", "sleep 20"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let (said, over) = mpsc::channel();
         let to = agent.to.clone();
         std::thread::spawn(move || {
@@ -661,7 +771,7 @@ mod tests {
         let _ = std::fs::remove_file(&file);
         let (tx, _rx) = mpsc::channel();
         let script = format!("cat > '{}'", file.display());
-        let agent = start_agent(&words(&["sh", "-c", &script]), &std::env::temp_dir(), &tx).unwrap();
+        let agent = start_agent(&words(&["sh", "-c", &script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         for line in ["one", r#"{"two":2}"#, "three"] {
             agent.to.send(line.to_string()).unwrap();
         }
@@ -683,7 +793,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         // A child that ignores SIGTERM and says its number; the agent itself ends by it.
         let script = "(trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & sleep 30";
-        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let child = loop {
             match rx.recv_timeout(Duration::from_secs(10)) {
                 Ok(Ev::Noise(line)) => break line.trim().parse::<i32>().expect("a number"),
