@@ -8,6 +8,7 @@ use crate::agents;
 use crate::assets;
 use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
+use crate::controls;
 use crate::field::{Field, FieldEvent};
 use crate::hotkey;
 use crate::mcp_setup;
@@ -18,7 +19,7 @@ use crate::speech::{self, Access};
 use crate::theme::{Theme, schemes};
 use crate::welcome;
 use crate::widgets::{self, Kind};
-use crate::workspace::{glyph, round_button};
+use crate::workspace::glyph;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::sidebar::{SidebarItem as _, SidebarMenuItem};
 use gpui_kit::component::switch::Switch;
@@ -89,6 +90,10 @@ const SIDEBAR: f32 = 196.0;
 const NOTE_HEIGHT: f32 = 16.0;
 /// The room between one section of a page and the next: what a heading has over it.
 const SECTION_GAP: f32 = 24.0;
+/// The height of a row's title line, which its control is centred on.
+const TITLE_LINE: f32 = 22.0;
+/// Under this width of the window the pages are a strip over the page, not a list beside it.
+const NARROW: f32 = 760.0;
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
 /// The least height of a line in a list of what was added, in every list of the settings.
@@ -1387,7 +1392,7 @@ impl SettingsView {
                 Button::new((id, which))
                     .label(label)
                     .with_size(Size::Small)
-                    .size(px(28.0))
+                    .size(px(controls::CONTROL))
                     .text_size(px(15.0))
                     .disabled(pick.is_none())
                     .when_some(pick, |button, pick| {
@@ -1400,7 +1405,7 @@ impl SettingsView {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(controls::XS))
             .child(button(0, "\u{2212}", down, cx))
             .child(
                 div()
@@ -1463,14 +1468,18 @@ impl SettingsView {
                         laid.push(self.rule().into_any_element());
                     }
                     after_row = true;
+                    // With words under the title the control stands on the title's line, whatever the words come to;
+                    // with none it is the middle of the row.
+                    let told = row.detail.is_some();
                     laid.push(
                         div()
                             .flex_none()
                             .min_h(px(52.0))
-                            .py(px(9.0))
+                            .py(px(controls::SM + 1.0))
                             .flex()
-                            .items_center()
-                            .gap(px(24.0))
+                            .when(told, |line| line.items_start())
+                            .when(!told, |line| line.items_center())
+                            .gap(px(controls::XL))
                             .child(
                                 div()
                                     .flex_1()
@@ -1481,6 +1490,7 @@ impl SettingsView {
                                     .child(
                                         div()
                                             .text_size(px(13.5))
+                                            .line_height(px(TITLE_LINE))
                                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                                             .text_color(theme.text)
                                             .child(row.title),
@@ -1495,7 +1505,14 @@ impl SettingsView {
                                         )
                                     }),
                             )
-                            .child(row.control)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .when(told, |control| control.h(px(TITLE_LINE)))
+                                    .child(row.control),
+                            )
                             .into_any_element(),
                     );
                 }
@@ -1542,11 +1559,11 @@ impl SettingsView {
             div()
                 .id(id)
                 .min_w_0()
-                .h(px(32.0))
-                .px(px(10.0))
+                .h(px(controls::CONTROL))
+                .px(px(controls::SM + 2.0))
                 .flex()
                 .items_center()
-                .rounded(px(widgets::RADIUS))
+                .rounded(px(controls::RADIUS))
                 .bg(theme.chip)
                 .border_1()
                 .border_color(if refused {
@@ -1556,6 +1573,7 @@ impl SettingsView {
                 } else {
                     gpui_kit::transparent_black()
                 })
+                .when(focused && !refused, |boxed| boxed.shadow(controls::focus_ring(&theme)))
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
                     window.focus(&focus, cx);
@@ -1612,7 +1630,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(widgets::RADIUS + 2.0))
+            .rounded(px(controls::RADIUS_CARD))
             .border_1()
             .border_color(theme.card_border)
             .children(
@@ -1734,13 +1752,13 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .rounded(px(widgets::RADIUS))
+                    .rounded(px(controls::RADIUS))
                     .bg(theme.chip)
                     .text_size(px(12.5))
                     .text_color(theme.text)
                     .child(SharedString::from(program.clone()))
                     .child(named(
-                        round_button(("forget-agent", ix), assets::CLOSE, theme, 20.0).on_click(cx.listener(
+                        controls::icon_button(("forget-agent", ix), assets::CLOSE, theme).on_click(cx.listener(
                             move |this, _: &ClickEvent, _, cx| this.pick(Pick::Forget(forget.clone()), cx),
                         )),
                         move || format!("forget-agent-{ix}"),
@@ -1889,7 +1907,7 @@ impl SettingsView {
                             .child(SharedString::from(one.command.clone())),
                     )
                     .child(named(
-                        round_button(("forget-palette", ix), assets::CLOSE, theme, 22.0).on_click(cx.listener(
+                        controls::icon_button(("forget-palette", ix), assets::CLOSE, theme).on_click(cx.listener(
                             move |this, _: &ClickEvent, _, cx| this.pick(Pick::ForgetAgent(forget.clone()), cx),
                         )),
                         move || format!("forget-palette-{ix}"),
@@ -2075,7 +2093,7 @@ impl SettingsView {
                                 move || format!("try-machine-{ix}"),
                             ))
                             .child(named(
-                                round_button(("forget-machine", ix), assets::CLOSE, theme, 24.0).on_click(cx.listener(
+                                controls::icon_button(("forget-machine", ix), assets::CLOSE, theme).on_click(cx.listener(
                                     move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx),
                                 )),
                                 move || format!("forget-machine-{ix}"),
@@ -2203,7 +2221,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(2.0))
             .p(px(10.0))
-            .rounded(px(widgets::RADIUS))
+            .rounded(px(controls::RADIUS))
             .bg(theme.chip)
             .child(
                 div()
@@ -2445,7 +2463,7 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .rounded(px(widgets::RADIUS))
+                .rounded(px(controls::RADIUS))
                 .bg(theme.chip)
                 .child(div().flex().flex_wrap().items_center().gap(px(10.0)).children(steps))
                 .when_some(note, |column, (text, color)| {
@@ -2498,7 +2516,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(widgets::RADIUS))
+                    .rounded(px(controls::RADIUS))
                     .cursor_pointer()
                     .bg(theme.chip)
                     .border_1()
@@ -2526,7 +2544,7 @@ impl SettingsView {
             ))
             .when(on && !recording && which != Shortcut::Dictation, |row| {
                 row.child(named(
-                    round_button(("shortcut-off", id), assets::CLOSE, theme, 24.0).on_click(cx.listener(
+                    controls::icon_button(("shortcut-off", id), assets::CLOSE, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| this.pick(Pick::Shortcut(which, None), cx),
                     )),
                     move || format!("shortcut-off-{id}"),
@@ -2932,7 +2950,7 @@ impl SettingsView {
                     )
                     .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(words)))
                     .child(named(
-                        round_button(("forget-root", ix), assets::CLOSE, theme, 24.0)
+                        controls::icon_button(("forget-root", ix), assets::CLOSE, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_root(forget.clone(), cx))),
                         move || format!("forget-root-{ix}"),
                     ))
@@ -3414,8 +3432,9 @@ impl SettingsView {
         found
     }
 
-    /// The side of the card: what is looked for, the pages, and the file.
-    fn sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The side of the card: what is looked for, the pages, and the file. When the window is narrow it is a strip over the
+    /// page instead, with the pages as chips that wrap.
+    fn sidebar(&self, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let place = crate::install::shown(&config::config_path());
@@ -3425,26 +3444,27 @@ impl SettingsView {
         let search = named(
             div()
                 .id("search")
-                .h(px(32.0))
-                .px(px(10.0))
+                .h(px(controls::CONTROL))
+                .px(px(controls::SM + 2.0))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(7.0))
-                .rounded(px(widgets::RADIUS))
+                .gap(px(controls::SM))
+                .rounded(px(controls::RADIUS))
                 .bg(theme.chip)
                 .border_1()
                 .border_color(if focused { theme.accent } else { gpui_kit::transparent_black() })
+                .when(focused, |boxed| boxed.shadow(controls::focus_ring(&theme)))
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                 })
-                .child(glyph(assets::SEARCH, 13.0, theme.text_dim))
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
                 .child(div().flex_1().min_w_0().child(self.search.clone()))
                 .when(searching, |row| {
                     row.child(named(
-                        round_button("search-clear", assets::CLOSE, theme, 18.0).on_click(cx.listener(
+                        controls::small_button("search-clear", assets::CLOSE, theme).on_click(cx.listener(
                             |this, _: &ClickEvent, window, cx| {
                                 this.search.update(cx, |field, cx| field.clear(window, cx));
                                 window.focus(&this.focus, cx);
@@ -3455,6 +3475,44 @@ impl SettingsView {
                 }),
             || "search".to_string(),
         );
+        let open_config = named(
+            widgets::button("open-config", "Open config.toml", Kind::Secondary, theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
+            || "open-config".to_string(),
+        );
+        if narrow {
+            return div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(controls::SM))
+                .p(px(controls::MD))
+                .bg(theme.sidebar)
+                .border_b_1()
+                .border_color(theme.card_border)
+                .child(search)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .children(Page::ALL.iter().enumerate().map(|(ix, page)| {
+                            let page = *page;
+                            named(
+                                controls::chip(("page-chip", ix), page.title(), theme)
+                                    .selected(page == self.page && !searching)
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        this.go(page, window, cx);
+                                        window.focus(&this.focus, cx);
+                                    })),
+                                move || format!("page-{}", page.name()),
+                            )
+                        }))
+                        .child(open_config),
+                );
+        }
         div()
             .w(px(SIDEBAR))
             .h_full()
@@ -3483,11 +3541,7 @@ impl SettingsView {
                 named(div().relative().w_full().flex_none().child(item), move || format!("page-{}", page.name()))
             }))
             .child(div().flex_1())
-            .child(named(
-                widgets::button("open-config", "Open config.toml", Kind::Secondary, theme)
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
-                || "open-config".to_string(),
-            ))
+            .child(open_config)
             .child(
                 div()
                     .pt(px(6.0))
@@ -3559,7 +3613,8 @@ impl Render for SettingsView {
             (self.page.title(), self.page.about().to_string())
         };
 
-        let sidebar = self.sidebar(window, cx);
+        let narrow = f32::from(viewport.width) < NARROW;
+        let sidebar = self.sidebar(narrow, window, cx);
         let body = named(
             div()
                 .id("settings-body")
@@ -3605,7 +3660,9 @@ impl Render for SettingsView {
             )
             .child(widgets::arrive(
                 widgets::card(theme)
+                    .rounded(px(controls::RADIUS_BIG))
                     .flex_row()
+                    .when(narrow, |card| card.flex_col())
                     .w(px(WIDTH))
                     .max_w(gpui_kit::relative(0.94))
                     .h(px(height))
@@ -3620,7 +3677,8 @@ impl Render for SettingsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .h_full()
+                            .min_h_0()
+                            .when(!narrow, |column| column.h_full())
                             .flex()
                             .flex_col()
                             .child(
@@ -3659,7 +3717,7 @@ impl Render for SettingsView {
                                             ),
                                     )
                                     .child(named(
-                                        round_button("settings-close", assets::CLOSE, theme, 28.0)
+                                        controls::icon_button("settings-close", assets::CLOSE, theme)
                                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
                                         || "settings-close".to_string(),
                                     )),
