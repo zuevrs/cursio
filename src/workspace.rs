@@ -9,6 +9,7 @@ mod files_panel;
 mod files_view;
 mod forms;
 mod harness;
+mod look;
 mod menus;
 mod overview;
 mod palette;
@@ -48,7 +49,7 @@ use crate::rigs;
 use crate::session::{News, Session};
 use crate::tabs::{self, DraggedTab, TabGhost};
 use crate::terminal::{Terminal, TerminalEvent};
-use crate::theme::{Appearance, Theme};
+use crate::theme::{Appearance, Scheme, Theme};
 use crate::view::{TerminalView, TerminalViewEvent};
 use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
@@ -352,6 +353,8 @@ pub enum WorkspaceEvent {
     AddComputer,
     /// The settings are to be opened at the tools that agents are given.
     Tools,
+    /// A choice about the look of the window was made here, to be written in the file: every machine follows.
+    Setting(Pick),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -680,6 +683,7 @@ pub struct Workspace {
     persist: bool,
     /// The user picked light or dark with the keyboard, and means it.
     appearance_chosen: bool,
+    look: look::Look,
     save_task: Option<Task<()>>,
     last_saved: String,
     /// Where the window is, to open it there next time.
@@ -1119,6 +1123,10 @@ impl Render for Workspace {
                     }
                 }),
             )
+            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
+            .when(self.theme.glass, |root| {
+                root.child(div().absolute().top_0().left_0().right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
+            })
             .child(self.render_bar(cx));
         if self.files.open {
             let rect = Rect::new(

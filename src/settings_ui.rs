@@ -15,7 +15,7 @@ use crate::probe::{self, named};
 use crate::projects;
 use crate::remote;
 use crate::speech::{self, Access};
-use crate::theme::Theme;
+use crate::theme::{Theme, schemes};
 use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::{glyph, round_button};
@@ -55,6 +55,8 @@ pub enum SettingsEvent {
     /// would, and the settings put away to let it be drawn on the window.
     PointAtScreen,
     Close,
+    /// The picker of the looks of the window is asked for, and the settings put away to let it be seen.
+    PickTheme,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -503,7 +505,7 @@ impl SettingsView {
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
-        if self.theme.appearance != theme.appearance {
+        if self.theme != theme {
             self.theme = theme;
             for field in [
                 &self.program,
@@ -2558,6 +2560,30 @@ impl SettingsView {
             Pick::Theme,
             cx,
         );
+        // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
+        let scheme = named(
+            widgets::button("theme-picker", schemes::find(self.theme.scheme).map_or("Cursio", |scheme| scheme.name), Kind::Secondary, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PickTheme))),
+            || "theme-picker".to_string(),
+        );
+        let glass_here = crate::theme::glass_supported();
+        let glass = self.switch("glass", config.glass, Pick::Glass, cx);
+        let glass = if glass_here {
+            glass
+        } else {
+            // The choice is kept in the file, and it does nothing here: the tooltip says why.
+            glass.tooltip(widgets::tip(
+                "Not shown by this build",
+                Some("The blur is the macOS app's; here the choice is only kept in config.toml"),
+                None,
+                self.theme,
+            ))
+        };
+        let glass_detail = if glass_here {
+            "The panes and the bar let the desktop show through, blurred. Text keeps its contrast"
+        } else {
+            "The macOS app lets the desktop show through the panes and the bar. This build cannot show it, and keeps the choice"
+        };
         let text_size = self.stepper(
             "size",
             format!("{size:.0} pt"),
@@ -2570,6 +2596,18 @@ impl SettingsView {
         let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
         vec![
             self.row("Theme", "Auto follows the system when Cursio opens", "dark light colours appearance", theme_choice),
+            self.row(
+                "Color scheme",
+                "The colours of the terminal and the window together. Moving through the list tries each one on, Enter keeps it",
+                "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu",
+                scheme,
+            ),
+            self.row_told(
+                "Translucent window",
+                Some((SharedString::from(glass_detail), self.theme.text_dim)),
+                "glass blur transparent translucent frosted vibrancy desktop see through",
+                glass,
+            ),
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
             self.row(
                 "Font",

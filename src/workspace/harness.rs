@@ -222,6 +222,7 @@ impl Workspace {
                 ));
             }
         }
+        out.push_str(&self.look_report());
         // What the strip of tabs shows: where it is, and how far it is moved.
         let strip = self.tab_scroll.bounds();
         out.push_str(&format!(

@@ -4,7 +4,7 @@
 use crate::agents::{Agent, Form};
 use crate::assets;
 use crate::field::{Field, FieldEvent};
-use crate::theme::Theme;
+use crate::theme::{Scheme, Theme, schemes};
 use crate::widgets;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
@@ -91,6 +91,10 @@ pub enum Command {
     QuitAndEnd,
     /// Every tab at once, as small cards with a live picture of each screen.
     ShowAllTabs,
+    /// The schemes of colour the window can wear, to try on and choose from.
+    ChangeTheme,
+    /// The desktop shows through the window, or stops.
+    ToggleGlass,
 }
 
 impl Command {
@@ -129,6 +133,8 @@ impl Command {
         Command::Projects,
         Command::ClearScreen,
         Command::ToggleAppearance,
+        Command::ChangeTheme,
+        Command::ToggleGlass,
         Command::Bigger,
         Command::Smaller,
         Command::ActualSize,
@@ -165,6 +171,8 @@ impl Command {
             Command::PointAtScreen => "Point at the Screen",
             Command::EqualizePanes => "Equalize Panes",
             Command::ToggleAppearance => "Switch Light or Dark",
+            Command::ChangeTheme => "Change Theme...",
+            Command::ToggleGlass => "Toggle Translucent Window",
             Command::Bigger => "Bigger Text",
             Command::Smaller => "Smaller Text",
             Command::ActualSize => "Actual Text Size",
@@ -225,6 +233,8 @@ impl Command {
             | Command::UnpinTab
             | Command::GoToTab
             | Command::MarkAgent
+            | Command::ChangeTheme
+            | Command::ToggleGlass
             | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
@@ -262,6 +272,8 @@ impl Command {
             Command::PointAtScreen => "screenshot picture image region frame area show agent look this capture select draw point",
             Command::EqualizePanes => "balance resize same size layout",
             Command::ToggleAppearance => "theme dark mode light mode appearance",
+            Command::ChangeTheme => "theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu",
+            Command::ToggleGlass => "translucent transparent glass blur frosted see through desktop vibrancy window background",
             Command::Bigger => "zoom in font larger increase",
             Command::Smaller => "zoom out font decrease",
             Command::ActualSize => "zoom reset font default",
@@ -359,6 +371,8 @@ pub enum Choice {
     Project(PathBuf),
     /// Put the agent of this pane in its other form: a conversation, or its own screen.
     Switch { chat: bool },
+    /// Dress the window in the scheme with this id.
+    Scheme(&'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -452,6 +466,19 @@ impl Entry {
         }
     }
 
+    /// A scheme of colours, as the picker of them lists it: the family stands at the right, and is a word to look
+    /// it up by.
+    pub fn scheme(scheme: &Scheme) -> Entry {
+        Entry {
+            choice: Choice::Scheme(scheme.id),
+            title: scheme.name.to_string(),
+            detail: None,
+            keywords: format!("theme colour color scheme {} {}", scheme.family.name(), scheme.id),
+            urgent: false,
+            tint: None,
+        }
+    }
+
     /// A rig of the config file: to start, or to end.
     pub fn rig(name: &str, seats: usize, down: bool) -> Entry {
         Entry {
@@ -527,6 +554,8 @@ pub enum PaletteEvent {
     /// chat and its own screen): the one that is not the first.
     Run { choice: Choice, alternate: bool, other: bool },
     Dismiss,
+    /// The chosen row is a scheme, and the window is to wear it while it is: nothing is kept until it is run.
+    Preview(&'static str),
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -557,6 +586,8 @@ pub struct Palette {
     note: Option<String>,
     /// Set when the entries are the tabs, and nothing else.
     tabs: bool,
+    /// Set when the entries are the schemes of colour: which one the window is in, to be ticked.
+    themes: Option<&'static str>,
     _subscription: Subscription,
 }
 
@@ -583,6 +614,17 @@ impl Palette {
     pub fn tabs(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut palette = Self::build(entries, "Go to a tab", None, None, theme, window, cx);
         palette.tabs = true;
+        palette
+    }
+
+    /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
+    /// `PaletteEvent::Preview`, so that the window can wear the scheme before it is chosen.
+    pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, "Select Theme...", None, None, theme, window, cx);
+        palette.themes = Some(current);
+        if let Some(at) = palette.hits.iter().position(|hit| palette.entries[hit.entry].choice == Choice::Scheme(current)) {
+            palette.selected = at;
+        }
         palette
     }
 
@@ -633,6 +675,7 @@ impl Palette {
             past,
             note,
             tabs: false,
+            themes: None,
             _subscription: subscription,
         };
         palette.rank();
@@ -654,6 +697,7 @@ impl Palette {
     pub fn is_tabs(&self) -> bool {
         self.tabs
     }
+
 
     /// The commands that were being fetched have come (or there are none, and
     /// `nothing` says why).
@@ -677,6 +721,8 @@ impl Palette {
                 "projects"
             } else if self.tabs {
                 "tabs"
+            } else if self.themes.is_some() {
+                "themes"
             } else {
                 "everything"
             },
@@ -693,6 +739,7 @@ impl Palette {
             // What starts an agent is told too: it is the way it is started that is looked at.
             let how = match (&entry.choice, &entry.detail) {
                 (Choice::Agent(_) | Choice::Tab(_), Some(detail)) => format!("  [{detail}]"),
+                (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
                 _ => String::new(),
             };
             out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
@@ -740,7 +787,18 @@ impl Palette {
         self.rank_with(&self.query(cx));
         self.selected = 0;
         self.reveal = true;
+        self.moved(cx);
         cx.notify();
+    }
+
+    /// The chosen row is another one. When the rows are schemes, the window is told to wear it.
+    fn moved(&self, cx: &mut Context<Self>) {
+        if self.themes.is_none() {
+            return;
+        }
+        if let Some(Choice::Scheme(id)) = self.hits.get(self.selected).map(|hit| &self.entries[hit.entry].choice) {
+            cx.emit(PaletteEvent::Preview(id));
+        }
     }
 
     fn rank(&mut self) {
@@ -772,6 +830,10 @@ impl Palette {
                     Choice::History(_) => Trailing::History,
                     Choice::Project(_) => Trailing::Project,
                     Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
+                    Choice::Scheme(id) => Trailing::Scheme {
+                        family: schemes::find(id).map_or("", |scheme| scheme.family.name()),
+                        current: self.themes == Some(*id),
+                    },
                     _ => Trailing::None,
                 };
                 Line {
@@ -782,6 +844,10 @@ impl Palette {
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     agent: matches!(entry.choice, Choice::Agent(_)),
+                    swatch: match &entry.choice {
+                        Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
+                        _ => None,
+                    },
                     trailing,
                 }
             })
@@ -795,6 +861,7 @@ impl Palette {
         }
         self.selected = (self.selected as isize + delta).rem_euclid(count) as usize;
         self.keep_selected_in_view();
+        self.moved(cx);
         cx.notify();
     }
 
@@ -805,6 +872,7 @@ impl Palette {
         }
         self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize;
         self.keep_selected_in_view();
+        self.moved(cx);
         cx.notify();
     }
 
@@ -1024,6 +1092,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
+        // A scheme is drawn as its colours (`Swatch`), not with an icon.
+        Choice::Scheme(_) => assets::ZAP,
     }
 }
 
@@ -1062,7 +1132,46 @@ struct Line {
     /// The colour of its project.
     tint: Option<Hsla>,
     agent: bool,
+    /// What stands in place of the icon, for a scheme: how it looks.
+    swatch: Option<Swatch>,
     trailing: Trailing,
+}
+
+/// A scheme in little: its ground, and the colours it is known by.
+#[derive(Clone, Copy)]
+struct Swatch {
+    ground: Hsla,
+    dots: [Hsla; 4],
+}
+
+impl Swatch {
+    /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots.
+    fn tile(self, theme: Theme) -> gpui_kit::Div {
+        div()
+            .size(px(28.0))
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .content_center()
+            .gap(px(2.0))
+            .p(px(7.0))
+            .rounded(px(8.0))
+            .bg(self.ground)
+            .border_1()
+            .border_color(theme.text.opacity(0.16))
+            .children(self.dots.map(|dot| div().size(px(5.0)).rounded_full().bg(dot)))
+    }
+
+    fn of(scheme: &Scheme) -> Swatch {
+        let term = &scheme.term;
+        let ansi = |at: usize| crate::theme::to_hsla(term.ansi[at]);
+        Swatch {
+            ground: crate::theme::to_hsla(term.bg),
+            dots: [Theme::from_scheme(scheme).accent, ansi(1), ansi(2), ansi(4)],
+        }
+    }
 }
 
 /// What stands at the end of a row: the keys of a command, or, for the row that is chosen, what the keys do with it.
@@ -1074,6 +1183,8 @@ enum Trailing {
     History,
     Project,
     Tab(usize),
+    /// A scheme: its family, in words, and a tick when it is the one in use.
+    Scheme { family: &'static str, current: bool },
 }
 
 /// The rows, for the list of the component library to draw. The list keeps the rows that are in sight and no
@@ -1138,6 +1249,20 @@ impl ListDelegate for Rows {
             Trailing::Tab(index) => Some(
                 div().flex().gap(px(3.0)).child(keycap("\u{2318}", theme)).child(keycap((index + 1).to_string(), theme)).into_any_element(),
             ),
+            Trailing::Scheme { family, current } => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .text_size(px(12.0))
+                    .text_color(theme.text_faint)
+                    .child(*family)
+                    // The tick has its place whether it is shown or not, so that the family words line up.
+                    .child(div().size(px(14.0)).flex().items_center().justify_center().when(*current, |tick| {
+                        tick.child(svg().path(assets::CHECK).size(px(14.0)).text_color(theme.accent))
+                    }))
+                    .into_any_element(),
+            ),
             _ => None,
         };
         // What it asks of the user, or the colour of its project, tints its icon.
@@ -1148,8 +1273,9 @@ impl ListDelegate for Rows {
             .flex()
             .items_center()
             .gap(px(12.0))
-            .child(
-                div()
+            .child(match line.swatch {
+                Some(swatch) => swatch.tile(theme),
+                None => div()
                     .size(px(28.0))
                     .flex_none()
                     .flex()
@@ -1164,7 +1290,7 @@ impl ListDelegate for Rows {
                             .flex_none()
                             .text_color(hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })),
                     ),
-            )
+            })
             .child(
                 div()
                     .flex_1()
@@ -1210,6 +1336,7 @@ impl ListDelegate for Rows {
                         .update(cx, |palette, cx| {
                             if palette.selected != row {
                                 palette.selected = row;
+                                palette.moved(cx);
                                 cx.notify();
                             }
                         })
@@ -1265,6 +1392,7 @@ impl Render for Palette {
             _ => "Nothing matches".to_string(),
         };
         let past = self.past.is_some();
+        let themes = self.themes.is_some();
         let list = div()
             .id("palette-list")
             .h(px(shown as f32 * ROW_HEIGHT + 12.0))
@@ -1324,6 +1452,22 @@ impl Render for Palette {
                                     .flex_none()
                                     .text_color(theme.text_faint),
                             )
+                            .when(themes, |row| {
+                                row.child(
+                                    div()
+                                        .h(px(24.0))
+                                        .px(px(9.0))
+                                        .flex()
+                                        .flex_none()
+                                        .items_center()
+                                        .rounded(px(7.0))
+                                        .bg(theme.chip)
+                                        .text_size(px(12.5))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .text_color(theme.text)
+                                        .child("Theme"),
+                                )
+                            })
                             .child(div().flex_1().min_w_0().child(self.field.clone())),
                     )
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
@@ -1354,9 +1498,9 @@ impl Render for Palette {
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
                             .child(hint("↑↓", "select", theme))
-                            .child(hint("↵", if past { "on the line" } else { "run" }, theme))
+                            .child(hint("↵", if themes { "keep" } else if past { "on the line" } else { "run" }, theme))
                             .when(past, |hints| hints.child(hint("⌘↵", "run", theme)))
-                            .child(hint("esc", "close", theme))
+                            .child(hint("esc", if themes { "put it back" } else { "close" }, theme))
                             .child(div().flex_1())
                             .child(SharedString::from(match self.hits.len() {
                                 1 => "1 result".to_string(),
@@ -1380,9 +1524,58 @@ fn hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElemen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Appearance;
 
     fn positions(query: &str, text: &str) -> Option<Vec<usize>> {
         fuzzy(query, text).map(|(_, positions)| positions)
+    }
+
+    fn scheme_titles(entries: &[Entry], query: &str) -> Vec<String> {
+        rank(entries, query).iter().map(|hit| entries[hit.entry].title.clone()).collect()
+    }
+
+    #[test]
+    fn the_picker_lists_the_schemes_in_the_order_of_the_catalog() {
+        let entries: Vec<Entry> = schemes::all().iter().map(Entry::scheme).collect();
+        let catalog: Vec<String> = schemes::all().iter().map(|scheme| scheme.name.to_string()).collect();
+        assert_eq!(scheme_titles(&entries, ""), catalog);
+        assert_eq!(&catalog[..2], ["Cursio Dark", "Cursio Light"]);
+        assert_eq!(entries[0].choice, Choice::Scheme("dark"));
+    }
+
+    #[test]
+    fn typing_narrows_the_schemes_by_name_and_by_family() {
+        let entries: Vec<Entry> = schemes::all().iter().map(Entry::scheme).collect();
+        assert_eq!(scheme_titles(&entries, "nord").first().map(String::as_str), Some("Nord"));
+        assert_eq!(scheme_titles(&entries, "tokyo").first().map(String::as_str), Some("Tokyo Night"));
+        assert_eq!(scheme_titles(&entries, "gruv").len(), 2);
+        assert!(scheme_titles(&entries, "zzzz").is_empty());
+        // The family is a word to look by: the light ones come first for "light", whatever their names.
+        let light = scheme_titles(&entries, "light");
+        let families: Vec<Appearance> = light
+            .iter()
+            .map(|title| schemes::all().iter().find(|scheme| scheme.name == title).unwrap().family)
+            .collect();
+        let lights = schemes::all().iter().filter(|scheme| scheme.family == Appearance::Light).count();
+        assert!(families.len() >= lights && families[..lights].iter().all(|family| *family == Appearance::Light), "{light:?}");
+    }
+
+    #[test]
+    fn the_commands_of_the_looks_are_there_to_be_found() {
+        assert!(Command::ALL.contains(&Command::ChangeTheme) && Command::ALL.contains(&Command::ToggleGlass));
+        assert_eq!(Command::ChangeTheme.title(), "Change Theme...");
+        assert_eq!(Command::ToggleGlass.title(), "Toggle Translucent Window");
+        for word in ["theme", "colour", "color", "scheme", "dark", "light"] {
+            assert!(Command::ChangeTheme.keywords().split(' ').any(|keyword| keyword == word), "{word}");
+        }
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        let first = |query: &str| scheme_titles(&entries, query).into_iter().next();
+        assert_eq!(first("change theme").as_deref(), Some("Change Theme..."));
+        // The title is what is typed, so it comes before the command that has "theme" among its other words.
+        assert_eq!(first("theme").as_deref(), Some("Change Theme..."));
+        assert_eq!(first("scheme").as_deref(), Some("Change Theme..."));
+        assert_eq!(first("translucent").as_deref(), Some("Toggle Translucent Window"));
+        assert_eq!(first("blur").as_deref(), Some("Toggle Translucent Window"));
     }
 
     #[test]

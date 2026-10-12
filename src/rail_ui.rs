@@ -1605,17 +1605,20 @@ impl Host {
     }
 
     /// The windows have the colours of Cursio's window: when the user switches
-    /// between light and dark, they follow.
+    /// between light and dark, or to another scheme, they follow.
     pub fn set_theme(&mut self, theme: Theme, cx: &mut App) {
         let dark = theme.appearance == crate::theme::Appearance::Dark;
+        // Their colours follow every change of look, one scheme to another of the same family too.
+        if self.state.read(cx).theme != theme {
+            self.state.update(cx, |state, cx| {
+                state.theme = theme;
+                cx.notify();
+            });
+        }
         if dark == self.dark {
             return;
         }
         self.dark = dark;
-        self.state.update(cx, |state, cx| {
-            state.theme = theme;
-            cx.notify();
-        });
         for panel in [&self.pill, &self.card].into_iter().flatten() {
             if let Some(native) = &panel.native {
                 native.tint(self.dark);
