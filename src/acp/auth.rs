@@ -73,8 +73,15 @@ fn quoted(word: &str) -> String {
     if plain { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
 }
 
+/// Whether a word can stand before the `=` of a variable that is set for one command (`PI_LOGIN`; not `A;B`, which a shell
+/// would take for two commands, nor `A B`).
+fn is_variable_name(word: &str) -> bool {
+    let mut chars = word.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_') && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
 /// The line that a person types to do by hand what a terminal way does: the agent's program, with the arguments the way adds,
-/// and the variables it sets before it.
+/// and the variables it sets before it (their names are to be those of a shell's variables: `how_to_sign_in` sees to that).
 pub(super) fn by_hand_line(command: &[String], args: &[String], env: &[(String, String)]) -> String {
     env.iter()
         .map(|(name, value)| format!("{name}={}", quoted(value)))
@@ -84,7 +91,8 @@ pub(super) fn by_hand_line(command: &[String], args: &[String], env: &[(String, 
 }
 
 /// How to sign in without being asked: the ways by what `--auth` takes (the id, and the name where it differs), and for those
-/// that are a terminal, the line to type.
+/// that are a terminal, the line to type; no line for one that sets a variable by a name that cannot be typed before a command,
+/// for what the agent says is not to be put in a line that a person pastes unchecked.
 pub(super) fn how_to_sign_in(ways: &[AuthMethod], command: &[String]) -> String {
     let named: Vec<String> =
         ways.iter().map(|way| if way.id == way.name { way.id.clone() } else { format!("{} ({})", way.id, way.name) }).collect();
@@ -92,8 +100,10 @@ pub(super) fn how_to_sign_in(ways: &[AuthMethod], command: &[String]) -> String 
     let lines: Vec<String> = ways
         .iter()
         .filter_map(|way| match &way.login {
-            Login::Terminal { args, env } => Some(format!("`{}`", by_hand_line(command, args, env))),
-            Login::Agent => None,
+            Login::Terminal { args, env } if env.iter().all(|(name, _)| is_variable_name(name)) => {
+                Some(format!("`{}`", by_hand_line(command, args, env)))
+            }
+            Login::Terminal { .. } | Login::Agent => None,
         })
         .collect();
     if !lines.is_empty() {
@@ -172,6 +182,27 @@ mod tests {
         assert_eq!(
             how_to_sign_in(&ways, &command),
             "sign in with --auth: pi_terminal_login (Launch pi in the terminal); or by hand: `npx -y pi-acp --terminal-login`"
+        );
+    }
+
+    #[test]
+    fn a_way_that_sets_a_variable_that_is_no_name_has_no_line_to_type() {
+        let command: Vec<String> = vec!["agent".into()];
+        let way = |env: &[(&str, &str)]| AuthMethod {
+            id: "t".into(),
+            name: "t".into(),
+            about: String::new(),
+            login: Login::Terminal { args: vec![], env: env.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect() },
+        };
+        // In a shell `A;touch x;B=1 agent` is three commands, and `A B=1 agent` runs a program that is called A: what a person
+        // pastes must not be that, so there is no line for these (the way is still named, for `--auth`).
+        for name in ["A;touch x;B", "A B", "A$(touch x)", "A-B", "1A", "A=B", ""] {
+            assert_eq!(how_to_sign_in(&[way(&[(name, "1")])], &command), "sign in with --auth: t", "{name:?}");
+        }
+        // A way whose variables are names has its line, and is not lost with one that has none.
+        assert_eq!(
+            how_to_sign_in(&[way(&[("A B", "1")]), way(&[("PI_LOGIN", "1"), ("_x9", "y z")])], &command),
+            "sign in with --auth: t, t; or by hand: `PI_LOGIN=1 _x9='y z' agent`"
         );
     }
 
