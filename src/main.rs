@@ -21,6 +21,7 @@ mod ask;
 mod asked;
 mod browser;
 mod chat;
+mod checkpoint;
 mod codex_bridge;
 mod codex_hooks;
 mod complete;
@@ -228,6 +229,10 @@ usage: cursio                 open the window
                               it allows)
        cursio --voice         whether dictation can work: the permissions it has,
                               and the language it would listen in
+       cursio checkpoint save|list|diff|undo|prune [--scope S] [--json]
+                              the files of a project as they were at the start and the
+                              end of each turn of an agent, what a turn changed, and
+                              a turn's edits taken back (cursio checkpoint --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -288,6 +293,7 @@ fn main() {
         Some("browser") => std::process::exit(browser::command(&rest())),
         Some("mcp") => std::process::exit(mcp::command(&rest())),
         Some("screen") => std::process::exit(screen::command(&rest())),
+        Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
