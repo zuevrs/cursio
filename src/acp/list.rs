@@ -39,10 +39,16 @@ pub fn usable_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
 }
 
+/// Words of an agent as one line of plain text: a control character (an escape, a bell, a line break) and a blank are
+/// both a break between words, and the words are joined by one blank. What an agent says is shown in a card and printed
+/// on an error output that is read back as its last line, so it is never more than a line and acts on nothing.
+fn one_line(words: &str) -> String {
+    words.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 /// A title in one line of at most so many characters; none where it has no words.
 fn title_of(words: &str) -> Option<String> {
-    let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = words.lines().map(one_line).find(|line| !line.is_empty())?;
     if line.chars().count() <= TITLE {
         return Some(line);
     }
@@ -234,7 +240,7 @@ impl Lister {
     }
 
     fn stop(&mut self, why: String) -> Vec<String> {
-        self.why = Some(why);
+        self.why = Some(one_line(&why));
         self.step = Step::Over;
         Vec::new()
     }
@@ -535,6 +541,36 @@ mod tests {
         let mut list = vec![listed("odd", Some("2025-10-29T14:22:15+1\u{e9}1")), listed("new", Some("2025-10-29T14:22:15Z")), listed("old", Some("2025-10-28T14:22:15Z"))];
         newest_first(&mut list);
         assert_eq!(list.iter().map(|session| session.session_id.as_str()).collect::<Vec<_>>(), ["new", "old", "odd"]);
+    }
+
+    #[test]
+    fn a_title_has_no_control_characters_for_a_terminal_or_a_card_to_act_on() {
+        assert_eq!(title_of("Fix the \u{1b}[31mbuild\u{7}").as_deref(), Some("Fix the [31mbuild"));
+        assert_eq!(title_of("\u{1b}]0;owned\u{7}Then this").as_deref(), Some("]0;owned Then this"));
+        assert_eq!(title_of("tab\tand\rcarriage\u{85}return").as_deref(), Some("tab and carriage return"));
+        // A line of nothing else is no line: the next one is the title, and where there is none, there is no title.
+        assert_eq!(title_of("\u{1b}\u{7}\r\nThe real one").as_deref(), Some("The real one"));
+        assert_eq!(title_of("\u{1b}\u{7}\r").as_deref(), None);
+    }
+
+    #[test]
+    fn why_an_agent_would_not_list_is_one_line_however_many_it_said_it_in() {
+        // What is printed for the reason is read back as its last line: an error of several lines (a stack) must not make that
+        // the line of a stack, nor carry what a terminal would act on.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        let id = asked[0]["id"].as_u64().unwrap();
+        let details = "Error: boom\n    at list (agent.js:1:1)\n\u{1b}[31mat main\u{1b}[0m";
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error", "data": {"details": details}}})));
+        assert_eq!(
+            lister.finish().1.as_deref(),
+            Some("it would not list its sessions: Internal error (Error: boom at list (agent.js:1:1) [31mat main [0m)")
+        );
+        // What the agent wrote on its error output before it ended is one line too.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.gone(Some(1), &["\u{1b}[31mfatal:\u{1b}[0m no token\u{7}".to_string()]);
+        assert_eq!(lister.finish().1.as_deref(), Some("the agent ended (exit code 1) before it said which sessions it has: [31mfatal: [0m no token"));
     }
 
     #[test]
