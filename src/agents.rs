@@ -5,7 +5,7 @@
 //! user's own, so that the same PATH, aliases and version managers apply as
 //! in any terminal, and the pane is a shell again when the agent ends.
 
-use crate::config::Config;
+use crate::config::{ChatTools, Config};
 use std::collections::HashSet;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -231,6 +231,22 @@ pub fn acp_command_of(command: &str) -> Option<&str> {
     let at = command.match_indices(" -- ").next()?.0 + " -- ".len();
     let rest = command[at..].trim();
     (!rest.is_empty()).then_some(rest)
+}
+
+/// A command that starts a chat, with `--tools LEVEL` among Cursio's own words (before the `--`): the agent of that chat is
+/// given Cursio's tools through its session (see `acp::tools`). Any other command is as it was, and so is a chat that names
+/// its tools already, and a level of none. It is for the chats a person starts from a window: what an agent starts for itself
+/// (`agent_start`) is run as it is given, so that an agent in a chat never starts a chat that can start chats.
+pub fn with_chat_tools(command: &str, level: ChatTools) -> String {
+    if level == ChatTools::None || acp_command_of(command).is_none() {
+        return command.to_string();
+    }
+    // `acp_command_of` found it: the agent begins after the first ` -- `.
+    let at = command.find(" -- ").unwrap_or(command.len());
+    if command[..at].split_whitespace().any(|word| word == "--tools") {
+        return command.to_string();
+    }
+    format!("{} --tools {}{}", &command[..at], level.word(), &command[at..])
 }
 
 /// What has to be installed for a command to start: `claude --resume` needs
@@ -680,6 +696,57 @@ mod tests {
         // Already so.
         assert_eq!(go("codex --no-daemon\r"), None);
         assert_eq!(go("codex resume --no-daemon\r"), None);
+    }
+
+    #[test]
+    fn a_command_that_starts_a_chat_names_the_tools_of_the_chat_among_cursios_own_words() {
+        let chat = "\"$CURSIO_BIN\" acp --name \"Claude Code (chat)\" -- npx -y @agentclientprotocol/claude-agent-acp\r";
+        assert_eq!(
+            with_chat_tools(chat, ChatTools::Panes),
+            "\"$CURSIO_BIN\" acp --name \"Claude Code (chat)\" --tools panes -- npx -y @agentclientprotocol/claude-agent-acp\r"
+        );
+        for (level, word) in [(ChatTools::Read, "read"), (ChatTools::Panes, "panes"), (ChatTools::All, "all")] {
+            let given = with_chat_tools("cursio acp --approve read -- gemini --experimental-acp", level);
+            assert_eq!(given, format!("cursio acp --approve read --tools {word} -- gemini --experimental-acp"));
+            // Said so, it is read as what it says: Cursio's word, and not the agent's.
+            assert_eq!(acp_command_of(&given), Some("gemini --experimental-acp"));
+        }
+        // A chat that goes back to a session.
+        assert_eq!(
+            with_chat_tools("\"$CURSIO_BIN\" acp --name \"omp\" --resume abc-123 -- omp acp", ChatTools::All),
+            "\"$CURSIO_BIN\" acp --name \"omp\" --resume abc-123 --tools all -- omp acp"
+        );
+        // None is the command as it was; so is a command that is not a chat, and a chat that names its tools already
+        // (and what the agent is run with is not its to say).
+        for (command, level) in [
+            (chat, ChatTools::None),
+            ("claude --resume\r", ChatTools::All),
+            ("codex", ChatTools::Panes),
+            ("echo cursio acp -- x", ChatTools::Panes),
+            ("cursio acp --tools read -- agent", ChatTools::All),
+            ("cursio acp", ChatTools::All),
+            ("cursio acp --list", ChatTools::All),
+            ("", ChatTools::All),
+        ] {
+            assert_eq!(with_chat_tools(command, level), command, "{command:?}");
+        }
+        let said = with_chat_tools("cursio acp -- agent --tools none", ChatTools::Read);
+        assert_eq!(said, "cursio acp --tools read -- agent --tools none");
+        // Every chat that Cursio starts the known agents as takes it, and the agent is run as it was.
+        let agents = candidates(&Config::default());
+        let chats: Vec<String> = agents
+            .iter()
+            .flat_map(|agent| [Some(agent.command.clone()), agent.twin.clone()])
+            .flatten()
+            .filter(|command| form_of(command) == Form::Chat)
+            .collect();
+        assert!(chats.len() >= 4, "{chats:?}");
+        for command in chats {
+            let given = with_chat_tools(&command, ChatTools::All);
+            assert_eq!(acp_command_of(&given), acp_command_of(&command), "{command}");
+            assert!(given.contains(" --tools all -- "), "{given}");
+            assert_eq!(form_of(&given), Form::Chat);
+        }
     }
 
     #[test]

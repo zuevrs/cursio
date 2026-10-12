@@ -2992,6 +2992,21 @@ impl SettingsView {
                 "mcp tools panes browser screen look read only computer use mouse keyboard",
                 tools_set,
             ),
+            self.row(
+                "In Cursio's chats",
+                "The agent of a chat that begins from now on has them too, as chosen above. A chat that is running keeps what it began with",
+                "mcp tools chat chats acp give agents panes browser screen",
+                self.switch_for(
+                    "chat-tools",
+                    "chat-tools".to_string(),
+                    config.chat_tools != config::ChatTools::None,
+                    {
+                        let level = config::ChatTools::of(config.tools.set);
+                        move |on| Pick::ChatTools(if on { level } else { config::ChatTools::None })
+                    },
+                    cx,
+                ),
+            ),
             Item::Block {
                 words: "mcp tools claude codex cursor omp pi opencode give update take away",
                 body: self.tools_agents(cx).into_any_element(),
