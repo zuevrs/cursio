@@ -27,7 +27,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod cli;
 mod gh;
+pub use cli::command;
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 
 /// A commit's name: its hash, in full.
@@ -1331,7 +1333,7 @@ mod tests {
         }
 
         /// The git config of the person: with who they are, or without.
-        fn identify(&self, who: bool) {
+        pub(super) fn identify(&self, who: bool) {
             let mut text = String::new();
             if who {
                 text.push_str("[user]\n\tname = Test Person\n\temail = test@example.com\n");
@@ -1344,13 +1346,13 @@ mod tests {
         }
 
         /// A hook of the person's, for every project.
-        fn hook(&self, name: &str, script: &str) {
+        pub(super) fn hook(&self, name: &str, script: &str) {
             let path = self.dir.join("hooks").join(name);
             fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
 
-        fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
+        pub(super) fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
             let mut command = Command::new(disk::git().unwrap());
             command.args(args).current_dir(dir).stdin(Stdio::null());
             for (key, value) in env() {
@@ -1363,13 +1365,13 @@ mod tests {
         }
 
         /// Runs git for the test's own setup, and says what it printed.
-        fn git(&self, dir: &Path, args: &[&str]) -> String {
+        pub(super) fn git(&self, dir: &Path, args: &[&str]) -> String {
             let said = self.raw(dir, args);
             assert!(said.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&said.stderr));
             String::from_utf8_lossy(&said.stdout).trim_end().to_string()
         }
 
-        fn init(&self, name: &str, bare: bool) -> PathBuf {
+        pub(super) fn init(&self, name: &str, bare: bool) -> PathBuf {
             let path = self.dir.join(name);
             fs::create_dir_all(&path).unwrap();
             let template = format!("--template={}", self.dir.join("template").display());
@@ -1431,24 +1433,24 @@ mod tests {
             GH.with(|gh| *gh.borrow_mut() = Some(None));
         }
 
-        fn bare(&self, name: &str) -> PathBuf {
+        pub(super) fn bare(&self, name: &str) -> PathBuf {
             self.init(name, true)
         }
 
-        fn clone_of(&self, remote: &Path, name: &str) -> PathBuf {
+        pub(super) fn clone_of(&self, remote: &Path, name: &str) -> PathBuf {
             let path = self.dir.join(name);
             let template = format!("--template={}", self.dir.join("template").display());
             self.git(&self.dir, &["clone", "-q", &template, &remote.display().to_string(), name]);
             path
         }
 
-        fn write(&self, repo: &Path, file: &str, text: &str) {
+        pub(super) fn write(&self, repo: &Path, file: &str, text: &str) {
             let path = repo.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
 
-        fn save(&self, repo: &Path, message: &str) -> Oid {
+        pub(super) fn save(&self, repo: &Path, message: &str) -> Oid {
             self.git(repo, &["add", "-A"]);
             self.git(repo, &["commit", "-q", "-m", message]);
             self.git(repo, &["rev-parse", "HEAD"])

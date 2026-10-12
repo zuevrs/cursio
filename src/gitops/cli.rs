@@ -1,0 +1,600 @@
+//! `cursio git`: what `gitops` does, from a command line. A person can run it, a script can (`--json` makes what it says
+//! one line of JSON), and so can a window whose project is on another computer: `--machine NAME` has the Cursio there
+//! run it, and what it prints comes back over ssh, so that nothing of this needs to be told again for a remote disk.
+//!
+//! A success is `{"ok":true, ...}` with what was asked for under a name of its own, and an exit status of 0; a failure is
+//! `{"ok":false,"error":{"kind":...},"message":...}` and 1; a command line that cannot be understood is 2.
+
+use super::*;
+use serde_json::{Map, Value};
+use std::path::PathBuf;
+
+pub const USAGE: &str = "\
+usage: cursio git [--root DIR] [--json] [--machine NAME] VERB ...
+
+  status                      the branch and the files that changed
+  stage PATH... | --all       put files in the next commit (a name that begins with a dash is written ./name)
+  unstage PATH... | --all     take them out again
+  stage-hunk PATH --head H    one hunk of a file, by its head line (`@@ -1,3 +1,4 @@`); unstage-hunk is the other way
+  discard --yes PATH...       throw away what is not staged in files (cannot be taken back, and is not done without --yes)
+  commit -m TEXT | -F FILE [--amend]
+                              commit what is staged; hooks run and are not bypassed
+  push [--set-upstream] [--force-with-lease]
+                              push the branch to where it follows (never forced unless asked)
+  pull                        bring in what the upstream has, only if that is a fast-forward
+  branches | switch BRANCH | log [-n N]
+  pr [view]                   the pull request of the branch, with its checks
+  pr create --title TEXT [--body TEXT | --body-file FILE] [--base BRANCH] [--draft]
+  checks                      what the checks of the pull request say
+
+It works through git, and through gh for pull requests (signed in as you are). --root is the project's folder (the
+current one by default); --json says it as JSON.
+";
+
+/// Why a command did not go through: it was not understood, or what it asked was refused.
+#[derive(Debug)]
+enum Told {
+    Usage(String),
+    Failed(Error),
+}
+
+impl From<Error> for Told {
+    fn from(error: Error) -> Told {
+        Told::Failed(error)
+    }
+}
+
+/// What a verb said: for a program as JSON, for a person as lines.
+struct Said {
+    json: Value,
+    text: String,
+}
+
+fn said(text: impl Into<String>, name: &str, data: impl Serialize) -> Said {
+    let mut json = Map::new();
+    json.insert("ok".into(), Value::Bool(true));
+    json.insert(name.into(), serde_json::to_value(data).unwrap_or(Value::Null));
+    Said { json: Value::Object(json), text: text.into() }
+}
+
+/// The command line, taken apart: an option that is known is taken out wherever it stands, and what is left is the
+/// words. What follows `--` is words, whatever it begins with.
+struct Line {
+    words: Vec<String>,
+    literal: Vec<String>,
+}
+
+impl Line {
+    fn new(args: &[String]) -> Line {
+        let cut = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+        Line { words: args[..cut].to_vec(), literal: args.get(cut + 1..).unwrap_or(&[]).to_vec() }
+    }
+
+    fn flag(&mut self, name: &str) -> bool {
+        let before = self.words.len();
+        self.words.retain(|word| word != name);
+        self.words.len() != before
+    }
+
+    /// Every `NAME VALUE` or `NAME=VALUE`.
+    fn values(&mut self, name: &str) -> Result<Vec<String>, Told> {
+        let mut found = Vec::new();
+        let joined = format!("{name}=");
+        while let Some(at) = self.words.iter().position(|word| word == name || word.starts_with(&joined)) {
+            let word = self.words.remove(at);
+            match word.strip_prefix(&joined) {
+                Some(value) => found.push(value.to_string()),
+                None if at < self.words.len() => found.push(self.words.remove(at)),
+                None => return Err(Told::Usage(format!("{name} needs a value"))),
+            }
+        }
+        Ok(found)
+    }
+
+    fn value(&mut self, name: &str) -> Result<Option<String>, Told> {
+        Ok(self.values(name)?.pop())
+    }
+
+    /// What is left, when none of it is an option that was not known.
+    fn rest(self) -> Result<Vec<String>, Told> {
+        if let Some(word) = self.words.iter().find(|word| word.starts_with('-') && word.len() > 1) {
+            return Err(Told::Usage(format!("not an option of this: {word}")));
+        }
+        Ok(self.words.into_iter().chain(self.literal).collect())
+    }
+}
+
+/// A file's words, or standard input's when it is `-`.
+fn read_text(from: &str) -> Result<String, Told> {
+    let read = if from == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(from) };
+    read.map_err(|error| Told::Usage(format!("cannot read {from}: {error}")))
+}
+
+fn plural(count: usize, one: &str) -> String {
+    if count == 1 { format!("{count} {one}") } else { format!("{count} {one}s") }
+}
+
+fn kind_letter(kind: Option<Kind>) -> char {
+    match kind {
+        Some(Kind::Modified) => 'M',
+        Some(Kind::TypeChanged) => 'T',
+        Some(Kind::Added) => 'A',
+        Some(Kind::Deleted) => 'D',
+        Some(Kind::Renamed) => 'R',
+        Some(Kind::Copied) => 'C',
+        None => '.',
+    }
+}
+
+fn conflict_letters(conflict: Conflict) -> &'static str {
+    match conflict {
+        Conflict::BothModified => "UU",
+        Conflict::BothAdded => "AA",
+        Conflict::BothDeleted => "DD",
+        Conflict::AddedByUs => "AU",
+        Conflict::AddedByThem => "UA",
+        Conflict::DeletedByUs => "DU",
+        Conflict::DeletedByThem => "UD",
+    }
+}
+
+fn status_text(status: &Status) -> String {
+    let branch = &status.branch;
+    let mut text = match (&branch.name, &branch.oid) {
+        (Some(name), Some(_)) => format!("On {name}"),
+        (Some(name), None) => format!("On {name}, no commits yet"),
+        (None, Some(oid)) => format!("HEAD is detached at {}", oid.chars().take(7).collect::<String>()),
+        (None, None) => "no commits yet".to_string(),
+    };
+    match &branch.upstream {
+        Some(upstream) if branch.ahead + branch.behind > 0 => {
+            text.push_str(&format!(", following {upstream} ({} ahead, {} behind)", branch.ahead, branch.behind));
+        }
+        Some(upstream) => text.push_str(&format!(", following {upstream}")),
+        None if branch.name.is_some() && branch.oid.is_some() => text.push_str(", with no upstream"),
+        None => {}
+    }
+    text.push('\n');
+    if status.is_clean() {
+        text.push_str("nothing has changed\n");
+        return text;
+    }
+    let mut section = |title: &str, files: Vec<(String, &File)>| {
+        if !files.is_empty() {
+            text.push_str(&format!("{title}:\n"));
+            for (mark, file) in files {
+                match &file.from {
+                    Some(from) => text.push_str(&format!("  {mark} {from} -> {}\n", file.path)),
+                    None => text.push_str(&format!("  {mark} {}\n", file.path)),
+                }
+            }
+        }
+    };
+    section("staged", status.staged().map(|file| (kind_letter(file.index).to_string(), file)).collect());
+    let not_staged = status.unstaged().map(|file| (if file.untracked { "?".to_string() } else { kind_letter(file.worktree).to_string() }, file));
+    section("not staged", not_staged.collect());
+    section("in conflict", status.conflicted().filter_map(|file| Some((conflict_letters(file.conflict?).to_string(), file))).collect());
+    if status.more > 0 {
+        text.push_str(&format!("and {} more\n", status.more));
+    }
+    text
+}
+
+fn check_line(check: &Check) -> String {
+    let state = match check.state {
+        CheckState::Passed => "passed",
+        CheckState::Failed => "FAILED",
+        CheckState::Pending => "pending",
+        CheckState::Skipped => "skipped",
+        CheckState::Cancelled => "cancelled",
+        CheckState::Unknown => "unknown",
+    };
+    format!("  {state:<9} {}\n", check.name)
+}
+
+fn checks_text(checks: &Checks) -> String {
+    let mut text = match checks.summary {
+        Summary::Passing => "checks are passing\n".to_string(),
+        Summary::Failing(count) => format!("{} failing\n", plural(count, "check")),
+        Summary::Pending(count) => format!("{} pending\n", plural(count, "check")),
+        Summary::None => "no checks\n".to_string(),
+        Summary::Unknown => "what the checks say is not known\n".to_string(),
+    };
+    text.extend(checks.items.iter().map(check_line));
+    text
+}
+
+fn pr_text(pr: &Pr) -> String {
+    let state = match pr.state {
+        PrState::Open if pr.draft => "draft",
+        PrState::Open => "open",
+        PrState::Closed => "closed",
+        PrState::Merged => "merged",
+    };
+    let mut notes = vec![state];
+    if pr.mergeable == Mergeable::Conflicting {
+        notes.push("conflicts with the base");
+    }
+    match pr.review {
+        Some(Review::Approved) => notes.push("approved"),
+        Some(Review::ChangesRequested) => notes.push("changes requested"),
+        Some(Review::Required) => notes.push("waiting for a review"),
+        None => {}
+    }
+    format!("#{} {} ({})\n{} into {}\n{}\n{}", pr.number, pr.title, notes.join(", "), pr.head, pr.base, pr.url, checks_text(&pr.checks))
+}
+
+fn short(oid: &str) -> String {
+    oid.chars().take(7).collect()
+}
+
+/// What a verb that changes files says after it: the project as it stands now, so that the one who asked does not have
+/// to ask again.
+fn changed(root: &Path, text: String) -> Result<Said, Told> {
+    Ok(said(text, "status", status(root)?))
+}
+
+fn execute(args: &[String]) -> Result<Said, Told> {
+    let mut line = Line::new(args);
+    let root = PathBuf::from(line.value("--root")?.unwrap_or_else(|| ".".to_string()));
+    line.flag("--json");
+    if line.words.first().is_none_or(|word| word.starts_with('-')) {
+        return Err(Told::Usage("what is to be done? (status, stage, commit, push, pr, checks ...)".to_string()));
+    }
+    let verb = line.words.remove(0);
+    let root = root.as_path();
+    match verb.as_str() {
+        "status" => {
+            line.rest()?;
+            let status = status(root)?;
+            Ok(said(status_text(&status), "status", status))
+        }
+        verb @ ("stage" | "unstage") => {
+            let (all, staging) = (line.flag("--all"), verb == "stage");
+            let paths = line.rest()?;
+            match (all, paths.is_empty()) {
+                (true, true) if staging => stage_all(root)?,
+                (true, true) => unstage_all(root)?,
+                (false, false) if staging => stage(root, &paths)?,
+                (false, false) => unstage(root, &paths)?,
+                _ => return Err(Told::Usage(format!("{verb}: name the files, or say --all"))),
+            }
+            let what = if all { "everything".to_string() } else { plural(paths.len(), "path") };
+            changed(root, format!("{verb}d {what}\n"))
+        }
+        verb @ ("stage-hunk" | "unstage-hunk") => {
+            let head = line.value("--head")?.ok_or_else(|| Told::Usage(format!("{verb}: say which hunk, with --head")))?;
+            let [path]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage(format!("{verb}: name one file")))?;
+            if verb == "stage-hunk" { stage_hunk(root, &path, &head)? } else { unstage_hunk(root, &path, &head)? }
+            changed(root, format!("{} the hunk of {path}\n", if verb == "stage-hunk" { "staged" } else { "unstaged" }))
+        }
+        "discard" => {
+            let yes = line.flag("--yes");
+            let paths = line.rest()?;
+            discard(root, &paths, yes)?;
+            changed(root, format!("discarded {}\n", plural(paths.len(), "path")))
+        }
+        "commit" => {
+            let mut parts = line.values("-m")?;
+            parts.extend(line.values("--message")?);
+            let file = line.value("-F")?.or(line.value("--file")?);
+            let amend = line.flag("--amend");
+            line.rest()?;
+            let message = match (parts.is_empty(), file) {
+                (false, None) => parts.join("\n\n"),
+                (true, Some(file)) => read_text(&file)?,
+                (true, None) => String::new(),
+                (false, Some(_)) => return Err(Told::Usage("commit: say the message with -m or with -F, not both".to_string())),
+            };
+            let oid = commit(root, &message, amend)?;
+            Ok(said(format!("committed {}\n", short(&oid)), "oid", oid))
+        }
+        "push" => {
+            let (upstream, lease) = (line.flag("--set-upstream"), line.flag("--force-with-lease"));
+            line.rest()?;
+            let pushed = match (upstream, lease) {
+                (true, true) => return Err(Told::Usage("push: --set-upstream and --force-with-lease are not asked together".to_string())),
+                (_, true) => push_force_with_lease(root)?,
+                (set, false) => push(root, set)?,
+            };
+            let text = if pushed.up_to_date {
+                format!("{} is up to date on {}\n", pushed.branch, pushed.remote)
+            } else {
+                format!("pushed {} to {}\n", pushed.branch, pushed.remote)
+            };
+            Ok(said(text, "pushed", pushed))
+        }
+        "pull" => {
+            line.rest()?;
+            let pulled = pull_ff_only(root)?;
+            let text = if pulled.up_to_date { "already up to date\n" } else { "pulled, as a fast-forward\n" };
+            Ok(said(text, "pulled", pulled))
+        }
+        "branches" => {
+            line.rest()?;
+            let all = branches(root)?;
+            let text: String = all
+                .iter()
+                .map(|branch| {
+                    let how = if branch.ahead + branch.behind > 0 { format!("  ({} ahead, {} behind)", branch.ahead, branch.behind) } else { String::new() };
+                    format!("{} {}{how}\n", if branch.current { '*' } else { ' ' }, branch.name)
+                })
+                .collect();
+            Ok(said(text, "branches", all))
+        }
+        "switch" => {
+            let [branch]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("switch: name one branch".to_string()))?;
+            switch(root, &branch)?;
+            changed(root, format!("on {branch}\n"))
+        }
+        "log" => {
+            let count = match line.value("-n")? {
+                Some(count) => count.parse().map_err(|_| Told::Usage(format!("log: -n is a number, not {count}")))?,
+                None => 20,
+            };
+            line.rest()?;
+            let commits = log(root, count)?;
+            let text: String = commits.iter().map(|commit| format!("{} {} ({})\n", commit.short, commit.subject, commit.author)).collect();
+            Ok(said(text, "commits", commits))
+        }
+        "pr" => {
+            let create = line.words.first().is_some_and(|word| word == "create");
+            if create || line.words.first().is_some_and(|word| word == "view") {
+                line.words.remove(0);
+            }
+            if create {
+                let title = line.value("--title")?.unwrap_or_default();
+                let base = line.value("--base")?;
+                let (body, body_file) = (line.value("--body")?, line.value("--body-file")?);
+                let draft = line.flag("--draft");
+                let body = match (body, body_file) {
+                    (Some(_), Some(_)) => return Err(Told::Usage("pr create: say the body with --body or with --body-file, not both".to_string())),
+                    (Some(body), None) => body,
+                    (None, Some(file)) => read_text(&file)?,
+                    (None, None) => String::new(),
+                };
+                line.rest()?;
+                let url = pr_create(root, &title, &body, base.as_deref(), draft)?;
+                Ok(said(format!("{url}\n"), "url", url))
+            } else {
+                line.rest()?;
+                let pr = pr_for_branch(root)?;
+                let text = pr.as_ref().map_or_else(|| "this branch has no pull request\n".to_string(), pr_text);
+                Ok(said(text, "pr", pr))
+            }
+        }
+        "checks" => {
+            line.rest()?;
+            let checks = checks(root)?;
+            Ok(said(checks_text(&checks), "checks", checks))
+        }
+        other => Err(Told::Usage(format!("not something to do: {other}"))),
+    }
+}
+
+/// What the command line answers: how it ended, what goes to standard output and what to standard error.
+pub fn answer(args: &[String]) -> (i32, String, String) {
+    let json = args.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--json");
+    if args.first().is_some_and(|arg| matches!(arg.as_str(), "help" | "-h")) || args.iter().any(|arg| arg == "--help") {
+        return (0, USAGE.to_string(), String::new());
+    }
+    match execute(args) {
+        Ok(said) if json => (0, format!("{}\n", said.json), String::new()),
+        Ok(said) => (0, said.text, String::new()),
+        Err(Told::Failed(error)) if json => {
+            let mut body = Map::new();
+            body.insert("ok".into(), Value::Bool(false));
+            body.insert("error".into(), serde_json::to_value(&error).unwrap_or(Value::Null));
+            body.insert("message".into(), Value::String(error.to_string()));
+            (1, format!("{}\n", Value::Object(body)), String::new())
+        }
+        Err(Told::Failed(error)) => (1, String::new(), format!("cursio git: {error}\n")),
+        Err(Told::Usage(message)) if json => {
+            let body = serde_json::json!({"ok": false, "error": {"kind": "usage"}, "message": message});
+            (2, format!("{body}\n"), String::new())
+        }
+        Err(Told::Usage(message)) => (2, String::new(), format!("cursio git: {message}\n\n{USAGE}")),
+    }
+}
+
+/// `cursio git ...`, and how it ended.
+pub fn command(args: &[String]) -> i32 {
+    let (code, out, err) = answer(args);
+    print!("{out}");
+    eprint!("{err}");
+    code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::Place;
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    /// Runs the command in a project: `(how it ended, out, err)`.
+    fn git_in(root: &Path, words: &[&str]) -> (i32, String, String) {
+        let root = root.display().to_string();
+        let mut all = vec!["--root", root.as_str()];
+        all.extend_from_slice(words);
+        answer(&args(&all))
+    }
+
+    fn json_in(root: &Path, words: &[&str]) -> (i32, Value) {
+        let mut all = words.to_vec();
+        all.push("--json");
+        let (code, out, err) = git_in(root, &all);
+        assert!(err.is_empty(), "{err}");
+        assert_eq!(out.lines().count(), 1, "one line of JSON: {out:?}");
+        (code, serde_json::from_str(&out).unwrap())
+    }
+
+    #[test]
+    fn a_command_line_is_taken_apart_by_its_options_and_what_follows_two_dashes_is_words() {
+        let mut line = Line::new(&args(&["stage", "-m", "one", "a.txt", "--all", "-m=two", "--", "-dash.txt", "--all"]));
+        assert!(line.flag("--all"));
+        assert!(!line.flag("--all"), "what is after the two dashes is not an option");
+        assert_eq!(line.values("-m").unwrap(), ["one", "two"]);
+        assert_eq!(line.value("--root").unwrap(), None);
+        assert_eq!(line.rest().unwrap(), ["stage", "a.txt", "-dash.txt", "--all"]);
+        assert!(matches!(Line::new(&args(&["x", "--root"])).value("--root"), Err(Told::Usage(_))));
+        assert!(matches!(Line::new(&args(&["x", "--wat"])).rest(), Err(Told::Usage(_))));
+        assert_eq!(Line::new(&args(&["x", "-"])).rest().unwrap(), ["x", "-"], "a dash alone is a word, as a file for standard input");
+    }
+
+    #[test]
+    fn a_command_line_that_cannot_be_understood_says_how_to_write_it_and_ends_with_2() {
+        let (code, out, err) = answer(&args(&[]));
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert!(err.contains("what is to be done?") && err.contains("usage: cursio git"), "{err}");
+        for words in [vec!["frobnicate"], vec!["stage"], vec!["commit", "-m", "a", "-F", "b"], vec!["push", "--set-upstream", "--force-with-lease"], vec!["stage-hunk", "a.txt"], vec!["status", "--wat"], vec!["log", "-n", "many"]] {
+            let (code, _, err) = answer(&args(&words));
+            assert_eq!(code, 2, "{words:?}: {err}");
+        }
+        let (code, out, _) = answer(&args(&["--json", "frobnicate"]));
+        assert_eq!(code, 2);
+        assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["error"]["kind"], "usage");
+        let (code, out, err) = answer(&args(&["--help"]));
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(out.contains("stage-hunk") && out.contains("pr create"));
+    }
+
+    #[test]
+    fn the_status_of_a_project_is_said_to_a_person_and_as_json_to_a_program() {
+        let Some(place) = Place::new("cligit") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "a.txt", "one\n");
+        place.save(&repo, "first");
+        place.write(&repo, "a.txt", "one\ntwo\n");
+        place.write(&repo, "new.txt", "new\n");
+        let (code, out, err) = git_in(&repo, &["status"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert_eq!(out, "On main, with no upstream\nnot staged:\n  M a.txt\n  ? new.txt\n");
+        let (code, said) = json_in(&repo, &["status"]);
+        assert_eq!(code, 0);
+        assert_eq!(said["ok"], true);
+        assert_eq!(said["status"]["branch"]["name"], "main");
+        assert_eq!(said["status"]["files"][0]["path"], "a.txt");
+        assert_eq!(said["status"]["files"][0]["worktree"], "modified");
+        assert_eq!(said["status"]["files"][1]["untracked"], true);
+        // What a program was told comes back as the types of `gitops`.
+        assert_eq!(serde_json::from_value::<Status>(said["status"].clone()).unwrap(), status(&repo).unwrap());
+    }
+
+    #[test]
+    fn a_file_is_staged_and_committed_and_pushed_from_the_command_line_and_each_step_says_where_it_stands() {
+        let Some(place) = Place::new("clicommit") else { return };
+        let remote = place.bare("remote.git");
+        let repo = place.repo("p");
+        place.git(&repo, &["remote", "add", "origin", &remote.display().to_string()]);
+        place.write(&repo, "a.txt", "one\n");
+        place.write(&repo, "-dash.txt", "d\n");
+        let (code, out, _) = git_in(&repo, &["stage", "a.txt"]);
+        assert_eq!((code, out.as_str()), (0, "staged 1 path\n"));
+        let (code, out, err) = git_in(&repo, &["stage", "--", "./-dash.txt"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "staged 1 path\n", ""));
+        let (_, said) = json_in(&repo, &["unstage", "a.txt"]);
+        assert_eq!(said["status"]["files"][0]["path"], "-dash.txt");
+        assert_eq!(said["status"]["files"][0]["index"], "added");
+        let (code, out, _) = git_in(&repo, &["stage", "--all"]);
+        assert_eq!((code, out.as_str()), (0, "staged everything\n"));
+        assert!(git_in(&repo, &["status"]).1.contains("staged:\n  A -dash.txt\n  A a.txt\n"));
+
+        let (code, _, err) = git_in(&repo, &["commit", "-m", ""]);
+        assert_eq!((code, err.as_str()), (1, "cursio git: the commit message is empty\n"));
+        let (code, said) = json_in(&repo, &["commit", "-m", "First", "-m", "More about it"]);
+        assert_eq!((code, said["ok"].clone()), (0, Value::Bool(true)));
+        let oid = said["oid"].as_str().unwrap().to_string();
+        assert_eq!(place.git(&repo, &["rev-parse", "HEAD"]), oid);
+        assert_eq!(place.git(&repo, &["log", "-1", "--format=%B"]).trim(), "First\n\nMore about it");
+        let (code, said) = json_in(&repo, &["commit", "-m", "again"]);
+        assert_eq!(code, 1);
+        assert_eq!((said["ok"].clone(), said["error"]["kind"].clone()), (Value::Bool(false), Value::String("nothing_staged".into())));
+        assert!(said["message"].as_str().unwrap().contains("nothing is staged"));
+
+        let (code, _, err) = git_in(&repo, &["push"]);
+        assert_eq!((code, err.as_str()), (1, "cursio git: this branch has no upstream yet: publish it first\n"));
+        let (code, out, err) = git_in(&repo, &["push", "--set-upstream"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "pushed main to origin\n", ""));
+        let (code, out, _) = git_in(&repo, &["push"]);
+        assert_eq!((code, out.as_str()), (0, "main is up to date on origin\n"));
+        let (_, said) = json_in(&repo, &["log", "-n", "5"]);
+        assert_eq!(said["commits"][0]["subject"], "First");
+        assert_eq!(git_in(&repo, &["branches"]).1, "* main\n  origin/main\n");
+        assert_eq!(git_in(&repo, &["pull"]).1, "already up to date\n");
+        assert_eq!(git_in(&repo, &["status"]).1, "On main, following origin/main\nnothing has changed\n");
+    }
+
+    #[test]
+    fn a_hunk_is_staged_by_its_head_and_what_cannot_be_taken_back_is_not_thrown_away_without_a_yes() {
+        let Some(place) = Place::new("clihunk") else { return };
+        let repo = place.repo("p");
+        let base: String = (1..=30).map(|n| format!("line {n}\n")).collect();
+        place.write(&repo, "f.txt", &base);
+        place.save(&repo, "base");
+        place.write(&repo, "f.txt", &base.replace("line 2\n", "line two\n").replace("line 29\n", "line twenty-nine\n"));
+        let hunks = hunks(&repo, "f.txt", Scope::Unstaged).unwrap();
+        assert_eq!(hunks.len(), 2);
+        let (code, said) = json_in(&repo, &["stage-hunk", "f.txt", "--head", &hunks[1].head]);
+        assert_eq!(code, 0, "{said}");
+        assert_eq!(said["status"]["files"][0]["index"], "modified");
+        assert_eq!(said["status"]["files"][0]["worktree"], "modified", "the other hunk is still not staged");
+        assert!(place.git(&repo, &["diff", "--cached"]).contains("+line twenty-nine"));
+        assert!(!place.git(&repo, &["diff", "--cached"]).contains("line two"));
+        let (code, _, _) = git_in(&repo, &["unstage-hunk", "f.txt", "--head", &hunks[1].head]);
+        assert_eq!(code, 0);
+        assert!(place.git(&repo, &["diff", "--cached"]).is_empty());
+
+        let (code, _, err) = git_in(&repo, &["discard", "f.txt"]);
+        assert_eq!((code, err.as_str()), (1, "cursio git: that cannot be taken back, and was not confirmed\n"));
+        assert!(place.git(&repo, &["diff"]).contains("line two"), "nothing was thrown away");
+        let (code, out, _) = git_in(&repo, &["discard", "--yes", "f.txt"]);
+        assert_eq!((code, out.as_str()), (0, "discarded 1 path\n"));
+        assert!(place.git(&repo, &["diff"]).is_empty());
+    }
+
+    #[test]
+    fn the_pull_request_and_its_checks_are_asked_of_gh_and_a_new_one_is_made_from_the_command_line() {
+        let Some(place) = Place::new("clipr") else { return };
+        let repo = place.repo("p");
+        place.fake_gh();
+        let view = r#"{"baseRefName":"main","headRefName":"feature","isDraft":true,"mergeable":"CONFLICTING","number":5,"reviewDecision":"CHANGES_REQUESTED","state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","conclusion":"FAILURE","name":"build","status":"COMPLETED","workflowName":"CI","startedAt":"2026-10-12T10:00:00Z"},{"__typename":"CheckRun","conclusion":"","name":"test","status":"IN_PROGRESS","workflowName":"CI","startedAt":"2026-10-12T10:00:00Z"}],"title":"Add it","url":"https://github.com/o/r/pull/5"}"#;
+        place.gh_says(view, "", 0);
+        let (code, out, _) = git_in(&repo, &["pr"]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            "#5 Add it (draft, conflicts with the base, changes requested)\nfeature into main\nhttps://github.com/o/r/pull/5\n1 check failing\n  FAILED    build\n  pending   test\n"
+        );
+        assert_eq!(git_in(&repo, &["checks"]).1, "1 check failing\n  FAILED    build\n  pending   test\n");
+        let (_, said) = json_in(&repo, &["checks"]);
+        assert_eq!(said["checks"]["summary"], serde_json::json!({"state": "failing", "count": 1}));
+        let (_, said) = json_in(&repo, &["pr", "view"]);
+        assert_eq!((said["pr"]["number"].clone(), said["pr"]["draft"].clone()), (5.into(), true.into()));
+
+        place.gh_says("", "no pull requests found for branch \"feature\"", 1);
+        assert_eq!(git_in(&repo, &["pr"]).1, "this branch has no pull request\n");
+        assert_eq!(json_in(&repo, &["pr"]).1["pr"], Value::Null);
+        // The three that are told in words, with the exit status of a failure.
+        place.gh_says("", "To get started with GitHub CLI, please run:  gh auth login", 4);
+        assert_eq!(git_in(&repo, &["checks"]), (1, String::new(), "cursio git: gh is not signed in: run gh auth login\n".to_string()));
+        place.gh_says("", "none of the git remotes configured for this repository point to a known GitHub host", 1);
+        assert_eq!(git_in(&repo, &["pr"]).2, "cursio git: this folder has no GitHub remote\n");
+        place.no_gh();
+        assert_eq!(git_in(&repo, &["pr"]).2, "cursio git: gh is not installed\n");
+        assert_eq!(json_in(&repo, &["pr"]).1["error"]["kind"], "gh_missing");
+
+        place.fake_gh();
+        place.gh_says("https://github.com/o/r/pull/6\n", "", 0);
+        let (code, out, _) = git_in(&repo, &["pr", "create", "--title", "A title", "--body", "Why.", "--base", "develop", "--draft"]);
+        assert_eq!((code, out.as_str()), (0, "https://github.com/o/r/pull/6\n"));
+        assert_eq!(place.gh_args().last().unwrap(), &["pr", "create", "--title=A title", "--body-file=-", "--base=develop", "--draft"]);
+        assert_eq!(place.gh_stdin(), "Why.");
+        let (code, _, err) = git_in(&repo, &["pr", "create"]);
+        assert_eq!((code, err.as_str()), (1, "cursio git: the pull request needs a title\n"));
+        let said = json_in(&repo, &["pr", "create", "--title", "T"]).1;
+        assert_eq!(said["url"], "https://github.com/o/r/pull/6");
+    }
+}

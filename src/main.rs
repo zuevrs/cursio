@@ -228,6 +228,10 @@ usage: cursio                 open the window
                               person would, where macOS has been told to allow it
                               (cursio screen --help; `cursio screen check` says what
                               it allows)
+       cursio git [--root DIR] [--json] [--machine NAME] status|stage|unstage|commit|push|pr|checks ...
+                              what a person does with git before the work leaves
+                              the machine, and the pull request of the branch
+                              through gh (cursio git --help)
        cursio --voice         whether dictation can work: the permissions it has,
                               and the language it would listen in
        cursio checkpoint save|list|diff|undo|prune [--scope S] [--json]
@@ -295,6 +299,7 @@ fn main() {
         Some("mcp") => std::process::exit(mcp::command(&rest())),
         Some("screen") => std::process::exit(screen::command(&rest())),
         Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
+        Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
