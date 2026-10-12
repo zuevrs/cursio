@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 # Kept in the order they were written: the settings of an agent are
 # rewritten by `cursio hooks install` with everything else left where it was.
 serde_json = { version = "1", features = ["preserve_order"] }
-toml = "0.9"
+toml = "1.1"
 # Changes to the config file made from the window leave what the user wrote as it was: comments and all.
 toml_edit = "0.25"
 unicode-width = "0.2"
