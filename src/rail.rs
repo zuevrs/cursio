@@ -141,11 +141,6 @@ pub struct Outside {
 }
 
 impl Agent {
-    /// Whether it was started outside Cursio.
-    pub fn is_outside(&self) -> bool {
-        self.outside.is_some()
-    }
-
     /// How many helpers it has at work.
     pub fn helpers_at_work(&self) -> usize {
         self.subagents.iter().filter(|sub| !sub.done).count()
@@ -569,7 +564,9 @@ pub fn card_height(card: &Card) -> f64 {
     // off at the bottom of the body would show.
     let slack = if blocks.is_empty() { 0.0 } else { 4.0 };
     let body = blocks.iter().sum::<f64>() + BLOCK * blocks.len().saturating_sub(1) as f64 + slack;
-    let height = PAD * 2.0 + INSET * 2.0 + HEADER + SECTION + body + SECTION + REPLY + SECTION + FOOTER;
+    // An agent outside Cursio has no pane to answer in: no field to write the answer in.
+    let reply = if agent.outside.is_some() { 0.0 } else { REPLY + SECTION };
+    let height = PAD * 2.0 + INSET * 2.0 + HEADER + SECTION + body + SECTION + reply + FOOTER;
     height.clamp(200.0, 640.0)
 }
 

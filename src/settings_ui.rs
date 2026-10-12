@@ -572,7 +572,7 @@ impl SettingsView {
         let config = &self.config;
         let searched = self.search.read(cx).text().to_string();
         format!(
-            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents started outside Cursio: {}\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
@@ -585,6 +585,7 @@ impl SettingsView {
             config.rail.show,
             config.rail.side,
             config.rail.undo,
+            if config.rail.outside { "shown" } else { "hidden" },
             config.agent_programs.join(", "),
             describe_key(config.hotkey.enabled, &config.hotkey.key),
             describe_key(config.voice.enabled, &config.voice.key),
@@ -3247,6 +3248,7 @@ impl SettingsView {
             (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
             cx,
         );
+        let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -3272,6 +3274,12 @@ impl SettingsView {
                 "An answer picked on the card waits, and Esc takes it back",
                 "undo esc",
                 undo_stepper,
+            ),
+            self.row(
+                "Show agents started outside Cursio",
+                "Claude Code and Codex in iTerm or an editor's terminal, once their hooks are set up: under the others, with the app they run in",
+                "outside elsewhere iterm cursor vscode terminal ssh",
+                outside,
             ),
             Item::Heading("Setting up"),
             self.row(

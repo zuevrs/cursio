@@ -1621,12 +1621,17 @@ impl Shell {
     /// Every agent, on every machine, the most pressing first.
     fn rail_agents(&self, cx: &App) -> Vec<rail::Agent> {
         let mut agents = Vec::new();
+        let mut elsewhere = Vec::new();
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 agents.extend(workspace.read(cx).agents(cx));
+                elsewhere.extend(workspace.read(cx).elsewhere_agents());
             }
         }
         rail::arrange(&mut agents);
+        // The ones that were started outside Cursio come after all of the panes' (the most pressing of them first).
+        rail::arrange(&mut elsewhere);
+        agents.extend(elsewhere);
         agents
     }
 
@@ -2029,6 +2034,15 @@ impl Shell {
             if !agent.mark.is_empty() {
                 out.push_str(&format!("   mark: {}\n", agent.mark.words()));
             }
+            if let Some(outside) = &agent.outside {
+                out.push_str(&format!(
+                    "   outside: {} | folder {} | resume {} | quiet {}\n",
+                    outside.host,
+                    dash(&outside.cwd),
+                    dash(&outside.resume),
+                    outside.quiet_secs.map_or("-".to_string(), |secs| format!("{secs}s")),
+                ));
+            }
             if let Some(silence) = agent.silence {
                 out.push_str(&format!(
                     "   silence: {}\n",
@@ -2137,6 +2151,8 @@ impl Shell {
             "grab" => Some(RailEvent::Grab),
             "setup" => card.map(RailEvent::SetUp),
             "dismiss" => Some(RailEvent::Dismiss),
+            "continue" => card.map(RailEvent::Continue),
+            "forget" => card.map(RailEvent::Forget),
             "cursio" => Some(RailEvent::ShowCursio),
             // The pointer comes onto the rail, or goes off it.
             "hover" => Some(RailEvent::Hover(text.trim() != "off")),
@@ -2165,6 +2181,33 @@ impl Shell {
             return;
         }
         match event {
+            // An agent that runs outside Cursio has no pane to show, answer, stop or set up: all that is done with it is to look,
+            // go back to its session here, or send it away.
+            RailEvent::Reveal(key)
+            | RailEvent::Reply(key, _)
+            | RailEvent::Choose(key, _)
+            | RailEvent::Answer(key, _)
+            | RailEvent::Interrupt(key)
+            | RailEvent::Clear(key)
+            | RailEvent::SetUp(key)
+                if crate::workspace::elsewhere::is_elsewhere(key.1) => {}
+            RailEvent::Continue(key) => {
+                if crate::workspace::elsewhere::is_elsewhere(key.1)
+                    && let Some(workspace) = self.workspace_of(&key.0)
+                {
+                    workspace.update(cx, |workspace, cx| workspace.continue_elsewhere(key.1, window, cx));
+                    self.rail_card = None;
+                    self.show(window, cx);
+                }
+            }
+            RailEvent::Forget(key) => {
+                if crate::workspace::elsewhere::is_elsewhere(key.1)
+                    && let Some(workspace) = self.workspace_of(&key.0)
+                {
+                    workspace.update(cx, |workspace, cx| workspace.dismiss_elsewhere(key.1, cx));
+                    self.rail_card = None;
+                }
+            }
             RailEvent::Grab => {
                 self.grab_rail(window, cx);
                 return;

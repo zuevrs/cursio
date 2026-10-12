@@ -330,6 +330,7 @@ impl Table {
         self.entries.is_empty()
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -449,6 +450,7 @@ impl Table {
     }
 
     /// Forgets all of them. Whether there were any.
+    #[cfg(test)]
     pub fn clear(&mut self) -> bool {
         let any = !self.entries.is_empty();
         self.entries.clear();

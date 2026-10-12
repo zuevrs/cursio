@@ -73,6 +73,10 @@ pub enum RailEvent {
     Grab,
     /// An agent that does not say how it is is to be set up so that it does.
     SetUp(Key),
+    /// An agent that runs outside Cursio: go back to its session in a tab here.
+    Continue(Key),
+    /// An agent that runs outside Cursio: send it away until it says something new.
+    Forget(Key),
 }
 
 /// What the rail's windows show.
@@ -203,6 +207,26 @@ const RING_GAP: f32 = 2.0;
 /// laid round it (the slot's own ring, so that the caller can move it).
 fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
     let inset = RING + RING_GAP;
+    // An agent that runs outside Cursio is a ring and no more: it is not Cursio's, and has no colour of its own to
+    // show. One that is at work and has been quiet for long is dimmer still.
+    if let Some(outside) = &agent.outside {
+        return div()
+            .absolute()
+            .top(px(inset))
+            .left(px(inset))
+            .size(px(size - inset * 2.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(theme.text_dim)
+            .text_size(px((size - inset * 2.0) * 0.36))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.text_dim)
+            .opacity(if outside.quiet_secs.is_some() { 0.45 } else { 0.85 })
+            .child(SharedString::from(agent.monogram()));
+    }
     widgets::disc(size - inset * 2.0, agent.tint(), face_of(agent), None, theme)
         .absolute()
         .top(px(inset))
@@ -277,7 +301,14 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
                     .border_color(theme.card_focus_border),
             )
         });
+    let quiet = agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some());
     match agent.look {
+        // One that is at work and has said nothing for long stands still: it may not be working at all.
+        Look::Working if quiet => {
+            circle = circle.child(
+                div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(tone.opacity(0.22)),
+            );
+        }
         Look::Working => {
             circle = circle
                 .child(
@@ -1282,6 +1313,27 @@ impl Render for CardView {
 
         let working = agent.look == Look::Working;
         let over = matches!(agent.look, Look::Done | Look::Error);
+        // An agent outside Cursio has no pane: there is nothing to open, to stop or to answer. It can be gone back to
+        // in a tab here, when it said which session it is in, and sent away.
+        let outside_footer = agent.outside.as_ref().map(|outside| {
+            div()
+                .h(px(FOOTER as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .when(outside.resume.is_some(), |this| {
+                    this.child(action("rail-continue", assets::OPEN, "Continue here", theme).on_click({
+                        let (pill, key) = (pill.clone(), key.clone());
+                        move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Continue(key.clone()), cx)
+                    }))
+                })
+                .child(action("rail-forget", assets::CHECK, "Dismiss", theme).on_click({
+                    let (pill, key) = (pill.clone(), key.clone());
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Forget(key.clone()), cx)
+                }))
+                .child(div().flex_1())
+        });
         let footer = match &card.pending {
             // An answer is on its way, and can be taken back until it goes.
             Some(held) => div()
@@ -1380,8 +1432,11 @@ impl Render for CardView {
                     .when(agent.look != Look::Idle, |this| this.child(wash(tone, theme)))
                     .child(header)
                     .child(body)
-                    .child(reply)
-                    .child(footer),
+                    .when(outside_footer.is_none(), |this| this.child(reply))
+                    .child(match outside_footer {
+                        Some(outside_footer) => outside_footer,
+                        None => footer,
+                    }),
             )
             .into_any_element()
     }
