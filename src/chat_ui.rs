@@ -2242,6 +2242,22 @@ mod tests {
     }
 
     #[test]
+    fn how_a_command_ended_is_the_last_thing_a_tool_told_and_no_line_of_its_card() {
+        let printed = vec![Detail::Output("boom".into()), Detail::Left(3), Detail::Output("end".into())];
+        let ended = [printed.clone(), vec![Detail::Exit(2)]].concat();
+        assert_eq!((exit_of(&ended), lines_of(&ended)), (Some(2), &printed[..]));
+        // A command that ended with no code to tell has all that it printed in its card, and no code.
+        assert_eq!((exit_of(&printed), lines_of(&printed)), (None, &printed[..]));
+        let nothing: [Detail; 0] = [];
+        assert_eq!((exit_of(&nothing), lines_of(&nothing)), (None, &nothing[..]));
+        // A code alone is a row with an exit and a card with nothing to open.
+        assert_eq!((exit_of(&[Detail::Exit(1)]), lines_of(&[Detail::Exit(1)]).len()), (Some(1), 0));
+        // A row that has a code is not the row that has none.
+        let tool = |details| Item::Tool(Tool { id: "t".into(), title: "Run".into(), kind: "execute".into(), state: ToolState::Done, details, whole: Vec::new() });
+        assert_ne!(signature(&tool(printed)), signature(&tool(ended)));
+    }
+
+    #[test]
     fn how_long_it_took_is_said_in_the_units_that_fit() {
         assert_eq!(seconds(0), "0 s");
         assert_eq!(seconds(59), "59 s");
