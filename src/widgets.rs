@@ -305,7 +305,18 @@ pub fn eased<E: IntoElement + 'static>(
     if !on {
         return element.into_any_element();
     }
-    element.with_animation(id, Animation::new(time), move |element, done| step(element, done)).into_any_element()
+    element.with_animation(id, Animation::new(time), step).into_any_element()
+}
+
+/// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
+/// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
+/// (`on` is false), get nothing, so that the row is the plain one.
+pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl Into<ElementId>) -> Option<AnyElement> {
+    if !on || since.is_none_or(|since| since >= LIGHT) {
+        return None;
+    }
+    let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(fill);
+    Some(eased(true, wash, id, LIGHT, |wash: Div, done| wash.opacity(1.0 - settle(done))))
 }
 
 /// How far a card of a stagger has come when `done` of the whole is done: the cards start `step` apart, each takes
@@ -971,6 +982,20 @@ mod tests {
             assert!(size >= last && (192.0..=200.0).contains(&size));
             last = size;
         }
+    }
+
+    #[test]
+    fn a_row_is_lit_once_for_a_while_and_only_where_motion_is_wanted() {
+        let wash = |on, since| lit(on, since, gpui_kit::white().opacity(0.18), 10.0, "a-test");
+        let kind = |element: Option<AnyElement>| element.map(|mut element| element.downcast_mut::<gpui_kit::AnimationElement<Div>>().is_some());
+        // Fresh, and wanted: a wash that is animated.
+        assert_eq!(kind(wash(true, Some(Duration::ZERO))), Some(true));
+        assert_eq!(kind(wash(true, Some(LIGHT - Duration::from_millis(1)))), Some(true));
+        // Over (it fades in LIGHT), never begun, or motion not wanted: no wash at all, the plain row.
+        assert!(wash(true, Some(LIGHT)).is_none());
+        assert!(wash(true, None).is_none());
+        assert!(wash(false, Some(Duration::ZERO)).is_none());
+        assert_eq!(LIGHT, Duration::from_millis(600));
     }
 
     /// What kind of element `eased` made, which is all there is to see of it without a window.

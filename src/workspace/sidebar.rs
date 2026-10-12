@@ -63,6 +63,40 @@ pub(super) struct SidebarState {
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
     end: Option<Task<()>>,
+    /// Which tabs ask for the user, so that a row lights once as its tab begins to. It is changed while the sidebar is
+    /// drawn, which only reads the rest of the window.
+    asking: std::cell::RefCell<Asking>,
+}
+
+/// Which tabs were asking for the user when the sidebar was last drawn, and since when: a row lights once as its tab begins
+/// to ask, and is not lit again for as long as it goes on asking, nor by a frame in which nothing changed.
+#[derive(Default)]
+pub(super) struct Asking {
+    /// Each tab that asks, and when it began; `None` for one that was asking when it was first looked at, which is not news.
+    since: std::collections::HashMap<u64, Option<Instant>>,
+    /// Whether it was looked at before.
+    seen: bool,
+}
+
+impl Asking {
+    /// Takes the tabs that ask now: the first time only to know them; after that a tab that was not asking and is has
+    /// begun, and one that is not asking is forgotten, so that it lights again when it asks again.
+    pub(super) fn look(&mut self, asking: &[u64], at: Instant) {
+        if !self.seen {
+            self.seen = true;
+            self.since = asking.iter().map(|tab| (*tab, None)).collect();
+            return;
+        }
+        self.since.retain(|tab, _| asking.contains(tab));
+        for tab in asking {
+            self.since.entry(*tab).or_insert(Some(at));
+        }
+    }
+
+    /// How long ago the tab began to ask, if it is one that began since it was first looked at.
+    pub(super) fn began(&self, tab: u64, at: Instant) -> Option<Duration> {
+        self.since.get(&tab).copied().flatten().map(|since| at.saturating_duration_since(since))
+    }
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -105,6 +139,7 @@ impl SidebarState {
             laid: None,
             swayed: 0,
             end: None,
+            asking: Default::default(),
         }
     }
 }
@@ -514,6 +549,14 @@ impl Workspace {
                 this.drop_tab_on(carried.id, ix, cx);
             }))
             .when(!renaming, |this| this.tooltip(tip))
+            // The row of a tab that has just begun to ask lights once and fades, as a pane does when the bell rings.
+            .children(widgets::lit(
+                widgets::moves(),
+                self.sidebar.asking.borrow().began(id, Instant::now()),
+                theme.accent.opacity(0.18),
+                10.0,
+                ("side-asks", id),
+            ))
             .child(self.side_face(row))
             .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
@@ -604,6 +647,10 @@ impl Workspace {
     pub(super) fn render_sidebar(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let rows = self.sidebar_rows(cx);
+        if widgets::moves() {
+            let asking: Vec<u64> = rows.iter().filter(|row| row.look == rail::Look::Waiting).map(|row| row.tab).collect();
+            self.sidebar.asking.borrow_mut().look(&asking, Instant::now());
+        }
         let activity = self.sidebar.activity;
         let news = model::unread(&rows);
         let (count, front) = {
@@ -1032,6 +1079,31 @@ mod tests {
         assert_eq!(keys(false, false), ["rename", "mark", "close"]);
         // Closing is the last, and the only one that is not a small thing.
         assert_eq!(tab_menu_items(false, false).last().map(|item| item.2), Some(TabDo::Close));
+    }
+
+    #[test]
+    fn a_row_lights_when_its_tab_begins_to_ask_and_not_again_while_it_goes_on() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut asking = Asking::default();
+        // What was asking when it was first looked at is not news: tab 7 does not light.
+        asking.look(&[7], at(0));
+        assert_eq!(asking.began(7, at(10)), None);
+        // Tab 9 begins to ask: it lights, and says how long ago.
+        asking.look(&[7, 9], at(100));
+        assert_eq!(asking.began(9, at(150)), Some(Duration::from_millis(50)));
+        assert_eq!(asking.began(7, at(150)), None);
+        // A frame in which nothing changed does not begin it again.
+        asking.look(&[7, 9], at(400));
+        asking.look(&[7, 9], at(900));
+        assert_eq!(asking.began(9, at(900)), Some(Duration::from_millis(800)));
+        // It stops asking, and asks again: that is a new beginning.
+        asking.look(&[7], at(1000));
+        assert_eq!(asking.began(9, at(1000)), None);
+        asking.look(&[7, 9], at(2000));
+        assert_eq!(asking.began(9, at(2100)), Some(Duration::from_millis(100)));
+        // A tab nobody knows has not begun.
+        assert_eq!(asking.began(42, at(2100)), None);
     }
 
     #[test]
