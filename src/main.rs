@@ -49,6 +49,7 @@ mod procinfo;
 mod pty;
 mod remote;
 mod rigs;
+mod schedule;
 mod screen;
 mod server;
 mod sessions;
@@ -61,6 +62,7 @@ mod ttyio;
 mod welcome;
 mod wire;
 mod worktree;
+mod zone;
 
 // The window.
 #[cfg(feature = "gui")]
