@@ -698,7 +698,7 @@ impl Workspace {
             .relative()
             .flex_none()
             .child(probe::named(
-                round_button("side-eye", assets::EYE, theme, 26.0)
+                controls::icon_button("side-eye", assets::EYE, theme)
                     .selected(activity)
                     .tooltip(widgets::tip(
                         if activity { "Every tab" } else { "Only what the agents do" },
@@ -737,14 +737,14 @@ impl Workspace {
             .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
             .child(eye);
         let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
-            round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
+            controls::icon_button("new-tab", assets::PLUS, theme)
                 .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     let cwd = this.current_directory(cx);
                     this.open_tab(cwd, None, window, cx);
                 }))
                 // Dropped here, a tab goes to the end.
-                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(theme.pill_hover))
+                .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                     let last = this.tabs.len().saturating_sub(1);
                     this.move_tab(carried.id, last, cx);

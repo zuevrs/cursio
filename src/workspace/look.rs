@@ -87,6 +87,7 @@ impl Workspace {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
         theme::apply_component_theme(&theme, cx);
+        crate::controls::tune(cx);
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
         #[cfg(not(target_os = "macos"))]

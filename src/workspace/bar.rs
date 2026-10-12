@@ -32,13 +32,13 @@ impl Workspace {
         let chip = div()
             .id(("tab-folded", id))
             .h(px(tabs::HEIGHT))
-            .pl(px(9.0))
-            .pr(px(8.0))
+            .pl(px(controls::SM))
+            .pr(px(controls::SM))
             .max_w(px(220.0))
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .rounded(px(widgets::RADIUS))
+            .gap(px(controls::XS))
+            .rounded(px(controls::RADIUS))
             .cursor_pointer()
             .border_1()
             .border_color(colour.opacity(if asking > 0 { 0.7 } else { 0.32 }))
@@ -110,7 +110,7 @@ impl Workspace {
     }
 
     /// The bar over the panes, from `left` (where the sidebar ends: nothing without one) to the right edge of the window.
-    pub(super) fn render_bar(&self, left: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_bar(&self, left: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         // With the tabs in the sidebar the strip is not drawn: the bar says which tab is in front, and keeps its buttons.
         let vertical = self.vertical();
@@ -265,8 +265,8 @@ impl Workspace {
                 .group(group.clone())
                 .relative()
                 .h(px(tabs::HEIGHT))
-                .pl(px(if discs { 5.0 } else { 10.0 }))
-                .pr(px(4.0))
+                .pl(px(if discs { controls::XS } else { controls::SM }))
+                .pr(px(controls::XS))
                 // When there are more tabs than fit, they all give way a little, down
                 // to a width at which a name can still be read; past that the strip scrolls,
                 // by whole tabs (`cell`).
@@ -282,16 +282,18 @@ impl Workspace {
                 })
                 .flex()
                 .items_center()
-                .gap(px(6.0))
-                .rounded(px(widgets::RADIUS))
+                .gap(px(controls::SM))
+                .rounded(px(controls::RADIUS))
                 .cursor_pointer()
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
                 .when(active, |this| {
-                    this.bg(theme.pill_active)
+                    this.bg(controls::active_fill(&theme))
                         .border_color(theme.pill_active_border)
-                })
-                .when(!active, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
+                });
+            // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
+            let chip = controls::lit(chip, ElementId::from(("tab", tab.id)), active, controls::RADIUS, &theme, window, cx);
+            let chip = chip
                 .when(!renaming, |this| {
                     this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if event.click_count() >= 2 {
@@ -309,7 +311,7 @@ impl Workspace {
                     if carried.from == ix {
                         style
                     } else {
-                        style.bg(theme.pill_hover).border_color(theme.accent)
+                        style.bg(controls::hover_fill(&theme)).border_color(theme.accent)
                     }
                 })
                 .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
@@ -451,9 +453,9 @@ impl Workspace {
                     this.child(
                         div()
                             .flex_none()
-                            .h(px(16.0))
-                            .min_w(px(16.0))
-                            .px(px(5.0))
+                            .h(px(controls::LG))
+                            .min_w(px(controls::LG))
+                            .px(px(controls::XS))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -465,25 +467,15 @@ impl Workspace {
                             .child(SharedString::from(asking.to_string())),
                     )
                 })
+                // The close shows on the tab that is picked and on the one that is pointed at.
                 .when(!renaming, |this| this.child(
-                    div()
-                        .id(("tab-close", tab.id))
-                        .size(px(18.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .opacity(0.0)
-                        .when(active, |this| this.opacity(0.7))
-                        .group_hover(group, |style| style.opacity(0.9))
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                    controls::small_button(("tab-close", tab.id), assets::CLOSE, theme)
+                        .opacity(if active { 0.7 } else { 0.0 })
+                        .group_hover(group, |style| style.opacity(1.0))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.close_tab_at(ix, window, cx);
-                        }))
-                        .child(glyph(assets::CLOSE, 10.0, theme.text_dim)),
+                        })),
                 ))
                 // The colour of its project, as a line under the tab.
                 .when_some(tints.get(ix).copied().flatten(), |this, tint| {
@@ -520,11 +512,11 @@ impl Workspace {
             .left(px(left))
             .right_0()
             .h(px(BAR_HEIGHT))
-            .pl(px(if left > 0.0 { 16.0 } else { BAR_LEFT }))
-            .pr(px(14.0))
+            .pl(px(if left > 0.0 { controls::LG } else { BAR_LEFT }))
+            .pr(px(INSET))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(controls::SM))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0, |this| {
@@ -540,7 +532,7 @@ impl Workspace {
             })
             .when(!vertical, |this| {
                 this.child(host)
-                    .child(div().w(px(1.0)).h(px(16.0)).flex_none().bg(theme.card_border))
+                    .child(controls::separator(&theme))
                     .child(
                         div()
                             .id("tab-strip")
@@ -556,34 +548,16 @@ impl Workspace {
             .children(front)
             .when(hidden && !vertical, |this| {
                 this.child(probe::named(
-                    div()
-                        .id("tabs-all")
-                        .h(px(tabs::HEIGHT))
-                        .px(px(8.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded(px(widgets::RADIUS))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                    controls::chip("tabs-all", count.to_string(), theme)
+                        .chevron()
                         .tooltip(widgets::tip("All tabs", Some("Go to a tab by its name"), None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(count.to_string())),
-                        )
-                        .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint)),
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
                     || "tabs-all".to_string(),
                 ))
             })
             .when(!vertical, |this| {
                 this.child(probe::named(
-                    round_button("new-tab", assets::PLUS, theme, tabs::BUTTON)
+                    controls::icon_button("new-tab", assets::PLUS, theme)
                         .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             let cwd = this.current_directory(cx);
@@ -591,7 +565,7 @@ impl Workspace {
                         }))
                         // Dropped past the last tab, a tab goes to the end.
                         .drag_over::<DraggedTab>(move |style, _, _, _| {
-                            style.bg(theme.pill_hover)
+                            style.bg(controls::hover_fill(&theme))
                         })
                         .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                             let last = this.tabs.len().saturating_sub(1);
@@ -615,76 +589,82 @@ impl Workspace {
             })
             // With the files beside the panes, the project is told there, in the card.
             .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
-            .child(probe::named(
-                round_button("files", assets::FILES, theme, tabs::BUTTON)
-                    .selected(self.files.open)
-                    .tooltip(widgets::tip(
-                        "Files",
-                        Some("The files of the project, beside the panes"),
-                        Some("\u{2318}B".to_string()),
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
-                || "files".to_string(),
-            ))
-            .child(probe::named(
-                round_button("palette", assets::COMMAND, theme, tabs::BUTTON)
-                    .tooltip(widgets::tip(
-                        "Commands",
-                        Some("All that Cursio does, by name"),
-                        Some("\u{2318}P".to_string()),
-                        theme,
-                    ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.toggle_palette(window, cx);
-                    })),
-                || "palette".to_string(),
-            ))
-            .child(probe::named(
-                round_button("point-screen", assets::SCAN, theme, tabs::BUTTON)
-                    // On another computer the picture could not be read there.
-                    .when(self.machine.is_some(), |this| this.opacity(0.45))
-                    .tooltip(widgets::tip(
-                        "Show the agent the screen",
-                        Some(if self.machine.is_some() {
-                            "Not for a computer over ssh: the picture is a file of this Mac"
-                        } else {
-                            "Frame a part of the screen: the agent in this pane gets a picture of it"
-                        }),
-                        self.config
-                            .region
-                            .enabled
-                            .then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
-                        theme,
-                    ))
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::PointAtScreen))),
-                || "point-screen".to_string(),
-            ))
+            // The buttons are one cluster, all of a size and of a fill.
             .child(
-                probe::named(
-                    round_button("rail-menu", assets::RAIL, theme, tabs::BUTTON)
-                        .selected(self.rail_menu)
-                        .tooltip(widgets::tip(
-                            "Agent rail",
-                            Some("The strip at the edge of the screen that tells how the agents are"),
-                            None,
-                            theme,
-                        ))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
-                    || "rail-menu".to_string(),
-                ),
-            )
-            .child(probe::named(
-                round_button("settings", assets::SETTINGS, theme, tabs::BUTTON)
-                    .tooltip(widgets::tip(
-                        "Settings",
-                        Some("Shortcuts, agents, computers, the look; a click on it again puts it away"),
-                        Some("\u{2318},".to_string()),
-                        theme,
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(probe::named(
+                        controls::icon_button("files", assets::FILES, theme)
+                            .selected(self.files.open)
+                            .tooltip(widgets::tip(
+                                "Files",
+                                Some("The files of the project, beside the panes"),
+                                Some("\u{2318}B".to_string()),
+                                theme,
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+                        || "files".to_string(),
                     ))
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::Settings))),
-                || "settings".to_string(),
-            ))
+                    .child(probe::named(
+                        controls::icon_button("palette", assets::COMMAND, theme)
+                            .tooltip(widgets::tip(
+                                "Commands",
+                                Some("All that Cursio does, by name"),
+                                Some("\u{2318}P".to_string()),
+                                theme,
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.toggle_palette(window, cx);
+                            })),
+                        || "palette".to_string(),
+                    ))
+                    .child(probe::named(
+                        controls::icon_button("point-screen", assets::SCAN, theme)
+                            // On another computer the picture could not be read there.
+                            .disabled(self.machine.is_some())
+                            .tooltip(widgets::tip(
+                                "Show the agent the screen",
+                                Some(if self.machine.is_some() {
+                                    "Not for a computer over ssh: the picture is a file of this Mac"
+                                } else {
+                                    "Frame a part of the screen: the agent in this pane gets a picture of it"
+                                }),
+                                self.config
+                                    .region
+                                    .enabled
+                                    .then(|| crate::settings_ui::describe_key(true, &self.config.region.key)),
+                                theme,
+                            ))
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::PointAtScreen))),
+                        || "point-screen".to_string(),
+                    ))
+                    .child(probe::named(
+                        controls::icon_button("rail-menu", assets::RAIL, theme)
+                            .selected(self.rail_menu)
+                            .tooltip(widgets::tip(
+                                "Agent rail",
+                                Some("The strip at the edge of the screen that tells how the agents are"),
+                                None,
+                                theme,
+                            ))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_rail_menu(cx))),
+                        || "rail-menu".to_string(),
+                    ))
+                    .child(probe::named(
+                        controls::icon_button("settings", assets::SETTINGS, theme)
+                            .tooltip(widgets::tip(
+                                "Settings",
+                                Some("Shortcuts, agents, computers, the look; a click on it again puts it away"),
+                                Some("\u{2318},".to_string()),
+                                theme,
+                            ))
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WorkspaceEvent::Settings))),
+                        || "settings".to_string(),
+                    )),
+            )
     }
 
     /// The project a tab is in: that of the pane in front of it, or else of
@@ -824,39 +804,13 @@ impl Workspace {
             None => ("Projects".to_string(), None),
         };
         probe::named(
-            div()
-                .id("projects-chip")
-                .h(px(tabs::HEIGHT))
-                .pl(px(9.0))
-                .pr(px(10.0))
+            controls::chip("projects-chip", name, theme)
+                .icon(assets::FOLDER)
+                .bright(known)
                 .max_w(px(240.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .rounded(px(widgets::RADIUS))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
-                .tooltip(widgets::tip(
-                    "Projects",
-                    Some("Go to another project, or open one in a new tab"),
-                    Some("\u{2318}O".to_string()),
-                    theme,
-                ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                .child(glyph(assets::FOLDER, 13.0, tint.unwrap_or(if known { theme.text_dim } else { theme.text_faint })))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if known { theme.text } else { theme.text_dim })
-                        .child(SharedString::from(name)),
-                )
-                .when_some(branch, |this, branch| {
-                    this.child(
+                .when_some(tint, |chip, tint| chip.tint(tint))
+                .when_some(branch, |chip, branch| {
+                    chip.child(
                         div()
                             .min_w_0()
                             .max_w(px(110.0))
@@ -865,7 +819,14 @@ impl Workspace {
                             .text_color(theme.text_faint)
                             .child(SharedString::from(branch)),
                     )
-                }),
+                })
+                .tooltip(widgets::tip(
+                    "Projects",
+                    Some("Go to another project, or open one in a new tab"),
+                    Some("\u{2318}O".to_string()),
+                    theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx))),
             || "projects-chip".to_string(),
         )
     }
