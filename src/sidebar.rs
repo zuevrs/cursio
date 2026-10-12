@@ -1,0 +1,364 @@
+//! The sidebar of vertical tabs, with no window in it: what a row says, which rows are listed, and under which
+//! headings and in what order. The window draws it (`workspace/sidebar.rs`).
+
+use crate::rail::Look;
+use crate::widgets::Face;
+use std::path::PathBuf;
+
+/// How wide the column is until its edge is taken, the least it is made, and the most.
+pub const WIDTH: f32 = 240.0;
+pub const LEAST: f32 = 200.0;
+pub const MOST: f32 = 380.0;
+
+/// A window narrower than this has no room for the sidebar and the card at once: the card is given the room.
+pub const NARROW: f32 = 960.0;
+
+/// What the heading of the tabs that are in no project says, and what the local machine is called in it.
+pub const OTHER: &str = "Other";
+pub const THIS_MAC: &str = "This Mac";
+
+/// How wide the sidebar is made when it was dragged to `width` (or never was).
+pub fn clamp_width(width: f32) -> f32 {
+    width.clamp(LEAST, MOST)
+}
+
+/// Whether the sidebar is drawn in a window of this width: always, except that the card takes its room while it is
+/// open in a window that is narrow.
+pub fn drawn(window_width: f32, card_open: bool) -> bool {
+    !(card_open && window_width < NARROW)
+}
+
+/// One tab, as a row of the sidebar.
+#[derive(Clone)]
+pub struct Row {
+    /// What a click picks and a drag carries.
+    pub tab: u64,
+    /// Where the tab is among the tabs: what the functions of the strip take.
+    pub place: usize,
+    pub title: String,
+    /// What it says under the title: what the agent does now, or how it is in a word; for a tab with no agent, its folder.
+    pub second: String,
+    /// Where a tab with no agent is, which the one-line list says after the title as the strip does.
+    pub folder: Option<String>,
+    pub face: Face,
+    pub tint: u32,
+    /// How the most pressing of its panes is.
+    pub look: Look,
+    /// How many of its panes run an agent.
+    pub agents: usize,
+    /// For how long the look has held, in seconds; nothing for a tab with no agent.
+    pub held: Option<u64>,
+    /// A pane of it asks for the user, or an agent in it finished while the user was elsewhere.
+    pub unread: bool,
+    /// The machine it runs on; none is this Mac.
+    pub machine: Option<String>,
+    /// The folder of the project it is grouped under.
+    pub project: Option<PathBuf>,
+    /// It is the tab in front.
+    pub front: bool,
+}
+
+/// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
+pub fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => "now".to_string(),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86400),
+    }
+}
+
+/// What an agent says under its title: what it asks, or what failed, when that is how it is; what it does while it
+/// works (else what it was asked to do); what it ended with when it is done; and else how it is, in a word.
+pub fn second_line(look: Look, message: Option<&str>, activity: Option<&str>, task: Option<&str>) -> String {
+    let said = match look {
+        Look::Waiting | Look::Error => message,
+        Look::Working => activity.filter(|line| !one_line(line).is_empty()).or(task),
+        Look::Done => activity,
+        Look::Idle => None,
+    };
+    said.map(one_line).filter(|line| !line.is_empty()).unwrap_or_else(|| look.word().to_string())
+}
+
+/// The first line of what was said, with the blanks in it made single.
+fn one_line(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(160).collect()
+}
+
+/// Whether the list of what is going on has the row: an agent is in one of its panes, or a pane of it is not idle
+/// (a shell whose bell rang). The shells, an editor and the like are left out of it.
+pub fn is_active(row: &Row) -> bool {
+    row.agents > 0 || row.look != Look::Idle
+}
+
+/// How many of the rows are unread.
+pub fn unread(rows: &[Row]) -> usize {
+    rows.iter().filter(|row| row.unread).count()
+}
+
+/// The tabs of one project (or the ones in none) on one machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub project: Option<PathBuf>,
+    pub name: String,
+    /// Its rows, as places in the list that was grouped, in the order of the tabs.
+    pub rows: Vec<usize>,
+    /// Whether its name is said: the tabs that are in no project need no name while they are all there is.
+    pub headed: bool,
+}
+
+/// What one machine has: its tabs, by project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Section {
+    pub machine: Option<String>,
+    pub name: String,
+    pub groups: Vec<Group>,
+}
+
+/// What a machine is called in a heading.
+pub fn machine_name(machine: Option<&str>) -> String {
+    machine.map_or_else(|| THIS_MAC.to_string(), str::to_string)
+}
+
+/// The rows in the order they are listed: this Mac first, then each of the machines in `others` that has a row, in
+/// that order (a machine that is not among them comes after, as it was met); under each, the tabs of a project
+/// together, the projects in the order of their first tab and the tabs that are in none last; the tabs of one group in
+/// the order of the tabs. With `activity` only the rows of what is going on are listed.
+pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section> {
+    let mut machines: Vec<Option<String>> = vec![None];
+    machines.extend(others.iter().cloned().map(Some));
+    for row in rows {
+        if !machines.contains(&row.machine) {
+            machines.push(row.machine.clone());
+        }
+    }
+    let mut sections = Vec::new();
+    for machine in machines {
+        let mut groups: Vec<Group> = Vec::new();
+        for (at, row) in rows.iter().enumerate() {
+            if row.machine != machine || (activity && !is_active(row)) {
+                continue;
+            }
+            match groups.iter_mut().find(|group| group.project == row.project) {
+                Some(group) => group.rows.push(at),
+                None => groups.push(Group {
+                    project: row.project.clone(),
+                    name: row.project.as_deref().map_or_else(|| OTHER.to_string(), crate::projects::name_of),
+                    rows: vec![at],
+                    headed: true,
+                }),
+            }
+        }
+        if groups.is_empty() {
+            continue;
+        }
+        // What is in no project is the last of them.
+        groups.sort_by_key(|group| group.project.is_none());
+        if groups.len() == 1 && groups[0].project.is_none() {
+            groups[0].headed = false;
+        }
+        sections.push(Section { name: machine_name(machine.as_deref()), machine, groups });
+    }
+    sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The places of the rows in the order they are listed, which is not the order of the tabs.
+    fn listed(sections: &[Section]) -> Vec<usize> {
+        sections.iter().flat_map(|section| section.groups.iter().flat_map(|group| group.rows.iter().copied())).collect()
+    }
+
+    fn row(tab: u64, project: Option<&str>, machine: Option<&str>, look: Look, agents: usize) -> Row {
+        Row {
+            tab,
+            place: tab as usize,
+            title: format!("tab {tab}"),
+            second: look.word().to_string(),
+            folder: None,
+            face: Face::Initials("X".to_string()),
+            tint: 0x888888,
+            look,
+            agents,
+            held: None,
+            unread: false,
+            machine: machine.map(str::to_string),
+            project: project.map(PathBuf::from),
+            front: false,
+        }
+    }
+
+    fn names(sections: &[Section]) -> Vec<(String, Vec<(String, Vec<usize>)>)> {
+        sections
+            .iter()
+            .map(|s| (s.name.clone(), s.groups.iter().map(|g| (g.name.clone(), g.rows.clone())).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn a_while_is_said_in_one_short_word() {
+        assert_eq!(ago(0), "now");
+        assert_eq!(ago(59), "now");
+        assert_eq!(ago(60), "1m");
+        assert_eq!(ago(3 * 60 + 59), "3m");
+        assert_eq!(ago(3599), "59m");
+        assert_eq!(ago(3600), "1h");
+        assert_eq!(ago(2 * 3600 + 1800), "2h");
+        assert_eq!(ago(86399), "23h");
+        assert_eq!(ago(86400), "1d");
+        assert_eq!(ago(4 * 86400 + 5), "4d");
+    }
+
+    #[test]
+    fn what_an_agent_says_under_its_title_is_what_it_does_or_how_it_is() {
+        // At work it says what it does; with no step yet, what it was asked; with neither, the word.
+        let working = |activity, task| second_line(Look::Working, Some("ignored"), activity, task);
+        assert_eq!(working(Some("Reading src/main.rs"), Some("Fix the build")), "Reading src/main.rs");
+        assert_eq!(working(None, Some("Fix the\n build")), "Fix the");
+        assert_eq!(working(Some("  "), Some("Fix the build")), "Fix the build");
+        assert_eq!(working(None, None), "Working");
+        // It asks, or failed: what it said of that.
+        assert_eq!(second_line(Look::Waiting, Some("Run `ls`?\nyes / no"), Some("steps"), None), "Run `ls`?");
+        assert_eq!(second_line(Look::Error, Some("  build   failed "), None, None), "build failed");
+        assert_eq!(second_line(Look::Waiting, None, None, None), "Needs you");
+        assert_eq!(second_line(Look::Error, Some("  \n "), None, None), "Failed");
+        // Done says how it ended when it said; idle is a word.
+        assert_eq!(second_line(Look::Done, Some("ignored"), Some("All done, 3 files\nand more"), None), "All done, 3 files");
+        assert_eq!(second_line(Look::Done, Some("All done"), None, Some("task")), "Done");
+        assert_eq!(second_line(Look::Idle, None, None, None), "Idle");
+    }
+
+    #[test]
+    fn the_list_of_what_goes_on_has_the_agents_and_what_is_not_idle() {
+        assert!(!is_active(&row(1, None, None, Look::Idle, 0)));
+        // An agent that has said nothing is still an agent.
+        assert!(is_active(&row(2, None, None, Look::Idle, 1)));
+        // A shell whose bell rang asks for a look.
+        assert!(is_active(&row(3, None, None, Look::Waiting, 0)));
+        assert!(is_active(&row(4, None, None, Look::Working, 2)));
+        let rows = [
+            row(1, Some("/p/alpha"), None, Look::Idle, 0),
+            row(2, Some("/p/alpha"), None, Look::Working, 1),
+            row(3, None, None, Look::Idle, 0),
+            row(4, Some("/p/beta"), None, Look::Done, 1),
+        ];
+        let kept = names(&sections(&rows, true, &[]));
+        assert_eq!(
+            kept,
+            [("This Mac".to_string(), vec![("alpha".to_string(), vec![1]), ("beta".to_string(), vec![3])])]
+        );
+        // With it off every tab is there.
+        let all = names(&sections(&rows, false, &[]));
+        assert_eq!(all[0].1.iter().map(|group| group.1.len()).sum::<usize>(), 4);
+    }
+
+    #[test]
+    fn the_tabs_of_a_project_are_together_in_the_order_of_the_tabs() {
+        let rows = [
+            row(0, Some("/p/alpha"), None, Look::Idle, 0),
+            row(1, Some("/p/beta"), None, Look::Idle, 0),
+            row(2, Some("/p/alpha"), None, Look::Working, 1),
+            row(3, Some("/p/beta"), None, Look::Idle, 0),
+            row(4, Some("/p/alpha"), None, Look::Idle, 0),
+        ];
+        let got = names(&sections(&rows, false, &[]));
+        assert_eq!(
+            got,
+            [(
+                "This Mac".to_string(),
+                vec![("alpha".to_string(), vec![0, 2, 4]), ("beta".to_string(), vec![1, 3])]
+            )]
+        );
+        // The places a key steps through are the places the list has them in, not the tabs'.
+        assert_eq!(listed(&sections(&rows, false, &[])), [0, 2, 4, 1, 3]);
+    }
+
+    #[test]
+    fn the_tabs_that_are_in_no_project_come_last_under_other() {
+        let rows = [
+            row(0, None, None, Look::Idle, 0),
+            row(1, Some("/p/alpha"), None, Look::Idle, 0),
+            row(2, None, None, Look::Idle, 0),
+        ];
+        let sections = sections(&rows, false, &[]);
+        assert_eq!(sections[0].groups.len(), 2);
+        assert_eq!(sections[0].groups[0].name, "alpha");
+        assert!(sections[0].groups[0].headed);
+        assert_eq!(sections[0].groups[1].name, OTHER);
+        assert_eq!(sections[0].groups[1].rows, [0, 2]);
+        assert!(sections[0].groups[1].headed);
+    }
+
+    #[test]
+    fn tabs_that_are_all_in_no_project_need_no_heading() {
+        let rows = [row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Idle, 0)];
+        let sections = sections(&rows, false, &[]);
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].groups.len(), 1);
+        assert!(!sections[0].groups[0].headed);
+        // One project alone is still said: it is what the tabs are in.
+        let rows = [row(0, Some("/p/alpha"), None, Look::Idle, 0)];
+        assert!(super::sections(&rows, false, &[])[0].groups[0].headed);
+    }
+
+    #[test]
+    fn this_mac_is_first_and_each_machine_that_has_tabs_follows_in_its_order() {
+        let rows = [
+            row(0, Some("/r/api"), Some("studio"), Look::Idle, 0),
+            row(1, Some("/p/alpha"), None, Look::Idle, 0),
+            row(2, None, Some("devbox"), Look::Idle, 0),
+            row(3, Some("/p/beta"), None, Look::Idle, 0),
+        ];
+        let others = ["devbox".to_string(), "studio".to_string(), "idle-box".to_string()];
+        let got = names(&sections(&rows, false, &others));
+        let heads: Vec<&str> = got.iter().map(|(name, _)| name.as_str()).collect();
+        // The machine with no tab is not there; the others are in the order the machines are in.
+        assert_eq!(heads, ["This Mac", "devbox", "studio"]);
+        assert_eq!(got[0].1, [("alpha".to_string(), vec![1]), ("beta".to_string(), vec![3])]);
+        assert_eq!(got[2].1, [("api".to_string(), vec![0])]);
+        // A machine that was not named is not lost.
+        let rows = [row(0, None, Some("stray"), Look::Idle, 0)];
+        let got = sections(&rows, false, &[]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].machine.as_deref(), Some("stray"));
+        // Nothing at all: nothing listed, not a heading with nothing under it.
+        assert!(sections(&[], false, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_machine_whose_tabs_are_all_shells_has_no_section_in_the_list_of_what_goes_on() {
+        let rows = [row(0, None, Some("studio"), Look::Idle, 0), row(1, None, None, Look::Working, 1)];
+        let got = sections(&rows, true, &["studio".to_string()]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, THIS_MAC);
+    }
+
+    #[test]
+    fn unread_rows_are_counted() {
+        let mut rows = [row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Done, 1)];
+        assert_eq!(unread(&rows), 0);
+        rows[1].unread = true;
+        assert_eq!(unread(&rows), 1);
+    }
+
+    #[test]
+    fn the_column_is_never_made_narrower_or_wider_than_it_may_be() {
+        assert_eq!(clamp_width(100.0), LEAST);
+        assert_eq!(clamp_width(240.0), 240.0);
+        assert_eq!(clamp_width(900.0), MOST);
+        assert!((LEAST..=MOST).contains(&WIDTH));
+    }
+
+    #[test]
+    fn the_card_takes_the_room_of_the_sidebar_in_a_narrow_window_only() {
+        assert!(drawn(800.0, false));
+        assert!(!drawn(800.0, true));
+        assert!(!drawn(NARROW - 1.0, true));
+        assert!(drawn(NARROW, true));
+        assert!(drawn(1400.0, true));
+    }
+}
