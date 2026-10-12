@@ -1319,6 +1319,18 @@ impl Workspace {
             .collect()
     }
 
+    /// What the agents said they had in the project, as the list shows it (see `asked::shown`): none while they have not
+    /// been heard from.
+    fn asked_shown(&self, root: &Path) -> Option<asked::Shown> {
+        let heard = self.files.card.heard.as_ref().filter(|heard| heard.root == root)?;
+        let askers = self.card_askers();
+        // What a file told of, even if it is at work now, is not told again by its agent.
+        let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
+        let caches: Vec<asked::Cache> =
+            heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
+        Some(asked::shown(&caches, &heard.roots, &known, MOST_EARLIER))
+    }
+
     /// The rows of the Earlier list: the sessions that files tell of, and the ones that the agents said they had (which a
     /// file did not tell of already), the newest first. None while there is something that is not read yet.
     fn earlier_all(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<Seen>> {
@@ -1326,15 +1338,9 @@ impl Workspace {
         let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
         // On this computer, or over there: the agents that are asked are the ones of the computer the project is on, and their
         // sessions meet the files' by id and by time all the same.
-        let askers = self.card_askers();
-        if !askers.is_empty() {
-            let heard = self.files.card.heard.as_ref().filter(|heard| heard.root == root)?;
-            // What a file told of, even if it is at work now, is not told again by its agent.
-            let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
+        if !self.card_askers().is_empty() {
             let at_work = self.resumed_at_work(cx);
-            let caches: Vec<asked::Cache> =
-                heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
-            for said in asked::shown(&caches, &heard.roots, &known, MOST_EARLIER) {
+            for said in self.asked_shown(root)?.rows {
                 if !at_work.contains(&said.id.as_str()) {
                     rows.push(Seen::Said(said));
                 }
@@ -1750,7 +1756,7 @@ impl Workspace {
             Some(at) => format!("{name} \u{b7} {}", sessions::ago(now, at)),
             None => name.to_string(),
         };
-        let title = told.title_said().to_string();
+        let title = told.title_said();
         let hint = "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it".to_string();
         let chosen = told.clone();
         probe::named(
@@ -1764,12 +1770,19 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// What goes under the earlier sessions about the agents that were asked: which are being asked, why one did not
-    /// tell (one quiet line), and a row for each agent that is asked only when a click says so.
+    /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
+    /// shown, which agents are being asked, why one did not tell (one quiet line), and a row for each agent that is asked
+    /// only when a click says so.
     fn asked_notes(&self, root: &Path, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
         let card = &self.files.card;
+        // The sessions with no title that are not shown, said quietly: there are more of them than rows are worth.
+        if let Some(shown) = self.asked_shown(root)
+            && shown.folded > 0
+        {
+            notes.push(said(format!("and {} more", shown.folded), theme).into_any_element());
+        }
         // A computer whose Cursio is older says so in one line, for all its agents; one that is not reached has said so in the
         // list already (the sessions of its files are asked the same way), and is not said twice.
         if self.machine.is_some()
@@ -3094,6 +3107,23 @@ impl Workspace {
                                 })
                                 .collect();
                             out.push_str(&format!("sessions earlier: {}: {}\n", earlier.len(), told.join("; ")));
+                            // When the rows that agents said they had are from, as the list says it.
+                            let now = SystemTime::now();
+                            let when: Vec<String> = earlier
+                                .iter()
+                                .filter_map(|row| match row {
+                                    Seen::Said(told) => Some(told.when().map_or_else(|| "no time".to_string(), |at| sessions::ago(now, at))),
+                                    Seen::File(_) => None,
+                                })
+                                .collect();
+                            if !when.is_empty() {
+                                out.push_str(&format!("sessions asked times: {}\n", when.join("; ")));
+                            }
+                            if let Some(shown) = self.files.tree.as_ref().and_then(|tree| self.asked_shown(tree.root()))
+                                && shown.folded > 0
+                            {
+                                out.push_str(&format!("sessions folded: {}\n", shown.folded));
+                            }
                         }
                         (None, _) => out.push_str("sessions earlier: reading\n"),
                     }

@@ -6,6 +6,9 @@
 //! each agent and project, so that a window shows it at once the next time), says when an answer is old enough to ask
 //! again, and which of the sessions are to be shown. It starts nothing by itself: the window does, in the background,
 //! when the Earlier list is shown.
+//!
+//! dsh says which sessions it has and gives no time for them, so the time is read off what dsh keeps (see
+//! `dsh_time`); and an agent that lists many sessions that have no title is shown the newest few of them (see `shown`).
 
 use crate::acp::{self, Listed};
 use crate::agents::{self, Agent, Form};
@@ -32,8 +35,10 @@ pub const AT_ONCE: usize = 3;
 const MOST_PRINTED: u64 = 4 << 20;
 /// The most that is read of a file that keeps an answer.
 const MOST_KEPT: u64 = 1 << 20;
-/// What a session is called that has no title.
+/// What a session is called that has no title and nothing else to tell it from the others by.
 pub const UNTITLED: &str = "Untitled session";
+/// How many sessions with no title an agent is shown of: when it lists more, the newest this many stay and the rest are counted.
+pub const FOLD_AFTER: usize = 8;
 
 // ---- what an agent said --------------------------------------------------------------------------
 
@@ -53,8 +58,20 @@ pub struct Said {
 }
 
 impl Said {
-    pub fn title_said(&self) -> &str {
-        self.title.as_deref().unwrap_or(UNTITLED)
+    /// The title the agent gave it, when it gave one.
+    fn titled(&self) -> Option<&str> {
+        self.title.as_deref().map(str::trim).filter(|title| !title.is_empty())
+    }
+
+    /// What the row is called: the title; and for a session with none, the start of its id (`Session 1f2e3d4c…`), which
+    /// with its time tells it from the others where "Untitled session" would not. A session that has no time to go with
+    /// the id is "Untitled session": there is nothing to say of it.
+    pub fn title_said(&self) -> String {
+        match (self.titled(), self.at) {
+            (Some(title), _) => title.to_string(),
+            (None, Some(_)) => format!("Session {}", short_id(&self.id)),
+            (None, None) => UNTITLED.to_string(),
+        }
     }
 
     pub fn when(&self) -> Option<SystemTime> {
@@ -69,6 +86,15 @@ fn said_of(listed: Listed) -> Said {
         cwd: listed.cwd,
         title: listed.title,
         at: listed.updated_at.as_deref().and_then(acp::seconds_of).and_then(|secs| u64::try_from(secs).ok()),
+    }
+}
+
+/// The start of a session's id: eight letters of it, as git shortens a name, and the whole of one that is no longer.
+fn short_id(id: &str) -> String {
+    let id = id.strip_prefix("session-").unwrap_or(id);
+    match id.char_indices().nth(8) {
+        Some((end, _)) => format!("{}\u{2026}", &id[..end]),
+        None => id.to_string(),
     }
 }
 
@@ -251,6 +277,116 @@ pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     std::fs::rename(part, file)
 }
 
+// ---- what dsh keeps ----------------------------------------------------------------------------------
+
+/// The chat list's name for dsh, the DeepSeek Harness.
+const DSH: &str = "dsh";
+
+/// A string as one safe path segment, the way dsh writes one: letters, digits and `.`, `_`, `-` as they are, and every
+/// other UTF-16 unit (the `~` too) as `~` and four capital hex digits. A segment that is `.` or `..` is written out.
+fn dsh_segment(raw: &str) -> String {
+    match raw {
+        "." => return "~002E".to_string(),
+        ".." => return "~002E~002E".to_string(),
+        _ => {}
+    }
+    raw.encode_utf16()
+        .map(|unit| match u8::try_from(unit) {
+            Ok(byte) if byte != b'~' && (byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')) => char::from(byte).to_string(),
+            _ => format!("~{unit:04X}"),
+        })
+        .collect()
+}
+
+/// The name of the folder dsh keeps a project's sessions in: the path with each run of `/`, `\` and `:` as one `-`, the
+/// other characters as a segment has them, no `-` at the start, at most 251 characters, between two `--`.
+fn dsh_project_key(cwd: &str) -> String {
+    let mut readable = String::new();
+    let mut separator = false;
+    for unit in cwd.encode_utf16() {
+        match u8::try_from(unit) {
+            Ok(b'/' | b'\\' | b':') => {
+                if !separator {
+                    readable.push('-');
+                }
+                separator = true;
+            }
+            Ok(byte) if byte != b'~' && (byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')) => {
+                readable.push(char::from(byte));
+                separator = false;
+            }
+            _ => {
+                readable.push_str(&format!("~{unit:04X}"));
+                separator = false;
+            }
+        }
+    }
+    let readable = readable.trim_start_matches('-');
+    format!("--{}--", if readable.is_empty() { "root" } else { &readable[..readable.len().min(251)] })
+}
+
+/// Where dsh keeps its sessions: `sessions` in its home (`DSH_HOME`, or `~/.dsh`).
+fn dsh_sessions() -> PathBuf {
+    crate::plugins::dsh::folder().join("sessions")
+}
+
+/// The newest time of a file, or of a folder and of what is directly in it, in seconds since 1970. dsh appends to the log
+/// that is in a session's folder, which does not change the time of the folder itself.
+fn newest_time(path: &Path) -> Option<u64> {
+    let secs = |metadata: &std::fs::Metadata| metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|since| since.as_secs());
+    let metadata = std::fs::metadata(path).ok()?;
+    let mut newest = secs(&metadata)?;
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).ok()?.flatten().take(64) {
+            newest = newest.max(entry.metadata().ok().as_ref().and_then(secs).unwrap_or(0));
+        }
+    }
+    Some(newest)
+}
+
+/// When a session of dsh was last written to, as far as its folder says (`<sessions>/<project>/<id>`, or `session-<id>`;
+/// the file system's time, and nothing of what is in the session is read), in seconds since 1970. dsh gives no time for a
+/// session when it is asked to list them, and a row without a time cannot be put in its place or told from the next.
+fn dsh_time(sessions: &Path, cwd: &str, id: &str) -> Option<u64> {
+    if id.is_empty() {
+        return None;
+    }
+    let project = sessions.join(if cwd.is_empty() { "_no-cwd".to_string() } else { dsh_project_key(cwd) });
+    [id.to_string(), format!("session-{id}")].iter().filter_map(|name| newest_time(&project.join(dsh_segment(name)))).max()
+}
+
+/// A time as ISO 8601 in UTC (`2025-10-29T14:22:15Z`), the way `session/list` says one, which `acp::seconds_of` reads.
+fn iso_of(secs: u64) -> String {
+    let (days, rest) = (i64::try_from(secs / 86_400).unwrap_or(0), secs % 86_400);
+    // The day of the calendar that is that many days after 1970-01-01, the Gregorian one: the inverse of what
+    // `acp::seconds_of` counts days by, with the year starting in March.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_based = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * march_based + 2) / 5 + 1;
+    let month = if march_based < 10 { march_based + 3 } else { march_based - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+/// The sessions that dsh said it had, with the time of the ones it gave none for, from what it keeps in `sessions`.
+fn dsh_times(sessions: &Path, said: &mut [Said]) {
+    for session in said.iter_mut().filter(|session| session.at.is_none()) {
+        session.at = dsh_time(sessions, &session.cwd, &session.id);
+    }
+}
+
+/// The same, for sessions as they are told over the connection to another computer: the time goes where an agent that
+/// knows it puts it (`updatedAt`), so that a window that is older than this reads it as it reads any.
+fn dsh_listed_times(sessions: &Path, listed: &mut [Listed]) {
+    for session in listed.iter_mut().filter(|session| session.updated_at.is_none()) {
+        session.updated_at = dsh_time(sessions, &session.cwd, &session.session_id).map(iso_of);
+    }
+}
+
 // ---- asking -------------------------------------------------------------------------------------------
 
 /// What an agent printed on its error output, as the reason: the last line it had, cut.
@@ -358,7 +494,13 @@ fn keep(dir: &Path, machine: Option<&str>, root: &Path, asker: &Asker, said: Res
 /// Asks the agent which sessions it has in the project, by running the command (`command_for`), and keeps what it says in
 /// `dir`. What went wrong is the error, and what was kept stays as it was.
 pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
-    keep(dir, None, root, asker, ask_with(command, within))
+    let mut said = ask_with(command, within);
+    if asker.name == DSH
+        && let Ok(said) = &mut said
+    {
+        dsh_times(&dsh_sessions(), said);
+    }
+    keep(dir, None, root, asker, said)
 }
 
 // ---- asking on another computer ----------------------------------------------------------------------
@@ -485,6 +627,10 @@ impl Place {
         }
         let within = if click { WITHIN_CLICK } else { WITHIN_AUTO };
         let mut listed = run_list(command_for(&self.exe, root, &asker.argv), within)?;
+        // Said before the folders are told as they were asked about: dsh keeps them by the folder it knows.
+        if name == DSH {
+            dsh_listed_times(&dsh_sessions(), &mut listed);
+        }
         if let Ok(real) = root.canonicalize()
             && real != root
         {
@@ -501,10 +647,20 @@ impl Place {
 
 // ---- showing -------------------------------------------------------------------------------------------
 
+/// What the Earlier list shows of what the agents answered.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub rows: Vec<Said>,
+    /// How many sessions with no title were left out because their agent has more than `FOLD_AFTER` of them.
+    pub folded: usize,
+}
+
 /// The sessions to show of what the agents answered: those that were in the project (or a folder of it, `roots` being how
 /// the project is written), not the ones that a file told of already (`known`, by id), no session twice, the newest first,
-/// and what has no time last.
-pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: usize) -> Vec<Said> {
+/// and what has no time last. An agent that has more than `FOLD_AFTER` sessions with no title is shown the newest of
+/// them, and the rest are counted: a row each would be all there is to see (the ones with a title are never left out).
+/// That is done before the list is cut to `most`, so that the count is of what was left out for it.
+pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: usize) -> Shown {
     let mut all: Vec<Said> = Vec::new();
     for cache in caches {
         for session in &cache.sessions {
@@ -517,8 +673,20 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
         }
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.agent.cmp(&b.agent)).then_with(|| a.id.cmp(&b.id)));
+    let mut untitled: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut folded = 0;
+    all.retain(|session| {
+        if session.titled().is_some() {
+            return true;
+        }
+        let count = untitled.entry(session.agent.clone()).or_insert(0);
+        *count += 1;
+        let kept = *count <= FOLD_AFTER;
+        folded += usize::from(!kept);
+        kept
+    });
     all.truncate(most);
-    all
+    Shown { rows: all, folded }
 }
 
 /// What is typed in a shell to go back to a session as a chat: the command that starts the agent as one, with `--resume`
@@ -712,12 +880,12 @@ mod tests {
             cache("dsh", 1, vec![said("", "d-mid", "/work/app", Some(200)), said("", "c-same", "/work/app", Some(250))]),
         ];
         let known: HashSet<&str> = ["d-mid"].into_iter().collect();
-        let list = shown(&caches, &roots, &known, 12);
+        let list = shown(&caches, &roots, &known, 12).rows;
         let ids: Vec<(&str, &str)> = list.iter().map(|session| (session.agent.as_str(), session.id.as_str())).collect();
         // c-same of the other agent is the other agent's own; d-mid is a file's; c-other is another project's.
         assert_eq!(ids, [("Cursor Agent", "c-new"), ("Cursor Agent", "c-same"), ("dsh", "c-same"), ("Cursor Agent", "c-old"), ("Cursor Agent", "c-none")]);
-        assert_eq!(shown(&caches, &roots, &known, 2).len(), 2, "at most so many");
-        assert!(shown(&[], &roots, &known, 12).is_empty());
+        assert_eq!(shown(&caches, &roots, &known, 2).rows.len(), 2, "at most so many");
+        assert!(shown(&[], &roots, &known, 12).rows.is_empty());
     }
 
     #[test]
@@ -959,5 +1127,165 @@ mod tests {
         assert_eq!(believed(listed("s1", "/work/app", Some(" \n "))).unwrap().title, None);
         let long = "x".repeat(500);
         assert_eq!(believed(listed("s1", "/work/app", Some(&long))).unwrap().title.map(|title| title.chars().count()), Some(160));
+    }
+
+    // ---- dsh: its sessions have a time from what it keeps, and a name when they have no title ----------------
+
+    #[test]
+    fn a_project_and_a_session_are_named_the_way_dsh_names_its_folders() {
+        assert_eq!(dsh_project_key("/Users/me/Projects/app"), "--Users-me-Projects-app--");
+        // A run of separators is one, and so is a drive's colon.
+        assert_eq!(dsh_project_key("//a\\b:c"), "--a-b-c--");
+        // Anything else is written as what it is in UTF-16: a space, a tilde, a letter with an accent, a face.
+        assert_eq!(dsh_project_key("/a b/~/\u{e9}"), "--a~0020b-~007E-~00E9--");
+        assert_eq!(dsh_project_key("/x/\u{1F600}"), "--x-~D83D~DE00--");
+        // Nothing but separators is the root, and the key is bounded.
+        assert_eq!(dsh_project_key("/"), "--root--");
+        assert_eq!(dsh_project_key("/-/"), "--root--");
+        assert_eq!(dsh_project_key(&format!("/{}", "a".repeat(400))), format!("--{}--", "a".repeat(251)));
+        // A session is one segment: what could climb out of a folder is written out.
+        assert_eq!(dsh_segment("1f2e3d4c-5a6b-7c8d-9e0f-aabbccddeeff"), "1f2e3d4c-5a6b-7c8d-9e0f-aabbccddeeff");
+        assert_eq!(dsh_segment("a.b_c"), "a.b_c");
+        assert_eq!(dsh_segment("a/b"), "a~002Fb");
+        assert_eq!(dsh_segment("../x"), "..~002Fx");
+        assert_eq!((dsh_segment("."), dsh_segment("..")), ("~002E".to_string(), "~002E~002E".to_string()));
+    }
+
+    fn set_time(path: &Path, secs: u64) {
+        std::fs::File::open(path).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+    }
+
+    /// A folder of what dsh keeps, as a test makes one: `sessions/<project>/` with the sessions it is given, as
+    /// (name, whether it is a folder with a log in it, the time of the log, the time of the folder).
+    fn dsh_store(name: &str, project: &str, sessions: &[(&str, bool, u64, u64)]) -> PathBuf {
+        let home = std::env::temp_dir().join(format!("cursio-dsh-store-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let folder = home.join(dsh_project_key(project));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (session, is_folder, log, own) in sessions {
+            let entry = folder.join(dsh_segment(session));
+            if *is_folder {
+                std::fs::create_dir_all(&entry).unwrap();
+                std::fs::write(entry.join("v3.jsonl.zst"), "x").unwrap();
+                set_time(&entry.join("v3.jsonl.zst"), *log);
+                set_time(&entry, *own);
+            } else {
+                std::fs::write(&entry, "x").unwrap();
+                set_time(&entry, *log);
+            }
+        }
+        home
+    }
+
+    #[test]
+    fn the_time_of_a_session_of_dsh_is_what_its_folder_says_and_nothing_in_it_is_read() {
+        let home = dsh_store(
+            "time",
+            "/work/app",
+            &[("aaaa-1111", true, 3_000, 1_000), ("session-bbbb-2222", false, 2_000, 0), ("cccc-3333", false, 4_000, 0)],
+        );
+        // A folder with its log in it: the log is appended to without the folder's own time moving, so the newest is the log's.
+        assert_eq!(dsh_time(&home, "/work/app", "aaaa-1111"), Some(3_000));
+        // `session-<id>`, and a session that is a file, are told by the file's own time.
+        assert_eq!(dsh_time(&home, "/work/app", "bbbb-2222"), Some(2_000));
+        assert_eq!(dsh_time(&home, "/work/app", "cccc-3333"), Some(4_000));
+        // No folder, no time: of the project, of the session, of an id that is nothing, and of one that climbs.
+        assert_eq!(dsh_time(&home, "/work/app", "dddd-4444"), None);
+        assert_eq!(dsh_time(&home, "/work/other", "aaaa-1111"), None);
+        assert_eq!(dsh_time(&home, "/work/app", ""), None);
+        assert_eq!(dsh_time(&home, "/work/app", "../../aaaa-1111"), None);
+        assert_eq!(dsh_time(&home.join("nowhere"), "/work/app", "aaaa-1111"), None);
+        // A session of no folder at all is where dsh keeps those.
+        let none = home.join("_no-cwd");
+        std::fs::create_dir_all(&none).unwrap();
+        std::fs::write(none.join("eeee-5555"), "x").unwrap();
+        set_time(&none.join("eeee-5555"), 5_000);
+        assert_eq!(dsh_time(&home, "", "eeee-5555"), Some(5_000));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn dsh_gets_the_time_of_its_sessions_from_what_it_keeps_and_a_time_it_gave_is_left() {
+        let home = dsh_store("fill", "/work/app", &[("s-new", true, 5_000, 0), ("s-old", true, 1_000, 0), ("s-told", true, 9_000, 0)]);
+        let mut rows = vec![
+            said("dsh", "s-new", "/work/app", None),
+            said("dsh", "s-old", "/work/app", None),
+            said("dsh", "s-told", "/work/app", Some(7)),
+            said("dsh", "s-gone", "/work/app", None),
+        ];
+        dsh_times(&home, &mut rows);
+        assert_eq!(rows.iter().map(|row| row.at).collect::<Vec<_>>(), [Some(5_000), Some(1_000), Some(7), None]);
+        // Over a connection it is said where an agent puts one, which a window of any age reads as it reads any.
+        let listed = |id: &str, updated_at: Option<&str>| Listed {
+            session_id: id.into(),
+            cwd: "/work/app".into(),
+            title: None,
+            updated_at: updated_at.map(str::to_string),
+            resume: "session/load".into(),
+        };
+        let mut told = vec![listed("s-new", None), listed("s-told", Some("2025-10-29T14:22:15Z")), listed("s-gone", None)];
+        dsh_listed_times(&home, &mut told);
+        assert_eq!(told[0].updated_at.as_deref(), Some(iso_of(5_000).as_str()));
+        assert_eq!(said_of(told[0].clone()).at, Some(5_000));
+        assert_eq!(told[1].updated_at.as_deref(), Some("2025-10-29T14:22:15Z"), "what it said is not changed");
+        assert_eq!(told[2].updated_at, None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_time_is_said_as_iso_8601_and_read_back_as_it_was() {
+        assert_eq!(iso_of(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_of(1_761_747_735), "2025-10-29T14:22:15Z");
+        assert_eq!(iso_of(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(iso_of(4_102_444_799), "2099-12-31T23:59:59Z");
+        for secs in (0..4_300_000_000u64).step_by(3_197_234) {
+            assert_eq!(acp::seconds_of(&iso_of(secs)), i64::try_from(secs).ok(), "{secs}");
+        }
+    }
+
+    #[test]
+    fn a_session_with_no_title_is_called_by_its_id_when_it_has_a_time_and_untitled_when_it_has_nothing() {
+        let row = |id: &str, title: Option<&str>, at: Option<u64>| Said { title: title.map(str::to_string), ..said("dsh", id, "/w", at) };
+        let uuid = "1f2e3d4c-aaaa-bbbb-cccc-0123456789ab";
+        assert_eq!(row(uuid, None, Some(5)).title_said(), "Session 1f2e3d4c\u{2026}");
+        assert_eq!(row(&format!("session-{uuid}"), None, Some(5)).title_said(), "Session 1f2e3d4c\u{2026}");
+        assert_eq!(row("abc", None, Some(5)).title_said(), "Session abc", "an id that short is all of it");
+        assert_eq!(row(uuid, Some("Fix the build"), Some(5)).title_said(), "Fix the build");
+        assert_eq!(row(uuid, Some("  "), Some(5)).title_said(), "Session 1f2e3d4c\u{2026}", "a title of nothing is none");
+        // Nothing to go with the id: nothing is said of it.
+        assert_eq!(row(uuid, None, None).title_said(), UNTITLED);
+        assert_eq!(row(uuid, Some("Fix"), None).title_said(), "Fix");
+    }
+
+    #[test]
+    fn an_agent_with_many_sessions_that_have_no_title_is_shown_the_newest_eight_and_the_rest_are_counted() {
+        let roots = vec![PathBuf::from("/work/app")];
+        let untitled = |agent: &str, count: u64| {
+            (0..count).map(|ix| said(agent, &format!("{agent}-u{ix:02}"), "/work/app", Some(1_000 + ix))).collect::<Vec<_>>()
+        };
+        let titled = |agent: &str, ix: u64| Said {
+            title: Some(format!("Task {ix}")),
+            ..said(agent, &format!("{agent}-t{ix}"), "/work/app", Some(100 + ix))
+        };
+        let mut dsh = untitled("dsh", 24);
+        // Older than all of them, and still there: what has a title is never left out.
+        dsh.extend((0..3).map(|ix| titled("dsh", ix)));
+        let caches = vec![cache("dsh", 1, dsh), cache("Cursor Agent", 1, untitled("Cursor Agent", 5))];
+        let known = HashSet::new();
+        let list = shown(&caches, &roots, &known, 100);
+        assert_eq!(list.folded, 16, "24 and no title, 8 are shown");
+        let dsh_ids: Vec<&str> = list.rows.iter().filter(|row| row.agent == "dsh" && row.title.is_none()).map(|row| row.id.as_str()).collect();
+        assert_eq!(dsh_ids, ["dsh-u23", "dsh-u22", "dsh-u21", "dsh-u20", "dsh-u19", "dsh-u18", "dsh-u17", "dsh-u16"], "the newest");
+        assert_eq!(list.rows.iter().filter(|row| row.agent == "dsh" && row.title.is_some()).count(), 3);
+        assert_eq!(list.rows.iter().filter(|row| row.agent == "Cursor Agent").count(), 5, "five is not many, and it is the other agent's own count");
+        // The fold comes before the list is cut to what there is room for, so that the count is of the fold alone.
+        let cut = shown(&caches, &roots, &known, 12);
+        assert_eq!((cut.rows.len(), cut.folded), (12, 16));
+        // Eight is not folded; nine is, by one.
+        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 8))], &roots, &known, 100), Shown { rows: untitled("dsh", 8).into_iter().rev().map(|row| Said { agent: "dsh".into(), ..row }).collect(), folded: 0 });
+        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 9))], &roots, &known, 100).folded, 1);
+        // What a file told of already is not shown, and so not counted as folded either.
+        let told: HashSet<&str> = ["dsh-u00", "dsh-u01"].into_iter().collect();
+        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 10))], &roots, &told, 100).folded, 0);
     }
 }
