@@ -371,6 +371,8 @@ pub enum Draw {
     Plan(Vec<Step>),
     /// What the user said, told again: when a session is gone back to, the agent says what was said in it.
     Asked(String),
+    /// What a tool printed, as much of it as is kept, when the lines of its `Ended` leave some out: told after it.
+    Output { id: String, lines: Vec<Detail> },
 }
 
 /// A line of what a tool did.
@@ -386,6 +388,8 @@ pub enum Detail {
     /// Lines that are the same on both sides, between two changes, and are left out.
     Skip(usize),
     More(usize),
+    /// Lines of what a tool printed, between the first of them and the last, that are left out.
+    Left(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -429,6 +433,15 @@ pub struct Transcript {
 }
 
 const MOST_DETAIL: usize = 8;
+/// Of what a tool printed, so many lines from its head and so many from its tail are what a card shows: the end of a test
+/// run that failed is looked for as much as its beginning.
+const HEAD: usize = 6;
+const TAIL: usize = MOST_DETAIL * 2 - HEAD;
+/// What a card can be opened to show of what a tool printed: so many lines from its head and from its tail, and no more
+/// than `MOST_WHOLE` bytes of them as JSON, which a window takes in one event of at most `osc::REPORT_LIMIT`.
+const WHOLE_HEAD: usize = 60;
+const WHOLE_TAIL: usize = 180;
+const MOST_WHOLE: usize = 48 * 1024;
 /// A message of the user's that is told again is at most so long: what is asked of the agent can be a whole file.
 const MOST_ASKED: usize = 6000;
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
@@ -471,8 +484,8 @@ fn cut(line: &str, most: usize) -> String {
     short
 }
 
-/// What the content of a tool call shows: its words, and the changes of its
-/// files.
+/// What the content of a tool call shows: its words, and the changes of its files, all of them (`cap` is what a card
+/// shows of them).
 fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
     let mut details = Vec::new();
     for entry in content {
@@ -495,7 +508,7 @@ fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
             _ => {}
         }
     }
-    cap(details)
+    details
 }
 
 /// How many unchanged lines are kept on each side of a change.
@@ -599,16 +612,58 @@ fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
     lines
 }
 
-/// Few enough lines to be read at a glance: a change to a file is let have more, as it is what is looked for.
+/// Whether some of the lines are changes to a file.
+fn changes(details: &[Detail]) -> bool {
+    details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)))
+}
+
+/// Few enough lines to be read at a glance. A change to a file is let have more, as it is what is looked for, and is cut
+/// at its end; what was printed is cut in its middle, which is said (`Detail::Left`), and has its first lines and its last.
 fn cap(mut details: Vec<Detail>) -> Vec<Detail> {
-    let edits = details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
-    let most = if edits { MOST_DETAIL * 5 } else { MOST_DETAIL * 2 };
+    if !changes(&details) {
+        return ends(details, HEAD, TAIL);
+    }
+    let most = MOST_DETAIL * 5;
     if details.len() > most {
         let more = details.len() - most;
         details.truncate(most);
         details.push(Detail::More(more));
     }
     details
+}
+
+/// What `cap` leaves out of the lines: only what was printed, and only when it is more than it keeps.
+fn is_cut(details: &[Detail]) -> bool {
+    details.len() > HEAD + TAIL + 1 && !changes(details)
+}
+
+/// The first `head` lines and the last `tail` of them, with how many are between, when there are more. A line that is
+/// left out alone is shown instead: it would take as much room to say that it is not there.
+fn ends(mut lines: Vec<Detail>, head: usize, tail: usize) -> Vec<Detail> {
+    if lines.len() <= head + tail + 1 {
+        return lines;
+    }
+    let left = lines.len() - head - tail;
+    let last = lines.split_off(lines.len() - tail);
+    lines.truncate(head);
+    lines.push(Detail::Left(left));
+    lines.extend(last);
+    lines
+}
+
+/// What a card can be opened to show of what was printed: far more than it shows, and still not all of what a build or a
+/// test run can print. A line that is full of what a terminal is told with is long as JSON, so what is kept is made less
+/// until an event of it is short enough for a window to take.
+fn whole_of(printed: &[Detail]) -> Vec<Detail> {
+    let (mut head, mut tail) = (WHOLE_HEAD, WHOLE_TAIL);
+    loop {
+        let whole = ends(printed.to_vec(), head, tail);
+        if (head, tail) == (HEAD, TAIL) || serde_json::to_string(&whole).is_ok_and(|json| json.len() <= MOST_WHOLE) {
+            return whole;
+        }
+        head = (head / 2).max(HEAD);
+        tail = (tail / 2).max(TAIL);
+    }
 }
 
 /// What a terminal shows of the details of a step: what changed or was printed, and not what is around it, as many of
@@ -627,7 +682,8 @@ fn glance(details: &[Detail]) -> Vec<Detail> {
         })
         .cloned()
         .collect();
-    let most = MOST_DETAIL * 2;
+    // What was printed is cut in its middle already, and the line that says so is not one of those that are counted.
+    let most = MOST_DETAIL * 2 + shown.iter().filter(|detail| matches!(detail, Detail::Left(_))).count();
     hidden += shown.len().saturating_sub(most);
     shown.truncate(most);
     if hidden > 0 {
@@ -781,12 +837,18 @@ impl Transcript {
         }
         if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
             tool.ended = true;
+            let printed = details_of(&tool.content, tool.diff_shown);
+            // What a card leaves out of what was printed can be had by opening it.
+            let whole = is_cut(&printed).then(|| whole_of(&printed));
             draws.push(Draw::Ended {
                 id: id.to_string(),
                 title: tool.title.clone(),
                 ok: tool.status == "completed",
-                details: details_of(&tool.content, tool.diff_shown),
+                details: cap(printed),
             });
+            if let Some(lines) = whole {
+                draws.push(Draw::Output { id: id.to_string(), lines });
+            }
         }
         draws
     }
@@ -1023,6 +1085,7 @@ impl Telling {
             chat::Event::ToolEnded { details, .. } => details.len() * 80,
             chat::Event::Ask { details, .. } => details.len() * 80,
             chat::Event::Plan { steps } => steps.len() * 80,
+            chat::Event::Output { lines, .. } => lines.len() * 80,
             _ => 0,
         }
     }
@@ -1648,6 +1711,7 @@ impl Engine {
             },
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
             Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
+            Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
         };
         self.window(out, event);
         // What it began is what it is doing: unless that was long ago, and is only told again.
@@ -2291,6 +2355,8 @@ impl Engine {
                     self.line(out, Block::Tool, &shown);
                 }
             }
+            // The screen has what a card is opened to show, as far as it shows any (see `Ended`).
+            Draw::Output { .. } => {}
             Draw::Plan(steps) => {
                 self.begin(out, Block::Plan, true);
                 // How far it has come, then each step: done, at it, and to do.
@@ -2323,6 +2389,7 @@ impl Engine {
             Detail::Same(line) => format!("    {}", self.look.dim(&format!("  {}", cut(line, room)))),
             Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged lines"))),
             Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
+            Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
         }
     }
 
@@ -4056,6 +4123,92 @@ mod tests {
         assert_eq!(cap(changed).len(), 30);
         let many: Vec<Detail> = (0..60).map(|n| Detail::Added(format!("line {n}"))).collect();
         assert_eq!(cap(many).last(), Some(&Detail::More(60 - MOST_DETAIL * 5)));
+    }
+
+    fn printed_lines(count: usize) -> Vec<Detail> {
+        (0..count).map(|n| Detail::Output(format!("line {n}"))).collect()
+    }
+
+    #[test]
+    fn what_was_printed_is_cut_in_its_middle_and_it_is_said_how_much_is_left_out() {
+        // What a card shows is all of it, and so is one line more: a note that it is left out would take its room.
+        for count in [0, 1, HEAD + TAIL, HEAD + TAIL + 1] {
+            assert_eq!(cap(printed_lines(count)), printed_lines(count), "{count}");
+            assert!(!is_cut(&printed_lines(count)), "{count}");
+        }
+        // More than that has its first lines and its last, and how many are between.
+        assert!(is_cut(&printed_lines(HEAD + TAIL + 2)));
+        let capped = cap(printed_lines(60));
+        assert_eq!(capped.len(), HEAD + TAIL + 1);
+        assert_eq!(capped[HEAD - 1], Detail::Output(format!("line {}", HEAD - 1)));
+        assert_eq!(capped[HEAD], Detail::Left(60 - HEAD - TAIL));
+        assert_eq!(capped[HEAD + 1], Detail::Output(format!("line {}", 60 - TAIL)));
+        assert_eq!(capped.last(), Some(&Detail::Output("line 59".into())));
+        assert_eq!(chat::count_lines(&capped), (HEAD + TAIL, 60 - HEAD - TAIL));
+        // A change to a file is not cut in its middle, and a terminal shows what a card does, with the end of it.
+        let changed: Vec<Detail> = (0..60).map(|n| Detail::Added(format!("line {n}"))).collect();
+        assert!(!is_cut(&changed) && !cap(changed).iter().any(|detail| matches!(detail, Detail::Left(_))));
+        let shown = glance(&capped);
+        assert_eq!(shown, capped);
+    }
+
+    #[test]
+    fn what_a_card_is_opened_to_is_far_more_than_it_shows_and_less_than_a_window_can_take() {
+        assert_eq!(whole_of(&printed_lines(60)), printed_lines(60));
+        let huge = whole_of(&printed_lines(5000));
+        assert_eq!(huge.len(), WHOLE_HEAD + WHOLE_TAIL + 1);
+        assert_eq!(huge[WHOLE_HEAD], Detail::Left(5000 - WHOLE_HEAD - WHOLE_TAIL));
+        assert_eq!(huge.last(), Some(&Detail::Output("line 4999".into())));
+        // Lines that are escapes, as a build in colour prints, are six times as long as JSON: fewer are kept, and the
+        // event that tells them is short enough for a window to take, whatever the tool's id is.
+        let dense: Vec<Detail> = (0..1000).map(|_| Detail::Output("\x1b[0m".repeat(40))).collect();
+        let kept = whole_of(&dense);
+        assert!(kept.len() < WHOLE_HEAD + WHOLE_TAIL && kept.len() > HEAD + TAIL, "{}", kept.len());
+        let event = chat::Event::Output { id: "toolu_".repeat(20), lines: kept };
+        let told = chat::event_command(&event).len();
+        assert!(told < crate::osc::REPORT_LIMIT, "{told}");
+        // The program keeps no more of them than it has room for.
+        assert_eq!(Telling::weight(&event), 64 + 80 * match &event { chat::Event::Output { lines, .. } => lines.len(), _ => 0 });
+    }
+
+    #[test]
+    fn a_tool_that_printed_more_than_a_card_shows_has_its_first_and_last_lines_and_the_rest_to_open() {
+        let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        let mut output: String = (0..59).map(|n| format!("test case_{n} ... ok\n")).collect();
+        output.push_str("\ntest result: FAILED. 59 passed; 1 failed\n");
+        talk.update(call("t1", "Run cargo test", "execute", "in_progress"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed",
+            "content": [{"type": "content", "content": {"type": "text", "text": output}}]}));
+        let told = talk.heard();
+        let at = told.iter().position(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == "t1")).expect("it ended");
+        let chat::Event::ToolEnded { ok: false, details, .. } = &told[at] else { panic!("{told:?}") };
+        // The card has the first lines and the last ones, with a note of how many are not there (an empty line is no line).
+        assert_eq!(details.len(), HEAD + TAIL + 1);
+        assert_eq!(details[HEAD], Detail::Left(60 - HEAD - TAIL));
+        assert_eq!(details.last(), Some(&Detail::Output("test result: FAILED. 59 passed; 1 failed".into())));
+        // The rest is told right after it, as an event of its own, and has all sixty.
+        let Some(chat::Event::Output { id, lines }) = told.get(at + 1) else { panic!("{told:?}") };
+        assert_eq!(id, "t1");
+        assert_eq!(lines.len(), 60);
+        assert_eq!(lines[0], Detail::Output("test case_0 ... ok".into()));
+        // The screen of the pane says what the card says, with the end of it.
+        let screen = talk.plain();
+        assert!(screen.contains("test result: FAILED") && screen.contains("44 lines left out"), "{screen}");
+        assert!(!screen.contains("case_30 "), "{screen}");
+        // A window that comes later is told both.
+        talk.says(chat::Input::Resend);
+        let again = talk.heard();
+        assert!(again.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == "t1")), "{again:?}");
+        assert!(again.iter().any(|event| matches!(event, chat::Event::Output { id, lines } if id == "t1" && lines.len() == 60)), "{again:?}");
+        // What is short enough for a card has no more to open to.
+        talk.update(call("t2", "Run ls", "execute", "in_progress"));
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "a\nb\nc\n"}}]}));
+        let told = talk.heard();
+        assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "t2")), "{told:?}");
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Output { .. })), "{told:?}");
     }
 
     #[test]
