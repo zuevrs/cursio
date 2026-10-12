@@ -557,6 +557,9 @@ pub struct Config {
     /// The agents that are started in their own screen though Cursio would
     /// start them over ACP, as it does omp, which speaks it itself.
     pub own_screen_agents: Vec<String>,
+    /// The agents that are started as a terminal that speaks the Tern Surface Protocol (see `tsp`): omp then describes its
+    /// screen and Cursio draws its Ask dialog itself. Off unless an agent is named here.
+    pub tsp_agents: Vec<String>,
     /// Folders whose folders that have a git repository in them are the
     /// projects Cursio knows before they were worked in (`~` is the home
     /// folder). The settings add and take out one at a time.
@@ -652,6 +655,12 @@ impl Config {
             !name.is_empty() && !name.contains(char::is_control) && own.insert(name.to_lowercase())
         });
         config.own_screen_agents.truncate(MOST_ACP);
+        let mut speaking = std::collections::HashSet::new();
+        config.tsp_agents.retain_mut(|name| {
+            *name = name.trim().to_string();
+            !name.is_empty() && !name.contains(char::is_control) && speaking.insert(name.to_lowercase())
+        });
+        config.tsp_agents.truncate(MOST_ACP);
         // A folder to look for projects in is a path from the home folder or the root of the disk.
         let mut roots = std::collections::HashSet::new();
         config.project_roots.retain_mut(|root| {
@@ -872,6 +881,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # has it.
 # acp_agents = ["Cursor Agent", "Gemini CLI"]
 # own_screen_agents = ["omp"]
+
+# Agents that are started as a terminal that speaks the Tern Surface Protocol: omp
+# then sends a description of its screen and not the characters, and Cursio draws
+# its Ask dialog itself (the rest of the screen is shown as plain text). Not on by
+# default: it has only been tried against stand-ins.
+# tsp_agents = ["omp"]
 
 # Folders whose folders that have a git repository in them are your projects
 # before you have worked in them: they are listed in the projects (the chip in

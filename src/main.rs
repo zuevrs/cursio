@@ -50,6 +50,7 @@ mod sha256;
 mod snapshot;
 mod stdio;
 mod suggest;
+mod tsp;
 mod ttyio;
 mod welcome;
 mod wire;

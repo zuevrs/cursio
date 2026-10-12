@@ -85,6 +85,11 @@ pub struct Terminal {
     /// Whether zsh is told to write each command to its history file as it is
     /// run, when this pane's shell is started.
     pub history_at_once: bool,
+    /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
+    /// answers for it.
+    pub tsp: bool,
+    /// The Ask dialog the program has open over that protocol, for the view to draw.
+    pub ask: Option<crate::tsp::Ask>,
     pub palette: TermPalette,
 
     /// Set by the program with an escape sequence.
@@ -254,6 +259,8 @@ impl Terminal {
             scrollback,
             light: false,
             history_at_once: true,
+            tsp: false,
+            ask: None,
             palette,
             title: None,
             process: None,
@@ -322,8 +329,10 @@ impl Terminal {
                 // there; answering here too would answer twice.
                 Incoming::Pty(_) => {}
                 Incoming::Info { process, cwd, status } => self.apply_info(process, cwd, status, cx),
+                Incoming::Ask(ask) => self.ask = ask,
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
+                    self.ask = None;
                     cx.emit(TerminalEvent::Exited(code));
                 }
                 Incoming::Problem(message) => {
@@ -607,6 +616,7 @@ impl Terminal {
             input: input.take(),
             scrollback: self.scrollback,
             history_at_once: self.history_at_once,
+            tsp: self.tsp,
         });
         self.link = Link::Live;
         self.sent = Some(wanted);

@@ -241,6 +241,9 @@ pub struct Spawn {
     /// always told.
     #[serde(default = "always")]
     pub history_at_once: bool,
+    /// Whether the program in the pane is started as a terminal that speaks the Tern Surface Protocol (see `tsp`).
+    #[serde(default)]
+    pub tsp: bool,
 }
 
 fn always() -> bool {
@@ -372,6 +375,8 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<PaneStatus>,
     },
+    /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
+    Ask { pane: u32, ask: Option<crate::tsp::Ask> },
     Exited { pane: u32, code: i32 },
     Error { pane: Option<u32>, message: String },
     /// What was asked was done: the answer to a request that has no other.
@@ -536,6 +541,7 @@ mod tests {
             input: None,
             scrollback: 100,
             history_at_once: false,
+            tsp: false,
         };
         let mut value = serde_json::to_value(&spawn).unwrap();
         assert_eq!(value["history_at_once"], false);
@@ -556,6 +562,7 @@ mod tests {
             input: Some("claude\r".into()),
             scrollback: 10_000,
             history_at_once: false,
+            tsp: false,
         });
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap()

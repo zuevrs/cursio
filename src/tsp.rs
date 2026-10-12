@@ -1,0 +1,1898 @@
+//! The Tern Surface Protocol (TSP), as far as a terminal that is not Tern speaks it.
+//!
+//! A program that knows it can (omp, when `TERM_PROGRAM` says `tern`) does not print its screen: it describes it as a tree
+//! of nodes (`card`, `md`, `list`, `item`, `editor`...), in messages that travel in APC strings, `ESC _ tsp ; verb ; body
+//! ESC \`, after asking the terminal what it can draw with a `hello`. This is the terminal's half of that conversation, for
+//! a pane that was started for it (`tsp_agents` in the config): the messages are cut out of the bytes before the emulator
+//! sees them, the hello is answered, every frame is acknowledged, and the document the frames build is kept.
+//!
+//! A program that has been answered stops printing: its transcript, its editor and its dialogs exist only as frames. So
+//! what is not drawn natively cannot be left to the program, and a blank pane would be worse than a plain one: the
+//! document is written as plain text into the pane's own screen (`Tsp::paint`), and the one thing that is drawn properly
+//! is the Ask dialog, which is handed to the window as a small view model (`Ask`) with the keys that answer it.
+//!
+//! Nothing here knows of GPUI or of the server: bytes in, bytes out, so that all of it is tested as plain functions.
+
+use crate::menu::Press;
+use crate::pty::Size;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
+use unicode_width::UnicodeWidthChar as _;
+
+const ESC: u8 = 0x1b;
+const BEL: u8 = 0x07;
+const CAN: u8 = 0x18;
+const SUB: u8 = 0x1a;
+/// Whether a line typed into a new pane starts one of the agents that are to speak the protocol (`tsp_agents`): by the name
+/// of the program it begins with, however that is spelled.
+pub fn wanted(agents: &[String], line: Option<&str>) -> bool {
+    let program = line.and_then(|line| line.split_whitespace().next()).and_then(|word| word.rsplit('/').next()).unwrap_or("");
+    !program.is_empty() && agents.iter().any(|name| name.eq_ignore_ascii_case(program))
+}
+
+/// What an APC string says first when it is for this protocol.
+const PREFIX: &[u8] = b"tsp;";
+/// The longest APC string that is taken in: Tern lets a longer one go, and so does this.
+pub const STRING_LIMIT: usize = 262_144;
+/// The largest body the program is asked to send in one message; it splits what is larger.
+const APC_ASKED: usize = 65_536;
+/// How many frames the program may have sent without an answer.
+const CREDITS: u32 = 2;
+/// The most that the pieces of one split message may come to.
+const JOINED_LIMIT: usize = 24 << 20;
+/// What a surface may hold, as the protocol says.
+const MAX_NODES: usize = 200_000;
+const MAX_DEPTH: usize = 64;
+
+/// The role of the overlay that is omp's Ask dialog.
+pub const ASK_ROLE: &str = "omp.overlay.ask";
+
+/// What is said to the program is the kinds that `lines` can write, and no other: the program then describes what it
+/// has that is richer (a model picker, a tool call, a settings page) with these, as it does for a terminal of less.
+const KINDS: &[&str] = &[
+    "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "kv", "badge", "kbd", "icon",
+    "spinner", "elapsed", "progress", "list", "item", "tabs", "editor", "input", "status", "seg", "overlay", "toast", "rows",
+];
+
+// ---- messages --------------------------------------------------------------------------------
+
+/// One message of the protocol: `verb ; [key=value ;]* body`, which is what an APC string says after `tsp;`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub verb: char,
+    pub params: Vec<(String, String)>,
+    /// Bytes and not text: a message that was split may be cut inside a character, and is whole only once joined.
+    pub body: Vec<u8>,
+}
+
+impl Message {
+    /// What follows `tsp;`. A segment after the verb is a parameter only when it is `key=value` (a key of letters,
+    /// digits, `_` and `-`; a value of printable ASCII but `;`) and another `;` follows it: the first segment that is not
+    /// one starts the body, so that a body with `;` and `=` in it stays whole.
+    pub fn parse(raw: &[u8]) -> Option<Message> {
+        let verb = *raw.first()?;
+        if !verb.is_ascii_alphabetic() {
+            return None;
+        }
+        let mut rest = match raw.get(1) {
+            None => &raw[1..],
+            Some(b';') => &raw[2..],
+            Some(_) => return None,
+        };
+        let mut params = Vec::new();
+        while let Some(end) = rest.iter().position(|&byte| byte == b';') {
+            match param(&rest[..end]) {
+                Some(found) => params.push(found),
+                None => break,
+            }
+            rest = &rest[end + 1..];
+        }
+        Some(Message { verb: verb as char, params, body: rest.to_vec() })
+    }
+
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+fn param(segment: &[u8]) -> Option<(String, String)> {
+    let at = segment.iter().position(|&byte| byte == b'=')?;
+    let (key, value) = (&segment[..at], &segment[at + 1..]);
+    let key_fits = !key.is_empty() && key.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
+    let value_fits = value.iter().all(|byte| (0x21..=0x7e).contains(byte) && *byte != b';');
+    (key_fits && value_fits)
+        .then(|| (String::from_utf8_lossy(key).into_owned(), String::from_utf8_lossy(value).into_owned()))
+}
+
+/// What a message to the program looks like on the wire.
+fn wire(verb: char, body: &Value) -> Vec<u8> {
+    let mut out = format!("\x1b_tsp;{verb};").into_bytes();
+    out.extend(serde_json::to_vec(body).unwrap_or_default());
+    out.extend_from_slice(b"\x1b\\");
+    out
+}
+
+fn error_event(sf: Option<&str>, s: Option<u64>, op: Option<usize>, msg: &str) -> Vec<u8> {
+    let mut body = Map::new();
+    body.insert("ev".into(), json!("error"));
+    if let Some(sf) = sf {
+        body.insert("sf".into(), json!(sf));
+    }
+    if let Some(s) = s {
+        body.insert("s".into(), json!(s));
+    }
+    if let Some(op) = op {
+        body.insert("op".into(), json!(op));
+    }
+    body.insert("msg".into(), json!(msg));
+    wire('e', &Value::Object(body))
+}
+
+// ---- the scanner -----------------------------------------------------------------------------
+
+/// What came out of the bytes of a pane.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// Output for the emulator, as it was written, in order.
+    Bytes(Vec<u8>),
+    Message(Message),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Ground,
+    /// After an escape, which is held back until it is known to be the start of an APC string or not.
+    Escape,
+    /// The first bytes of an APC string, compared with `tsp;`.
+    Probe,
+    /// An APC string that is another program's (kitty's graphics): let through, for the emulator to ignore.
+    Through,
+    ThroughEscape,
+    /// A message of this protocol, being collected.
+    Collect,
+    CollectEscape,
+    /// One that is too long to be of use.
+    Skip,
+    SkipEscape,
+}
+
+/// Cuts the messages of the protocol out of what a program prints, and leaves the rest as it was. The bytes come in pieces
+/// cut anywhere, so it remembers where it was; and a program that never speaks the protocol costs a search for `ESC`,
+/// as the scanner of notifications does (`osc`).
+pub struct Filter {
+    state: State,
+    /// An escape (and an underscore) that are held back until it is known what they begin.
+    held: Vec<u8>,
+    body: Vec<u8>,
+}
+
+impl Default for Filter {
+    fn default() -> Filter {
+        Filter { state: State::Ground, held: Vec::new(), body: Vec::new() }
+    }
+}
+
+#[derive(Default)]
+struct Pieces(Vec<Piece>);
+
+impl Pieces {
+    fn bytes(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        match self.0.last_mut() {
+            Some(Piece::Bytes(last)) => last.extend_from_slice(bytes),
+            _ => self.0.push(Piece::Bytes(bytes.to_vec())),
+        }
+    }
+}
+
+impl Filter {
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Piece> {
+        let mut out = Pieces::default();
+        let mut at = 0;
+        while at < bytes.len() {
+            if self.state == State::Ground {
+                // Nearly everything is text, which holds nothing of interest.
+                match bytes[at..].iter().position(|&byte| byte == ESC) {
+                    Some(offset) => {
+                        out.bytes(&bytes[at..at + offset]);
+                        self.held.clear();
+                        self.held.push(ESC);
+                        self.state = State::Escape;
+                        at += offset + 1;
+                    }
+                    None => {
+                        out.bytes(&bytes[at..]);
+                        break;
+                    }
+                }
+                continue;
+            }
+            let byte = bytes[at];
+            at += 1;
+            self.step(byte, &mut out);
+        }
+        out.0
+    }
+
+    fn begin(&mut self) {
+        self.held.clear();
+        self.held.extend_from_slice(&[ESC, b'_']);
+        self.body.clear();
+        self.state = State::Probe;
+    }
+
+    fn step(&mut self, byte: u8, out: &mut Pieces) {
+        match self.state {
+            State::Ground => match byte {
+                ESC => {
+                    self.held.clear();
+                    self.held.push(ESC);
+                    self.state = State::Escape;
+                }
+                _ => out.bytes(&[byte]),
+            },
+            State::Escape => match byte {
+                b'_' => self.begin(),
+                // The one held back was not the start of anything; this one may be.
+                ESC => out.bytes(&[ESC]),
+                _ => {
+                    out.bytes(&self.held);
+                    out.bytes(&[byte]);
+                    self.held.clear();
+                    self.state = State::Ground;
+                }
+            },
+            State::Probe => {
+                self.body.push(byte);
+                let seen = self.body.len();
+                if self.body[seen - 1] != PREFIX[seen - 1] {
+                    let last = self.body.pop().unwrap_or(byte);
+                    out.bytes(&self.held);
+                    out.bytes(&self.body);
+                    self.held.clear();
+                    self.body.clear();
+                    self.state = State::Through;
+                    self.step(last, out);
+                } else if seen == PREFIX.len() {
+                    self.held.clear();
+                    self.body.clear();
+                    self.state = State::Collect;
+                }
+            }
+            State::Through => {
+                out.bytes(&[byte]);
+                self.state = match byte {
+                    BEL | CAN | SUB => State::Ground,
+                    ESC => State::ThroughEscape,
+                    _ => State::Through,
+                };
+            }
+            State::ThroughEscape => {
+                out.bytes(&[byte]);
+                self.state = match byte {
+                    ESC => State::ThroughEscape,
+                    _ => State::Ground,
+                };
+            }
+            State::Collect => match byte {
+                BEL => self.finish(out),
+                ESC => self.state = State::CollectEscape,
+                CAN | SUB => {
+                    self.body.clear();
+                    self.state = State::Ground;
+                }
+                _ if self.body.len() >= STRING_LIMIT => {
+                    self.body.clear();
+                    self.state = State::Skip;
+                }
+                _ => self.body.push(byte),
+            },
+            State::CollectEscape => match byte {
+                b'\\' => self.finish(out),
+                b'_' => self.begin(),
+                ESC => {
+                    self.body.clear();
+                    self.held.clear();
+                    self.held.push(ESC);
+                    self.state = State::Escape;
+                }
+                // The escape ended the message and began something else, which the emulator is to see.
+                _ => {
+                    self.body.clear();
+                    out.bytes(&[ESC, byte]);
+                    self.state = State::Ground;
+                }
+            },
+            State::Skip => {
+                self.state = match byte {
+                    BEL | CAN | SUB => State::Ground,
+                    ESC => State::SkipEscape,
+                    _ => State::Skip,
+                };
+            }
+            State::SkipEscape => match byte {
+                b'\\' => self.state = State::Ground,
+                b'_' => self.begin(),
+                ESC => {
+                    self.held.clear();
+                    self.held.push(ESC);
+                    self.state = State::Escape;
+                }
+                _ => {
+                    out.bytes(&[ESC, byte]);
+                    self.state = State::Ground;
+                }
+            },
+        }
+    }
+
+    fn finish(&mut self, out: &mut Pieces) {
+        let body = std::mem::take(&mut self.body);
+        self.state = State::Ground;
+        if let Some(message) = Message::parse(&body) {
+            out.0.push(Piece::Message(message));
+        }
+    }
+}
+
+// ---- the document ----------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Inline,
+    Screen,
+    Flow,
+}
+
+struct Node {
+    kind: String,
+    props: Map<String, Value>,
+    children: Vec<String>,
+    parent: Option<String>,
+}
+
+impl Node {
+    fn role(&self) -> Option<&str> {
+        self.props.get("role").and_then(Value::as_str)
+    }
+
+    fn hidden(&self) -> bool {
+        self.props.get("hidden").and_then(Value::as_bool) == Some(true)
+    }
+}
+
+/// One surface the program opened: the tree of nodes it has described, by id.
+struct Surface {
+    id: String,
+    mode: Mode,
+    /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
+    listen: bool,
+    nodes: HashMap<String, Node>,
+}
+
+impl Surface {
+    fn new(id: &str, mode: Mode, listen: bool) -> Surface {
+        let root = Node { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None };
+        Surface { id: id.to_string(), mode, listen, nodes: HashMap::from([(id.to_string(), root)]) }
+    }
+
+    /// Does one operation of a frame.
+    fn apply(&mut self, op: &Value) -> Result<(), String> {
+        let op = op.as_array().ok_or("an operation that is not a list")?;
+        let name = op.first().and_then(Value::as_str).ok_or("an operation without a name")?;
+        let id = || op.get(1).and_then(Value::as_str).ok_or_else(|| format!("{name} without an id"));
+        match name {
+            "add" => {
+                let parent = op.get(2).and_then(Value::as_str).ok_or("add without a parent")?;
+                let before = op.get(3).and_then(Value::as_str);
+                let node = op.get(4).ok_or("add without a node")?;
+                self.add(parent, before, node, 0)
+            }
+            "set" => {
+                let id = id()?;
+                let props = op.get(2).and_then(Value::as_object).ok_or("set without properties")?;
+                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                for (key, value) in props {
+                    if value.is_null() {
+                        node.props.remove(key);
+                    } else {
+                        node.props.insert(key.clone(), value.clone());
+                    }
+                }
+                Ok(())
+            }
+            "text" => {
+                let id = id()?;
+                let how = op.get(2).and_then(Value::as_str).ok_or("text without a mode")?;
+                let text = op.get(3).and_then(Value::as_str).ok_or("text without text")?;
+                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
+                let next = if how == "append" { format!("{held}{text}") } else { text.to_string() };
+                node.props.insert("text".into(), Value::String(next));
+                Ok(())
+            }
+            "splice" => {
+                let id = id()?;
+                let at = op.get(2).and_then(Value::as_u64).ok_or("splice without a place")? as usize;
+                let del = op.get(3).and_then(Value::as_u64).ok_or("splice without a length")? as usize;
+                let text = op.get(4).and_then(Value::as_str).ok_or("splice without text")?;
+                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                let held: Vec<u16> = node.props.get("text").and_then(Value::as_str).unwrap_or("").encode_utf16().collect();
+                let from = at.min(held.len());
+                let to = from.saturating_add(del).min(held.len());
+                let mut next = held[..from].to_vec();
+                next.extend(text.encode_utf16());
+                next.extend_from_slice(&held[to..]);
+                node.props.insert("text".into(), Value::String(String::from_utf16_lossy(&next)));
+                Ok(())
+            }
+            "move" => {
+                let id = id()?;
+                let parent = op.get(2).and_then(Value::as_str).ok_or("move without a parent")?;
+                let before = op.get(3).and_then(Value::as_str);
+                if !self.nodes.contains_key(id) || !self.nodes.contains_key(parent) {
+                    return Err(format!("move of an unknown node {id}"));
+                }
+                self.unlink(id);
+                self.link(parent, before, id);
+                if let Some(node) = self.nodes.get_mut(id) {
+                    node.parent = Some(parent.to_string());
+                }
+                Ok(())
+            }
+            "del" => {
+                self.remove(id()?);
+                Ok(())
+            }
+            // The focus, a hint to settle, where to scroll to and a pause are for a terminal that draws more than this.
+            _ => Ok(()),
+        }
+    }
+
+    fn add(&mut self, parent: &str, before: Option<&str>, node: &Value, depth: usize) -> Result<(), String> {
+        if depth > MAX_DEPTH {
+            return Err(format!("deeper than {MAX_DEPTH} levels"));
+        }
+        if !self.nodes.contains_key(parent) {
+            return Err(format!("unknown parent {parent}"));
+        }
+        let id = node.get("id").and_then(Value::as_str).ok_or("a node without an id")?;
+        if self.nodes.len() >= MAX_NODES && !self.nodes.contains_key(id) {
+            return Err(format!("more than {MAX_NODES} nodes"));
+        }
+        self.remove(id);
+        let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
+        let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
+        self.nodes.insert(id.to_string(), Node { kind, props, children: Vec::new(), parent: Some(parent.to_string()) });
+        self.link(parent, before, id);
+        for child in node.get("c").and_then(Value::as_array).into_iter().flatten() {
+            self.add(id, None, child, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn link(&mut self, parent: &str, before: Option<&str>, id: &str) {
+        if let Some(parent) = self.nodes.get_mut(parent) {
+            match before.and_then(|before| parent.children.iter().position(|child| child == before)) {
+                Some(at) => parent.children.insert(at, id.to_string()),
+                None => parent.children.push(id.to_string()),
+            }
+        }
+    }
+
+    fn unlink(&mut self, id: &str) {
+        let parent = self.nodes.get(id).and_then(|node| node.parent.clone());
+        if let Some(parent) = parent.and_then(|parent| self.nodes.get_mut(&parent)) {
+            parent.children.retain(|child| child != id);
+        }
+    }
+
+    /// Takes a node and what is under it out.
+    fn remove(&mut self, id: &str) {
+        if id == self.id {
+            return;
+        }
+        self.unlink(id);
+        let mut gone = vec![id.to_string()];
+        while let Some(next) = gone.pop() {
+            if let Some(node) = self.nodes.remove(&next) {
+                gone.extend(node.children);
+            }
+        }
+    }
+
+    /// The nodes under one, parents before their children, in the order they are shown.
+    fn walk<'a>(&'a self, id: &str, each: &mut dyn FnMut(&'a str, &'a Node)) {
+        let mut stack = vec![id];
+        while let Some(next) = stack.pop() {
+            let Some((key, node)) = self.nodes.get_key_value(next) else { continue };
+            each(key, node);
+            stack.extend(node.children.iter().rev().map(String::as_str));
+        }
+    }
+}
+
+/// What the program has opened, and what it has said of it.
+#[derive(Default)]
+pub struct Doc {
+    surfaces: Vec<Surface>,
+}
+
+impl Doc {
+    fn surface_mut(&mut self, id: &str) -> Option<&mut Surface> {
+        self.surfaces.iter_mut().find(|surface| surface.id == id)
+    }
+
+    /// The surface that is shown: a full-screen one when there is one, and else the last the program opened.
+    fn live(&self) -> Option<&Surface> {
+        self.surfaces.iter().rev().find(|surface| surface.mode == Mode::Screen).or(self.surfaces.last())
+    }
+
+    /// Whether anything is open.
+    pub fn is_open(&self) -> bool {
+        !self.surfaces.is_empty()
+    }
+
+    fn open(&mut self, id: &str, mode: Mode, listen: bool) {
+        // A new surface of a mode takes the place of the one of that mode that was open.
+        self.surfaces.retain(|surface| surface.mode != mode && surface.id != id);
+        self.surfaces.push(Surface::new(id, mode, listen));
+    }
+
+    fn close(&mut self, id: &str) {
+        self.surfaces.retain(|surface| surface.id != id);
+    }
+}
+
+// ---- the terminal's side of the conversation -------------------------------------------------
+
+/// What came of some output: what the emulator is to parse, and what the program is to be told.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Fed {
+    pub clean: Vec<u8>,
+    /// In the order it is to be written: the replies to what was asked, what went wrong, and the acknowledgements.
+    pub reply: Vec<u8>,
+}
+
+struct Joined {
+    id: String,
+    verb: char,
+    params: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+/// One pane that speaks the protocol with its program.
+pub struct Tsp {
+    filter: Filter,
+    joining: Option<Joined>,
+    doc: Doc,
+    size: Size,
+    dark: bool,
+    /// The rows as they were last written to the screen, to write only those that changed.
+    shown: Vec<String>,
+    painted: bool,
+    dirty: bool,
+}
+
+impl Tsp {
+    pub fn new(size: Size, dark: bool) -> Tsp {
+        Tsp {
+            filter: Filter::default(),
+            joining: None,
+            doc: Doc::default(),
+            size,
+            dark,
+            shown: Vec::new(),
+            painted: false,
+            dirty: false,
+        }
+    }
+
+    /// Whether the program has a surface open.
+    pub fn is_live(&self) -> bool {
+        self.doc.is_open()
+    }
+
+    /// Takes the messages out of what the program printed, answers them, and keeps what they say.
+    pub fn feed(&mut self, bytes: &[u8]) -> Fed {
+        let mut fed = Fed::default();
+        // The highest frame of each surface that was applied: one acknowledgement covers the ones before it.
+        let mut applied: Vec<(String, u64)> = Vec::new();
+        for piece in self.filter.feed(bytes) {
+            match piece {
+                Piece::Bytes(bytes) => fed.clean.extend_from_slice(&bytes),
+                Piece::Message(message) => {
+                    if let Some(whole) = self.join(message, &mut fed.reply) {
+                        self.hear(whole, &mut fed.reply, &mut applied);
+                    }
+                }
+            }
+        }
+        for (sf, s) in applied {
+            fed.reply.extend(wire('e', &json!({ "ev": "ack", "sf": sf, "s": s })));
+        }
+        fed
+    }
+
+    /// Puts the pieces of a message that was split back together, byte by byte. A split that is broken off by any other
+    /// message is dropped, and the program is told.
+    fn join(&mut self, message: Message, reply: &mut Vec<u8>) -> Option<Message> {
+        let chunk = message.param("c").map(str::to_string);
+        let more = message.param("m") == Some("1");
+        let dropped = |open: &Joined, why: &str| {
+            error_event(None, None, None, &format!("chunked {} message c={} dropped: {why}", open.verb, open.id))
+        };
+        match (chunk, self.joining.take()) {
+            (None, None) => Some(message),
+            (None, Some(open)) => {
+                reply.extend(dropped(&open, "interrupted"));
+                Some(message)
+            }
+            (Some(id), Some(mut open)) if open.id == id && open.verb == message.verb => {
+                open.body.extend_from_slice(&message.body);
+                if open.body.len() > JOINED_LIMIT {
+                    reply.extend(dropped(&open, &format!("over {JOINED_LIMIT} bytes")));
+                    None
+                } else if more {
+                    self.joining = Some(open);
+                    None
+                } else {
+                    Some(Message { verb: open.verb, params: open.params, body: open.body })
+                }
+            }
+            (Some(id), previous) => {
+                if let Some(open) = previous {
+                    reply.extend(dropped(&open, "interrupted"));
+                }
+                if more {
+                    self.joining = Some(Joined { id, verb: message.verb, params: message.params, body: message.body });
+                    None
+                } else {
+                    Some(message)
+                }
+            }
+        }
+    }
+
+    fn hear(&mut self, message: Message, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>) {
+        let verb = message.verb;
+        // A palette, a stylesheet and a blob are for a terminal that draws more than text; the program is not told so,
+        // as the protocol says of what a terminal does not know.
+        if !matches!(verb, 'q' | 'o' | 'f' | 'x') {
+            return;
+        }
+        let body: Value = match serde_json::from_slice(&message.body) {
+            Ok(body) => body,
+            Err(error) => {
+                reply.extend(error_event(None, None, None, &format!("malformed {verb} body: {error}")));
+                return;
+            }
+        };
+        match verb {
+            'q' => self.query(&body, reply),
+            'o' => self.open(&body, reply),
+            'f' => self.frame(&body, reply, applied),
+            _ => {
+                if let Some(id) = body.get("id").and_then(Value::as_str) {
+                    self.doc.close(id);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    fn query(&mut self, body: &Value, reply: &mut Vec<u8>) {
+        // The only other question, which blobs are held, gets no answer, as for a terminal that holds none.
+        if body.get("q").and_then(Value::as_str) != Some("hello") {
+            return;
+        }
+        // A query that does not speak version 1 gets no reply at all, which the program reads as no protocol.
+        let speaks = body.get("v").and_then(Value::as_array).is_some_and(|all| all.iter().any(|v| v.as_u64() == Some(1)));
+        if !speaks {
+            return;
+        }
+        reply.extend(wire('r', &hello(self.size, self.dark)));
+    }
+
+    fn open(&mut self, body: &Value, reply: &mut Vec<u8>) {
+        let Some(id) = body.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
+            reply.extend(error_event(None, None, None, "o without an id"));
+            return;
+        };
+        let mode = match body.get("mode").and_then(Value::as_str).unwrap_or("inline") {
+            "inline" => Mode::Inline,
+            "screen" => Mode::Screen,
+            "flow" => Mode::Flow,
+            other => {
+                reply.extend(error_event(Some(id), None, None, &format!("unknown mode {other}")));
+                return;
+            }
+        };
+        let listen = body.get("listen").and_then(Value::as_bool).unwrap_or(true);
+        if body.get("adopt").and_then(Value::as_bool) == Some(true) {
+            // Nothing of a closed surface is kept, so the program is told to begin a new one.
+            if listen {
+                reply.extend(wire('e', &json!({ "ev": "gone", "ids": [id] })));
+            }
+            return;
+        }
+        self.doc.open(id, mode, listen);
+        self.dirty = true;
+    }
+
+    fn frame(&mut self, body: &Value, reply: &mut Vec<u8>, applied: &mut Vec<(String, u64)>) {
+        let (Some(sf), Some(s), Some(ops)) = (
+            body.get("sf").and_then(Value::as_str),
+            body.get("s").and_then(Value::as_u64),
+            body.get("ops").and_then(Value::as_array),
+        ) else {
+            reply.extend(error_event(None, None, None, "malformed f body: no surface, number or operations"));
+            return;
+        };
+        let Some(surface) = self.doc.surface_mut(sf) else {
+            reply.extend(error_event(Some(sf), Some(s), None, "unknown surface"));
+            return;
+        };
+        for (at, op) in ops.iter().enumerate() {
+            if let Err(why) = surface.apply(op) {
+                reply.extend(error_event(Some(sf), Some(s), Some(at), &why));
+            }
+        }
+        self.dirty = true;
+        if surface.listen {
+            match applied.iter_mut().find(|(seen, _)| seen == sf) {
+                Some((_, highest)) => *highest = (*highest).max(s),
+                None => applied.push((sf.to_string(), s)),
+            }
+        }
+    }
+
+    /// The pane changed size: what the program is to be told, and the screen is written again.
+    pub fn resize(&mut self, size: Size) -> Vec<u8> {
+        if size == self.size {
+            return Vec::new();
+        }
+        self.size = size;
+        self.shown.clear();
+        self.dirty = true;
+        let mut told = Vec::new();
+        for surface in self.doc.surfaces.iter().filter(|surface| surface.listen) {
+            let body = json!({ "ev": "resize", "sf": surface.id, "cols": size.cols, "cell": { "w": size.cell_w, "h": size.cell_h } });
+            told.extend(wire('e', &body));
+        }
+        told
+    }
+
+    /// The program is gone without closing its surface (it was killed): what it said is forgotten, and a program that
+    /// starts in the pane next is asked again.
+    pub fn reset(&mut self) {
+        *self = Tsp::new(self.size, self.dark);
+    }
+
+    /// The Ask dialog the program has open, for a window to draw.
+    pub fn ask(&self) -> Option<Ask> {
+        ask_of(self.doc.live()?)
+    }
+
+    /// What is to be written to the screen so that it shows the document, when it has changed: only the rows that are not
+    /// as they were. When the program has closed its surface, the screen is left as it is and the cursor goes below it,
+    /// where the shell's prompt will be.
+    pub fn paint(&mut self) -> Vec<u8> {
+        if !self.dirty {
+            return Vec::new();
+        }
+        self.dirty = false;
+        let (cols, rows) = (self.size.cols.max(1) as usize, self.size.rows.max(1) as usize);
+        let Some(lines) = screen(self.doc.live(), cols, rows) else {
+            if !self.painted {
+                return Vec::new();
+            }
+            self.painted = false;
+            self.shown.clear();
+            return format!("\x1b[?25h\x1b[{rows};1H\r\n").into_bytes();
+        };
+        if self.painted && lines == self.shown {
+            return Vec::new();
+        }
+        let mut out = String::from("\x1b[?2026h");
+        if !self.painted {
+            // What the shell had written is not part of the program's screen; the cursor is the program's to draw.
+            out.push_str("\x1b[?25l\x1b[2J");
+            self.painted = true;
+            self.shown.clear();
+        }
+        for (at, line) in lines.iter().enumerate() {
+            if self.shown.get(at) != Some(line) {
+                out.push_str(&format!("\x1b[{};1H{line}\x1b[0m\x1b[K", at + 1));
+            }
+        }
+        out.push_str("\x1b[?2026l");
+        self.shown = lines;
+        out.into_bytes()
+    }
+}
+
+/// What a terminal says of itself when it is asked. `kinds` is what `lines` can write: the program falls back, per kind, on
+/// what it can describe with these.
+fn hello(size: Size, dark: bool) -> Value {
+    json!({
+        "r": "hello",
+        "v": 1,
+        "term": "cursio",
+        "ver": env!("CARGO_PKG_VERSION"),
+        "kinds": KINDS,
+        "features": [],
+        "apc": APC_ASKED,
+        "credits": CREDITS,
+        "cols": size.cols,
+        "cell": { "w": size.cell_w, "h": size.cell_h },
+        "dark": dark,
+        "reduceMotion": false,
+        "hour12": false,
+    })
+}
+
+// ---- the Ask dialog --------------------------------------------------------------------------
+
+/// One tab of the dialog, for each question and the page that sums them up.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskTab {
+    pub label: String,
+    pub active: bool,
+}
+
+/// One answer to choose.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskOption {
+    pub label: String,
+    pub detail: Option<String>,
+    /// The program's own mark on it: `Recommended`.
+    pub mark: Option<String>,
+    /// Ticked, in a question that takes more than one answer.
+    pub checked: bool,
+    /// The answer in words of the user's own, which Enter asks for.
+    pub other: bool,
+}
+
+/// One button of the dialog, and the key that is the same.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskAction {
+    pub label: String,
+    /// What the program calls it: `submit`, `note`, `cancel`.
+    pub act: String,
+    pub keys: Option<String>,
+}
+
+/// What omp's Ask dialog says, read off its description for a window to draw. The keys that answer it are made from this
+/// and not from where it is clicked: what moves the cursor is the program's, and the dialog is its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    pub tabs: Vec<AskTab>,
+    pub question: String,
+    /// Whether the answers are boxes to tick (Space) and not one to pick (Enter).
+    pub multi: bool,
+    pub options: Vec<AskOption>,
+    /// The row the program's cursor is on.
+    pub cursor: Option<usize>,
+    /// On the page that sums the answers up: each question and what it was answered.
+    pub review: Vec<(String, String)>,
+    /// What the dialog says beside the review (how many are unanswered).
+    pub warning: Option<String>,
+    /// What shows of the answer that the cursor is on.
+    pub preview: Option<String>,
+    pub actions: Vec<AskAction>,
+    pub countdown: Option<String>,
+}
+
+impl Ask {
+    /// The keys that answer with a row: the arrows to it from where the cursor is, and then Space to tick it when the
+    /// answers are boxes, and Enter to pick it otherwise (and to ask for the user's words on the row for them).
+    pub fn pick(&self, option: usize) -> Vec<Press> {
+        let Some(row) = self.options.get(option) else { return Vec::new() };
+        let from = self.cursor.unwrap_or(0);
+        let mut keys = if option >= from { vec![Press::Down; option - from] } else { vec![Press::Up; from - option] };
+        keys.push(if self.multi && !row.other { Press::Text(" ".to_string()) } else { Press::Enter });
+        keys
+    }
+
+    /// The keys of a button: Enter does what Submit does, Escape what Skip does, `n` what Note does.
+    pub fn act(&self, act: &str) -> Vec<Press> {
+        match act {
+            "submit" => vec![Press::Enter],
+            "cancel" => vec![Press::Escape],
+            "note" => vec![Press::Text("n".to_string())],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The keys that go to another tab: Tab and Shift-Tab, as the dialog says in its hint.
+    pub fn tab(&self, to: usize) -> Vec<Press> {
+        let Some(from) = self.tabs.iter().position(|tab| tab.active) else { return Vec::new() };
+        if to >= from {
+            vec![Press::Text("\t".to_string()); to - from]
+        } else {
+            vec![Press::Text("\x1b[Z".to_string()); from - to]
+        }
+    }
+}
+
+/// Text without what could act as a command on a screen, and without the glyphs of an icon font, which a font of the
+/// user's is not likely to have.
+fn scrub(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_control() && !is_private_use(*ch)).collect()
+}
+
+fn is_private_use(ch: char) -> bool {
+    matches!(ch, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{100000}'..='\u{10fffd}')
+}
+
+/// The words of a text that is a string or a list of styled runs.
+fn plain(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => scrub(text),
+        Some(Value::Array(spans)) => spans
+            .iter()
+            .filter(|span| !span.get("s").and_then(Value::as_str).is_some_and(|s| s.split_whitespace().any(|t| t == "hide")))
+            .filter_map(|span| span.get("t").and_then(Value::as_str))
+            .map(scrub)
+            .collect(),
+        _ => String::new(),
+    }
+}
+
+fn some_text(text: String) -> Option<String> {
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+fn ask_of(surface: &Surface) -> Option<Ask> {
+    let layer = surface.nodes.get("layer")?;
+    let overlay = layer.children.iter().find(|id| {
+        surface.nodes.get(*id).is_some_and(|node| node.kind == "overlay" && node.role() == Some(ASK_ROLE))
+    })?;
+    let mut ask = Ask::default();
+    let mut selected: Option<String> = None;
+    let mut rows: Vec<&str> = Vec::new();
+    // What is inside a button was read with the button: its label is not a warning.
+    let mut inside: HashSet<&str> = HashSet::new();
+    surface.walk(overlay, &mut |id, node| {
+        if inside.contains(id) {
+            return;
+        }
+        let p = &node.props;
+        match (node.role(), node.kind.as_str()) {
+            (Some("omp.ask.questions"), _) => {
+                let active = p.get("active").and_then(Value::as_str);
+                for item in p.get("items").and_then(Value::as_array).into_iter().flatten() {
+                    ask.tabs.push(AskTab {
+                        label: plain(item.get("label")),
+                        active: item.get("id").and_then(Value::as_str) == active,
+                    });
+                }
+            }
+            (Some("omp.ask.question"), _) => ask.question = plain(p.get("text")),
+            (Some("omp.ask.options"), _) => selected = p.get("selected").and_then(Value::as_str).map(str::to_string),
+            (Some("omp.ask.option" | "omp.ask.check" | "omp.ask.other"), _) => {
+                let role = node.role();
+                ask.multi |= role == Some("omp.ask.check");
+                rows.push(id);
+                ask.options.push(AskOption {
+                    label: plain(p.get("label")),
+                    detail: some_text(plain(p.get("detail"))),
+                    mark: some_text(plain(p.get("value"))),
+                    checked: p.get("icon").and_then(Value::as_str) == Some("check"),
+                    other: role == Some("omp.ask.other"),
+                });
+            }
+            (Some("omp.btn"), _) => {
+                let mut label = String::new();
+                let mut keys = None;
+                surface.walk(id, &mut |inner_id, inner| {
+                    inside.insert(inner_id);
+                    match inner.kind.as_str() {
+                        "text" if label.is_empty() => label = plain(inner.props.get("text").or(inner.props.get("spans"))),
+                        "kbd" => {
+                            let all: Vec<&str> =
+                                inner.props.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+                            keys = some_text(all.join("+"));
+                        }
+                        _ => {}
+                    }
+                });
+                let act = p.get("actions").and_then(|a| a.get("click")).and_then(Value::as_str).unwrap_or("");
+                ask.actions.push(AskAction { label, act: act.to_string(), keys });
+            }
+            (None, "kv") => {
+                for item in p.get("items").and_then(Value::as_array).into_iter().flatten() {
+                    ask.review.push((plain(item.get("k")), plain(item.get("v"))));
+                }
+            }
+            (None, "md") => ask.preview = some_text(plain(p.get("text"))),
+            (None, "text") if ask.question.is_empty() => ask.warning = some_text(plain(p.get("text").or(p.get("spans")))),
+            (None, "meter") => ask.countdown = some_text(plain(p.get("label"))),
+            (None, "elapsed") => {
+                ask.countdown = p.get("age").and_then(Value::as_u64).map(|age| format!("{}s", age / 1000));
+            }
+            _ => {}
+        }
+    });
+    // The program says which row the cursor is on by the key of the row, which the node's id ends with.
+    ask.cursor = selected.and_then(|key| {
+        rows.iter().position(|id| {
+            *id == key || id.ends_with(&format!("/{key}")) || id.ends_with(&format!(".{key}")) || id.ends_with(&format!(":{key}"))
+        })
+    });
+    Some(ask)
+}
+
+// ---- the document as text --------------------------------------------------------------------
+
+/// A token of text on its way to the screen: a character, or a colour that is kept apart from the width of what it paints.
+enum Tok {
+    Sgr(String),
+    Ch(char),
+}
+
+/// Reads text for the screen: the colours it asks for are kept, and every other escape, and every control, is let go of,
+/// so that what a program says cannot act on the terminal.
+fn tokens(text: &str) -> Vec<Tok> {
+    let mut out = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    let mut params = String::new();
+                    let mut last = None;
+                    for next in chars.by_ref() {
+                        if ('\x40'..='\x7e').contains(&next) {
+                            last = Some(next);
+                            break;
+                        }
+                        if params.len() > 64 {
+                            break;
+                        }
+                        params.push(next);
+                    }
+                    if last == Some('m') && params.chars().all(|c| c.is_ascii_digit() || c == ';' || c == ':') {
+                        out.push(Tok::Sgr(format!("\x1b[{params}m")));
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' {
+                            break;
+                        }
+                        if next == '\x1b' {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    chars.next();
+                }
+            },
+            '\t' => out.extend([Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' ')]),
+            ch if ch.is_control() || is_private_use(ch) => {}
+            ch => out.push(Tok::Ch(ch)),
+        }
+    }
+    out
+}
+
+fn width_of(token: &Tok) -> usize {
+    match token {
+        Tok::Ch(ch) => ch.width().unwrap_or(0),
+        Tok::Sgr(_) => 0,
+    }
+}
+
+/// Breaks a line to the width of the screen, at a space when there is one in reach, and carries its colours over to the
+/// next.
+fn wrap(text: &str, cols: usize) -> Vec<String> {
+    let toks = tokens(text);
+    let cols = cols.max(1);
+    let mut cuts: Vec<(usize, usize)> = Vec::new();
+    let (mut from, mut width, mut space) = (0usize, 0usize, None::<usize>);
+    let mut at = 0;
+    while at < toks.len() {
+        if let Tok::Ch(ch) = &toks[at] {
+            let w = ch.width().unwrap_or(0);
+            if width + w > cols && width > 0 {
+                // A space that does not fit is the break itself.
+                if *ch == ' ' {
+                    cuts.push((from, at));
+                    (from, width, space) = (at + 1, 0, None);
+                    at += 1;
+                    continue;
+                }
+                match space {
+                    Some(gap) if gap > from => {
+                        cuts.push((from, gap));
+                        from = gap + 1;
+                    }
+                    _ => {
+                        cuts.push((from, at));
+                        from = at;
+                    }
+                }
+                width = toks[from..at].iter().map(width_of).sum();
+                space = (from..at).rev().find(|&k| matches!(&toks[k], Tok::Ch(' ')));
+                continue;
+            }
+            width += w;
+            if *ch == ' ' {
+                space = Some(at);
+            }
+        }
+        at += 1;
+    }
+    if from < toks.len() || cuts.is_empty() {
+        cuts.push((from, toks.len()));
+    }
+    let mut carried = String::new();
+    cuts.into_iter()
+        .map(|(from, to)| {
+            let mut line = carried.clone();
+            for token in &toks[from..to] {
+                match token {
+                    Tok::Ch(ch) => line.push(*ch),
+                    Tok::Sgr(code) => {
+                        line.push_str(code);
+                        if code == "\x1b[m" || code == "\x1b[0m" {
+                            carried.clear();
+                        } else {
+                            carried.push_str(code);
+                        }
+                    }
+                }
+            }
+            if !carried.is_empty() || line.contains('\x1b') {
+                line.push_str("\x1b[0m");
+            }
+            line
+        })
+        .collect()
+}
+
+/// The colours the program's style words stand for.
+fn style(words: &str) -> Option<String> {
+    let codes: Vec<&str> = words
+        .split_whitespace()
+        .filter_map(|word| match word {
+            "muted" | "dim" => Some("2"),
+            "strong" | "key" => Some("1"),
+            "em" => Some("3"),
+            "accent" | "info" | "link" => Some("36"),
+            "success" | "ins" => Some("32"),
+            "warning" | "mark" => Some("33"),
+            "error" | "del" => Some("31"),
+            _ => None,
+        })
+        .collect();
+    (!codes.is_empty()).then(|| format!("\x1b[{}m", codes.join(";")))
+}
+
+fn painted(text: &str, words: &str) -> String {
+    match style(words) {
+        Some(open) if !text.is_empty() => format!("{open}{text}\x1b[0m"),
+        _ => text.to_string(),
+    }
+}
+
+/// Text that is a string or a list of styled runs, with the colours for the screen.
+fn rich(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(spans)) => spans
+            .iter()
+            .filter_map(|span| {
+                let words = span.get("s").and_then(Value::as_str).unwrap_or("");
+                if words.split_whitespace().any(|word| word == "hide") {
+                    return None;
+                }
+                Some(painted(span.get("t").and_then(Value::as_str)?, words))
+            })
+            .collect(),
+        _ => String::new(),
+    }
+}
+
+struct Layout<'a> {
+    surface: &'a Surface,
+    cols: usize,
+}
+
+impl Layout<'_> {
+    fn region(&self, id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(node) = self.surface.nodes.get(id) {
+            for child in &node.children {
+                self.lines(child, &mut out);
+            }
+        }
+        out
+    }
+
+    fn put(&self, text: &str, out: &mut Vec<String>) {
+        if !text.trim().is_empty() {
+            out.extend(wrap(text, self.cols));
+        }
+    }
+
+    fn indented(&self, id: &str, out: &mut Vec<String>) {
+        let mut inner = Vec::new();
+        self.lines(id, &mut inner);
+        out.extend(inner.into_iter().map(|line| format!("  {line}")));
+    }
+
+    /// The text of a node that is one line of words.
+    fn inline(&self, id: &str) -> String {
+        let Some(node) = self.surface.nodes.get(id) else { return String::new() };
+        if node.hidden() {
+            return String::new();
+        }
+        let p = &node.props;
+        let joined = |this: &Self| {
+            node.children.iter().map(|child| this.inline(child)).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("  ")
+        };
+        match node.kind.as_str() {
+            "text" | "seg" | "toast" => rich(p.get("spans").or(p.get("text"))),
+            "badge" => p.get("text").and_then(Value::as_str).map(|text| format!("[{text}]")).unwrap_or_default(),
+            "kbd" => {
+                p.get("keys").and_then(Value::as_array).map(|k| k.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("+")).unwrap_or_default()
+            }
+            "spinner" => format!("... {}", rich(p.get("label"))).trim_end().to_string(),
+            "elapsed" => p.get("age").and_then(Value::as_u64).map(|age| format!("{}s", age / 1000)).unwrap_or_default(),
+            "progress" => {
+                let label = rich(p.get("label"));
+                match p.get("value").and_then(Value::as_f64) {
+                    Some(value) => format!("{label} {:.0}%", value * 100.0).trim().to_string(),
+                    None => label,
+                }
+            }
+            "tabs" => {
+                let active = p.get("active").and_then(Value::as_str);
+                p.get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|item| {
+                        let label = rich(item.get("label"));
+                        if item.get("id").and_then(Value::as_str) == active { format!("[{label}]") } else { label }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("  ")
+            }
+            "item" => self.item(id, None),
+            "icon" | "spacer" | "rule" => String::new(),
+            _ => joined(self),
+        }
+    }
+
+    /// A row of a list: the mark of the cursor, a tick, what it says, and what is said beside it.
+    fn item(&self, id: &str, selected: Option<&str>) -> String {
+        let Some(node) = self.surface.nodes.get(id) else { return String::new() };
+        let p = &node.props;
+        let here = selected.is_some_and(|key| id == key || id.ends_with(&format!("/{key}")) || id.ends_with(&format!(".{key}")));
+        let mut line = String::from(if here { "\u{25b8} " } else { "  " });
+        if p.get("icon").and_then(Value::as_str) == Some("check") {
+            line.push_str("\u{2713} ");
+        }
+        line.push_str(&rich(p.get("label")));
+        for (key, words) in [("detail", "dim"), ("value", "accent")] {
+            let more = rich(p.get(key));
+            if !more.is_empty() {
+                line.push_str(&format!("  {}", painted(&more, words)));
+            }
+        }
+        line
+    }
+
+    fn lines(&self, id: &str, out: &mut Vec<String>) {
+        let Some(node) = self.surface.nodes.get(id) else { return };
+        if node.hidden() {
+            return;
+        }
+        let p = &node.props;
+        match node.kind.as_str() {
+            // The Ask dialog is drawn by the window.
+            "overlay" if node.role() == Some(ASK_ROLE) => {}
+            "text" | "badge" | "kbd" | "spinner" | "elapsed" | "progress" | "seg" | "toast" | "row" | "status" | "tabs" => {
+                self.put(&self.inline(id), out)
+            }
+            "md" => {
+                for line in p.get("text").and_then(Value::as_str).unwrap_or("").split('\n') {
+                    out.extend(wrap(line, self.cols));
+                }
+            }
+            "code" => {
+                if let Some(path) = p.get("path").and_then(Value::as_str) {
+                    self.put(&painted(path, "dim"), out);
+                }
+                for line in p.get("text").and_then(Value::as_str).unwrap_or("").split('\n') {
+                    out.extend(wrap(line, self.cols));
+                }
+            }
+            "ansi" => {
+                for line in p.get("text").and_then(Value::as_str).unwrap_or("").split('\n') {
+                    out.extend(wrap(line.trim_end_matches('\r'), self.cols));
+                }
+            }
+            "rows" => {
+                for line in p.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                    out.extend(wrap(line, self.cols));
+                }
+            }
+            "diff" => {
+                for line in p.get("text").and_then(Value::as_str).unwrap_or("").split('\n') {
+                    let words = match line.chars().next() {
+                        Some('+') => "success",
+                        Some('-') => "error",
+                        Some('@') => "info",
+                        _ => "",
+                    };
+                    out.extend(wrap(&painted(line, words), self.cols));
+                }
+            }
+            "card" | "section" | "tool" | "agent" => {
+                self.put(&painted(&rich(p.get("head")), "strong"), out);
+                for child in &node.children {
+                    self.indented(child, out);
+                }
+            }
+            "list" => {
+                let selected = p.get("selected").and_then(Value::as_str);
+                for child in &node.children {
+                    let line = self.item(child, selected);
+                    self.put(&line, out);
+                }
+            }
+            "item" => self.put(&self.item(id, None), out),
+            "kv" => {
+                for item in p.get("items").and_then(Value::as_array).into_iter().flatten() {
+                    self.put(&format!("{}: {}", painted(&rich(item.get("k")), "dim"), rich(item.get("v"))), out);
+                }
+            }
+            "rule" => {
+                let label = rich(p.get("label"));
+                let bar = "\u{2500}".repeat(self.cols.saturating_sub(label.chars().count() + 1).max(2));
+                self.put(&painted(&if label.is_empty() { bar } else { format!("{bar} {label}") }, "dim"), out);
+            }
+            "spacer" => {
+                if p.get("grow").is_none() {
+                    out.push(String::new());
+                }
+            }
+            "editor" | "input" => self.editor(node, out),
+            "overlay" => {
+                self.put(&painted(&rich(p.get("head")), "strong"), out);
+                for child in &node.children {
+                    self.lines(child, out);
+                }
+            }
+            _ => {
+                if let Some(text) = p.get("text").and_then(Value::as_str) {
+                    self.put(text, out);
+                }
+                for child in &node.children {
+                    self.lines(child, out);
+                }
+            }
+        }
+    }
+
+    /// The text being written, with the caret drawn as the program says where it is (a UTF-16 offset).
+    fn editor(&self, node: &Node, out: &mut Vec<String>) {
+        let p = &node.props;
+        let prompt = rich(p.get("prompt"));
+        let text = p.get("text").and_then(Value::as_str).unwrap_or("");
+        let caret = |ch: &str| format!("\x1b[7m{ch}\x1b[27m");
+        if text.is_empty() {
+            let hint = painted(p.get("placeholder").and_then(Value::as_str).unwrap_or(""), "dim");
+            out.extend(wrap(&format!("{prompt}{}{hint}", caret(" ")), self.cols));
+            return;
+        }
+        let cursor = p.get("cursor").and_then(Value::as_u64).map(|at| at as usize);
+        let mut start = 0usize;
+        for (number, line) in text.split('\n').enumerate() {
+            let length = line.encode_utf16().count();
+            let lead = if number == 0 { prompt.clone() } else { String::new() };
+            let shown = match cursor.filter(|at| (start..=start + length).contains(at)) {
+                Some(at) => {
+                    let (mut before, mut after, mut units) = (String::new(), String::new(), 0usize);
+                    let mut under = String::from(" ");
+                    let mut at_caret = false;
+                    for ch in line.chars() {
+                        if units < at - start {
+                            before.push(ch);
+                        } else if !at_caret {
+                            under = ch.to_string();
+                            at_caret = true;
+                        } else {
+                            after.push(ch);
+                        }
+                        units += ch.len_utf16();
+                    }
+                    format!("{lead}{before}{}{after}", caret(&under))
+                }
+                None => format!("{lead}{line}"),
+            };
+            out.extend(wrap(&shown, self.cols));
+            start += length + 1;
+        }
+    }
+}
+
+/// The rows of the pane that show a surface: the transcript at the top, from its end when there is more of it than room,
+/// and what the program docks (the editor, the status line) at the bottom.
+fn screen(surface: Option<&Surface>, cols: usize, rows: usize) -> Option<Vec<String>> {
+    let surface = surface?;
+    let layout = Layout { surface, cols };
+    let mut top = layout.region("main");
+    top.extend(layout.region("layer"));
+    let mut dock = layout.region("dock");
+    if !dock.is_empty() {
+        dock.insert(0, painted(&"\u{2500}".repeat(cols), "dim"));
+    }
+    if dock.len() > rows / 2 {
+        dock.drain(..dock.len() - rows / 2);
+    }
+    let room = rows - dock.len();
+    if top.len() > room {
+        top.drain(..top.len() - room);
+    }
+    top.resize(room, String::new());
+    top.extend(dock);
+    Some(top)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Size = Size { cols: 60, rows: 12, cell_w: 8, cell_h: 17 };
+
+    fn apc(verb: char, body: &str) -> Vec<u8> {
+        format!("\x1b_tsp;{verb};{body}\x1b\\").into_bytes()
+    }
+
+    fn texts(pieces: &[Piece]) -> String {
+        pieces
+            .iter()
+            .map(|piece| match piece {
+                Piece::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                Piece::Message(message) => format!("<{}:{}>", message.verb, String::from_utf8_lossy(&message.body)),
+            })
+            .collect()
+    }
+
+    fn all_at_once(bytes: &[u8]) -> String {
+        texts(&Filter::default().feed(bytes))
+    }
+
+    /// What the program would read: the events, one per APC string.
+    fn events(reply: &[u8]) -> Vec<Value> {
+        String::from_utf8_lossy(reply)
+            .split("\x1b\\")
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                let body = part.strip_prefix("\x1b_tsp;").expect("every reply is a message");
+                serde_json::from_str(&body[2..]).expect("with a body in JSON")
+            })
+            .collect()
+    }
+
+    fn feed(tsp: &mut Tsp, verb: char, body: Value) -> Fed {
+        tsp.feed(&apc(verb, &body.to_string()))
+    }
+
+    fn open_with(tsp: &mut Tsp, root: Value) {
+        feed(tsp, 'o', json!({ "id": "s:1", "mode": "inline", "title": "omp", "role": "omp.session" }));
+        feed(tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": [["add", "layer", "s:1", null, { "id": "layer", "k": "col" }], root] }));
+    }
+
+    #[test]
+    fn a_message_is_cut_out_and_the_text_around_it_is_left_as_it_was() {
+        let mut bytes = b"before ".to_vec();
+        bytes.extend(apc('f', r#"{"sf":"s:1","s":1,"ops":[]}"#));
+        bytes.extend(b" after\r\n");
+        assert_eq!(all_at_once(&bytes), r#"before <f:{"sf":"s:1","s":1,"ops":[]}> after"#.to_string() + "\r\n");
+    }
+
+    #[test]
+    fn a_message_cut_in_two_anywhere_is_still_one() {
+        let mut bytes = b"a\x1b[31mred\x1b[0m".to_vec();
+        bytes.extend(apc('f', r#"{"sf":"s:1","s":2,"ops":[["text","t","append","✓ done — “quoted”"]]}"#));
+        bytes.extend(b"tail");
+        let whole = all_at_once(&bytes);
+        assert!(whole.contains("<f:{") && whole.ends_with("tail"));
+        for cut in 0..bytes.len() {
+            let mut filter = Filter::default();
+            let mut pieces = filter.feed(&bytes[..cut]);
+            pieces.extend(filter.feed(&bytes[cut..]));
+            // The pieces of plain bytes are the same bytes however they were cut.
+            assert_eq!(texts(&pieces), whole, "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn a_message_ends_at_the_string_terminator_and_at_a_bell() {
+        let bytes = b"x\x1b_tsp;q;{\"q\":\"hello\"}\x07y\x1b_tsp;x;{\"id\":\"s\"}\x1b\\z";
+        assert_eq!(all_at_once(bytes), "x<q:{\"q\":\"hello\"}>y<x:{\"id\":\"s\"}>z");
+    }
+
+    #[test]
+    fn an_escape_inside_a_message_ends_it_and_begins_what_it_begins() {
+        // The program broke off, and went on with a colour: the emulator is to see the colour.
+        let bytes = b"a\x1b_tsp;f;{\"sf\"\x1b[31mred";
+        assert_eq!(all_at_once(bytes), "a\x1b[31mred");
+        // A message cancelled with CAN is gone, and the text after it is text.
+        assert_eq!(all_at_once(b"a\x1b_tsp;f;{\x18b"), "ab");
+        // Two escapes in a row: the first was nothing.
+        assert_eq!(all_at_once(b"a\x1b\x1b[1mb"), "a\x1b\x1b[1mb");
+    }
+
+    #[test]
+    fn what_is_too_long_is_let_go_of_and_the_text_after_it_is_text() {
+        let mut bytes = b"\x1b_tsp;f;".to_vec();
+        bytes.extend(std::iter::repeat_n(b'a', STRING_LIMIT + 10));
+        bytes.extend(b"\x1b\\after");
+        let mut filter = Filter::default();
+        let pieces = filter.feed(&bytes);
+        assert_eq!(texts(&pieces), "after");
+        // The same when it comes in pieces.
+        let mut filter = Filter::default();
+        let mut found = Vec::new();
+        for part in bytes.chunks(1000) {
+            found.extend(filter.feed(part));
+        }
+        assert_eq!(texts(&found), "after");
+    }
+
+    #[test]
+    fn another_programs_apc_string_goes_through_untouched() {
+        let kitty = b"x\x1b_Gf=100,a=T;iVBOR\x1b\\y".to_vec();
+        assert_eq!(Filter::default().feed(&kitty), vec![Piece::Bytes(kitty.clone())]);
+        for cut in 0..kitty.len() {
+            let mut filter = Filter::default();
+            let mut found = filter.feed(&kitty[..cut]);
+            found.extend(filter.feed(&kitty[cut..]));
+            assert_eq!(texts(&found).as_bytes(), &kitty[..], "cut at {cut}");
+        }
+        // One that ends where `tsp;` would have started.
+        assert_eq!(all_at_once(b"\x1b_ts\x1b\\z"), "\x1b_ts\x1b\\z");
+    }
+
+    #[test]
+    fn parameters_are_told_from_a_body_that_has_semicolons_and_equals_in_it() {
+        let message = Message::parse(b"f;c=k7;m=1;{\"a\":\"x=1;y\"}").unwrap();
+        assert_eq!((message.verb, message.param("c"), message.param("m")), ('f', Some("k7"), Some("1")));
+        assert_eq!(message.body, b"{\"a\":\"x=1;y\"}");
+        // The first segment that is not a parameter starts the body, whatever follows.
+        let plain = Message::parse(b"q;{\"q\":\"hello\"};c=1;x").unwrap();
+        assert_eq!((plain.params.len(), plain.body.as_slice()), (0, &b"{\"q\":\"hello\"};c=1;x"[..]));
+        // A segment with no `;` after it is the body.
+        assert_eq!(Message::parse(b"b;id=ab").unwrap().body, b"id=ab");
+        assert!(Message::parse(b"").is_none() && Message::parse(b"1;x").is_none() && Message::parse(b"fx;").is_none());
+    }
+
+    #[test]
+    fn the_hello_is_answered_with_what_is_drawn_and_before_anything_else() {
+        let mut tsp = Tsp::new(SIZE, true);
+        let mut bytes = apc('q', r#"{"q":"hello","v":[1],"app":"omp","ver":"14.2.0","features":["edit","undo","send"]}"#);
+        bytes.extend(b"\x1b[c");
+        let fed = tsp.feed(&bytes);
+        // The device attributes query is left for the emulator to answer, after this reply.
+        assert_eq!(fed.clean, b"\x1b[c");
+        let reply = String::from_utf8_lossy(&fed.reply).into_owned();
+        assert!(reply.starts_with("\x1b_tsp;r;{") && reply.ends_with("}\x1b\\"), "{reply}");
+        let body = &events(&fed.reply)[0];
+        assert_eq!((body["r"].as_str(), body["v"].as_u64(), body["apc"].as_u64(), body["credits"].as_u64()), (Some("hello"), Some(1), Some(65_536), Some(2)));
+        assert_eq!((body["cols"].as_u64(), body["cell"]["w"].as_u64(), body["dark"].as_bool()), (Some(60), Some(8), Some(true)));
+        let kinds: Vec<&str> = body["kinds"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert!(kinds.contains(&"overlay") && kinds.contains(&"list") && kinds.contains(&"rows"));
+        // What is not drawn is not claimed: the program describes a picker and a tool call with the rest.
+        assert!(["picker", "tool", "prefs", "meter", "checklist", "image", "table"].iter().all(|kind| !kinds.contains(kind)));
+        assert_eq!(body["features"], json!([]));
+    }
+
+    #[test]
+    fn a_query_that_does_not_speak_version_one_gets_no_reply_and_nor_does_another_question() {
+        let mut tsp = Tsp::new(SIZE, true);
+        assert!(feed(&mut tsp, 'q', json!({ "q": "hello", "v": [2, 3] })).reply.is_empty());
+        assert!(feed(&mut tsp, 'q', json!({ "q": "blobs", "ids": ["ab"] })).reply.is_empty());
+        let bad = tsp.feed(&apc('q', "{not json"));
+        assert!(events(&bad.reply)[0]["msg"].as_str().unwrap().starts_with("malformed q body"));
+    }
+
+    #[test]
+    fn one_acknowledgement_covers_the_frames_of_a_read_and_each_read_has_its_own() {
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        let mut two = apc('f', r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col"}]]}"#);
+        two.extend(apc('f', r#"{"sf":"s:1","s":2,"ops":[]}"#));
+        assert_eq!(events(&tsp.feed(&two).reply), vec![json!({ "ev": "ack", "sf": "s:1", "s": 2 })]);
+        let next = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3, "ops": [] }));
+        assert_eq!(events(&next.reply), vec![json!({ "ev": "ack", "sf": "s:1", "s": 3 })]);
+        // Frames of two surfaces are acknowledged each.
+        feed(&mut tsp, 'o', json!({ "id": "s:2", "mode": "screen" }));
+        let mut both = apc('f', r#"{"sf":"s:1","s":4,"ops":[]}"#);
+        both.extend(apc('f', r#"{"sf":"s:2","s":1,"ops":[]}"#));
+        let acks = events(&tsp.feed(&both).reply);
+        assert_eq!(acks, vec![json!({ "ev": "ack", "sf": "s:1", "s": 4 }), json!({ "ev": "ack", "sf": "s:2", "s": 1 })]);
+    }
+
+    #[test]
+    fn a_frame_for_a_surface_that_is_not_open_is_an_error_and_a_surface_that_does_not_listen_is_not_acknowledged() {
+        let mut tsp = Tsp::new(SIZE, true);
+        let said = events(&feed(&mut tsp, 'f', json!({ "sf": "nope", "s": 7, "ops": [] })).reply);
+        assert_eq!((said[0]["ev"].as_str(), said[0]["sf"].as_str(), said[0]["s"].as_u64()), (Some("error"), Some("nope"), Some(7)));
+        feed(&mut tsp, 'o', json!({ "id": "quiet", "mode": "flow", "listen": false }));
+        assert!(feed(&mut tsp, 'f', json!({ "sf": "quiet", "s": 1, "ops": [] })).reply.is_empty());
+        // An operation that cannot be done is told, with its place, and the ones after it are done.
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        let ops = json!([["set", "ghost", { "a": 1 }], ["add", "main", "s:1", null, { "id": "main", "k": "col" }]]);
+        let said = events(&feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": ops })).reply);
+        assert_eq!((said[0]["op"].as_u64(), said[1]["ev"].as_str()), (Some(0), Some("ack")));
+        assert!(tsp.doc.live().unwrap().nodes.contains_key("main"));
+        // An adopted surface is one that nothing was kept of: the program is told to open another.
+        let gone = events(&feed(&mut tsp, 'o', json!({ "id": "s:1", "adopt": true })).reply);
+        assert_eq!(gone, vec![json!({ "ev": "gone", "ids": ["s:1"] })]);
+    }
+
+    #[test]
+    fn pieces_of_a_split_message_are_joined_byte_by_byte_even_inside_a_character() {
+        let body = r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col","c":[{"id":"t","k":"text","p":{"text":"✓ é"}}]}]]}"#.as_bytes();
+        let cut = body.iter().position(|&b| b == 0xe2).unwrap() + 1;
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        let mut first = b"\x1b_tsp;f;c=k7;m=1;".to_vec();
+        first.extend(&body[..cut]);
+        first.extend(b"\x1b\\\x1b_tsp;f;c=k7;");
+        first.extend(&body[cut..]);
+        first.extend(b"\x1b\\");
+        let acked = events(&tsp.feed(&first).reply);
+        assert_eq!(acked, vec![json!({ "ev": "ack", "sf": "s:1", "s": 1 })]);
+        assert_eq!(tsp.doc.live().unwrap().nodes["t"].props["text"], json!("✓ é"));
+        // Another message in the middle drops what was begun, and is dealt with on its own.
+        let mut broken = b"\x1b_tsp;f;c=k8;m=1;{\"sf\"\x1b\\".to_vec();
+        broken.extend(apc('f', r#"{"sf":"s:1","s":2,"ops":[]}"#));
+        let said = events(&tsp.feed(&broken).reply);
+        assert_eq!(said[0]["msg"], json!("chunked f message c=k8 dropped: interrupted"));
+        assert_eq!(said[1]["ev"], json!("ack"));
+    }
+
+    fn tree(surface: &Surface, id: &str) -> String {
+        let node = &surface.nodes[id];
+        let kids: Vec<String> = node.children.iter().map(|child| tree(surface, child)).collect();
+        if kids.is_empty() { id.to_string() } else { format!("{id}({})", kids.join(" ")) }
+    }
+
+    #[test]
+    fn the_operations_of_a_frame_change_the_document_as_the_protocol_says() {
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        let ops = json!([
+            ["add", "main", "s:1", null, { "id": "main", "k": "col", "c": [
+                { "id": "a", "k": "text", "p": { "text": "one" } },
+                { "id": "c", "k": "card", "c": [{ "id": "c1", "k": "md", "p": { "text": "x" } }] }] }],
+            ["add", "b", "main", "c", { "id": "b", "k": "text", "p": { "text": "two" } }],
+            ["set", "a", { "text": "ONE", "tone": "accent" }],
+            ["text", "c1", "append", " y"],
+            ["splice", "a", 1, 1, "😀"],
+        ]);
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": ops }));
+        let surface = tsp.doc.live().unwrap();
+        assert_eq!(tree(surface, "s:1"), "s:1(main(a b c(c1)))");
+        assert_eq!(surface.nodes["c1"].props["text"], json!("x y"));
+        // The offsets are UTF-16 units, as the protocol says.
+        assert_eq!(surface.nodes["a"].props["text"], json!("O😀E"));
+        let more = json!([["set", "a", { "tone": null }], ["move", "a", "c", null], ["text", "c1", "replace", "z"], ["del", "b"], ["focus", "a"]]);
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": more }));
+        let surface = tsp.doc.live().unwrap();
+        assert_eq!(tree(surface, "s:1"), "s:1(main(c(c1 a)))");
+        assert!(!surface.nodes["a"].props.contains_key("tone") && !surface.nodes.contains_key("b"));
+        assert_eq!(surface.nodes["c1"].props["text"], json!("z"));
+        // Closing takes the surface, and what was drawn is left where the shell's prompt will not be on it.
+        feed(&mut tsp, 'x', json!({ "id": "s:1", "keep": true }));
+        assert!(!tsp.is_live());
+    }
+
+    /// What omp's Ask dialog describes for `/askdemo two` (two questions and a review page), as `ask-dialog.ts` builds it
+    /// in `describe()`: an overlay anchored at the bottom with the tabs, the question, the list of answers and the action
+    /// bar. Written from that code, not recorded from a run.
+    fn ask_overlay(active: &str, selected: &str) -> Value {
+        let item = |key: &str, label: &str, role: &str, detail: Option<&str>, recommended: bool, checked: bool| {
+            let mut p = json!({ "label": [{ "t": label }], "role": role });
+            if let Some(detail) = detail {
+                p["detail"] = json!([{ "t": detail, "s": "muted" }]);
+            }
+            if recommended {
+                p["value"] = json!([{ "t": "Recommended", "s": "accent" }]);
+            }
+            if checked {
+                p["icon"] = json!("check");
+                p["tone"] = json!("success");
+            }
+            json!({ "id": format!("ov-ask.q0/{key}"), "k": "item", "p": p })
+        };
+        let button = |id: &str, label: &str, act: &str, keys: &str| {
+            json!({ "id": id, "k": "row", "p": { "role": "omp.btn", "gap": "xs", "actions": { "click": act } }, "c": [
+                { "id": format!("{id}.l"), "k": "text", "p": { "text": label } },
+                { "id": format!("{id}.k"), "k": "kbd", "p": { "keys": [keys] } }] })
+        };
+        json!({ "id": "ov-ask", "k": "overlay", "p": { "role": ASK_ROLE, "anchor": "bottom", "size": "md", "modal": true }, "c": [
+          { "id": "ov-ask.sheet", "k": "col", "p": { "gap": "md" }, "c": [
+            { "id": "ov-ask.head", "k": "row", "p": { "role": "omp.ask.head" }, "c": [
+              { "id": "ov-ask.tabs", "k": "tabs", "p": { "role": "omp.ask.questions", "active": active, "items": [
+                { "id": "0", "label": "Mode" }, { "id": "1", "label": "Parts" }, { "id": "submit", "label": "Review" }] } }] },
+            { "id": "ov-ask.question", "k": "md", "p": { "role": "omp.ask.question", "text": "How should the work be done?" } },
+            { "id": "ov-ask.q0", "k": "list", "p": { "role": "omp.ask.options", "selected": selected }, "c": [
+              item("o:review", "Review", "omp.ask.option", Some("Look at the last commits"), true, false),
+              item("o:ship", "Ship", "omp.ask.option", Some("Cut a release"), false, false),
+              item("o:wait", "Wait", "omp.ask.option", None, false, false),
+              item("other", "Other", "omp.ask.other", Some("Type your own answer"), false, false)] },
+            { "id": "ov-ask.actions", "k": "row", "p": { "role": "omp.actions" }, "c": [
+              { "id": "ov-ask.sp", "k": "spacer", "p": { "grow": 1 } },
+              button("ov-ask.note", "Note", "note", "n"),
+              button("ov-ask.skip", "Skip", "cancel", "esc"),
+              button("ov-ask.next", "Next", "submit", "enter")] }] }] })
+    }
+
+    #[test]
+    fn a_recorded_ask_dialog_becomes_what_a_window_draws_and_the_keys_that_answer_it() {
+        let mut tsp = Tsp::new(SIZE, true);
+        assert_eq!(tsp.ask(), None);
+        let layer = json!({ "id": "layer", "k": "col", "c": [ask_overlay("0", "o:review")] });
+        feed(&mut tsp, 'o', json!({ "id": "s:1", "mode": "inline", "role": "omp.session" }));
+        let ops = json!([["add", "layer", "s:1", null, layer]]);
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": ops }));
+        let ask = tsp.ask().expect("a dialog is open");
+        assert_eq!(ask.question, "How should the work be done?");
+        assert_eq!(ask.tabs.iter().map(|tab| (tab.label.as_str(), tab.active)).collect::<Vec<_>>(), [("Mode", true), ("Parts", false), ("Review", false)]);
+        assert_eq!(ask.options.len(), 4);
+        assert_eq!((ask.options[0].label.as_str(), ask.options[0].mark.as_deref()), ("Review", Some("Recommended")));
+        assert_eq!(ask.options[1].detail.as_deref(), Some("Cut a release"));
+        assert!(ask.options[3].other && !ask.multi);
+        assert_eq!(ask.cursor, Some(0));
+        assert_eq!(
+            ask.actions.iter().map(|a| (a.label.as_str(), a.act.as_str(), a.keys.as_deref())).collect::<Vec<_>>(),
+            [("Note", "note", Some("n")), ("Skip", "cancel", Some("esc")), ("Next", "submit", Some("enter"))]
+        );
+        // A row is the arrows to it and Enter; the way back is up.
+        assert_eq!(ask.pick(2), [Press::Down, Press::Down, Press::Enter]);
+        assert_eq!(ask.act("cancel"), [Press::Escape]);
+        assert_eq!(ask.act("submit"), [Press::Enter]);
+        assert_eq!(ask.tab(2), [Press::Text("\t".into()), Press::Text("\t".into())]);
+        // The program moves its cursor with a `set` on the list, and the model follows.
+        let moved = json!([["set", "ov-ask.q0", { "selected": "o:wait" }], ["set", "ov-ask.q0/o:ship", { "icon": "check" }]]);
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": moved }));
+        let ask = tsp.ask().unwrap();
+        assert_eq!(ask.cursor, Some(2));
+        assert!(ask.options[1].checked);
+        assert_eq!(ask.pick(0), [Press::Up, Press::Up, Press::Enter]);
+        // The dialog that is closed is gone from the model.
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3, "ops": [["del", "ov-ask"]] }));
+        assert_eq!(tsp.ask(), None);
+    }
+
+    #[test]
+    fn a_question_of_boxes_ticks_with_space_and_the_review_page_lists_the_answers() {
+        let mut ask = Ask { multi: true, cursor: Some(1), ..Ask::default() };
+        ask.options = vec![AskOption::default(), AskOption::default(), AskOption { other: true, ..AskOption::default() }];
+        assert_eq!(ask.pick(0), [Press::Up, Press::Text(" ".into())]);
+        assert_eq!(ask.pick(1), [Press::Text(" ".into())]);
+        // The row for the user's own words is asked for with Enter, boxes or not.
+        assert_eq!(ask.pick(2), [Press::Down, Press::Enter]);
+        assert_eq!(ask.pick(9), Vec::<Press>::new());
+
+        let review = json!({ "id": "layer", "k": "col", "c": [{ "id": "ov", "k": "overlay", "p": { "role": ASK_ROLE }, "c": [
+            { "id": "w", "k": "text", "p": { "spans": [{ "t": "1 unanswered question; enter still submits.", "s": "warning" }] } },
+            { "id": "kv", "k": "kv", "p": { "items": [
+                { "k": "1. Mode", "v": [{ "t": "Review" }] }, { "k": "2. Parts", "v": [{ "t": "unanswered", "s": "warning" }] }] } },
+            { "id": "bar", "k": "row", "p": { "role": "omp.actions" }, "c": [
+                { "id": "sub", "k": "row", "p": { "role": "omp.btn", "actions": { "click": "submit" } }, "c": [{ "id": "l", "k": "text", "p": { "text": "Submit" } }] }] }] }] });
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": [["add", "layer", "s:1", null, review]] }));
+        let ask = tsp.ask().unwrap();
+        assert_eq!(ask.review, [("1. Mode".to_string(), "Review".to_string()), ("2. Parts".to_string(), "unanswered".to_string())]);
+        assert_eq!(ask.warning.as_deref(), Some("1 unanswered question; enter still submits."));
+        assert_eq!(ask.actions[0].label, "Submit");
+        assert!(ask.options.is_empty());
+    }
+
+    #[test]
+    fn the_document_is_written_as_text_with_the_ask_dialog_left_to_the_window() {
+        let mut tsp = Tsp::new(SIZE, true);
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        let main = json!({ "id": "main", "k": "col", "c": [
+            { "id": "u", "k": "md", "p": { "text": "what is in this folder?" } },
+            { "id": "k", "k": "card", "p": { "head": [{ "t": "Bash", "s": "strong" }, { "t": "  ls" }] }, "c": [
+                { "id": "o", "k": "ansi", "p": { "text": "\u{1b}[32mCargo.toml\u{1b}[0m\nsrc\n\u{1b}]52;c;AAAA\u{7}\u{1b}[2Jnotes" } }] }] });
+        let dock = json!({ "id": "dock", "k": "col", "c": [
+            { "id": "ed", "k": "editor", "p": { "text": "héllo", "cursor": 2, "prompt": "> " } },
+            { "id": "bar", "k": "status", "c": [{ "id": "g", "k": "seg", "p": { "text": "main" } }, { "id": "m", "k": "seg", "p": { "text": "gpt" } }] }] });
+        let layer = json!({ "id": "layer", "k": "col", "c": [ask_overlay("0", "o:review")] });
+        let ops = json!([["add", "main", "s:1", null, main], ["add", "dock", "s:1", null, dock], ["add", "layer", "s:1", null, layer]]);
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": ops }));
+        let out = String::from_utf8(tsp.paint()).unwrap();
+        // Everything the document says shows, and the dialog does not: it is the window's.
+        for wanted in ["what is in this folder?", "Bash", "Cargo.toml", "src", "notes", "main  gpt", "h\u{e9}\u{1b}[7ml\u{1b}[27mlo"] {
+            assert!(out.contains(wanted), "{wanted:?} is not in {out:?}");
+        }
+        assert!(!out.contains("How should the work be done?") && !out.contains("Recommended"));
+        // What the program said cannot act on the terminal: no clipboard, no erasing, only colours.
+        assert!(!out.contains("]52") && !out.contains("[2Jnotes") && out.contains("\u{1b}[32mCargo.toml"));
+        // The editor and the status line are at the bottom, under a rule, and the rest is above.
+        let rows: Vec<&str> = out.split("\u{1b}[").filter(|part| part.contains(";1H")).collect();
+        assert_eq!(rows.len(), SIZE.rows as usize);
+        assert!(rows[rows.len() - 1].contains("main  gpt") && rows[rows.len() - 2].contains("h\u{e9}"));
+        // Painting again with nothing changed writes nothing; a changed row is the only one written.
+        assert!(tsp.paint().is_empty());
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": [["text", "u", "replace", "and in src?"]] }));
+        let again = String::from_utf8(tsp.paint()).unwrap();
+        assert_eq!(again.matches(";1H").count(), 1, "{again:?}");
+        assert!(again.contains("and in src?"));
+        // When the program closes its surface the cursor goes below what was drawn, and is shown again.
+        feed(&mut tsp, 'x', json!({ "id": "s:1" }));
+        assert_eq!(String::from_utf8(tsp.paint()).unwrap(), "\u{1b}[?25h\u{1b}[12;1H\r\n");
+        assert!(tsp.paint().is_empty());
+    }
+
+    #[test]
+    fn an_agent_is_wanted_by_the_name_of_the_program_that_the_line_starts() {
+        let agents = vec!["omp".to_string()];
+        assert!(wanted(&agents, Some("omp\r")) && wanted(&agents, Some("/opt/bin/OMP --resume x\r")));
+        assert!(!wanted(&agents, Some("ompx\r")) && !wanted(&agents, Some("claude\r")) && !wanted(&agents, None) && !wanted(&[], Some("omp\r")));
+    }
+
+    #[test]
+    fn the_caret_is_where_the_program_counts_it_in_utf_16_units() {
+        let mut tsp = Tsp::new(SIZE, true);
+        // An emoji is two units, so 3 is the b; 4 is the end of the line, which is a blank cell; 5 is the next line.
+        let editor = json!({ "id": "ed", "k": "editor", "p": { "text": "a\u{1f600}b\nc", "cursor": 3 } });
+        open_with(&mut tsp, json!(["add", "dock", "s:1", null, { "id": "dock", "k": "col", "c": [editor] }]));
+        let caret = |tsp: &mut Tsp, at: u32, s: u32| {
+            feed(tsp, 'f', json!({ "sf": "s:1", "s": s, "ops": [["set", "ed", { "cursor": at }]] }));
+            String::from_utf8(tsp.paint()).unwrap()
+        };
+        assert!(String::from_utf8(tsp.paint()).unwrap().contains("a\u{1f600}\u{1b}[7mb\u{1b}[27m"));
+        assert!(caret(&mut tsp, 4, 2).contains("a\u{1f600}b\u{1b}[7m \u{1b}[27m"));
+        assert!(caret(&mut tsp, 5, 3).contains("\u{1b}[7mc\u{1b}[27m"));
+    }
+
+    #[test]
+    fn long_text_is_broken_at_a_space_keeps_its_colours_and_never_passes_the_width() {
+        let lines = wrap("\u{1b}[31mone two three four five\u{1b}[0m end", 9);
+        let plain: Vec<String> = lines.iter().map(|line| tokens(line).iter().filter_map(|t| match t { Tok::Ch(c) => Some(*c), _ => None }).collect()).collect();
+        assert_eq!(plain, ["one two", "three", "four five", "end"]);
+        assert!(lines[1].starts_with("\u{1b}[31m") && lines[1].ends_with("\u{1b}[0m"), "the colour carries to the next line");
+        // A word longer than the line is broken where it must be; wide characters count for two.
+        assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("\u{4e2d}\u{6587}\u{5b57}", 4), ["\u{4e2d}\u{6587}", "\u{5b57}"]);
+        assert_eq!(wrap("", 5), [""]);
+        // The glyphs of an icon font are not drawn: a screen has not the font.
+        assert_eq!(wrap("a\u{e0a0}b\u{f0001}c", 9), ["abc"]);
+    }
+
+    #[test]
+    fn a_resize_tells_the_program_and_writes_the_screen_again() {
+        let mut tsp = Tsp::new(SIZE, true);
+        assert!(tsp.resize(SIZE).is_empty());
+        feed(&mut tsp, 'o', json!({ "id": "s:1" }));
+        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 1, "ops": [["add", "main", "s:1", null, { "id": "main", "k": "col", "c": [{ "id": "t", "k": "text", "p": { "text": "hello" } }] }]] }));
+        assert!(!tsp.paint().is_empty());
+        assert!(tsp.paint().is_empty());
+        let told = events(&tsp.resize(Size { cols: 80, ..SIZE }));
+        assert_eq!(told, vec![json!({ "ev": "resize", "sf": "s:1", "cols": 80, "cell": { "w": 8, "h": 17 } })]);
+        assert!(String::from_utf8(tsp.paint()).unwrap().contains("hello"));
+    }
+}
