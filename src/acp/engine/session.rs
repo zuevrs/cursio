@@ -225,12 +225,22 @@ impl Engine {
         }
     }
 
+    /// The tool servers that the agent is asked to start for the session: Cursio's own, when the chat was given tools
+    /// (`--tools`) and the agent has not said no to them; none otherwise.
+    fn mcp_servers(&self) -> Value {
+        if self.servers_refused {
+            return json!([]);
+        }
+        Value::Array(self.opts.mcp_servers.iter().map(McpServerSpec::to_json).collect())
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
+        let servers = self.mcp_servers();
         let Some(earlier) = self.opts.resume.clone() else {
             self.enter(Phase::Session(id));
-            out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": []}))));
+            out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
@@ -246,7 +256,7 @@ impl Engine {
         self.session = Some(earlier.clone());
         self.replaying = method == "session/load";
         self.enter(Phase::Session(id));
-        out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": []}))));
+        out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers}))));
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
@@ -281,6 +291,16 @@ impl Engine {
     }
 
     pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
+        // said, quietly, that it has none. What fails again is a failure like any other.
+        if !self.opts.mcp_servers.is_empty() && !self.servers_refused && names_servers(&failure) {
+            self.servers_refused = true;
+            let words = format!("{} does not take tools, so this chat has none of Cursio's", self.who);
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words, bad: false });
+            return self.new_session(out);
+        }
         // A session that another program holds is let go of in a moment when that program is on its way out: it was in
         // this pane a moment ago (the agent was switched to its other form), or it is being quit. It is asked for
         // again a few times before it is said that there is none.
