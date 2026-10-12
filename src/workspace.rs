@@ -81,11 +81,16 @@ const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
 const HEADER_HEIGHT: f32 = 36.0;
-/// How wide the files beside the panes are, until they are taken by the edge.
+/// How wide the files' panel (at the right of the panes) is, until it is taken by the edge.
 const FILES_WIDTH: f32 = 244.0;
-/// The least they are made, and the most, of the width of the window.
+/// How wide the sessions are at the other side of the panes, until their edge is taken.
+const SESSIONS_WIDTH: f32 = 244.0;
+/// The least a panel is made, and the most, of the width of the window.
 const FILES_LEAST: f32 = 180.0;
 const FILES_MOST: f32 = 0.5;
+/// The least the panes are left between the two panels: a window too narrow for that puts the panels away (see
+/// `files_panel::fit_docks`).
+const PANES_LEAST: f32 = 320.0;
 /// How often the folders that are open are read again, for changes.
 const FILES_EVERY: Duration = Duration::from_secs(2);
 /// How often what has not come yet from another computer is looked for, until it has.
@@ -400,10 +405,23 @@ struct Projects {
     scanning: Option<Task<()>>,
 }
 
-/// The files of the project beside the panes, when they are shown.
+/// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge
+/// was taken, and whether the edge is being taken now.
+#[derive(Default)]
+struct Dock {
+    open: bool,
+    width: Option<f32>,
+    resizing: bool,
+}
+
+/// The project's panels beside the panes: the sessions at the left (next to the sidebar, when there is one), and at the
+/// right the files and the changes. The fields that are not said to be of the sessions are of the one at the right.
 #[derive(Default)]
 struct FilesPanel {
+    /// The panel at the right is open: the files and the changes.
     open: bool,
+    /// The panel at the left: the sessions of the project.
+    sessions: Dock,
     /// The folder of the pane it follows, as it was last looked at.
     following: Option<PathBuf>,
     tree: Option<files::Tree>,
@@ -416,7 +434,7 @@ struct FilesPanel {
     looks: files_list::Looks,
     /// Reads the open folders again now and then, for as long as they are shown.
     watch: Option<Task<()>>,
-    /// How wide it is, once it was taken by its edge.
+    /// How wide the panel at the right is, once it was taken by its edge.
     width: Option<f32>,
     /// Its edge is being dragged.
     resizing: bool,
@@ -447,12 +465,15 @@ struct FilesPanel {
     /// asked again when it can be (the task is the wait).
     changes_again: bool,
     changes_retry: Option<Task<()>>,
-    /// What listens to the folder while the card is open, and what an agent's word wakes.
+    /// What listens to the folder while a panel is open, and what an agent's word wakes.
     live: files_panel::Live,
     /// Only the files that have changed are listed.
     changed_only: bool,
-    /// What else the card shows: the sessions and the changes.
+    /// What else the panels show: the sessions and the changes.
     card: card::Card,
+    /// How wide the panel at the left and the one at the right were drawn in the last frame (0: not drawn, closed or with no
+    /// room). A scripted run reads it, and the bar tells from it where the project is named.
+    drawn: std::cell::Cell<(f32, f32)>,
 }
 
 /// The files of a project, by their paths from its root.
@@ -974,7 +995,7 @@ impl Render for Workspace {
         {
             self.finish_rename(true, false, window, cx);
         }
-        // The same for the name of a session that is being typed in the card.
+        // The same for the name of a session that is being typed in the Sessions panel.
         self.naming_left(window, cx);
         // The pane being marked may have gone away since.
         if self.mark_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
@@ -1016,6 +1037,7 @@ impl Render for Workspace {
         probe::forget_named("files-");
         probe::forget_named("card-");
         probe::forget_named("session-");
+        probe::forget_named("sessions-");
         probe::forget_named("change-");
         probe::forget_named("peek-");
         probe::forget_named("review-");
@@ -1037,13 +1059,18 @@ impl Render for Workspace {
         self.follow_projects(cx);
         // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
         let left = self.side_width(f32::from(viewport.width));
-        // The files take the left of what is left, and the panes what is left of it.
-        let files_width = self.files_width(f32::from(viewport.width) - left);
-        let beside = if self.files.open { files_width + GAP } else { 0.0 };
+        // The sessions take the left of what is left, the files and the changes its right, and the panes what is between
+        // them: a panel that is open and has no room is not drawn (see `fit_docks`).
+        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left);
+        self.files.drawn.set((sessions_width, files_width));
+        let (beside_left, beside_right) = (
+            if sessions_width > 0.0 { sessions_width + GAP } else { 0.0 },
+            if files_width > 0.0 { files_width + GAP } else { 0.0 },
+        );
         let area = Rect::new(
-            left + INSET + beside,
+            left + INSET + beside_left,
             BAR_HEIGHT,
-            (f32::from(viewport.width) - left - 2.0 * INSET - beside).max(0.0),
+            (f32::from(viewport.width) - left - 2.0 * INSET - beside_left - beside_right).max(0.0),
             (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
         );
         if self.sync_focus(window, cx) {
@@ -1103,7 +1130,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_projects))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
-                this.drag_files(event, f32::from(window.viewport_size().width), cx);
+                this.drag_docks(event, f32::from(window.viewport_size().width), cx);
                 this.drag_sidebar(event, cx);
             }))
             .on_mouse_up(
@@ -1113,7 +1140,9 @@ impl Render for Workspace {
                         this.touch(cx);
                         cx.notify();
                     }
-                    if std::mem::take(&mut this.files.resizing) {
+                    // Both edges are let go, whichever of them was taken.
+                    let (sessions, files) = (std::mem::take(&mut this.files.sessions.resizing), std::mem::take(&mut this.files.resizing));
+                    if sessions || files {
                         this.touch(cx);
                         cx.notify();
                     }
@@ -1124,18 +1153,19 @@ impl Render for Workspace {
             .when(self.theme.glass, |root| {
                 root.child(div().absolute().top_0().left(px(left)).right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
             });
-        // The bar, the files and the panes are one layer: it slides when the sidebar comes or goes.
+        // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
         let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];
-        if self.files.open {
-            let rect = Rect::new(
-                left + INSET,
-                BAR_HEIGHT,
-                files_width,
-                (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
-            );
+        let tall = (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0);
+        if sessions_width > 0.0 {
+            let rect = Rect::new(left + INSET, BAR_HEIGHT, sessions_width, tall);
+            layer.push(self.render_sessions(rect, window, cx).into_any_element());
+            layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
+        }
+        if files_width > 0.0 {
+            let rect = Rect::new(f32::from(viewport.width) - INSET - files_width, BAR_HEIGHT, files_width, tall);
             layer.push(self.render_files(rect, window, cx).into_any_element());
-            layer.push(self.render_files_edge(rect, cx).into_any_element());
+            layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }
         for (id, rect) in layout.panes {
             layer.push(self.render_pane(id, rect, id == focused, cx).into_any_element());

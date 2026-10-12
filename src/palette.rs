@@ -76,12 +76,12 @@ pub enum Command {
     /// The commands that were run in the shell before, to put one on the line
     /// again.
     History,
-    /// The files of the project, beside the panes.
+    /// The panel at the right of the panes (the files of the project, and what has changed in them), shown or put away.
     Files,
-    /// The card beside the panes, at the sessions of the project: the agents
-    /// at work in it, and the ones it had before, to go back to.
+    /// The panel at the left of the panes, with the sessions of the project: the agents at work in it, and the ones it
+    /// had before, to go back to. The panel at the right is left as it is.
     Sessions,
-    /// The card beside the panes, at what has changed in the project.
+    /// The panel at the right of the panes, at what has changed in the project. The panel at the left is left as it is.
     Changes,
     /// A file of the project by a few letters of its name, to put its name
     /// on the line of the pane.
@@ -307,9 +307,9 @@ impl Command {
             Command::FindNext => "search older match",
             Command::FindPrevious => "search newer match",
             Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
-            Command::Files => "tree folder folders project explorer sidebar browse directory navigator mention file agent git",
-            Command::Sessions => "agents running earlier past previous resume continue go back session history project card sidebar",
-            Command::Changes => "changes changed diff git modified files review since commit patch lines hunk send agent sidebar card",
+            Command::Files => "tree folder folders project explorer panel right browse directory navigator mention file agent git",
+            Command::Sessions => "agents running earlier past previous resume continue go back session history project panel left",
+            Command::Changes => "changes changed diff git modified files review since commit patch lines hunk send agent panel right",
             Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
             Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
             Command::OpenSettings => "config preferences configuration toml agents font",

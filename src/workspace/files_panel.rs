@@ -1,7 +1,7 @@
 use super::*;
 use crate::watch;
 
-/// What follows the files of the project while the card is open, so that what the card shows is not left to a timer
+/// What follows the files of the project while a panel is open, so that what the panels show is not left to a timer
 /// alone: the folder is listened to (see `watch`), and what an agent says is taken for a sign that it wrote something.
 pub(super) struct Live {
     /// The project on this computer that is listened to, and what listens.
@@ -32,7 +32,7 @@ impl Live {
     }
 }
 
-/// The most often what an agent says wakes the card.
+/// The most often what an agent says wakes the panels.
 const NUDGE_EVERY: Duration = Duration::from_secs(1);
 
 /// How long the timer of the files waits before it looks again: the files of another computer that have not come yet
@@ -61,14 +61,134 @@ fn tick_due(ago: Option<Duration>, listening: bool, waiting: bool) -> bool {
     ago.is_none_or(|ago| ago >= tick_every(listening, waiting))
 }
 
-impl Workspace {
-    // ---- the files ---------------------------------------------------------
+/// Which of the two panels beside the panes: the sessions at the left, or the files and the changes at the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Left,
+    Right,
+}
 
-    /// Shows the files of the project beside the panes, or puts them away.
+/// How wide a panel is wanted in a window that has `avail` of width for it, the other panel and the panes: as the person made
+/// it by its edge, or else as it begins, and never less than its least, nor more than half of what there is.
+fn wanted_width(made: Option<f32>, begins: f32, avail: f32) -> f32 {
+    made.unwrap_or(begins).clamp(FILES_LEAST, (avail * FILES_MOST).max(FILES_LEAST))
+}
+
+/// How wide the panel at the left and the panel at the right are drawn when a window has `avail` of width (the window
+/// less its sidebar), and each is wanted at a width (`None`: it is not open). A panel that is not drawn is 0.
+///
+/// The panes are left at least `PANES_LEAST` between the two margins and the panels' gaps. A window too narrow for that
+/// puts the panels away: the RIGHT panel gives way first, then the LEFT, and each is made narrower, as far as the least a
+/// panel is, before it goes. What the person opened stays opened: a panel that has no room comes back when the window is
+/// wide enough, as the sidebar does (see `sidebar::drawn`).
+pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
+    let room = (avail - 2.0 * INSET).max(0.0);
+    let mut sizes = [left, right];
+    let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + GAP).sum::<f32>();
+    for gives_way in [1, 0] {
+        let short = PANES_LEAST - spare(&sizes);
+        if short <= 0.0 {
+            break;
+        }
+        if let Some(width) = sizes[gives_way] {
+            sizes[gives_way] = (width - short >= FILES_LEAST).then_some(width - short);
+        }
+    }
+    (sizes[0].unwrap_or(0.0), sizes[1].unwrap_or(0.0))
+}
+
+/// How wide a panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on,
+/// less the margin), in a window with `avail` of width, and `other` of it taken by the panel on the other side (0 when it is
+/// not drawn): the panes keep what they are given least, and the panel is never half the window.
+fn dragged_width(edge: f32, avail: f32, other: f32) -> f32 {
+    let by_room = avail - 2.0 * INSET - PANES_LEAST - GAP - if other > 0.0 { other + GAP } else { 0.0 };
+    edge.clamp(FILES_LEAST, (avail * FILES_MOST).min(by_room).max(FILES_LEAST))
+}
+
+/// The panels as a layout kept them: the sessions at the left, and the files and the changes at the right. A layout from
+/// before the sessions had a panel of their own has the one card, open as `files`, with the view it showed in `files_view`:
+/// a card that showed the sessions is the panel at the left now, and any other is the panel at the right.
+pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
+    let was_sessions = state.files_view.as_deref() == Some("sessions");
+    let sessions = Dock {
+        open: state.sessions || (state.files && was_sessions),
+        width: state.sessions_width.or(state.files_width.filter(|_| was_sessions)),
+        resizing: false,
+    };
+    let files = Dock {
+        open: state.files && !was_sessions,
+        width: state.files_width.filter(|_| !was_sessions),
+        resizing: false,
+    };
+    (sessions, files)
+}
+
+impl Workspace {
+    // ---- the panels --------------------------------------------------------
+
+    /// How wide the panel at the left (the sessions) and the one at the right (the files and the changes) are drawn in a
+    /// window that has `avail` of width less its sidebar: 0 for one that is not open, or has no room (see `fit_docks`).
+    pub(super) fn docks(&self, avail: f32) -> (f32, f32) {
+        let wanted = |open: bool, made, begins| open.then(|| wanted_width(made, begins, avail));
+        fit_docks(
+            avail,
+            wanted(self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
+            wanted(self.files.open, self.files.width, FILES_WIDTH),
+        )
+    }
+
+    /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
+    /// is shut, or that it is open and has no room.
+    pub(super) fn describe_panels(&self) -> String {
+        let (sessions, files) = self.files.drawn.get();
+        let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
+            (false, _) => "closed".to_string(),
+            (true, false) => "no room".to_string(),
+            (true, true) => format!("{drawn:.0} wide"),
+        };
+        format!("panels: sessions {} | files {}\n", say(self.files.sessions.open, sessions), say(self.files.open, files))
+    }
+
+    /// Whether either panel is open: the project of the pane in front is followed while one is.
+    pub(super) fn card_shown(&self) -> bool {
+        self.files.open || self.files.sessions.open
+    }
+
+    /// Whether a panel is open and is drawn, in the window as it is now.
+    pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
+        let width = f32::from(window.viewport_size().width);
+        let (sessions, files) = self.docks(width - self.side_width(width));
+        match side {
+            Side::Left => sessions > 0.0,
+            Side::Right => files > 0.0,
+        }
+    }
+
+    /// A panel was just opened and is not drawn: there is no room for it. The person is told, as nothing else shows it.
+    pub(super) fn say_if_no_room(&mut self, side: Side, window: &Window, cx: &mut Context<Self>) {
+        if self.dock_drawn(side, window) {
+            return;
+        }
+        let name = match side {
+            Side::Left => "sessions",
+            Side::Right => "files",
+        };
+        self.say_here(format!("No room for the {name} in a window this narrow: make it wider"), true, cx);
+    }
+
+    /// Something that the panels looked after is left when neither is open.
+    fn docks_closed(&mut self) {
+        if !self.card_shown() {
+            self.files.watch = None;
+        }
+    }
+
+    /// Shows the files and the changes of the project at the right of the panes, or puts them away.
     pub fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.files.open = !self.files.open;
-        if !self.files.open {
-            self.files.watch = None;
+        if self.files.open {
+            self.say_if_no_room(Side::Right, window, cx);
+        } else {
             // Nothing is listened to where nothing is looked at.
             self.files.live = Live::default();
             self.files_menu = None;
@@ -77,9 +197,22 @@ impl Workspace {
             if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
                 self.focus_current(window, cx);
             }
+            self.docks_closed();
         }
         self.touch(cx);
         cx.notify();
+    }
+
+    /// Shows the sessions of the project at the left of the panes, or puts them away. The panel at the right is not touched.
+    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.sessions.open {
+            self.files.sessions.open = false;
+            self.docks_closed();
+            self.touch(cx);
+            cx.notify();
+        } else {
+            self.card_open(card::View::Sessions, window, cx);
+        }
     }
 
     /// Whether the pane the keyboard is in runs an agent: what a file is
@@ -102,13 +235,15 @@ impl Workspace {
         self.follow_files_tree(cx);
         self.follow_live(cx);
         self.sync_files_list(cx);
-        if self.files.open {
+        if self.card_shown() {
             self.card_follow(cx);
         }
     }
 
+    /// Keeps the tree of the project on the folder of the pane in front, for as long as either panel is open: the sessions
+    /// are of the project it is in as much as the files are.
     fn follow_files_tree(&mut self, cx: &mut Context<Self>) {
-        if !self.files.open {
+        if !self.card_shown() {
             return;
         }
         if self.files.watch.is_none() {
@@ -123,7 +258,7 @@ impl Workspace {
                             looked = Some(Instant::now());
                             this.files_tick(cx);
                         }
-                        (this.files.open, nap(this.files.live.listening(), this.files_waiting()))
+                        (this.card_shown(), nap(this.files.live.listening(), this.files_waiting()))
                     }) else {
                         break;
                     };
@@ -280,8 +415,8 @@ impl Workspace {
 
     // ---- as they change ----------------------------------------------------
 
-    /// Has the folder of the project that is shown listened to while the card is open, and lets go of it when the card
-    /// is put away or the project is another: one at a time. Called with every frame; it does something only when
+    /// Has the folder of the project that is shown listened to while a panel is open, and lets go of it when both are
+    /// put away or the project is another: one at a time. Called with every frame; it does something only when
     /// the project is different. A project on another computer is not heard from here (it is asked of, on the timer
     /// and when its agent speaks), nor is a folder that is no clone, or one that the system will not be listened to
     /// in: they are looked at on the timer, as they were.
@@ -316,7 +451,7 @@ impl Workspace {
         if self.files.live.listening() { FILES_SLOW } else { polled }
     }
 
-    /// Something changed in the project, as the folder was heard to, or as an agent in it said: what the card shows
+    /// Something changed in the project, as the folder was heard to, or as an agent in it said: what the panels show
     /// of it is looked at again now, and not when the timer comes round. The folders that are open are read, and git is
     /// asked what has changed; when it has said, the change that is looked at and the counts of the list follow it
     /// (see `changes_came`).
@@ -337,7 +472,7 @@ impl Workspace {
 
     /// An agent said how it is, or began or ended a conversation, in a pane: when it is in the project that is shown
     /// it may have written to it, and where the files are not heard (a computer over ssh) that is all there is to
-    /// tell. The first word wakes the card at once, and a burst of them is a wake a second.
+    /// tell. The first word wakes the panels at once, and a burst of them is a wake a second.
     pub(super) fn nudge_card(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if !self.files.open {
             return;
@@ -355,7 +490,7 @@ impl Workspace {
         self.nudge_due(cx);
     }
 
-    /// Wakes the card when what agents said has waited long enough, and has the next wake that is due made when the
+    /// Wakes the panels when what agents said has waited long enough, and has the next wake that is due made when the
     /// time comes.
     fn nudge_due(&mut self, cx: &mut Context<Self>) {
         if self.files.live.nudge.take(Instant::now()) {
@@ -517,28 +652,32 @@ impl Workspace {
         }
     }
 
-    /// How wide the card of the files is, in a window this wide.
-    pub(super) fn files_width(&self, window_width: f32) -> f32 {
-        let most = (window_width * FILES_MOST).max(FILES_LEAST);
-        self.files.width.unwrap_or(FILES_WIDTH).clamp(FILES_LEAST, most)
-    }
-
-    /// The edge of the card is being taken along: it is as wide as it is from
-    /// the left of the window to the pointer. Letting go ends it.
-    pub(super) fn drag_files(&mut self, event: &MouseMoveEvent, window_width: f32, cx: &mut Context<Self>) {
-        if !self.files.resizing {
+    /// The edge of a panel is being taken along: the one at the left is as wide as it is from the sidebar (or the window's
+    /// edge) to the pointer, the one at the right as it is from the pointer to the window's right edge. Letting go ends it.
+    pub(super) fn drag_docks(&mut self, event: &MouseMoveEvent, window_width: f32, cx: &mut Context<Self>) {
+        let side = if self.files.sessions.resizing {
+            Side::Left
+        } else if self.files.resizing {
+            Side::Right
+        } else {
             return;
-        }
+        };
         if event.pressed_button != Some(MouseButton::Left) {
+            self.files.sessions.resizing = false;
             self.files.resizing = false;
             self.touch(cx);
             cx.notify();
             return;
         }
-        // The sidebar, when there is one, is what the card is measured from.
+        // The sidebar, when there is one, is what the panel at the left is measured from.
         let left = self.side_width(window_width);
-        let most = ((window_width - left) * FILES_MOST).max(FILES_LEAST);
-        self.files.width = Some((f32::from(event.position.x) - left - INSET).clamp(FILES_LEAST, most));
+        let avail = window_width - left;
+        let (sessions, files) = self.docks(avail);
+        let pointer = f32::from(event.position.x);
+        match side {
+            Side::Left => self.files.sessions.width = Some(dragged_width(pointer - left - INSET, avail, files)),
+            Side::Right => self.files.width = Some(dragged_width(window_width - INSET - pointer, avail, sessions)),
+        }
         cx.notify();
     }
 
@@ -582,9 +721,9 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
-        if !self.files.open {
-            self.files.open = true;
-            self.touch(cx);
+        // The search is drawn among the files only: the panel at the right is opened at them.
+        if !self.files.open || self.files.card.view != card::View::Files {
+            self.card_open(card::View::Files, window, cx);
         }
         let field = self.files_search(window, cx);
         let focus = field.read(cx).focus.clone();
@@ -728,6 +867,118 @@ impl Workspace {
 mod tests {
     use super::*;
 
+    /// What the panels, the panes and the gaps between them share in a window that has `avail` of width less its sidebar.
+    fn room(avail: f32) -> f32 {
+        avail - 2.0 * INSET
+    }
+
+    #[test]
+    fn the_panes_are_given_what_is_left_and_nothing_that_is_closed_takes_room() {
+        // Nothing open: the panes have it all.
+        assert_eq!(fit_docks(1320.0, None, None), (0.0, 0.0));
+        // One open, or both, in a window that has room for them and the panes: as wide as they were wanted.
+        assert_eq!(fit_docks(1320.0, Some(244.0), None), (244.0, 0.0));
+        assert_eq!(fit_docks(1320.0, None, Some(300.0)), (0.0, 300.0));
+        assert_eq!(fit_docks(1320.0, Some(244.0), Some(300.0)), (244.0, 300.0));
+        // The panes are left exactly their least when it is just enough.
+        let just = PANES_LEAST + 2.0 * INSET + 2.0 * (244.0 + GAP);
+        assert_eq!(fit_docks(just, Some(244.0), Some(244.0)), (244.0, 244.0));
+    }
+
+    #[test]
+    fn a_window_too_narrow_for_the_panes_puts_the_right_panel_away_first_and_then_the_left() {
+        // Both are open and the panes would have less than their least: the right panel is made narrower, so that the panes
+        // have what they need and nothing more is taken from the left.
+        let a_little_short = PANES_LEAST + 2.0 * INSET + 2.0 * (244.0 + GAP) - 30.0;
+        let (left, right) = fit_docks(a_little_short, Some(244.0), Some(244.0));
+        assert_eq!(left, 244.0);
+        assert!((right - 214.0).abs() < 0.01, "{right}");
+        let panes = room(a_little_short) - (left + GAP) - (right + GAP);
+        assert!((panes - PANES_LEAST).abs() < 0.01, "{panes}");
+        // Short by more than it can give: the right panel is closed, whole, before the left is touched.
+        let short = PANES_LEAST + 2.0 * INSET + 244.0 + GAP + FILES_LEAST - 1.0;
+        assert_eq!(fit_docks(short, Some(244.0), Some(244.0)), (244.0, 0.0));
+        // The left gives way next: narrower as far as its least, and then it goes as well.
+        let tight = PANES_LEAST + 2.0 * INSET + GAP + 200.0;
+        assert_eq!(fit_docks(tight, Some(244.0), Some(244.0)), (200.0, 0.0));
+        let none = PANES_LEAST + 2.0 * INSET + GAP + FILES_LEAST - 1.0;
+        assert_eq!(fit_docks(none, Some(244.0), Some(244.0)), (0.0, 0.0));
+        assert_eq!(fit_docks(none, Some(244.0), None), (0.0, 0.0));
+        assert_eq!(fit_docks(none, None, Some(244.0)), (0.0, 0.0));
+        // A window with no room for the panes at all has no panel; it never goes below nothing.
+        assert_eq!(fit_docks(0.0, Some(244.0), Some(244.0)), (0.0, 0.0));
+        assert_eq!(fit_docks(f32::EPSILON, Some(FILES_LEAST), Some(FILES_LEAST)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_panels_never_leave_the_panes_less_than_their_least_whatever_is_wanted() {
+        for avail in (400..1600).step_by(7) {
+            for (left, right) in [(None, None), (Some(244.0), None), (None, Some(244.0)), (Some(500.0), Some(500.0)), (Some(180.0), Some(380.0))] {
+                let (l, r) = fit_docks(avail as f32, left, right);
+                // What is drawn is drawn at least as wide as the least, and no wider than it was wanted.
+                for (drawn, wanted) in [(l, left), (r, right)] {
+                    assert!(drawn == 0.0 || (drawn >= FILES_LEAST - 0.01 && drawn <= wanted.unwrap_or(0.0) + 0.01), "{avail}: {l} {r}");
+                }
+                let panes = room(avail as f32) - if l > 0.0 { l + GAP } else { 0.0 } - if r > 0.0 { r + GAP } else { 0.0 };
+                assert!(panes >= PANES_LEAST - 0.01 || (l == 0.0 && r == 0.0), "{avail}: {l} {r} leave {panes}");
+                // A panel that is not open is never drawn.
+                assert!(left.is_some() || l == 0.0);
+                assert!(right.is_some() || r == 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_panel_is_wanted_as_wide_as_it_was_made_and_never_beyond_its_least_and_half_of_the_window() {
+        assert_eq!(wanted_width(None, FILES_WIDTH, 1320.0), FILES_WIDTH);
+        assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 1320.0), 300.0);
+        assert_eq!(wanted_width(Some(10.0), FILES_WIDTH, 1320.0), FILES_LEAST);
+        assert_eq!(wanted_width(Some(2000.0), FILES_WIDTH, 1320.0), 660.0);
+        // A window so small that half of it is under the least: the least.
+        assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 200.0), FILES_LEAST);
+    }
+
+    #[test]
+    fn a_panel_that_is_dragged_leaves_the_panes_their_least_and_the_other_panel_what_it_has() {
+        // Plenty of room, nothing on the other side: as far as the pointer, and not beyond half the window.
+        assert_eq!(dragged_width(300.0, 1320.0, 0.0), 300.0);
+        assert_eq!(dragged_width(900.0, 1320.0, 0.0), 660.0);
+        assert_eq!(dragged_width(5.0, 1320.0, 0.0), FILES_LEAST);
+        // With the other panel drawn, the panes keep their least between the two.
+        let most = 1000.0 - 2.0 * INSET - PANES_LEAST - GAP - (244.0 + GAP);
+        assert_eq!(dragged_width(900.0, 1000.0, 244.0), most);
+        // In a window that has no room for it, it is the least that the person gets, and never a panic.
+        assert_eq!(dragged_width(900.0, 300.0, 244.0), FILES_LEAST);
+    }
+
+    #[test]
+    fn a_layout_from_before_the_sessions_had_a_panel_opens_the_panel_its_card_was_at() {
+        let layout = |files: bool, width: Option<f32>, view: Option<&str>, sessions: bool, sessions_width: Option<f32>| State {
+            files,
+            files_width: width,
+            files_view: view.map(str::to_string),
+            sessions,
+            sessions_width,
+            ..State::default()
+        };
+        let read = |state: &State| {
+            let (sessions, files) = docks_saved(state);
+            ((sessions.open, sessions.width), (files.open, files.width))
+        };
+        // Nothing was shown, and nothing is.
+        assert_eq!(read(&State::default()), ((false, None), (false, None)));
+        // A card that showed the files or the changes is the panel at the right, with its width.
+        assert_eq!(read(&layout(true, None, None, false, None)), ((false, None), (true, None)));
+        assert_eq!(read(&layout(true, Some(300.0), Some("changes"), false, None)), ((false, None), (true, Some(300.0))));
+        // A card that showed the sessions is the panel at the left, with its width, and the right panel is shut.
+        assert_eq!(read(&layout(true, Some(300.0), Some("sessions"), false, None)), ((true, Some(300.0)), (false, None)));
+        // A card that was shut stays shut, whatever view it had.
+        assert_eq!(read(&layout(false, Some(300.0), Some("sessions"), false, None)), ((false, Some(300.0)), (false, None)));
+        // A layout of now: each panel has its own, and neither moves the other.
+        assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, Some(300.0))), ((true, Some(300.0)), (true, Some(260.0))));
+        assert_eq!(read(&layout(false, None, None, true, None)), ((true, None), (false, None)));
+    }
+
     #[test]
     fn the_timer_is_a_net_under_a_folder_that_is_listened_to_and_as_it_was_for_any_other() {
         // Without a listening (another computer, a folder that is no clone, the system refusing) the look is as often as ever.
@@ -769,7 +1020,7 @@ mod tests {
         let mut nudge = Live::default().nudge;
         nudge.event(at(0));
         assert!(nudge.take(at(0)), "the first word wakes at once");
-        // A burst: a word every 50 ms for a second and a half, in the card's own debounce.
+        // A burst: a word every 50 ms for a second and a half, in the panels' own debounce.
         let mut wakes = Vec::new();
         for ms in (50..1_500).step_by(50) {
             nudge.event(at(ms));

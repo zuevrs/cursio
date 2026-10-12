@@ -289,8 +289,8 @@ impl Workspace {
             ),
             None => "bar: projects chip: Projects\n".to_string(),
         });
-        // What the card of the files is on, and what is wrong when it cannot be.
-        if self.files.open {
+        // What the panels beside the panes are on, and what is wrong when they cannot be.
+        if self.card_shown() {
             match &self.files.tree {
                 Some(tree) => out.push_str(&format!(
                     "files: {}{}{}\n",
@@ -323,7 +323,13 @@ impl Workspace {
             if let Some(trouble) = &self.files.trouble {
                 out.push_str(&format!("files trouble: {}\n", trouble.lines().next().unwrap_or_default()));
             }
-            self.card_describe(&mut out, cx);
+            out.push_str(&self.describe_panels());
+            if self.files.sessions.open {
+                self.card_describe(card::View::Sessions, &mut out, cx);
+            }
+            if self.files.open {
+                self.card_describe(self.files.card.view, &mut out, cx);
+            }
         }
         if let Some(renaming) = &self.renaming {
             let at = self.tabs.iter().position(|tab| tab.id == renaming.tab).unwrap_or(0);

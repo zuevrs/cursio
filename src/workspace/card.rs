@@ -1,10 +1,9 @@
-//! The card beside the panes has three views of the project that the pane in
-//! front is in: the sessions that agents had in it, its files, and what has
-//! changed in it since the last commit.
+//! Two panels sit beside the panes, and show three views of the project that the pane in front is in. At the left, the
+//! sessions that agents had in it; at the right, its files and what has changed in it since the last commit, which are one
+//! panel with a switch between the two (`render_sessions`, `render_files`).
 //!
-//! The files are the card as it was (`render_files`). Here are the other two,
-//! and what goes with them: going back to a session that an agent had before,
-//! and reading a change over the panes: it is read again while it is looked
+//! The files are drawn in `files_view`. Here are the other two views, and what goes with them: going back to a session that
+//! an agent had before, and reading a change over the panes: it is read again while it is looked
 //! at, a piece of it can be handed to the agent in front, and a line of it can
 //! have a comment, which goes to the agent with the others as a review.
 
@@ -49,7 +48,8 @@ const LINE: f32 = 20.0;
 const NOT_HERE: &str = "The pane in front does not keep pasted text in one piece: the lines would run there as commands. \
                         Bring an agent in front, and send it again.";
 
-/// What the card shows.
+/// What a panel shows: the sessions, which have the panel at the left to themselves, or the files or the changes, which
+/// share the panel at the right (it has a switch for the two, and `Card::view` says which is shown there).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum View {
     Sessions,
@@ -59,7 +59,8 @@ pub(super) enum View {
 }
 
 impl View {
-    const ALL: [View; 3] = [View::Sessions, View::Files, View::Changes];
+    /// The two views of the panel at the right, in the order of its switch.
+    const RIGHT: [View; 2] = [View::Files, View::Changes];
 
     fn label(self) -> &'static str {
         match self {
@@ -77,24 +78,27 @@ impl View {
         }
     }
 
-    /// How it is written in the layout that is kept: the files are what the
-    /// card shows when nothing is said.
+    /// How the view of the panel at the right is written in the layout that is kept: the files are what it shows when
+    /// nothing is said. The sessions are not a view of it, and are never written there.
     pub(super) fn saved(self) -> Option<String> {
-        (self != View::Files).then(|| self.slug().to_string())
+        (self == View::Changes).then(|| self.slug().to_string())
     }
 
+    /// What a layout says the panel at the right showed. A layout from before the sessions had a panel of their own may say
+    /// "sessions", for the card that was one place with three views: the sessions are the panel at the left now (see
+    /// `files_panel::docks_saved`), and the panel at the right shows what it shows when nothing is said.
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
-            Some("sessions") => View::Sessions,
             Some("changes") => View::Changes,
             _ => View::Files,
         }
     }
 }
 
-/// What the card knows beyond the files.
+/// What the panels know beyond the files: the views, and what the sessions and the changes are made of.
 #[derive(Default)]
 pub(super) struct Card {
+    /// What the panel at the right shows: the files or the changes.
     pub(super) view: View,
     /// The sessions of the project that are over, as they were last read.
     earlier: Option<Earlier>,
@@ -159,7 +163,7 @@ struct Spent {
     trouble: Option<String>,
 }
 
-/// What is being given a name in the card.
+/// What is being given a name in the sessions' panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum NameFor {
     /// A session that is over, by `sessions::name_key`.
@@ -175,7 +179,7 @@ struct Naming {
 }
 
 impl Card {
-    /// The card as the layout that was kept left it.
+    /// The panels' views as the layout that was kept left them.
     pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
         Card { view: View::from_saved(saved), names, ..Card::default() }
     }
@@ -235,7 +239,7 @@ struct Heard {
 /// What another computer said of the agents that it can be asked about, and when.
 struct There {
     askers: Vec<asked::Asker>,
-    /// Why it could not say, in words for the card: it was not reached, or its Cursio is older and does not know the
+    /// Why it could not say, in words for the sessions' panel: it was not reached, or its Cursio is older and does not know the
     /// question (`older`), which is said once, in a line.
     said: Option<String>,
     older: bool,
@@ -778,7 +782,7 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
     probe::named(line, move || format!("card-limits-{}", probe::slug(name, || "agent".to_string()))).into_any_element()
 }
 
-/// A row of the card that is clicked.
+/// A row of a panel that is clicked.
 fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
     // As a row of the sidebar is: 10 points of corner, a hairline that is clear until the row is picked, and the same
     // fills when it is pointed at and pressed.
@@ -928,15 +932,33 @@ fn small_button(id: &'static str, label: impl Into<SharedString>, primary: bool,
 impl Workspace {
     // ---- which view --------------------------------------------------------
 
-    /// The card is shown, and shows this.
+    /// A panel is shown, and shows this: the sessions in the panel at the left, the files or the changes in the one at the
+    /// right. Whichever it is, the panel at the other side is left as it was, open or shut: this is how the palette, the
+    /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.files.open {
-            self.files.open = true;
+        let side = if view == View::Sessions { files_panel::Side::Left } else { files_panel::Side::Right };
+        let opened = match side {
+            files_panel::Side::Left => !std::mem::replace(&mut self.files.sessions.open, true),
+            files_panel::Side::Right => !std::mem::replace(&mut self.files.open, true),
+        };
+        if view == View::Sessions {
+            // What is seen first is what is there now.
+            if opened {
+                self.files.card.earlier = None;
+                self.files.card.heard = None;
+            }
+            self.card_follow(cx);
+        } else {
+            self.card_show(view, window, cx);
         }
-        self.card_show(view, window, cx);
+        if opened {
+            self.touch(cx);
+            self.say_if_no_room(side, window, cx);
+        }
+        cx.notify();
     }
 
-    /// The card shows this from now on.
+    /// The panel at the right shows this (the files or the changes) from now on.
     fn card_show(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.view != view {
             self.files.card.view = view;
@@ -947,13 +969,8 @@ impl Workspace {
                 self.focus_current(window, cx);
             }
             // What is seen first is what is there now.
-            match view {
-                View::Sessions => {
-                    self.files.card.earlier = None;
-                    self.files.card.heard = None;
-                }
-                View::Changes => self.files.card.counted = None,
-                View::Files => {}
+            if view == View::Changes {
+                self.files.card.counted = None;
             }
             self.touch(cx);
         }
@@ -961,7 +978,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Keeps what the view shows up to date: the sessions that are over are
+    /// Keeps what the panels show up to date: the sessions that are over are
     /// read again now and then, and the changes are counted when they are
     /// other than they were. Called with every frame, and every little while,
     /// and it does something only when something is different.
@@ -978,15 +995,14 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
-        match self.files.card.view {
-            View::Sessions => {
-                self.card_read_earlier(&root, cx);
-                self.card_hear_agents(&root, cx);
-                self.card_read_spend(&root, cx);
-                self.card_read_limits(cx);
-            }
-            View::Changes => self.card_count_changes(&root, false, cx),
-            View::Files => {}
+        if self.files.sessions.open {
+            self.card_read_earlier(&root, cx);
+            self.card_hear_agents(&root, cx);
+            self.card_read_spend(&root, cx);
+            self.card_read_limits(cx);
+        }
+        if self.files.open && self.files.card.view == View::Changes {
+            self.card_count_changes(&root, false, cx);
         }
     }
 
@@ -1000,6 +1016,7 @@ impl Workspace {
         self.card_refresh_peek(true, cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         if let Some(root) = root
+            && self.files.open
             && self.files.card.view == View::Changes
             && !(self.machine.is_some() && self.far.is_none())
         {
@@ -1146,8 +1163,8 @@ impl Workspace {
                 let known = this.files.card.there.take().map(|there| there.askers).unwrap_or_default();
                 this.files.card.there = Some(There::of(told.map(|told| told.askers), known, &host, Instant::now()));
                 cx.notify();
-                // Only what is shown is looked at: nothing is asked for a card that is closed.
-                if this.files.open && this.files.card.view == View::Sessions {
+                // Only what is shown is looked at: nothing is asked for a panel that is closed.
+                if this.files.sessions.open {
                     let shown = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
                     if let Some(root) = shown {
                         this.card_hear_agents(&root, cx);
@@ -1295,8 +1312,7 @@ impl Workspace {
                     }
                 }
                 cx.notify();
-                let shown = this.files.open
-                    && this.files.card.view == View::Sessions
+                let shown = this.files.sessions.open
                     && this.files.tree.as_ref().is_some_and(|tree| tree.root() == done_root);
                 if shown {
                     this.card_ask_due(&done_root, cx);
@@ -1504,8 +1520,8 @@ impl Workspace {
             NameFor::Tab(id) => !self.tabs.iter().any(|tab| tab.id == *id),
             NameFor::Session(_) => false,
         };
-        // The card is not showing the sessions any more, or the keyboard is elsewhere.
-        if gone || self.files.card.view != View::Sessions || !naming.field.read(cx).focus.is_focused(window) {
+        // The panel of the sessions is not open any more, or the keyboard is elsewhere.
+        if gone || !self.files.sessions.open || !naming.field.read(cx).focus.is_focused(window) {
             self.finish_naming(!gone, false, window, cx);
         }
     }
@@ -2295,10 +2311,11 @@ impl Workspace {
                     cx.notify();
                 }
                 // The list moved, or the files were seen to change, while they were being counted: counted once more,
-                // without waiting for something to look at the card.
+                // without waiting for something to look at the panel.
                 let again = std::mem::take(&mut this.files.card.recount);
                 let shown = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
                 if let Some(shown) = shown
+                    && this.files.open
                     && this.files.card.view == View::Changes
                 {
                     this.card_count_changes(&shown, again, cx);
@@ -2394,7 +2411,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        // Whether it is the change that is looked at, and how wide the card is.
+        // Whether it is the change that is looked at, and how wide the panel is.
         let (picked, width) = place;
         let tint = match change.mark {
             files::Mark::Modified => theme.warn,
@@ -2410,7 +2427,7 @@ impl Workspace {
         };
         let count = counts.and_then(|counted| counted.count_of(change));
         let clicked = change.clone();
-        // The room there is for the folders after the name (what the card is wide, less what is round the words and what is said
+        // The room there is for the folders after the name (what the panel is wide, less what is round the words and what is said
         // at the end of the row): they are cut from the middle to it, and not at their end, where the folder is.
         let spent = 120.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 96.0 } else { 0.0 };
         let folders = middle(&folders, ((width - spent) / 5.6).max(8.0) as usize);
@@ -3393,40 +3410,39 @@ impl Workspace {
 
     // ---- the switch --------------------------------------------------------
 
-    /// The three views, as one row of choices at the top of the card.
+    /// The two views of the panel at the right, as one row of choices in its head.
     pub(super) fn card_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
-        div().flex_none().px(px(10.0)).pb(px(6.0)).child(
-            widgets::segments().w_full().bg(theme.chip).children(View::ALL.into_iter().map(|view| {
-                let count = (view == View::Changes && changed > 0).then_some(changed);
-                // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fill the card.
-                probe::named(
-                    widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(22.0))
-                        .px(px(4.0))
-                        .justify_center()
-                        .gap(px(4.0))
-                        .when_some(count, |segment, count| {
-                            segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
-                    move || format!("card-{}", view.slug()),
-                )
-            })),
-        )
+        widgets::segments().bg(theme.chip).children(View::RIGHT.into_iter().map(|view| {
+            let count = (view == View::Changes && changed > 0).then_some(changed);
+            // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
+            probe::named(
+                widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
+                    .h(px(22.0))
+                    .px(px(10.0))
+                    .justify_center()
+                    .gap(px(4.0))
+                    .when_some(count, |segment, count| {
+                        segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
+                    })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
+                move || format!("card-{}", view.slug()),
+            )
+        }))
     }
 
     // ---- for the scripted runs ---------------------------------------------
 
-    /// What the card shows, in words, for the harness.
-    pub(super) fn card_describe(&self, out: &mut String, cx: &gpui_kit::App) {
-        out.push_str(&format!("card: {}\n", self.files.card.view.slug()));
-        out.push_str(if self.files.live.listening() { "card live: listening\n" } else { "card live: on the timer\n" });
-        match self.files.card.view {
+    /// What a panel shows, in words, for the harness: the sessions of the panel at the left, or the view of the one at the
+    /// right, which is the one that holds the review and the change that is looked at.
+    pub(super) fn card_describe(&self, view: View, out: &mut String, cx: &gpui_kit::App) {
+        out.push_str(&format!("card: {}\n", view.slug()));
+        if view != View::Sessions {
+            out.push_str(if self.files.live.listening() { "card live: listening\n" } else { "card live: on the timer\n" });
+        }
+        match view {
             View::Sessions => {
                 if let Some(tree) = &self.files.tree {
                     let running = self.card_running(tree.root(), cx);
@@ -3561,6 +3577,9 @@ impl Workspace {
             }
             View::Files => {}
         }
+        if view == View::Sessions {
+            return;
+        }
         if let Some(review) = &self.files.card.review {
             let told: Vec<String> =
                 review.comments.iter().map(|comment| format!("{} {} \"{}\"", comment.path, comment.place(), comment.said)).collect();
@@ -3605,16 +3624,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_files_are_what_the_card_shows_when_nothing_is_said_and_so_are_not_written() {
+    fn the_files_are_what_the_panel_at_the_right_shows_when_nothing_is_said_and_so_are_not_written() {
         assert_eq!(View::default(), View::Files);
         assert_eq!(View::Files.saved(), None);
-        assert_eq!(View::Sessions.saved().as_deref(), Some("sessions"));
         assert_eq!(View::Changes.saved().as_deref(), Some("changes"));
-        for view in View::ALL {
+        // The sessions are not a view of the panel at the right: they are never written as one.
+        assert_eq!(View::Sessions.saved(), None);
+        for view in View::RIGHT {
             assert_eq!(View::from_saved(view.saved().as_deref()), view);
         }
-        // Whatever a layout of another time says that is not a view is the files.
+        // Whatever a layout of another time says that is not a view of it is the files, and so is what an older Cursio wrote for
+        // a card that showed the sessions: they have a panel of their own now.
         assert_eq!(View::from_saved(Some("rigs")), View::Files);
+        assert_eq!(View::from_saved(Some("sessions")), View::Files);
         assert_eq!(View::from_saved(None), View::Files);
     }
 
@@ -3692,7 +3714,7 @@ mod tests {
         let known = There::of(Ok(vec![cursor]), Vec::new(), "macmini", at);
         assert_eq!((known.askers.len(), known.said.is_none(), known.older), (1, true, false));
         assert!(!known.stale_after(secs(0)) && !known.stale_after(secs(599)) && known.stale_after(secs(600)));
-        // It could not be reached: what was known stays, the card says why, and it is not tried again every second but in a minute.
+        // It could not be reached: what was known stays, the panel says why, and it is not tried again every second but in a minute.
         let lost = There::of(Err("macmini did not answer".into()), known.askers.clone(), "macmini", at);
         assert_eq!((lost.askers.len(), lost.older), (1, false));
         assert_eq!(lost.said.as_deref(), Some("macmini did not answer"));
