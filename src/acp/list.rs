@@ -557,7 +557,7 @@ mod tests {
         lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error", "data": {"details": details}}})));
         assert_eq!(
             lister.finish().1.as_deref(),
-            Some("it would not list its sessions: Internal error (Error: boom at list (agent.js:1:1) [31mat main [0m)")
+            Some("it would not list its sessions: Internal error (Error: boom at list (agent.js:1:1) at main)")
         );
         // What the agent wrote on its error output before it ended is one line too.
         let mut lister = Lister::new(Path::new("/work/app"));

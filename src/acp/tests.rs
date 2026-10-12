@@ -2708,7 +2708,7 @@ fn the_title_an_agent_gives_its_session_is_the_title_of_the_pane_unless_the_owne
     talk.update(titled(json!("bad\x1b]0;evil\x07 title\nof two lines")));
     let said = &talk.screen[before..];
     assert_eq!((said.matches('\x1b').count(), said.matches('\x07').count()), (1, 1), "{said:?}");
-    assert_eq!(titles_of(said), ["bad ]0;evil title of two lines"]);
+    assert_eq!(titles_of(said), ["bad title of two lines"]);
     // The owner named it: it is not the agent's to rename. Where there is no chat it is not told either.
     for options in [Options { name: Some("mine".into()), ..chatty() }, options(true)] {
         let mut talk = Talk::new(options);
@@ -2881,4 +2881,25 @@ fn a_permission_that_comes_after_stop_is_cancelled_and_not_asked() {
     assert_eq!(answer["id"], 41);
     assert_eq!(answer["result"]["outcome"], json!({"outcome": "cancelled"}));
     assert_eq!(talk.exit, None);
+}
+
+// ---- what an agent says reaches a screen
+
+#[test]
+fn what_an_agent_says_cannot_act_on_the_terminal_it_is_shown_on() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    // The clipboard, a command to a window, a move up and an erase over a question, a colour, a device string, a lone return.
+    talk.update(said("ok \u{1b}]52;c;aGFja2Vk\u{7} \u{1b}]7700;{}\u{1b}\\\u{1b}[2A\u{1b}[J\u{1b}[31mred\u{1b}[0m \u{1b}P1;2|x\u{1b}\\end\r\nnext\rlone"));
+    talk.update(call("t1", "Run \u{1b}]52;c;aGFja2Vk\u{7}ls", "execute", "in_progress"));
+    talk.ev(Ev::Log("Error: \u{1b}]52;c;aGFja2Vk\u{7}\u{1b}[31mno API key\u{1b}[0m".into()));
+    talk.ev(Ev::Gone(Some(1)));
+    for acts in ["\x1b]", "\x07", "\x1bP", "\x1b[2A", "\x1b[J"] {
+        assert!(!talk.screen.contains(acts), "{acts:?} in {:?}", talk.screen);
+    }
+    let screen = talk.plain();
+    assert!(screen.contains("ok  red end\nnextlone") && screen.contains("Run ls") && screen.contains("Error: no API key"), "{screen}");
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "ok  red end\r\nnextlone")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { title, .. } if title == "Run ls")), "{told:?}");
 }
