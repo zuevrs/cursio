@@ -18,6 +18,22 @@ pub enum Status {
     Ready,
     /// It could not be reached; the window says why.
     Failed,
+    /// The connection dropped after it had been made, and the window is picking it up again: this is the number of
+    /// the try that is being made.
+    Reconnecting(u32),
+    /// The connection dropped, and no number of tries mends it: a person has to do something first (the words are
+    /// what, in two or three words). Cursio tries again when it is asked to.
+    Stuck(&'static str),
+}
+
+/// What the chip of a computer shows of how the conversation with it stands.
+pub fn status_of(link: &crate::session::Condition) -> Status {
+    use crate::session::Condition;
+    match link {
+        Condition::Up => Status::Ready,
+        Condition::Mending { tries } => Status::Reconnecting(*tries),
+        Condition::Stuck { short, .. } => Status::Stuck(short),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +67,8 @@ pub enum MachinesEvent {
     Closed(usize),
     /// The list of machines was asked for.
     Browse,
+    /// The computer at this position is to be tried again now, whatever the pause.
+    Reconnect(usize),
 }
 
 impl EventEmitter<MachinesEvent> for Machines {}
@@ -109,6 +127,12 @@ impl Machines {
         cx.emit(MachinesEvent::Browse);
     }
 
+    pub fn reconnect(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.chips.len() && self.chips[ix].is_remote() {
+            cx.emit(MachinesEvent::Reconnect(ix));
+        }
+    }
+
     pub fn set_status(&mut self, name: &str, status: Status, cx: &mut Context<Self>) {
         if let Some(chip) = self.chips.iter_mut().find(|chip| chip.name.as_ref() == name)
             && chip.status != status {
@@ -165,9 +189,11 @@ impl Machines {
                 if ix == self.active { ">" } else { " " },
                 chip.name,
                 match chip.status {
-                    Status::Ready => "",
-                    Status::Connecting => " [connecting]",
-                    Status::Failed => " [failed]",
+                    Status::Ready => String::new(),
+                    Status::Connecting => " [connecting]".to_string(),
+                    Status::Failed => " [failed]".to_string(),
+                    Status::Reconnecting(tries) => format!(" [reconnecting, try {tries}]"),
+                    Status::Stuck(short) => format!(" [stuck: {short}]"),
                 },
                 if chip.attention > 0 { " [attention]" } else { "" },
                 chip.host
@@ -512,10 +538,38 @@ fn dot(color: Hsla) -> gpui_kit::Div {
     div().size(px(7.0)).flex_none().rounded_full().bg(color)
 }
 
+/// A small button that asks for another try, tinted in the colour of what is wrong and with its word in that colour, as the
+/// pills in the header of a pane say what is wrong. What it does is the caller's (`on_click`).
+pub fn again_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: &'static str,
+    color: Hsla,
+    height: f32,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(height))
+        .px(px(9.0))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(color.opacity(0.18))
+        .text_size(px(11.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(color)
+        .cursor_pointer()
+        .hover(move |style| style.bg(color.opacity(0.3)))
+        .active(move |style| style.bg(color.opacity(0.42)))
+        .child(label)
+}
+
 /// The machines as chips. With only this Mac there is one, which says whose
 /// shells these are; with more, they are what to click to go from one to
 /// another.
 pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
+    // The button of a computer that is back is not where it was.
+    crate::probe::forget_named("machine-reconnect-");
     let model = machines.read(cx);
     let single = model.chips.len() == 1;
     // Whether there is somewhere else to go to.
@@ -530,9 +584,16 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             let group = SharedString::from(format!("machine-{ix}"));
             let marker = match (chip.status, chip.attention > 0 && !active) {
                 (Status::Connecting, _) => Some(widgets::breathing(dot(theme.accent), ("machine-connecting", ix))),
-                (Status::Failed, _) => Some(dot(theme.danger).into_any_element()),
+                (Status::Reconnecting(_), _) => Some(widgets::breathing(dot(theme.warn), ("machine-reconnecting", ix))),
+                (Status::Failed | Status::Stuck(_), _) => Some(dot(theme.danger).into_any_element()),
                 (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),
                 _ => None,
+            };
+            // What is wrong, in words, and what can be done about it.
+            let (said, again) = match chip.status {
+                Status::Reconnecting(tries) => (Some((format!("Reconnecting (try {tries})"), theme.warn)), Some("Reconnect now")),
+                Status::Stuck(short) => (Some((short.to_string(), theme.danger)), Some("Try again")),
+                _ => (None, None),
             };
             let mut row = div()
                 .id(("machine", ix))
@@ -561,7 +622,29 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                         .text_color(theme.text_dim)
                         .child(chip.name.clone()),
                 )
-                .children(marker);
+                .children(marker)
+                .when_some(said, |this, (said, color)| {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .text_color(color)
+                            .child(SharedString::from(said)),
+                    )
+                })
+                .when_some(again.filter(|_| remote), |this, label| {
+                    let machines = machines.clone();
+                    let color = if matches!(chip.status, Status::Stuck(_)) { theme.danger } else { theme.warn };
+                    this.child(crate::probe::named(
+                        again_button(("machine-reconnect", ix), label, color, 17.0).on_click(
+                            move |_: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                machines.update(cx, |machines, cx| machines.reconnect(ix, cx));
+                            },
+                        ),
+                        move || format!("machine-reconnect-{ix}"),
+                    ))
+                });
             if !single {
                 let machines = machines.clone();
                 row = row

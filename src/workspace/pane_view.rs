@@ -57,6 +57,8 @@ impl Workspace {
         let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
         let group = SharedString::from(format!("pane-{id}"));
         let multiple = self.layout.panes.len() > 1;
+        let banner = self.link_banner(id, cx);
+        let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
 
         let controls = div()
             .flex_none()
@@ -315,6 +317,7 @@ impl Workspace {
                     })
                     .child(SharedString::from(match (exited, dir) {
                         _ if lost => "the session server went away".to_string(),
+                        _ if reconnecting && waits_for_a_person => "cannot reach the session server".to_string(),
                         _ if reconnecting => "reconnecting to the session server…".to_string(),
                         (Some(code), _) => format!("exited with code {code}"),
                         // What the agent says matters more than where it is.
@@ -381,7 +384,106 @@ impl Workspace {
                     .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
                     .when_some(pane.note.as_ref(), |this, note| {
                         this.child(pane_note(note, theme, cx.reduce_motion()))
-                    }),
+                    })
+                    .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner)),
             )
+    }
+
+    /// The veil and the banner over a pane of a computer that the window lost the connection to: never a screen that
+    /// is simply frozen. The veil lets the pointer through (what is on the screen can still be read, and copied).
+    fn link_banner(&self, id: PaneId, cx: &mut Context<Self>) -> Option<(gpui_kit::Div, gpui_kit::Div)> {
+        let theme = self.theme;
+        let machine = self.machine.as_deref()?;
+        let Some((headline, rest, button)) = link_words(machine, &self.session.condition()) else {
+            // The button of a computer that is back is not where it was.
+            probe::forget_named(&format!("pane-reconnect-{id}"));
+            return None;
+        };
+        let stuck = button == "Try again";
+        let color = if stuck { theme.danger } else { theme.warn };
+        let veil = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS)).bg(theme.card.opacity(0.55));
+        let banner = div()
+            .absolute()
+            .left(px(12.0))
+            .right(px(12.0))
+            .bottom(px(12.0))
+            .px(px(12.0))
+            .py(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .rounded(px(8.0))
+            .bg(theme.overlay)
+            .border_1()
+            .border_color(color.opacity(0.6))
+            .child(glyph(assets::ALERT, 14.0, color))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(headline)),
+                    )
+                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest))),
+            )
+            .child(probe::named(
+                crate::machines::again_button(("pane-reconnect", id), button, color, 22.0).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.reconnect_now(cx);
+                    },
+                )),
+                move || format!("pane-reconnect-{id}"),
+            ));
+        Some((veil, banner))
+    }
+}
+
+/// What the banner over the panes of a computer says when the connection to it dropped: the headline, the rest, and the
+/// word on the button. Nothing when it is up. Typing is not sent meanwhile (a key said minutes late, to a screen that has
+/// moved on, does harm), and this is where that is said.
+fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String, String, &'static str)> {
+    use crate::session::Condition;
+    match link {
+        Condition::Up => None,
+        Condition::Mending { tries } => Some((
+            format!("Lost the connection to {machine}. Reconnecting (try {tries})."),
+            "Typing is paused: nothing you type now is sent. What runs there is not stopped by this.".to_string(),
+            "Reconnect now",
+        )),
+        Condition::Stuck { short, said } => {
+            Some((format!("Cannot reconnect to {machine}: {short}."), said.clone(), "Try again"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Condition;
+
+    #[test]
+    fn a_connection_that_is_up_says_nothing_and_one_that_dropped_says_what_it_does() {
+        assert_eq!(link_words("devbox", &Condition::Up), None);
+        let (headline, rest, button) = link_words("devbox", &Condition::Mending { tries: 3 }).unwrap();
+        assert_eq!(headline, "Lost the connection to devbox. Reconnecting (try 3).");
+        assert!(rest.contains("nothing you type now is sent"), "{rest}");
+        assert_eq!(button, "Reconnect now");
+    }
+
+    #[test]
+    fn what_needs_a_person_says_what_and_offers_another_try() {
+        let stuck = Condition::Stuck { short: "host key changed", said: "Find out first.".into() };
+        let (headline, rest, button) = link_words("devbox", &stuck).unwrap();
+        assert_eq!(headline, "Cannot reconnect to devbox: host key changed.");
+        assert_eq!(rest, "Find out first.");
+        assert_eq!(button, "Try again");
     }
 }

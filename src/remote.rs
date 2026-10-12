@@ -188,6 +188,18 @@ impl Needs {
             ),
         }
     }
+
+    /// Two or three words for a chip.
+    #[cfg(feature = "gui")]
+    pub fn short(self) -> &'static str {
+        match self {
+            Needs::Login => "needs a login",
+            Needs::HostKey { changed: false } => "unknown host key",
+            Needs::HostKey { changed: true } => "host key changed",
+            Needs::Cursio => "no Cursio there",
+            Needs::Build => "other build there",
+        }
+    }
 }
 
 /// What went wrong, as it should be put to the user: what ssh said, and, for
@@ -1348,5 +1360,13 @@ mod tests {
         assert!(Needs::Build.hint("me@box").contains("cursio --kill-server"));
         assert!(Needs::Login.hint("me@box").contains("ssh-copy-id"));
         assert!(Needs::Cursio.hint("me@box").contains(NOT_THERE));
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn what_a_chip_says_of_what_is_wrong_is_two_or_three_words() {
+        for needs in [Needs::Login, Needs::Cursio, Needs::Build, Needs::HostKey { changed: true }, Needs::HostKey { changed: false }] {
+            assert!((2..=3).contains(&needs.short().split(' ').count()), "{}", needs.short());
+        }
     }
 }
