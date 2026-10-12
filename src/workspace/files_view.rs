@@ -210,7 +210,7 @@ impl Workspace {
         });
         let body = match tree {
             _ if self.files.card.view == card::View::Sessions => self.card_sessions(cx),
-            _ if self.files.card.view == card::View::Changes => self.card_changes(cx),
+            _ if self.files.card.view == card::View::Changes => self.card_changes(rect.w, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => said(format!("Looking at {machine}\u{2026}")),
                 (Some(machine), None) => said(format!("{machine} is not in the config any more.")),
