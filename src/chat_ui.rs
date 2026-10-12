@@ -1083,20 +1083,21 @@ impl ChatView {
         let theme = self.theme;
         let item = progress.item;
         let percent = (progress.done * 100 / progress.of.max(1)) as u32;
+        let ground = field_ground(theme);
         let chip = div()
             .id("chat-plan-chip")
             .min_w_0()
-            .h(px(PILL))
+            .h(px(CHIP))
             .px(px(S3))
             .flex()
             .items_center()
             .gap(px(S2))
-            .rounded(px(PILL / 2.0))
-            .bg(theme.overlay)
+            .rounded(px(CHIP / 2.0))
+            .bg(ground)
             .border_1()
             .border_color(theme.card_border)
             .cursor_pointer()
-            .hover(|style| style.bg(mix(theme.overlay, theme.text, 0.07)))
+            .hover(move |style| style.bg(mix(ground, theme.text, 0.07)))
             .text_size(px(META))
             .text_color(dim(theme))
             .tooltip(widgets::tip("Plan", Some("Go to the plan in the conversation"), None, theme))
@@ -1120,13 +1121,13 @@ impl ChatView {
             .id("chat-edge")
             .flex_none()
             .min_w_0()
-            .h(px(PILL))
+            .h(px(CHIP))
             .px(px(S3))
             .flex()
             .items_center()
             .gap(px(S2))
-            .rounded(px(PILL / 2.0))
-            .bg(theme.overlay)
+            .rounded(px(CHIP / 2.0))
+            .bg(field_ground(theme))
             .border_1()
             .border_color(theme.card_border)
             .text_size(px(META))
@@ -1134,8 +1135,12 @@ impl ChatView {
         if log.over {
             return Some(pill.child(widgets::dot(theme.text_faint, 6.0)).child("The conversation has ended").into_any_element());
         }
-        // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up).
+        // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up). Where nothing is
+        // said yet the conversation itself says it (see `starting_view`).
         if !log.ready && log.asked().is_none() {
+            if log.items.is_empty() {
+                return None;
+            }
             let who = if log.who.is_empty() { "the agent" } else { &log.who };
             return Some(
                 pill.child(widgets::spinner(12.0, theme.accent, "chat-start"))
@@ -1216,7 +1221,7 @@ impl Render for ChatView {
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
-        let (who, cwd, usable, nothing, working, hints) = terminal
+        let (who, cwd, usable, nothing, starting, working, hints) = terminal
             .read(cx)
             .chat()
             .map(|log| {
@@ -1225,6 +1230,7 @@ impl Render for ChatView {
                     log.cwd.clone(),
                     log.ready && !log.over,
                     log.ready && !log.over && log.items.is_empty(),
+                    !log.ready && !log.over && log.items.is_empty() && log.asked().is_none(),
                     log.working.is_some(),
                     (!log.commands.is_empty(), self.local),
                 )
@@ -1383,7 +1389,7 @@ impl Render for ChatView {
         let edge = (status.is_some() || plan.is_some()).then(|| {
             div()
                 .absolute()
-                .top(px(-PILL / 2.0))
+                .top(px(-CHIP / 2.0))
                 .left(px(S3))
                 .right(px(S3))
                 .flex()
@@ -1461,6 +1467,7 @@ impl Render for ChatView {
                         .relative()
                         .when(!hides, |this| this.child(rows))
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
+                        .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone()),
                 )
                 .child(composer),
@@ -1528,6 +1535,33 @@ fn short(value: &str, most: usize) -> String {
     } else {
         value.to_string()
     }
+}
+
+/// What the conversation shows while the agent is starting and nothing is said yet: its mark, and that it is on its way up.
+fn starting_view(who: &str, theme: Theme) -> AnyElement {
+    let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
+    let (face, tint) = if who.is_empty() { (widgets::Face::Glyph(assets::BOT), 0x6b7280) } else { (agent_face(who), crate::mark::auto_rgb(who)) };
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(S3))
+        .px(px(S5))
+        .child(widgets::disc(36.0, tint, face, None, theme))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(ROW))
+                .text_color(dim(theme))
+                .child(widgets::spinner(12.0, theme.accent, "chat-starting"))
+                .child(SharedString::from(format!("Starting {name}\u{2026}"))),
+        )
+        .into_any_element()
 }
 
 /// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
@@ -2833,8 +2867,9 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-/// What the user said, in a bubble of a calm fill that is no wider than four fifths of the column, at its right edge. `queued` is the
-/// place of a message that waits for its turn among those that wait: it has a way to be taken back.
+/// What the user said, in a bubble of a calm fill that is no wider than three quarters of the column, at its right edge. `queued` is the
+/// place of a message that waits for its turn among those that wait: it says that it will steer the conversation when the agent is
+/// free, over a bubble that is muted, and has a way to be taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let bubble = div()
         .max_w(relative(BUBBLE))
@@ -2844,7 +2879,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .bg(theme.chip)
         .text_size(px(PROSE))
         .line_height(relative(PROSE_LINE))
-        .text_color(theme.text)
+        .text_color(if queued.is_some() { dim(theme) } else { theme.text })
         .whitespace_normal()
         .child(SharedString::from(text.to_string()));
     // What went along is above the words, at the same edge.
@@ -2855,19 +2890,18 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .opacity(if queued.is_some() { 0.7 } else { 1.0 })
         .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
-        .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
         .when_some(queued, |this, place| {
             let (view, said) = (view.clone(), text.to_string());
             this.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(S2))
+                    .gap(px(S1))
                     .text_size(px(META))
                     .text_color(dim(theme))
-                    .child("Waits until the agent is free")
+                    .child(glyph(assets::STEER, 12.0, theme.text_faint))
+                    .child("Steering conversation")
                     .child(named(
                         round_button(("chat-unqueue", ix), assets::CLOSE, theme, 20.0)
                             .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
@@ -2878,6 +2912,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
                     )),
             )
         })
+        .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
         .into_any_element()
 }
 
