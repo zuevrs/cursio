@@ -273,12 +273,63 @@ pub fn settle(time: f32) -> f32 {
     1.0 - (1.0 - time.clamp(0.0, 1.0)).powi(3)
 }
 
-/// The one speed of what the interface does by itself: a menu arriving, a tab arriving, a switch
-/// flipping. Everything that moves takes this long, and goes by `settle`.
-pub const MOTION: Duration = Duration::from_millis(150);
+/// How far into its way something is that goes there and back (a layer that slides aside and returns): slow
+/// at both ends, quick between. It is 0 at the start and 1 at the end, and `1 - f(1 - t)` is `f(t)`.
+pub fn settle_in_out(time: f32) -> f32 {
+    let time = time.clamp(0.0, 1.0);
+    if time < 0.5 { 4.0 * time * time * time } else { 1.0 - (2.0 - 2.0 * time).powi(3) / 2.0 }
+}
+
+/// The speed of what grows or moves by itself: a panel arriving, the sidebar, the overview. Rex takes a quarter
+/// of a second; this is a little under, which is as long as the eye wants and no longer than a person waits.
+pub const MOTION: Duration = Duration::from_millis(200);
+
+/// The speed of what only fades: a row or a tab that comes into a list, a button lit by the pointer.
+pub const FADE: Duration = Duration::from_millis(150);
 
 /// How long what comes up takes to arrive.
 pub const ARRIVAL: Duration = MOTION;
+
+/// How long a row that has begun to ask for the user stays lit while it fades.
+pub const LIGHT: Duration = Duration::from_millis(600);
+
+/// What an element does as `done` of `time` goes by, which `step` says; where motion is not wanted (`on` is false: the
+/// callers pass `moves()`) it is the element as it is, with no animation in it.
+pub fn eased<E: IntoElement + 'static>(
+    on: bool,
+    element: E,
+    id: impl Into<ElementId>,
+    time: Duration,
+    step: impl Fn(E, f32) -> E + 'static,
+) -> AnyElement {
+    if !on {
+        return element.into_any_element();
+    }
+    element.with_animation(id, Animation::new(time), move |element, done| step(element, done)).into_any_element()
+}
+
+/// How far a card of a stagger has come when `done` of the whole is done: the cards start `step` apart, each takes
+/// `each`, and the whole takes `each` plus a `step` for every card after the first `limit` of them (those come
+/// at once with the last of the staggered, so that a long list is not a long wait).
+pub fn stagger(done: f32, index: usize, limit: usize, step: Duration, each: Duration) -> f32 {
+    // The end is the end, to the last bit: a card must come to rest exactly in its place.
+    if done >= 1.0 {
+        return 1.0;
+    }
+    let at = done.max(0.0) * stagger_total(limit, step, each).as_secs_f32();
+    let late = step.as_secs_f32() * index.min(limit.saturating_sub(1)) as f32;
+    ((at - late) / each.as_secs_f32()).clamp(0.0, 1.0)
+}
+
+/// How long a stagger of `limit` cards takes from the first card starting to the last one done.
+pub fn stagger_total(limit: usize, step: Duration, each: Duration) -> Duration {
+    each + step * limit.saturating_sub(1) as u32
+}
+
+/// How big a card is that comes up from `from` of its size to the whole of it, when `done` of the way is done.
+pub fn scaled(size: f32, from: f32, done: f32) -> f32 {
+    size * (from + (1.0 - from) * settle(done))
+}
 
 /// How far below its place it starts.
 const RISE: f32 = 8.0;
@@ -840,5 +891,98 @@ mod tests {
             assert!((way * RISE + below - RISE).abs() < 1e-4);
             last = way;
         }
+    }
+
+    #[test]
+    fn what_goes_there_and_back_is_slow_at_both_ends_and_the_same_from_either() {
+        assert_eq!(settle_in_out(0.0), 0.0);
+        assert_eq!(settle_in_out(1.0), 1.0);
+        assert!((settle_in_out(0.5) - 0.5).abs() < 1e-6);
+        // Outside its time it is at an end.
+        assert_eq!(settle_in_out(-3.0), 0.0);
+        assert_eq!(settle_in_out(7.0), 1.0);
+        let mut last = 0.0;
+        for step in 0..=100 {
+            let time = step as f32 / 100.0;
+            let way = settle_in_out(time);
+            assert!(way >= last, "{time}: {way} after {last}");
+            // Seen from the other end it is the same way, turned round.
+            assert!((way + settle_in_out(1.0 - time) - 1.0).abs() < 1e-5, "{time}");
+            last = way;
+        }
+        // Slow at the start (less than the ease-out has done) and quick in the middle.
+        assert!(settle_in_out(0.2) < settle(0.2));
+        assert!(settle_in_out(0.55) - settle_in_out(0.45) > settle_in_out(0.1) - settle_in_out(0.0));
+    }
+
+    #[test]
+    fn what_grows_takes_longer_than_what_only_fades_and_neither_is_slow() {
+        assert!(MOTION > FADE);
+        assert!(MOTION <= Duration::from_millis(250), "Rex takes a quarter of a second at most");
+        assert!(FADE >= Duration::from_millis(100));
+        assert_eq!(ARRIVAL, MOTION);
+    }
+
+    #[test]
+    fn cards_of_a_stagger_start_a_step_apart_and_the_whole_ends_with_the_last() {
+        let (step, each) = (Duration::from_millis(20), Duration::from_millis(150));
+        let limit = 8;
+        let total = stagger_total(limit, step, each);
+        assert_eq!(total, Duration::from_millis(150 + 7 * 20));
+        // At the start nothing has come; at the end every card is whole.
+        for card in 0..12 {
+            assert_eq!(stagger(0.0, card, limit, step, each), 0.0, "card {card}");
+            assert_eq!(stagger(1.0, card, limit, step, each), 1.0, "card {card}");
+        }
+        // The first begins at once and a later one waits for its turn: 40 ms in, the first has come 40 of 150 and the
+        // third is just starting.
+        let at = 40.0 / total.as_millis() as f32;
+        assert!((stagger(at, 0, limit, step, each) - 40.0 / 150.0).abs() < 1e-4);
+        assert!(stagger(at, 2, limit, step, each).abs() < 1e-4);
+        assert_eq!(stagger(at, 3, limit, step, each), 0.0);
+        // Each card is steady in its time: it never goes back.
+        for card in 0..10 {
+            let mut last = 0.0;
+            for tick in 0..=50 {
+                let way = stagger(tick as f32 / 50.0, card, limit, step, each);
+                assert!(way >= last, "card {card}");
+                last = way;
+            }
+        }
+        // Past the first eight they come with the eighth: forty cards are no longer a wait than eight.
+        for tick in 0..=20 {
+            let done = tick as f32 / 20.0;
+            assert_eq!(stagger(done, 8, limit, step, each), stagger(done, 7, limit, step, each));
+            assert_eq!(stagger(done, 39, limit, step, each), stagger(done, 7, limit, step, each));
+        }
+        // One card, or none, is plainly one fade.
+        assert_eq!(stagger_total(1, step, each), each);
+        assert_eq!(stagger_total(0, step, each), each);
+        assert!((stagger(0.5, 0, 1, step, each) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_card_that_comes_up_grows_from_a_little_under_its_size_to_the_whole() {
+        assert!((scaled(200.0, 0.96, 0.0) - 192.0).abs() < 1e-4);
+        assert!((scaled(200.0, 0.96, 1.0) - 200.0).abs() < 1e-4);
+        let mut last = 0.0;
+        for step in 0..=20 {
+            let size = scaled(200.0, 0.96, step as f32 / 20.0);
+            assert!(size >= last && (192.0..=200.0).contains(&size));
+            last = size;
+        }
+    }
+
+    /// What kind of element `eased` made, which is all there is to see of it without a window.
+    fn made(on: bool) -> (bool, bool) {
+        let mut element = eased(on, div(), "a-test", FADE, |element: Div, done| element.opacity(done));
+        (element.downcast_mut::<Div>().is_some(), element.downcast_mut::<gpui_kit::AnimationElement<Div>>().is_some())
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_the_element_is_the_plain_one() {
+        // Off: the very div that was given, with no animation round it. On: the animation, and not the plain div.
+        assert_eq!(made(false), (true, false));
+        assert_eq!(made(true), (false, true));
     }
 }

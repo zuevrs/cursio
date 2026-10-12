@@ -446,7 +446,7 @@ impl Workspace {
             .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
-            body.with_animation(("side-arrives", id), Animation::new(widgets::ARRIVAL), |row, done| {
+            body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| {
                 row.opacity(widgets::settle(done))
             })
             .into_any_element()
