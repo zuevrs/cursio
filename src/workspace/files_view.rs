@@ -86,24 +86,30 @@ impl Workspace {
                             .text_color(theme.text)
                             .child(SharedString::from(name)),
                     )
-                    .when_some(branch, |this, branch| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .max_w(px(92.0))
-                                .truncate()
-                                .px(px(7.0))
-                                .py(px(1.0))
-                                .rounded_full()
-                                .bg(theme.chip)
-                                .text_size(px(11.0))
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(branch)),
-                        )
-                    })
                     .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))),
                 || "files-project".to_string(),
             ))
+            .children(branch.map(|branch| {
+                probe::named(
+                    div()
+                        .id("files-branch")
+                        .flex_none()
+                        .max_w(px(112.0))
+                        .h(px(20.0))
+                        .px(px(7.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .rounded_full()
+                        .bg(theme.chip)
+                        .text_size(px(11.0))
+                        .text_color(theme.text_dim)
+                        .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
+                        .child(glyph(assets::GIT_BRANCH, 11.0, theme.text_dim))
+                        .child(div().min_w_0().truncate().child(SharedString::from(branch))),
+                    || "files-branch".to_string(),
+                )
+            }))
             .child(div().flex_1())
             .children(changes_chip)
             .child(probe::named(
@@ -337,12 +343,13 @@ impl Workspace {
                     }),
                 )
                 .child(
+                    // A hairline all along the card, over the border it has, which thickens when it is pointed at or taken.
                     div()
-                        .w(px(3.0))
-                        .h(px(44.0))
+                        .w(px(if resizing { 3.0 } else { 1.0 }))
+                        .h(px((rect.h - 2.0 * CARD_RADIUS).max(0.0)))
                         .rounded_full()
                         .bg(if resizing { theme.text_faint } else { gpui_kit::transparent_black() })
-                        .group_hover(group, |style| style.bg(theme.text_faint)),
+                        .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint.opacity(0.8))),
                 ),
             || "files-edge".to_string(),
         )
