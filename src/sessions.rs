@@ -68,7 +68,9 @@ impl Product {
     /// What is typed in a shell to go back to a session. An id is only ever
     /// what the agent wrote as one; anything else is not typed.
     pub fn resume(self, id: &str) -> Option<String> {
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        // Not one that begins with a dash either: typed after `--resume`, `-p` or `--dangerously-skip-permissions` is an option of
+        // the agent and not an id (a session file or a far end can say anything for one).
+        if id.is_empty() || id.starts_with('-') || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return None;
         }
         Some(match self {
@@ -1279,6 +1281,19 @@ mod tests {
             assert_eq!(Product::Pi.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Pi.resume_as_chat(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn an_id_that_would_be_an_option_of_the_agent_is_not_typed() {
+        for bad in ["--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions", "-p", "-", "--"] {
+            for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
+                assert_eq!(product.resume(bad), None, "{product:?} {bad:?}");
+                assert_eq!(product.terminal(Some(bad)), None, "{product:?} {bad:?}");
+                assert_eq!(product.chat(Some(bad)), None, "{product:?} {bad:?}");
+            }
+        }
+        // A dash inside is part of an id (they are mostly made of them).
+        assert_eq!(Product::Codex.resume("a-b-c").as_deref(), Some("codex resume a-b-c"));
     }
 
     #[test]
