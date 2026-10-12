@@ -246,6 +246,10 @@ pub enum Event {
     /// What waited for its turn was taken back, by the user or by Stop: the message that waits at this place of those that
     /// wait (the oldest is 0) is not in the conversation any more.
     Unqueued { at: usize },
+    /// The agent's own sign-in is run on the screen of the pane, for the person to go through (`on`), or it is over: a
+    /// window shows the screen while it goes on, and the conversation again when it ends. The program says nothing else
+    /// while it goes on, and hears nothing. It is no part of the conversation.
+    Login { on: bool },
 }
 
 /// What a session cost so far, as the agent says.
@@ -456,6 +460,13 @@ impl Hearing {
         self.whole = self.speaks;
         self.speaks
     }
+
+    /// For a program that cannot be asked just now (it is not reading what is written to it): it is asked when it next
+    /// says something, which is the first thing it says that this window does not already know to be part of all of it.
+    pub fn ask_when_it_speaks(&mut self) {
+        self.waits = false;
+        self.whole = false;
+    }
 }
 
 // ---- what a window keeps -------------------------------------------------------------
@@ -594,6 +605,8 @@ pub struct ChatLog {
     pub commands: Vec<Command>,
     /// How full the context of the session is, and what it cost, when the agent says.
     pub usage: Option<Usage>,
+    /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
+    pub login: bool,
     /// Counts what was told, to know that something changed.
     pub told: u64,
 }
@@ -712,7 +725,9 @@ impl ChatLog {
             Event::Over => {
                 self.over = true;
                 self.working = None;
+                self.login = false;
             }
+            Event::Login { on } => self.login = on,
             Event::Beat => {}
             Event::Unqueued { at } => {
                 let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
@@ -916,6 +931,9 @@ impl ChatLog {
         }
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
+        }
+        if self.login {
+            lines.push("signing in at the terminal".to_string());
         }
         if self.over {
             lines.push("over".to_string());
@@ -1175,6 +1193,37 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_cannot_be_asked_just_now_is_asked_when_it_next_speaks() {
+        let mut spoke = Hearing::default();
+        spoke.hear(&Event::Hello { who: "A".into(), cwd: "/".into(), ready: false, session: None });
+        assert!(spoke.reconnected());
+        spoke.ask_when_it_speaks();
+        // The first thing it says is the time: it is asked then, once, and takes nothing until it begins again.
+        assert_eq!(spoke.hear(&Event::Login { on: false }), Next::Ask);
+        assert_eq!(spoke.hear(&Event::Said { text: "x".into(), fresh: false }), Next::Skip);
+        assert_eq!(spoke.hear(&Event::Reset), Next::Take);
+    }
+
+    #[test]
+    fn a_sign_in_at_the_terminal_is_shown_while_it_goes_on_and_is_nothing_that_is_kept() {
+        let mut log = log(vec![Event::Hello { who: "A".into(), cwd: "/".into(), ready: false, session: None }]);
+        assert!(!log.login);
+        log.apply(Event::Login { on: true });
+        assert!(log.login);
+        assert_eq!(log.describe().last().map(String::as_str), Some("signing in at the terminal"));
+        log.apply(Event::Login { on: false });
+        assert!(!log.login);
+        assert!(log.describe().iter().all(|line| !line.contains("signing in")), "{:?}", log.describe());
+        // The program ending, or beginning again, is the end of it too.
+        log.apply(Event::Login { on: true });
+        log.apply(Event::Over);
+        assert!(!log.login);
+        log.apply(Event::Login { on: true });
+        log.apply(Event::Reset);
+        assert!(!log.login);
+    }
+
+    #[test]
     fn a_beat_is_no_part_of_the_conversation() {
         let mut log = ChatLog::default();
         log.apply(Event::Beat);
@@ -1346,6 +1395,8 @@ mod tests {
                 },
             },
             Event::Over,
+            Event::Login { on: true },
+            Event::Login { on: false },
         ];
         for event in events {
             let written = event_command(&event);

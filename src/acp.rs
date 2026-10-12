@@ -14,6 +14,7 @@
 //! connects it to the world.
 
 mod ask;
+mod auth;
 mod cli;
 mod dialect;
 mod engine;
@@ -47,6 +48,7 @@ pub use self::list::{Listed, seconds_of, usable_id};
 pub use self::transcript::{Detail, Step, StepStatus};
 
 use self::ask::*;
+use self::auth::*;
 use self::engine::*;
 use self::options::*;
 use self::transcript::*;

@@ -25,6 +25,14 @@ impl Engine {
             session: self.opts.resume.clone(),
         };
         self.window(out, hello);
+        self.initialize(out);
+        let program = self.opts.command.first().cloned().unwrap_or_default();
+        let note = self.look.dim(&format!("starting {}\u{2026}", base_name(&program)));
+        self.note(out, &note);
+    }
+
+    /// Says who this is and what it can do for the agent, to a connection that is new.
+    fn initialize(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         self.enter(Phase::Init(id));
         out.push(Out::Agent(request(
@@ -40,9 +48,6 @@ impl Engine {
                 },
             }),
         )));
-        let program = self.opts.command.first().cloned().unwrap_or_default();
-        let note = self.look.dim(&format!("starting {}\u{2026}", base_name(&program)));
-        self.note(out, &note);
     }
 
     pub(super) fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
@@ -85,31 +90,85 @@ impl Engine {
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
         self.can_image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
-        self.methods = result
-            .get("authMethods")
-            .and_then(Value::as_array)
-            .map(|methods| {
-                methods
-                    .iter()
-                    .filter_map(|method| {
-                        let id = text(method, "id")?;
-                        Some((id.to_string(), text(method, "name").unwrap_or(id).to_string()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.ways = auth_methods_of(&result);
+        self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {
-            Some(method) => self.sign_in(&method, out),
-            None => self.new_session(out),
+            // A way that was asked for is gone through once: the connection that is begun again after it is signed in.
+            Some(id) if !self.signed_in => {
+                let way = self.ways.iter().find(|way| way.id == id).cloned().unwrap_or_else(|| AuthMethod::agent(&id));
+                self.sign_in(&way, out);
+            }
+            _ => self.new_session(out),
         }
     }
 
     /// Signs in to the agent by one of the ways it offers. What comes of it is waited for as long as it takes: a way
-    /// may be one that is gone through in a browser.
-    fn sign_in(&mut self, method: &str, out: &mut Vec<Out>) {
-        let id = self.next_id();
-        self.enter(Phase::Auth(id));
-        out.push(Out::Agent(request(id, "authenticate", json!({"methodId": method}))));
+    /// may be one that is gone through in a browser, or at the terminal.
+    fn sign_in(&mut self, way: &AuthMethod, out: &mut Vec<Out>) {
+        match &way.login {
+            Login::Agent => {
+                self.tell(
+                    Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() },
+                    out,
+                );
+                let id = self.next_id();
+                self.enter(Phase::Auth(id));
+                out.push(Out::Agent(request(id, "authenticate", json!({"methodId": way.id}))));
+            }
+            // Not the agent's to do, and never given to `authenticate`: this runs the agent's own program where the person is.
+            Login::Terminal { args, env } => {
+                if !self.opts.interactive {
+                    let words = format!("{} wants a person at a terminal; {}", way.name, how_to_sign_in(&self.ways, &self.opts.command));
+                    return self.fatal(format!("signing in failed: {words}"), out);
+                }
+                self.signing = Some(Signing { name: way.name.clone(), before: self.phase });
+                // The screen of the pane is what the person goes through it on: a window shows it for that, and says so.
+                self.window(out, chat::Event::Login { on: true });
+                let said = format!("Signing in with {}, at the terminal of this pane (Ctrl-C there gives it up)", way.name);
+                self.window(out, chat::Event::Note { text: said, bad: false });
+                self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {}", way.name)), ..Told::default() }, out);
+                self.enter(Phase::Login);
+                out.push(Out::Login { args: args.clone(), env: env.clone() });
+            }
+        }
+    }
+
+    /// The sign-in that was gone through at the terminal ended. Well: the agent is begun again, for it reads what the
+    /// sign-in left (the connection that was is not the one that is signed in). Not well: that is said, and how to sign
+    /// in by hand, and the ways are asked again, as for one the agent does itself.
+    pub(super) fn login_over(&mut self, result: Result<(), String>, out: &mut Vec<Out>) {
+        if self.phase != Phase::Login {
+            return;
+        }
+        let Some(signing) = self.signing.take() else {
+            return;
+        };
+        self.window(out, chat::Event::Login { on: false });
+        match result {
+            Ok(()) => {
+                self.signed_in = true;
+                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signed in: {}", signing.name)));
+                self.line(out, Block::Tool, &shown);
+                self.tell(
+                    Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() },
+                    out,
+                );
+                self.initialize(out);
+            }
+            Err(why) => {
+                let by_hand = how_to_sign_in(&self.ways, &self.opts.command);
+                let words = format!("signing in failed: {why}; {by_hand}");
+                if self.opts.auth.is_some() {
+                    return self.fatal(words, out);
+                }
+                let shown = format!("{} {words}", self.look.red("\u{2717}"));
+                self.note(out, &shown);
+                self.window(out, chat::Event::Note { text: words.clone(), bad: true });
+                // The ways were being asked when this began: what waited for the answer waits again.
+                self.enter(signing.before);
+                self.ask_to_sign_in(&why, words, out);
+            }
+        }
     }
 
     /// An agent that wants signing in, and a person who is there: the ways it offers are asked, as a question of the
@@ -117,18 +176,22 @@ impl Engine {
     /// how to sign in, and that is the end.)
     pub(super) fn ask_to_sign_in(&mut self, why: &str, words: String, out: &mut Vec<Out>) {
         let question = format!("Sign in to {}?", self.who);
-        let methods = self.methods.clone();
-        let names = methods.iter().map(|(_, name)| name.clone()).collect();
+        let methods = self.ways.clone();
+        let room = self.room();
+        // The list on the screen has what the agent says of each way after its name; a window has it under the name.
+        let rows = methods.iter().map(|way| cut(&elicit::worded(&way.name, &way.about), room.saturating_sub(12))).collect();
+        let names = methods.iter().map(|way| way.name.clone()).collect();
+        let notes = if methods.iter().any(|way| !way.about.is_empty()) { methods.iter().map(|way| way.about.clone()).collect() } else { Vec::new() };
         let mut ask = standing_in("sign-in", &question);
         ask.details = vec![Detail::Output(why.to_string())];
         let chat_id = self.next_ask();
         self.asks.push_back(Pending {
             id: Value::Null,
             ask,
-            choice: Choice::new(question, names),
+            choice: Choice::new(question, rows),
             what: What::SignIn { methods, words },
             chat_id,
-            window: None,
+            window: Some((names, chat::Shape { notes, ..chat::Shape::default() })),
         });
         if self.asks.len() == 1 {
             self.draw_ask(out);
@@ -146,15 +209,11 @@ impl Engine {
         };
         match picked {
             Picked::Option(at) if at < methods.len() => {
-                let (method, name) = methods[at].clone();
-                self.window(out, chat::Event::Answered { id: chat_id, label: Some(name.clone()), ok: true });
-                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signing in: {name}")));
+                let way = methods[at].clone();
+                self.window(out, chat::Event::Answered { id: chat_id, label: Some(way.name.clone()), ok: true });
+                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signing in: {}", way.name)));
                 self.line(out, Block::Tool, &shown);
-                self.tell(
-                    Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() },
-                    out,
-                );
-                self.sign_in(&method, out);
+                self.sign_in(&way, out);
             }
             _ => {
                 self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
@@ -237,15 +296,10 @@ impl Engine {
         let mut words = format!("no session: {}", failure.said());
         let wants_signing_in = failure.code == AUTH_REQUIRED || failure.message.to_lowercase().contains("auth");
         if wants_signing_in {
-            if self.methods.is_empty() {
-                words.push_str(" (it wants you signed in, and names no way to)");
+            if self.ways.is_empty() {
+                words.push_str(&format!("; {} wants you signed in and offers no way: start it by hand", self.who));
             } else {
-                let ways: Vec<String> = self
-                    .methods
-                    .iter()
-                    .map(|(id, name)| if id == name { id.clone() } else { format!("{id} ({name})") })
-                    .collect();
-                words.push_str(&format!("; sign in with --auth: {}", ways.join(", ")));
+                words.push_str(&format!("; {}", how_to_sign_in(&self.ways, &self.opts.command)));
             }
         }
         // A person is there, and the agent offers ways to sign in: they are asked, and one answer does it (not twice:
