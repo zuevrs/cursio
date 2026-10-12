@@ -635,6 +635,11 @@ impl Shell {
             MachinesEvent::Selected(ix) => self.select(*ix, window, cx),
             MachinesEvent::Closed(ix) => self.close_machine(*ix, window, cx),
             MachinesEvent::Browse => self.browse(window, cx),
+            MachinesEvent::Reconnect(ix) => {
+                if let Some(Slot::Ready { workspace, .. }) = self.list.get(*ix).map(|machine| &machine.slot) {
+                    workspace.update(cx, |workspace, cx| workspace.reconnect_now(cx));
+                }
+            }
         }
     }
 

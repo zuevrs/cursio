@@ -306,7 +306,21 @@ impl Workspace {
             }
             News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
+            News::Link(link) => {
+                // The chip of this computer says how the conversation with it stands, and so do its panes.
+                if let Some(name) = &self.machine {
+                    let status = crate::machines::status_of(&link);
+                    self.machines.update(cx, |machines, cx| machines.set_status(name, status, cx));
+                }
+                cx.notify();
+            }
         }
+    }
+
+    /// Tries to reach this computer again now, without waiting for the pause to be over.
+    pub fn reconnect_now(&mut self, cx: &mut Context<Self>) {
+        self.session.reconnect_now();
+        cx.notify();
     }
 
     /// A pane that was started from outside gets a tab of its own, behind

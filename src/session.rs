@@ -7,6 +7,11 @@
 //! socket. The window then goes looking for the server again, and when it
 //! finds the one it knew, asks for every screen anew and goes on as if
 //! nothing had happened.
+//!
+//! A server across the network is looked for for as long as the window shows
+//! it, with longer and longer pauses, and is asked now and then whether it is
+//! still there (a connection can be dead without anyone having said so).
+//! What no waiting mends is said once (see `Condition::Stuck`).
 
 use crate::osc::{self, Heard, Notice, Scanner};
 use crate::theme::TermPalette;
@@ -21,8 +26,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
+use std::time::{Duration, Instant, SystemTime};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -91,6 +96,19 @@ pub enum News {
     Gone(u32),
     /// The agents that run outside Cursio, all of them as they are now.
     Elsewhere(Vec<Elsewhere>),
+    /// How the conversation with a computer across the network stands, whenever that changes.
+    Link(Condition),
+}
+
+/// How the conversation with the server stands, for what shows it: the chip of the computer, and a banner over its panes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Condition {
+    /// Talking.
+    Up,
+    /// Broken, and being picked up again. `tries` is the number of the try that is being made, or waited for.
+    Mending { tries: u32 },
+    /// Broken, and only a person can mend it. The window does not try again until it is told to.
+    Stuck { short: &'static str, said: String },
 }
 
 /// Hands the terminal's events over to the UI thread. Redraw requests are
@@ -232,6 +250,100 @@ pub struct Reach {
     pub give_up: Duration,
     /// How long a server found has to answer the greeting.
     pub greeting: Duration,
+    /// How hard to look.
+    pub pace: Pace,
+    /// What the computer is called to ssh, for what is said of it; empty for a server on this Mac.
+    pub host: String,
+}
+
+/// How a window looks for a server that went quiet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// A server on this Mac answers at once, or it is gone: a few seconds of looking (`Reach::give_up`).
+    Near,
+    /// A computer across the network may be asleep, or on its way from one network to another. It is looked for with
+    /// longer and longer pauses, for as long as the window shows it, and it is asked after when it has been quiet for
+    /// `quiet`: when it does not answer within `answer`, the connection is called dead and cut. Only what no waiting
+    /// mends (`remote::needs_of`) stops the looking.
+    Far { quiet: Duration, answer: Duration },
+}
+
+impl Pace {
+    /// ssh's own keep-alive (every 15 s, three times) ends a dead connection too, but only after 45 s, and it ends a
+    /// connection that the network broke silently, not one that a sleeping laptop left behind.
+    pub const FAR: Pace = Pace::Far { quiet: Duration::from_secs(15), answer: Duration::from_secs(10) };
+}
+
+/// The longest pause between two tries at a far server.
+const PAUSE_LONGEST: Duration = Duration::from_secs(30);
+
+/// A stretch of time that passed on the wall clock and not on the one that stops while the computer sleeps, longer than
+/// this, means that the computer slept (or was held still by something else: either way the connection is in doubt).
+const SLEPT: Duration = Duration::from_secs(5);
+
+/// How long to wait before try number `tries` at a far server (the first is 1): no time before the first, then 1 s, 2 s,
+/// 4 s and on up to 30 s. `jitter`, from 0 up to 1, takes up to a quarter off, so that windows that lost the same network
+/// do not all call back at the same moment.
+fn pause_before(tries: u32, jitter: f64) -> Duration {
+    if tries <= 1 {
+        return Duration::ZERO;
+    }
+    let seconds = (1u64 << (tries - 2).min(5)).min(PAUSE_LONGEST.as_secs()) as f64;
+    Duration::from_secs_f64(seconds * (1.0 - 0.25 * jitter.clamp(0.0, 1.0)))
+}
+
+/// A number from 0 up to (not including) 1 that is not the same from one call to the next. It only keeps windows from
+/// calling back in step; it is for nothing else.
+fn jitter() -> f64 {
+    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
+    f64::from(nanos % 1000) / 1000.0
+}
+
+/// Whether the computer slept, from how long a stretch was on the wall clock and how long on the clock that stops then.
+fn slept(wall: Duration, steady: Duration) -> bool {
+    wall.saturating_sub(steady) > SLEPT
+}
+
+/// What wakes the thread that waits to try again: a person pressing "Reconnect now", the computer waking up, or the
+/// window letting go of the server.
+#[derive(Default)]
+struct Nudge {
+    rung: Mutex<bool>,
+    bell: Condvar,
+}
+
+impl Nudge {
+    fn ring(&self) {
+        *lock(&self.rung) = true;
+        self.bell.notify_all();
+    }
+
+    /// Forgets a ring that nobody was waiting for.
+    fn clear(&self) {
+        *lock(&self.rung) = false;
+    }
+
+    /// Waits for as long as `pause`, or until rung. Says whether it was rung.
+    fn wait(&self, pause: Duration) -> bool {
+        let rung = lock(&self.rung);
+        let (mut rung, _) = self
+            .bell
+            .wait_timeout_while(rung, pause, |rung| !*rung)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *rung)
+    }
+}
+
+/// When something last came from the server, and whether it has been asked after since.
+struct Pulse {
+    heard: Instant,
+    asked: Option<Instant>,
+}
+
+impl Pulse {
+    fn now() -> Pulse {
+        Pulse { heard: Instant::now(), asked: None }
+    }
 }
 
 /// What is to happen to a message that is sent while the conversation is down.
@@ -284,6 +396,15 @@ struct Shared {
     news: Mutex<Option<UnboundedSender<News>>>,
     /// The agents outside Cursio, as the server last said they are: said again to what starts listening late.
     elsewhere: Mutex<Vec<Elsewhere>>,
+    /// How the conversation stands, as last published (see `News::Link`).
+    condition: Mutex<Condition>,
+    /// Wakes the thread that waits to try again.
+    nudge: Nudge,
+    /// When the server was last heard, for the one that asks after it.
+    pulse: Mutex<Pulse>,
+    /// How many answers to `Request::List` are the ones that were asked for when the conversation was picked up again
+    /// (the others are only to see that the server is there).
+    lists_wanted: AtomicU32,
 }
 
 /// A connection that has been greeted.
@@ -357,6 +478,8 @@ impl Session {
                     start: Arc::new(crate::server::connect),
                     give_up: GIVE_UP,
                     greeting: GREETING,
+                    pace: Pace::Near,
+                    host: String::new(),
                 }),
             )
         } else {
@@ -369,16 +492,18 @@ impl Session {
     pub fn remote(machine: &crate::config::MachineConfig) -> std::io::Result<Session> {
         let connector = crate::remote::connector(machine);
         let stream = connector()?;
-        Session::over(
-            stream,
-            true,
-            Some(Reach {
-                existing: connector.clone(),
-                start: connector,
-                give_up: GIVE_UP_REMOTE,
-                greeting: GREETING_REMOTE,
-            }),
-        )
+        let reach = Reach {
+            existing: connector.clone(),
+            start: connector,
+            give_up: GIVE_UP_REMOTE,
+            greeting: GREETING_REMOTE,
+            pace: Pace::FAR,
+            host: machine.host.clone(),
+        };
+        // What goes wrong from here on is the server's own word (a version it does not speak, for one), and is put
+        // as the rest of what goes wrong with a computer is. The connecting above has done so already.
+        Session::over(stream, true, Some(reach))
+            .map_err(|error| std::io::Error::other(crate::remote::explain(&error.to_string(), &machine.host)))
     }
 
     fn over(stream: UnixStream, persistent: bool, reach: Option<Reach>) -> std::io::Result<Session> {
@@ -405,8 +530,15 @@ impl Session {
             closed: AtomicBool::new(false),
             news: Mutex::new(None),
             elsewhere: Mutex::new(Vec::new()),
+            condition: Mutex::new(Condition::Up),
+            nudge: Nudge::default(),
+            pulse: Mutex::new(Pulse::now()),
+            lists_wanted: AtomicU32::new(0),
         });
         Session::listen(&shared, open.reader)?;
+        if let Some(Reach { pace: Pace::Far { quiet, answer }, .. }) = &shared.reach {
+            watch(&shared, *quiet, *answer)?;
+        }
         Ok(Session { shared })
     }
 
@@ -442,8 +574,24 @@ impl Session {
         if !elsewhere.is_empty() {
             let _ = tx.unbounded_send(News::Elsewhere(elsewhere));
         }
+        // And how the conversation stands, when it is not as it should be.
+        let condition = lock(&self.shared.condition).clone();
+        if condition != Condition::Up {
+            let _ = tx.unbounded_send(News::Link(condition));
+        }
         *lock(&self.shared.news) = Some(tx);
         rx
+    }
+
+    /// How the conversation stands now.
+    pub fn condition(&self) -> Condition {
+        lock(&self.shared.condition).clone()
+    }
+
+    /// Tries to reach the server again at once, whatever the pause: for a person who knows that the network is back, or
+    /// that what was wrong is mended.
+    pub fn reconnect_now(&self) {
+        self.shared.nudge.ring();
     }
 
     pub fn new_pane_id(&self) -> u32 {
@@ -458,24 +606,8 @@ impl Session {
         lock(&self.shared.sinks).remove(&pane);
     }
 
-    fn send(&self, frame: Vec<u8>, fate: Fate) {
-        match &mut *lock(&self.shared.link) {
-            Link::Up(writer) => {
-                let _ = writer.send(frame);
-            }
-            Link::Mending(waiting) => {
-                let starts = match fate {
-                    Fate::Drop => return,
-                    Fate::Keep => None,
-                    Fate::Start(pane) => Some(pane),
-                };
-                if waiting.len() >= WAITING {
-                    waiting.remove(0);
-                }
-                waiting.push(Waiting { frame, starts });
-            }
-            Link::Down => {}
-        }
+    fn send(&self, frame: Vec<u8>, fate: Fate) -> bool {
+        send_on(&self.shared, frame, fate)
     }
 
     pub fn request(&self, request: &Request) {
@@ -514,8 +646,10 @@ impl Session {
         let _ = Session::listen(&self.shared, open.reader);
     }
 
-    pub fn input(&self, pane: u32, bytes: &[u8]) {
-        self.send(wire::input(pane, bytes), Fate::Drop);
+    /// Types into a pane. Says whether it was sent: while the conversation is down it is not, and not kept either
+    /// (a key that is said minutes late, to a screen that has moved on, does harm), so what shows the pane has to say so.
+    pub fn input(&self, pane: u32, bytes: &[u8]) -> bool {
+        self.send(wire::input(pane, bytes), Fate::Drop)
     }
 
     pub fn set_palette(&self, palette: &TermPalette) {
@@ -544,6 +678,7 @@ impl Session {
     /// again. What the server runs carries on.
     pub fn close(&self) {
         self.shared.closed.store(true, Ordering::Release);
+        self.shared.nudge.ring();
         *lock(&self.shared.link) = Link::Down;
         if let Some(stream) = lock(&self.shared.stream).take() {
             let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -553,9 +688,91 @@ impl Session {
     /// Cuts the connection, the way a network or a window too busy to listen
     /// would have it cut. For tests.
     pub fn sever(&self) {
-        if let Some(stream) = lock(&self.shared.stream).as_ref() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+        cut(&self.shared);
+    }
+}
+
+/// Cuts the socket in use. The thread that reads from it finds out, and goes looking for the server again.
+fn cut(shared: &Shared) {
+    if let Some(stream) = lock(&shared.stream).as_ref() {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// Publishes how the conversation stands, when that is not what was published last.
+fn tell(shared: &Shared, condition: Condition) {
+    {
+        let mut now = lock(&shared.condition);
+        if *now == condition {
+            return;
         }
+        *now = condition.clone();
+    }
+    bring_news(shared, News::Link(condition));
+}
+
+/// Starts the thread that asks a far server whether it is there when it has been quiet for `quiet`, and cuts the
+/// connection when it does not answer within `answer`: a connection that the network broke without a word, or that a
+/// sleeping computer left behind, looks like a quiet one until something is asked of it. It also notices that the
+/// computer slept, and asks at once.
+fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Result<()> {
+    let shared = shared.clone();
+    let tick = (quiet / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
+    std::thread::Builder::new().name("session watches".into()).spawn(move || {
+        let (mut steady, mut wall) = (Instant::now(), SystemTime::now());
+        while !shared.closed.load(Ordering::Acquire) {
+            std::thread::sleep(tick);
+            let (now_steady, now_wall) = (Instant::now(), SystemTime::now());
+            let woke = slept(now_wall.duration_since(wall).unwrap_or_default(), now_steady.duration_since(steady));
+            (steady, wall) = (now_steady, now_wall);
+            if woke {
+                // Whatever was asked before the sleep is not the question now: the server is asked after at once, and
+                // a window that is waiting to try again does not wait on.
+                *lock(&shared.pulse) =
+                    Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None };
+                shared.nudge.ring();
+            }
+            if !matches!(*lock(&shared.link), Link::Up(_)) {
+                continue;
+            }
+            let mut pulse = lock(&shared.pulse);
+            match pulse.asked {
+                None if pulse.heard.elapsed() >= quiet => {
+                    pulse.asked = Some(Instant::now());
+                    drop(pulse);
+                    // The list is the one question every server has understood since the first; a new kind of
+                    // request would make an older server on the other side hang up.
+                    send_on(&shared, wire::control(&Request::List), Fate::Drop);
+                }
+                Some(at) if at.elapsed() >= answer => {
+                    pulse.asked = None;
+                    drop(pulse);
+                    cut(&shared);
+                }
+                _ => {}
+            }
+        }
+    })?;
+    Ok(())
+}
+
+/// Says something to the server, or keeps it for when the conversation is back, as its fate has it. Whether it went.
+fn send_on(shared: &Shared, frame: Vec<u8>, fate: Fate) -> bool {
+    match &mut *lock(&shared.link) {
+        Link::Up(writer) => writer.send(frame).is_ok(),
+        Link::Mending(waiting) => {
+            let starts = match fate {
+                Fate::Drop => return false,
+                Fate::Keep => None,
+                Fate::Start(pane) => Some(pane),
+            };
+            if waiting.len() >= WAITING {
+                waiting.remove(0);
+            }
+            waiting.push(Waiting { frame, starts });
+            false
+        }
+        Link::Down => false,
     }
 }
 
@@ -593,27 +810,51 @@ fn run(shared: Arc<Shared>, mut reader: BufReader<UnixStream>) {
     announce(&shared, || Incoming::Lost);
 }
 
-/// Looks for the server again. A server that is running is found at once; one
-/// that is not is looked for a little while, and then given up on.
+/// Looks for the server again. A server on this Mac that is running is found at once; one that is not is looked for a
+/// little while, and then given up on. A far one is looked for for as long as the window shows it, with longer and
+/// longer pauses; what no waiting mends is said, once, and waited out until a person asks for another try.
 fn mend(shared: &Arc<Shared>) -> Option<BufReader<UnixStream>> {
     let reach = shared.reach.as_ref()?;
     *lock(&shared.link) = Link::Mending(Vec::new());
     announce(shared, || Incoming::Reconnecting);
+    shared.nudge.clear();
 
+    let far = matches!(reach.pace, Pace::Far { .. });
     let started = Instant::now();
     let mut pause = Duration::from_millis(40);
+    let mut tries = 0u32;
     loop {
         if shared.closed.load(Ordering::Acquire) {
             return None;
         }
-        if let Ok(open) = (reach.existing)().and_then(|stream| greet(stream, reach.greeting)) {
-            return Some(resume(shared, open));
+        tries += 1;
+        if far {
+            tell(shared, Condition::Mending { tries });
         }
-        if started.elapsed() >= reach.give_up {
-            return None;
+        let error = match (reach.existing)().and_then(|stream| greet(stream, reach.greeting)) {
+            Ok(open) => {
+                let reader = resume(shared, open);
+                if far {
+                    tell(shared, Condition::Up);
+                }
+                return Some(reader);
+            }
+            Err(error) => error,
+        };
+        if !far {
+            if started.elapsed() >= reach.give_up {
+                return None;
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_secs(1));
+        } else if let Some(needs) = crate::remote::needs_of(&error.to_string()) {
+            tell(shared, Condition::Stuck { short: needs.short(), said: needs.hint(&reach.host) });
+            // A person is asked for, and the next try is when they say so (or the window lets go of the computer).
+            while !shared.nudge.wait(Duration::from_secs(60)) {}
+            tries = 0;
+        } else {
+            shared.nudge.wait(pause_before(tries + 1, jitter()));
         }
-        std::thread::sleep(pause);
-        pause = (pause * 2).min(Duration::from_secs(1));
     }
 }
 
@@ -629,6 +870,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         ..
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
+    *lock(&shared.pulse) = Pulse::now();
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
         .map(|(id, sink)| (*id, sink.clone()))
@@ -669,6 +911,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
     if same {
+        shared.lists_wanted.store(1, Ordering::Release);
         let _ = writer.send(wire::control(&Request::List));
     }
     reader
@@ -684,6 +927,7 @@ fn bring_news(shared: &Shared, news: News) {
 fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
     while let Ok(frame) = wire::read_raw(reader).and_then(|raw| raw.into_outgoing()) {
+        *lock(&shared.pulse) = Pulse::now();
         match frame {
             Outgoing::Output { pane, data } => {
                 if let Some(sink) = sink(pane) {
@@ -724,8 +968,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
+            // The answers to the question that only sees that the server is there (see `watch`) are not news.
             Outgoing::Reply(Reply::Panes(panes)) => {
-                for info in panes {
+                let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
+                for info in panes.into_iter().filter(|_| wanted.is_ok()) {
                     if info.id >= wire::LAUNCHED_FROM {
                         bring_news(shared, News::Appeared(Box::new(info)));
                     }
@@ -773,6 +1019,8 @@ mod tests {
         ends: Arc<Mutex<Vec<UnixStream>>>,
         /// The panes it says it runs, in the welcome and in the list.
         panes: Arc<Mutex<Vec<PaneInfo>>>,
+        /// It hears, and answers nothing: a connection that the network broke without a word.
+        silent: Arc<AtomicBool>,
     }
 
     fn fake(id: u64) -> Fake {
@@ -781,9 +1029,10 @@ mod tests {
         let up = Arc::new(AtomicBool::new(true));
         let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
         let panes: Arc<Mutex<Vec<PaneInfo>>> = Arc::default();
+        let silent = Arc::new(AtomicBool::new(false));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
-            let (id, up, ends, panes) = (id.clone(), up.clone(), ends.clone(), panes.clone());
+            let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -793,7 +1042,7 @@ mod tests {
                 lock(&ends).push(server.try_clone()?);
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
-                let panes = panes.clone();
+                let (panes, silent) = (panes.clone(), silent.clone());
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -811,7 +1060,7 @@ mod tests {
                     while let Ok(raw) = wire::read_raw(&mut read) {
                         match raw.into_incoming() {
                             Ok(ToServer::Request(request)) => {
-                                if matches!(request, Request::List) {
+                                if matches!(request, Request::List) && !silent.load(Ordering::SeqCst) {
                                     let list = Reply::Panes(lock(&panes).clone());
                                     let _ = write.write_all(&wire::control(&list));
                                 }
@@ -827,7 +1076,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes }
+        Fake { connect, heard, id, up, ends, panes, silent }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -866,6 +1115,22 @@ mod tests {
                 start: self.connect.clone(),
                 give_up,
                 greeting: GREETING,
+                pace: Pace::Near,
+                host: String::new(),
+            };
+            Session::over((self.connect)().unwrap(), true, Some(reach)).unwrap()
+        }
+
+        /// A session on a computer across the network, that asks after it when it has been quiet for `quiet`. The
+        /// time that a server on this Mac would be looked for is short, to show that this one is not given up on.
+        fn far_session(&self, quiet: Duration, answer: Duration) -> Session {
+            let reach = Reach {
+                existing: self.connect.clone(),
+                start: self.connect.clone(),
+                give_up: Duration::from_millis(300),
+                greeting: GREETING,
+                pace: Pace::Far { quiet, answer },
+                host: "me@box".into(),
             };
             Session::over((self.connect)().unwrap(), true, Some(reach)).unwrap()
         }
@@ -1187,5 +1452,174 @@ mod tests {
         assert_eq!(first_row(), "held");
         sink.feed(b" on");
         assert_eq!(first_row(), "held on");
+    }
+
+    /// How the conversation stood, as it was published, in order.
+    fn links(news: &mut UnboundedReceiver<News>) -> Vec<Condition> {
+        std::iter::from_fn(|| news.try_recv().ok())
+            .filter_map(|item| match item {
+                News::Link(condition) => Some(condition),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_pauses_before_a_far_server_is_tried_again_grow_to_half_a_minute() {
+        let seconds = |tries, jitter| pause_before(tries, jitter).as_secs_f64();
+        let steps: Vec<f64> = (1..=9).map(|tries| seconds(tries, 0.0)).collect();
+        assert_eq!(steps, [0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0]);
+        // The jitter only takes time off, a quarter at most, and 30 s stays the longest.
+        assert_eq!(seconds(4, 1.0), 3.0);
+        assert_eq!(seconds(4, 7.0), 3.0);
+        assert_eq!(seconds(4, -1.0), 4.0);
+        assert!((0..40).all(|tries| pause_before(tries, 0.0) <= PAUSE_LONGEST));
+        assert!((0..40).all(|tries| pause_before(tries, 1.0) >= pause_before(tries, 0.0).mul_f64(0.75)));
+        assert!((0..200).map(|_| jitter()).all(|jitter| (0.0..1.0).contains(&jitter)));
+    }
+
+    #[test]
+    fn a_stretch_that_the_wall_clock_has_and_the_steady_one_has_not_is_a_sleep() {
+        let second = Duration::from_secs(1);
+        assert!(!slept(second, second));
+        assert!(!slept(second * 2, second));
+        assert!(!slept(Duration::ZERO, second));
+        assert!(slept(Duration::from_secs(3600), second));
+        assert!(slept(second * 7, second));
+    }
+
+    #[test]
+    fn a_far_server_is_looked_for_until_it_is_back_and_typing_is_refused_meanwhile() {
+        let server = fake(7);
+        let session = server.far_session(Duration::from_secs(60), Duration::from_secs(60));
+        let mut news = session.news();
+        let mut pane = sink(&session, 3);
+        server.heard_within(Duration::from_millis(100));
+        assert!(session.input(3, b"a"));
+
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        // What is typed now goes nowhere, and the pane can say so, for it is told.
+        assert!(!session.input(3, b"rm -rf nothing\r"));
+        // Longer than a server on this Mac is looked for (300 ms here): it is not given up on.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(matches!(session.condition(), Condition::Mending { tries } if tries >= 2), "{:?}", session.condition());
+
+        server.up.store(true, Ordering::SeqCst);
+        session.reconnect_now();
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert_eq!(session.condition(), Condition::Up);
+        assert!(session.input(3, b"ls\r"));
+        let heard = server.heard_within(Duration::from_millis(300));
+        assert!(!heard.iter().any(|item| matches!(item, Heard::Input(_, _, data) if data.starts_with(b"rm"))), "{heard:?}");
+        assert!(heard.contains(&Heard::Request(1, attach(3))), "{heard:?}");
+
+        let seen = links(&mut news);
+        assert_eq!(seen.first(), Some(&Condition::Mending { tries: 1 }), "{seen:?}");
+        assert_eq!(seen.last(), Some(&Condition::Up), "{seen:?}");
+        assert!(seen.iter().all(|link| !matches!(link, Condition::Stuck { .. })), "{seen:?}");
+    }
+
+    #[test]
+    fn what_no_waiting_mends_is_said_once_and_not_tried_again_until_asked() {
+        let server = fake(7);
+        let tries = Arc::new(AtomicUsize::new(0));
+        let mended = Arc::new(AtomicBool::new(false));
+        let connect: Connector = {
+            let (tries, mended, real) = (tries.clone(), mended.clone(), server.connect.clone());
+            Arc::new(move || {
+                tries.fetch_add(1, Ordering::SeqCst);
+                if mended.load(Ordering::SeqCst) {
+                    real()
+                } else {
+                    Err(std::io::Error::other("me@box: Permission denied (publickey)."))
+                }
+            })
+        };
+        let reach = Reach {
+            existing: connect.clone(),
+            start: connect,
+            give_up: GIVE_UP,
+            greeting: GREETING,
+            pace: Pace::FAR,
+            host: "me@box".into(),
+        };
+        let session = Session::over((server.connect)().unwrap(), true, Some(reach)).unwrap();
+        let mut news = session.news();
+        let mut pane = sink(&session, 3);
+
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        std::thread::sleep(Duration::from_millis(1500));
+        // Once, and not again and again.
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+        let Condition::Stuck { short, said } = session.condition() else {
+            panic!("{:?}", session.condition());
+        };
+        assert_eq!(short, "needs a login");
+        assert!(said.contains("ssh-copy-id") && said.contains("me@box"), "{said}");
+        assert!(!session.input(3, b"x"));
+
+        // A person asks for another try: it is made, at once, and is refused again.
+        session.reconnect_now();
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(tries.load(Ordering::SeqCst), 2);
+        assert!(matches!(session.condition(), Condition::Stuck { .. }));
+
+        // And then it is mended.
+        mended.store(true, Ordering::SeqCst);
+        session.reconnect_now();
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert_eq!(session.condition(), Condition::Up);
+        let seen = links(&mut news);
+        assert_eq!(seen.last(), Some(&Condition::Up), "{seen:?}");
+        assert_eq!(seen.iter().filter(|link| matches!(link, Condition::Stuck { .. })).count(), 2, "{seen:?}");
+    }
+
+    #[test]
+    fn a_window_that_is_let_go_of_stops_waiting_for_a_person() {
+        let server = fake(7);
+        let connect: Connector = Arc::new(|| Err(std::io::Error::other("Permission denied (publickey).")));
+        let reach = Reach {
+            existing: connect.clone(),
+            start: connect,
+            give_up: GIVE_UP,
+            greeting: GREETING,
+            pace: Pace::FAR,
+            host: "box".into(),
+        };
+        let session = Session::over((server.connect)().unwrap(), true, Some(reach)).unwrap();
+        let mut pane = sink(&session, 3);
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(matches!(session.condition(), Condition::Stuck { .. }));
+        session.close();
+        // The thread that was waiting ends, and tells its panes so.
+        assert_eq!(next(&mut pane), Some("lost"));
+    }
+
+    #[test]
+    fn a_far_server_that_answers_is_left_alone_and_one_that_does_not_is_cut_and_looked_for_again() {
+        let server = fake(7);
+        lock(&server.panes).push(info(wire::LAUNCHED_FROM, Some("ext")));
+        let session = server.far_session(Duration::from_millis(200), Duration::from_millis(300));
+        let mut news = session.news();
+        let mut pane = sink(&session, 3);
+        server.heard_within(Duration::from_millis(100));
+
+        // Asked after when it has been quiet, and as long as it answers, nothing is done about it.
+        let heard = server.heard_within(Duration::from_millis(1000));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        assert!(!heard.iter().any(|item| matches!(item, Heard::Hello(_))), "{heard:?}");
+        // What it answers is no news: that pane was there from the start.
+        assert!(std::iter::from_fn(|| news.try_recv().ok()).next().is_none());
+
+        // Then the network breaks without a word.
+        server.silent.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert!(server.heard_within(Duration::from_millis(100)).contains(&Heard::Hello(1)));
     }
 }
