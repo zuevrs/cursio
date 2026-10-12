@@ -736,16 +736,26 @@ mod tests {
         assert!(lines[3].ends_with("down  @build"), "{text}");
     }
 
-    /// A repository to work in, in a folder of its own.
-    fn repository(name: &str) -> PathBuf {
+    /// Whether git failed for the one reason a place can give that is not the code's: it was
+    /// refused its hooks folder, which it says as `.../.git/hooks/: Operation not permitted`
+    /// (the sandbox of an agent protects those). Nothing else that git says is that.
+    fn hooks_refused(said: &std::process::Output) -> bool {
+        let stderr = String::from_utf8_lossy(&said.stderr);
+        !said.status.success() && stderr.contains(".git/hooks") && stderr.contains("Operation not permitted")
+    }
+
+    /// A repository to work in, in a folder of its own. Where the place refuses git its hooks
+    /// folder there is none to make: that is said, as `SKIPPED`, and the answer is `None`, so
+    /// that the test ends. A repository that fails in any other way is the test's to fail on.
+    fn repository(name: &str) -> Option<PathBuf> {
         let dir = std::env::temp_dir().join(format!("cursio-rig-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let top = dir.join("app");
         std::fs::create_dir_all(top.join("web")).unwrap();
         std::fs::write(top.join("web/file.txt"), "hello").unwrap();
-        let run = |args: &[&str]| {
+        let output = |args: &[&str]| {
             // Nothing of the user's git settings is read or touched.
-            let status = Command::new("git")
+            Command::new("git")
                 .arg("-C")
                 .arg(&top)
                 .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
@@ -753,18 +763,28 @@ mod tests {
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_SYSTEM", "/dev/null")
                 .output()
-                .unwrap();
+                .unwrap()
+        };
+        let run = |args: &[&str]| {
+            let status = output(args);
             assert!(status.status.success(), "{args:?}: {}", String::from_utf8_lossy(&status.stderr));
         };
-        run(&["init", "-q"]);
+        let init = output(&["init", "-q"]);
+        if hooks_refused(&init) {
+            let test = std::thread::current();
+            println!("SKIPPED: {}: git is refused its hooks folder here (Operation not permitted)", test.name().unwrap_or("a test"));
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        }
+        assert!(init.status.success(), "init: {}", String::from_utf8_lossy(&init.stderr));
         run(&["add", "."]);
         run(&["commit", "-q", "-m", "first"]);
-        top.canonicalize().unwrap()
+        Some(top.canonicalize().unwrap())
     }
 
     #[test]
     fn a_seat_gets_a_worktree_beside_the_repository_and_keeps_it() {
-        let top = repository("worktree");
+        let Some(top) = repository("worktree") else { return };
         let start = top.join("web");
         let made = ensure_worktree(&start, "review", "builder").unwrap();
         let wanted = top.parent().unwrap().join("app.cursio/review-builder");

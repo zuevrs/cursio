@@ -756,6 +756,40 @@ mod tests {
         fs::write(dir.join("Cargo.toml"), "").unwrap();
     }
 
+    /// Says, as `SKIPPED`, that the test that runs ended early because of the place it runs in.
+    fn skipped(why: &str) {
+        let test = std::thread::current();
+        println!("SKIPPED: {}: {why}", test.name().unwrap_or("a test"));
+    }
+
+    /// Whether git failed for the one reason a place can give that is not the code's: it was
+    /// refused its hooks folder, which it says as `.../.git/hooks/: Operation not permitted`
+    /// (the sandbox of an agent protects those). Nothing else that git says is that.
+    fn hooks_refused(said: &Option<std::process::Output>) -> bool {
+        said.as_ref().is_some_and(|said| {
+            let stderr = String::from_utf8_lossy(&said.stderr);
+            !said.status.success() && stderr.contains(".git/hooks") && stderr.contains("Operation not permitted")
+        })
+    }
+
+    /// Whether the system refuses this program a pseudo terminal ("Operation not permitted", as
+    /// the sandbox of an agent says it). The zsh that completes runs in one, and where it cannot
+    /// have one it says nothing: this asks the system what zsh asked, once nothing has come back.
+    fn pty_refused() -> bool {
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: the out-pointers are valid; no name, modes or size are asked for.
+        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        if made == 0 {
+            // SAFETY: both descriptors were just opened and are owned by nobody else.
+            unsafe {
+                libc::close(master);
+                libc::close(slave);
+            }
+            return false;
+        }
+        io::Error::last_os_error().kind() == io::ErrorKind::PermissionDenied
+    }
+
     /// A far end in this process, joined to the window's side by sockets, with
     /// `banner` said first as a login would. `dials` counts the connections.
     fn there(banner: &'static str, dials: Arc<AtomicUsize>) -> Dial {
@@ -820,9 +854,15 @@ mod tests {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-        assert!(init.is_ok_and(|status| status.success()));
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .ok();
+        if hooks_refused(&init) {
+            skipped("git is refused its hooks folder here (Operation not permitted)");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        assert!(init.is_some_and(|said| said.status.success()));
         fs::write(dir.join("new.txt"), "x").unwrap();
         let told = answer(&Question::Status { root: text_of(&dir) });
         assert!(told.error.is_none(), "{:?}", told.error);
@@ -901,8 +941,8 @@ mod tests {
             let _ = fs::remove_dir_all(&dir);
             return;
         };
-        let run = |args: &[&str]| {
-            let said = std::process::Command::new(&git)
+        let output = |args: &[&str]| {
+            std::process::Command::new(&git)
                 .args(["-c", "user.name=far", "-c", "user.email=far@example.com", "-c", "commit.gpgsign=false"])
                 .args(args)
                 .current_dir(&dir)
@@ -910,11 +950,20 @@ mod tests {
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_SYSTEM", "/dev/null")
                 .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-            assert!(said.is_ok_and(|status| status.success()), "git {args:?}");
+                .stderr(std::process::Stdio::piped())
+                .output()
+                .ok()
         };
-        run(&["init", "-q"]);
+        let run = |args: &[&str]| {
+            assert!(output(args).is_some_and(|said| said.status.success()), "git {args:?}");
+        };
+        let init = output(&["init", "-q"]);
+        if hooks_refused(&init) {
+            skipped("git is refused its hooks folder here (Operation not permitted)");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        assert!(init.is_some_and(|said| said.status.success()), "git init");
         fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
         run(&["add", "a.txt"]);
         run(&["commit", "-q", "-m", "first"]);
@@ -985,7 +1034,19 @@ mod tests {
         let dir = folder("complete");
         fs::create_dir_all(dir.join("alpha-folder")).unwrap();
         fs::create_dir_all(dir.join("alpine-folder")).unwrap();
-        let told = answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into(), shell: None });
+        let ask = || answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into(), shell: None });
+        // One asking of zsh gives up after a few seconds, and says nothing then: a machine that is busy
+        // with other builds is slower than that. Asked again for a while; a quiet one is answered at once.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut told = ask();
+        while told.words.is_empty() && told.error.is_none() && Instant::now() < deadline && !pty_refused() {
+            told = ask();
+        }
+        if told.words.is_empty() && pty_refused() {
+            skipped("zsh completes in a pseudo terminal, and the system refuses this program one (Operation not permitted)");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
         assert!(told.error.is_none(), "{:?}", told.error);
         let words: Vec<&str> = told.words.iter().map(|word| word.word.as_str()).collect();
         assert!(words.iter().any(|word| word.contains("alpha-folder")), "{words:?}");
@@ -1062,7 +1123,8 @@ mod tests {
         }
         // It is noticed, and the next question is told why; after the while, it is a new connection.
         let mut went_down = false;
-        for _ in 0..40 {
+        // (A thread that is slow to get its turn on a busy machine is waited for; a quiet one is at once.)
+        for _ in 0..400 {
             if matches!(&*far.state(), State::Down(..)) {
                 went_down = true;
                 break;
