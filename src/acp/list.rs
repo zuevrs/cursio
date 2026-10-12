@@ -118,7 +118,8 @@ pub fn seconds_of(text: &str) -> Option<i64> {
     let year: i64 = parts.next()?.parse().ok()?;
     let month: i64 = parts.next()?.parse().ok()?;
     let day: i64 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    // Years that a calendar has: more would be a number that wraps in what is done with it.
+    if parts.next().is_some() || !(0..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
     let mut seconds = days_since_1970(year, month, day) * 86_400;
@@ -142,7 +143,11 @@ pub fn seconds_of(text: &str) -> Option<i64> {
                 None if zone.len() == 4 && zone.is_ascii() => zone.split_at(2),
                 None => (zone, "0"),
             };
-            let offset = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
+            let (hours, minutes) = (hours.parse::<i64>().ok()?, minutes.parse::<i64>().ok()?);
+            if !(0..=99).contains(&hours) || !(0..=99).contains(&minutes) {
+                return None;
+            }
+            let offset = hours * 3600 + minutes * 60;
             seconds -= if sign == '-' { -offset } else { offset };
         } else if !matches!(zone, "" | "Z" | "z") {
             return None;
@@ -544,6 +549,16 @@ mod tests {
         // A line of nothing else is no line: the next one is the title, and where there is none, there is no title.
         assert_eq!(title_of("\u{1b}\u{7}\r\nThe real one").as_deref(), Some("The real one"));
         assert_eq!(title_of("\u{1b}\u{7}\r").as_deref(), None);
+    }
+
+    #[test]
+    fn a_time_with_a_year_or_a_zone_that_no_calendar_or_clock_has_is_no_time() {
+        assert_eq!(seconds_of("99999999999999999-01-01"), None);
+        assert_eq!(seconds_of("2025-10-29T14:22:15+99999999999999999:00"), None);
+        assert_eq!(seconds_of("2025-10-29T14:22:15+02:100"), None);
+        // What is one still is: a zone is taken off, and the years of a calendar are all there.
+        assert_eq!(seconds_of("2025-10-29T14:22:15+02:00"), seconds_of("2025-10-29T12:22:15Z"));
+        assert!(seconds_of("0000-01-01").is_some() && seconds_of("9999-12-31T23:59:59Z").is_some());
     }
 
     #[test]
