@@ -1370,19 +1370,14 @@ impl Render for ChatView {
             };
             named(div().flex_none().child(faded), move || id.to_string())
         };
-        // What goes along the bottom of the field, on one line: the way to attach, how freely the agent acts, and on the right the model,
-        // what the context has come to, and the send.
-        let bottom = div()
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .pt(px(S1))
-            .children(clip)
-            .children(chips)
-            .child(div().flex_1().min_w_0())
-            .children(picks)
-            .children(usage)
-            .child(action);
+        // What goes along the bottom of the field: the way to attach and how freely the agent acts on the left, and on the right the model,
+        // what the context has come to, and the send. On one line where there is room. In a pane that is too narrow for both, the right
+        // goes to a line of its own, still at the right edge, and a group that is wider than the pane wraps in itself: a chip is never
+        // squeezed, and none (the send least of all) is pushed out of the field. The send has a little more room before it than the chips
+        // have between them, as it is a button and they are words.
+        let left = div().flex().flex_wrap().items_center().gap(px(S1)).children(clip).children(chips);
+        let right = div().flex().flex_wrap().items_center().justify_end().gap(px(S1)).ml_auto().children(picks).children(usage).child(action.ml(px(S1)));
+        let bottom = div().flex().flex_wrap().items_center().gap(px(S1)).pt(px(S1)).child(left).child(right);
         let input = div()
             .min_w_0()
             .py(px(2.0))
@@ -1455,6 +1450,8 @@ impl Render for ChatView {
             .children(files)
             .child(input)
             .child(bottom);
+        // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
+        let field = named(field, || "chat-field".to_string());
         let field = if epoch == 0 {
             field.into_any_element()
         } else {
