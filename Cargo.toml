@@ -57,7 +57,7 @@ offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
 # and the mouse and keyboard events. Both are in the build already, for the
 # window.
 core-foundation = "0.10"
-core-graphics = { version = "0.24", features = ["highsierra"] }
+core-graphics = { version = "0.25", features = ["highsierra"] }
 block2 = { version = "0.6", optional = true }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
