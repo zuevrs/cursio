@@ -3062,3 +3062,46 @@ fn a_message_and_a_plan_that_never_end_are_kept_within_bounds() {
     let screen = talk.plain();
     assert!(screen.contains("Steps 1000/1000") && screen.contains("todo 999") && !screen.contains("todo 1000"), "{}", screen.len());
 }
+
+// ---- what is left at the end of a turn, and a session that is never opened
+
+#[test]
+fn a_permission_that_is_still_asked_when_the_turn_ends_is_answered_cancelled() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+    talk.up();
+    talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+    assert!(!talk.asks_is_empty(), "the user is asked");
+    // The agent ends the turn without waiting for the answer.
+    let turn = talk.sent.iter().find(|value| value["method"] == "session/prompt").expect("a prompt").clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": turn["id"], "result": {"stopReason": "end_turn"}}));
+    assert!(talk.asks_is_empty(), "nothing is asked of the user any more");
+    let answer = talk.sent.iter().find(|value| value["id"] == 42 && value.get("method").is_none()).expect("the request was answered");
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "cancelled"}));
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn an_agent_that_never_opens_the_session_is_given_up_on_and_one_that_goes_on_saying_things_is_not() {
+    // Silent for the time there is: it is said, and the chat ends.
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}));
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    talk.later(SESSION_WITHIN - Duration::from_secs(5));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None, "not yet");
+    talk.later(Duration::from_secs(10));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("said nothing for 120 seconds"), "{}", talk.plain());
+
+    // Loading a session tells all of it, for longer than that: what is heard is not silence.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    for n in 0..6 {
+        talk.later(SESSION_WITHIN / 2);
+        in_session(&mut talk, "sess-9", user_said(&format!("m{n}"), "hello"));
+        talk.ev(Ev::Tick);
+    }
+    assert_eq!(talk.exit, None, "{}", talk.plain());
+}

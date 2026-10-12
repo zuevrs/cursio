@@ -479,6 +479,9 @@ const SPIN: [&str; 10] = [
 
 /// How long an agent has to answer `initialize`.
 const START_WITHIN: Duration = Duration::from_secs(30);
+/// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
+/// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
+pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
 /// How long after text was pasted a Return is not an answer.
 const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
 /// How long a cancelled turn may take to end before it is said.
@@ -634,7 +637,13 @@ impl Engine {
         let mut out = Vec::new();
         match ev {
             Ev::Start => self.start(&mut out),
-            Ev::Agent(message) => self.agent(message, &mut out),
+            Ev::Agent(message) => {
+                // An agent that goes on saying things while it opens a session is not silent: `since` is when it last did.
+                if matches!(self.phase, Phase::Session(_)) {
+                    self.since = now;
+                }
+                self.agent(message, &mut out)
+            }
             Ev::Noise(line) | Ev::Log(line) => {
                 if !line.trim().is_empty() {
                     // Kept for the words of an end nobody expected (and shown, for they are the agent's own): the last few lines,
