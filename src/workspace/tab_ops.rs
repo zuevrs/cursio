@@ -147,10 +147,8 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return Default::default();
         };
-        if let Some(name) = &tab.name {
-            return (name.clone(), None);
-        }
-        self.panes
+        let running = self
+            .panes
             .get(&tab.focused)
             .map(|pane| {
                 let terminal = pane.terminal.read(cx);
@@ -158,7 +156,8 @@ impl Workspace {
                 let folder = terminal.folder().filter(|folder| *folder != name);
                 (name, folder)
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        tabs::title_of(tab.name.as_deref(), running)
     }
 
     /// Puts a field where the tab's name is, with the name selected so that

@@ -244,6 +244,9 @@ struct MarkMenu {
     pane: PaneId,
     /// Where it was asked for, across the window.
     at: f32,
+    /// The name of the tab the pane is in. What is typed in it is the name as it is typed: the menu has no Save.
+    name: Entity<Field>,
+    _name_changes: Subscription,
 }
 
 struct Tab {

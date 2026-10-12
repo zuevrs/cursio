@@ -104,11 +104,38 @@ impl Workspace {
     /// Opens the menu to mark a pane with, near where it was asked for. The
     /// keyboard goes to it, to be given back to the pane when it is closed.
     pub(super) fn open_mark_menu(&mut self, pane: PaneId, at: f32, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panes.contains_key(&pane) {
-            self.mark_menu = Some(MarkMenu { pane, at });
-            window.focus(&self.mark_focus, cx);
-            cx.notify();
+        if !self.panes.contains_key(&pane) {
+            return;
         }
+        // A name that is being typed in the strip is kept first: one at a time.
+        self.finish_rename(true, false, window, cx);
+        let Some((tab_id, given)) = self.tabs.iter().find(|tab| tab.root.contains(pane)).map(|tab| (tab.id, tab.name.clone().unwrap_or_default()))
+        else {
+            return;
+        };
+        let theme = self.theme;
+        let name = cx.new(|cx| {
+            let mut field = Field::new("Name this tab", theme, 12.5, window, cx);
+            field.preset(&given, window, cx);
+            field
+        });
+        // What is typed is the tab's name, as it is typed; an empty field gives the tab its title back.
+        let changes = cx.subscribe(&name, move |this, field, _: &FieldEvent, cx| {
+            let typed = tabs::clean_name(field.read(cx).text());
+            if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.id == tab_id)
+                && tab.name != typed
+            {
+                tab.name = typed;
+                this.touch(cx);
+                cx.notify();
+            }
+        });
+        // The keyboard is in the name, selected so that typing replaces it; Esc and Enter close the menu from there.
+        name.update(cx, |field, cx| field.select_all(window, cx));
+        let focus = name.read(cx).focus.clone();
+        self.mark_menu = Some(MarkMenu { pane, at, name, _name_changes: changes });
+        window.focus(&focus, cx);
+        cx.notify();
     }
 
     pub(super) fn close_mark_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -184,7 +184,8 @@ impl Workspace {
                 id,
                 root,
                 focused,
-                name: tab.name.clone(),
+                // A file that was written by hand may have a name that is not one: it is read as a typed one is.
+                name: tab.name.as_deref().and_then(tabs::clean_name),
                 pinned: tab.pinned.as_ref().map(PathBuf::from),
             });
         }
