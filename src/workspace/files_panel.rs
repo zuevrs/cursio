@@ -392,11 +392,16 @@ impl Workspace {
 
     /// Puts the name of a file or a folder on the line of the pane the
     /// keyboard is in, and the keyboard back there: with an `@` for an agent,
-    /// and as a shell is told one for a shell.
+    /// and as a shell is told one for a shell. A pane that shows a conversation
+    /// takes it in the field that is written in, not on the screen behind it.
     pub(super) fn mention_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let base = self.current_directory(cx).unwrap_or_default();
         let text = files::mention(path, &base, self.focused_runs_agent(cx));
-        if self.paste_into_focused(&text, cx) {
+        let chat = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
+        if let Some(chat) = chat {
+            chat.update(cx, |chat, cx| chat.add_text(&format!("{text} "), window, cx));
+            self.focus_current(window, cx);
+        } else if self.paste_into_focused(&text, cx) {
             self.focus_current(window, cx);
         }
     }
