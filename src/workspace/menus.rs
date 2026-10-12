@@ -38,7 +38,6 @@ impl Workspace {
         self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, popup, _let_go: let_go });
         self.files_menu = None;
         self.mark_menu = None;
-        self.rail_menu = false;
         cx.notify();
     }
 
@@ -141,7 +140,6 @@ impl Workspace {
         self.files_menu_focus = Some(focus);
         self.files_menu = Some(FilesMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
         self.mark_menu = None;
-        self.rail_menu = false;
         cx.notify();
     }
 

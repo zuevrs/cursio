@@ -308,9 +308,6 @@ impl Workspace {
             }
             self.card_describe(&mut out, cx);
         }
-        if self.rail_menu {
-            out.push_str("rail menu: open\n");
-        }
         if let Some(menu) = &self.mark_menu {
             out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
         }

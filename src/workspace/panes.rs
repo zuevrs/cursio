@@ -104,8 +104,6 @@ impl Workspace {
             flashes: 0,
             notes: 0,
             not_agents: HashSet::new(),
-            rail_info: RailInfo::default(),
-            rail_menu: false,
             mark_menu: None,
             mark_focus: cx.focus_handle(),
             standings: HashMap::new(),

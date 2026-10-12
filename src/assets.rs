@@ -53,7 +53,6 @@ pub const SEND: &str = "cursio/send.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
-pub const RAIL: &str = "cursio/rail.svg";
 pub const FILES: &str = "cursio/files.svg";
 pub const SCAN: &str = "cursio/scan.svg";
 pub const FOLDER: &str = "cursio/folder.svg";
@@ -126,8 +125,6 @@ const ICONS: &[(&str, &str)] = &[
         "clip",
         r#"<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>"#
     ),
-    // A window with the rail at its edge: a short bar, apart from the border.
-    icon!("rail", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M16.5 9.5v5"/>"#),
     // Four corners: a frame to be drawn round part of the screen.
     icon!(
         "scan",

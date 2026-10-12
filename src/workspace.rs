@@ -30,7 +30,7 @@ use crate::agents::{self, Agent, Form};
 use crate::ask;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
-use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, ThemeChoice, WindowState};
+use crate::config::{Config, State, SummonStyle, TabState, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change, Pick};
 use crate::controls;
 use crate::far::{self, Far, Question};
@@ -346,10 +346,8 @@ pub enum WorkspaceEvent {
     Settings,
     /// The welcome is asked for, from the palette or the menu.
     Welcome,
-    /// A choice about the rail was made in the menu of the bar.
+    /// A choice was made from the palette (the layout of the tabs), to be written in the file.
     RailPick(Pick),
-    /// The rail is to go back to the middle of its edge.
-    RailMiddle,
     /// The settings are to be opened at the other computers.
     AddComputer,
     /// The settings are to be opened at the tools that agents are given.
@@ -359,21 +357,6 @@ pub enum WorkspaceEvent {
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
-
-/// What the rail's menu in the bar shows, as the window says it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RailInfo {
-    pub show: RailShow,
-    pub side: RailSide,
-    /// It was taken from the middle of its edge.
-    pub moved: bool,
-}
-
-impl Default for RailInfo {
-    fn default() -> Self {
-        RailInfo { show: RailShow::Auto, side: RailSide::Right, moved: false }
-    }
-}
 
 /// What the window keeps about itself, saved with this Mac's layout.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -699,9 +682,6 @@ pub struct Workspace {
     notes: u64,
     /// Programs the user said are no agents (until Cursio is opened again).
     not_agents: HashSet<String>,
-    /// How the rail is, and whether its menu in the bar is open.
-    rail_info: RailInfo,
-    rail_menu: bool,
     mark_menu: Option<MarkMenu>,
     /// Where the keyboard is while the menu to mark a pane is open, so that Esc closes it.
     mark_focus: FocusHandle,
@@ -1172,9 +1152,6 @@ impl Render for Workspace {
         }
         if self.overview.is_some() {
             root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), cx));
-        }
-        if self.rail_menu {
-            root = root.child(self.render_rail_menu(cx));
         }
         if let Some(menu) = &self.mark_menu
             && let Some(card) = self.render_mark_menu(menu, f32::from(viewport.width), cx)

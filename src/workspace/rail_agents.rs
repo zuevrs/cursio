@@ -99,20 +99,6 @@ impl Workspace {
         Some(self.panes.get(&id)?.terminal.read(cx).screen_text_marked())
     }
 
-    /// The window says how the rail is: what its menu in the bar shows.
-    pub fn set_rail_info(&mut self, info: RailInfo, cx: &mut Context<Self>) {
-        if self.rail_info != info {
-            self.rail_info = info;
-            cx.notify();
-        }
-    }
-
-    pub(super) fn toggle_rail_menu(&mut self, cx: &mut Context<Self>) {
-        self.rail_menu = !self.rail_menu;
-        self.mark_menu = None;
-        cx.notify();
-    }
-
     // ---- marks -------------------------------------------------------------
 
     /// Opens the menu to mark a pane with, near where it was asked for. The
@@ -120,7 +106,6 @@ impl Workspace {
     pub(super) fn open_mark_menu(&mut self, pane: PaneId, at: f32, window: &mut Window, cx: &mut Context<Self>) {
         if self.panes.contains_key(&pane) {
             self.mark_menu = Some(MarkMenu { pane, at });
-            self.rail_menu = false;
             window.focus(&self.mark_focus, cx);
             cx.notify();
         }

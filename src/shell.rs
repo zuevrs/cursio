@@ -674,7 +674,6 @@ impl Shell {
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
-            WorkspaceEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             WorkspaceEvent::AddComputer => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
@@ -1668,7 +1667,6 @@ impl Shell {
     /// Puts the rail in order with how things are: who is there, what the
     /// card says, and whether it is to be on the screen at all.
     fn refresh_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self.tell_rail_menu(cx);
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
         let agents = self.rail_agents(cx);
@@ -1745,21 +1743,6 @@ impl Shell {
                 }
             }
         }));
-    }
-
-    /// Tells every machine's window how the rail is, for the menu of the rail
-    /// in the bar to show.
-    fn tell_rail_menu(&self, cx: &mut Context<Self>) {
-        let info = crate::workspace::RailInfo {
-            show: self.rail.show,
-            side: self.rail.side,
-            moved: (self.rail.at - rail::MIDDLE).abs() > 0.001,
-        };
-        for machine in &self.list {
-            if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.set_rail_info(info, cx));
-            }
-        }
     }
 
     /// The button went down on the rail where nothing was to be clicked: the
