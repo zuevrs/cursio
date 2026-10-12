@@ -1,0 +1,2241 @@
+//! What a person does with git before the work leaves the machine: see what changed, stage it (a file, or one hunk
+//! of it), commit, push, pull, switch branch; and beside it the same for GitHub through `gh` (see `gh`).
+//!
+//! None of it is for a window. A computer with no screen runs it for a window on another one (`cursio git ...
+//! --machine NAME`, see `cli`), and a window runs it on its own disk the same way, so everything that is said back is
+//! plain data that can be written as JSON.
+//!
+//! Every call is a program run with its arguments as a list (no shell), with no prompt that could wait for a
+//! person, a time it has, and a bound on what it may say. A program that is not answered in time is ended with
+//! everything it started. What git says when it refuses is kept and given back as an `Error`, in words that say what
+//! to do; nothing is ever forced: a hook that stops a commit stops it, and a push is not a forced one unless
+//! `push_force_with_lease` is called on purpose.
+
+// This is ahead of the window: the card's buttons (the next task) are what call most of it, and until they do a
+// function that only they use would be reported as dead code.
+#![allow(dead_code)]
+
+use crate::diff;
+use crate::disk;
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// A commit's name: its hash, in full.
+pub type Oid = String;
+
+// ---- what goes wrong -------------------------------------------------------------
+
+/// Why a call did not do what it was asked, as a window or a script can tell it from another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Error {
+    /// There is no git on this computer.
+    NoGit,
+    /// The folder is not in a git repository.
+    NotARepo,
+    /// A path that is not a file of the project, or could be taken for something else.
+    BadPath { path: String },
+    /// Nothing has changed at a path that was to be thrown away.
+    NoChange { path: String },
+    /// A name that cannot be a branch.
+    BadName { name: String },
+    EmptyMessage,
+    /// Git has no name and email to put on the commit.
+    NoIdentity,
+    /// Nothing is staged, so there is nothing to commit.
+    NothingStaged,
+    /// Files are in conflict, and are to be settled first.
+    Conflicts,
+    /// Another git is at work in the project (it holds `index.lock`).
+    Busy,
+    /// A hook of the person's stopped it, and said why.
+    Hook { output: String },
+    /// The branch has nothing it follows, so there is nowhere to push to or pull from.
+    NoUpstream,
+    /// HEAD is on a commit, not on a branch.
+    Detached,
+    /// The project has no remote to push to.
+    NoRemote,
+    /// The remote has commits that the branch has not: the push was refused.
+    Rejected { output: String },
+    /// The branch and what it follows have each moved, so it cannot be pulled without a merge or a rebase.
+    NotFastForward { output: String },
+    /// What is changed would be overwritten.
+    Dirty { output: String },
+    /// The remote did not accept who git is.
+    Auth { output: String },
+    /// The remote cannot be reached.
+    Offline { output: String },
+    /// It took longer than it was given.
+    Timeout { secs: u64 },
+    /// The change that was asked for is not in the file any more: the file has changed since it was looked at.
+    Stale,
+    /// What cannot be taken back was asked for without a yes.
+    NotConfirmed,
+    /// Anything else that git refused, in its own words.
+    Failed { code: Option<i32>, output: String },
+    // What `gh` says (see `gh`).
+    /// `gh` is not on this computer.
+    GhMissing,
+    /// `gh` is there, and nobody is signed in.
+    GhNotSignedIn,
+    /// None of the project's remotes is on GitHub.
+    NoGithubRemote,
+    /// A pull request needs a title.
+    EmptyTitle,
+    /// The branch is not on the remote yet, and a pull request is of what is there.
+    NotPushed,
+    /// The branch has a pull request already.
+    PrExists { url: String },
+    /// Anything else that `gh` refused, in its own words.
+    GhFailed { code: Option<i32>, output: String },
+}
+
+impl Error {
+    /// What the program said, for the kinds of failure that keep it.
+    pub fn output(&self) -> Option<&str> {
+        match self {
+            Error::Hook { output }
+            | Error::Rejected { output }
+            | Error::NotFastForward { output }
+            | Error::Dirty { output }
+            | Error::Auth { output }
+            | Error::Offline { output }
+            | Error::Failed { output, .. }
+            | Error::GhFailed { output, .. } => Some(output),
+            _ => None,
+        }
+    }
+}
+
+/// The line of a program's words that says what went wrong: the first that git or `gh` marks as an error, and else the
+/// first there is. Not more than a line of a window.
+fn gist(output: &str) -> String {
+    let lines = || output.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines()
+        .find_map(|line| line.strip_prefix("fatal:").or_else(|| line.strip_prefix("error:")))
+        .or_else(|| lines().next())
+        .unwrap_or("it said nothing");
+    line.trim().chars().take(200).collect()
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NoGit => write!(f, "git is not installed"),
+            Error::NotARepo => write!(f, "this folder is not a git repository"),
+            Error::BadPath { path } => write!(f, "not a path inside the project: {path}"),
+            Error::NoChange { path } => write!(f, "nothing has changed at {path}"),
+            Error::BadName { name } => write!(f, "not a branch name: {name}"),
+            Error::EmptyMessage => write!(f, "the commit message is empty"),
+            Error::NoIdentity => write!(
+                f,
+                "git does not know who you are: run `git config --global user.name \"Your Name\"` and `git config --global user.email you@example.com`"
+            ),
+            Error::NothingStaged => write!(f, "nothing is staged, so there is nothing to commit"),
+            Error::Conflicts => write!(f, "files are in conflict: settle them first"),
+            Error::Busy => write!(f, "another git is at work in this project: try again in a moment"),
+            Error::Hook { output } => write!(f, "a git hook stopped it: {}", gist(output)),
+            Error::NoUpstream => write!(f, "this branch has no upstream yet: publish it first"),
+            Error::Detached => write!(f, "HEAD is not on a branch"),
+            Error::NoRemote => write!(f, "this project has no remote to push to (add one with `git remote add origin URL`)"),
+            Error::Rejected { .. } => write!(f, "the remote has commits that this branch does not: pull first"),
+            Error::NotFastForward { .. } => {
+                write!(f, "cannot fast-forward: this branch and its upstream have each moved, so merge or rebase in a terminal")
+            }
+            Error::Dirty { .. } => write!(f, "your changes would be overwritten: commit or discard them first"),
+            Error::Auth { .. } => write!(f, "the remote did not accept who git is: check its credentials (ssh key or credential helper)"),
+            Error::Offline { .. } => write!(f, "cannot reach the remote: is there a network?"),
+            Error::Timeout { secs } => write!(f, "it did not answer in {secs} s"),
+            Error::Stale => write!(f, "the file has changed since you looked at it: look again"),
+            Error::NotConfirmed => write!(f, "that cannot be taken back, and was not confirmed"),
+            Error::Failed { output, .. } => write!(f, "git said: {}", gist(output)),
+            Error::GhMissing => write!(f, "gh is not installed"),
+            Error::GhNotSignedIn => write!(f, "gh is not signed in: run gh auth login"),
+            Error::NoGithubRemote => write!(f, "this folder has no GitHub remote"),
+            Error::EmptyTitle => write!(f, "the pull request needs a title"),
+            Error::NotPushed => write!(f, "the branch is not on the remote yet: push it first"),
+            Error::PrExists { url } => write!(f, "this branch has a pull request already: {url}"),
+            Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// What a failing git said, as the kind of failure it is when it is one that is known (the words are git's with
+/// `LC_ALL=C`, which every call sets).
+fn known(said: &str, code: Option<i32>) -> Option<Error> {
+    let low = said.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| low.contains(word));
+    let output = || said.to_string();
+    Some(if has(&["not a git repository"]) {
+        Error::NotARepo
+    } else if has(&[
+        "author identity unknown",
+        "unable to auto-detect email address",
+        "no email was given",
+        "no name was given",
+        "empty ident name",
+    ]) {
+        Error::NoIdentity
+    } else if has(&["nothing to commit", "no changes added to commit", "nothing added to commit"]) {
+        Error::NothingStaged
+    } else if has(&["index.lock", "another git process seems to be running"]) {
+        Error::Busy
+    } else if has(&["unmerged files", "unmerged paths", "resolve your current index first", "you have not concluded your merge"]) {
+        Error::Conflicts
+    } else if has(&["would be overwritten by", "please commit your changes or stash them"]) {
+        Error::Dirty { output: output() }
+    } else if has(&["no tracking information for the current branch", "has no upstream branch", "no upstream configured"]) {
+        Error::NoUpstream
+    } else if has(&["not possible to fast-forward", "diverging branches can't be fast-forwarded"]) {
+        Error::NotFastForward { output: output() }
+    } else if has(&["[rejected]", "non-fast-forward", "stale info"]) {
+        Error::Rejected { output: output() }
+    } else if has(&[
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "permission denied (publickey)",
+        "terminal prompts disabled",
+    ]) {
+        Error::Auth { output: output() }
+    } else if has(&["could not resolve host", "network is unreachable", "connection timed out", "could not connect to server"]) {
+        Error::Offline { output: output() }
+    } else {
+        let _ = code;
+        return None;
+    })
+}
+
+fn failure(ran: &Ran) -> Error {
+    let said = ran.said();
+    known(&said, ran.code).unwrap_or(Error::Failed { code: ran.code, output: said })
+}
+
+// ---- running a program -----------------------------------------------------------
+
+/// How long a call has, by what it does: looking, changing, a commit (the person's hooks may run a test suite), and
+/// what goes over a network.
+const QUICK: Duration = Duration::from_secs(15);
+const WRITE: Duration = Duration::from_secs(60);
+const HOOKS: Duration = Duration::from_secs(300);
+const NETWORK: Duration = Duration::from_secs(120);
+
+/// The most that is kept of what a program says; what is more is read and let go, so that the program is not left
+/// waiting to say it.
+const MOST: usize = 4 * 1024 * 1024;
+
+/// How long to wait for the end of what a program said, once it has ended: a hook that left something running keeps
+/// the pipe open for as long as that runs.
+const GRACE: Duration = Duration::from_millis(1500);
+
+/// What a program said and how it ended.
+#[derive(Debug)]
+pub(crate) struct Ran {
+    /// None when a signal ended it.
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// It said more than is kept.
+    pub cut: bool,
+}
+
+impl Ran {
+    pub fn ok(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    pub fn out(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    /// All of it, for a person: what it printed, then what it complained of.
+    pub fn said(&self) -> String {
+        let mut said = String::from_utf8_lossy(&self.stdout).trim().to_string();
+        let err = String::from_utf8_lossy(&self.stderr);
+        let err = err.trim();
+        if !said.is_empty() && !err.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(err);
+        said
+    }
+}
+
+/// Why a program was not run to its end.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Trouble {
+    /// There is no such program.
+    Missing,
+    Io(String),
+    Timeout,
+}
+
+/// What a pipe has given so far.
+struct Taken {
+    bytes: Vec<u8>,
+    cut: bool,
+}
+
+/// Reads a pipe on a thread of its own into a bounded buffer. The receiver hears when the pipe is at its end.
+fn drain(source: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Taken>>, Receiver<()>) {
+    let taken = Arc::new(Mutex::new(Taken { bytes: Vec::new(), cut: false }));
+    let (done, wait) = mpsc::channel();
+    match source {
+        Some(mut source) => {
+            let into = Arc::clone(&taken);
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 16 * 1024];
+                loop {
+                    match source.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            let mut taken = into.lock().unwrap_or_else(PoisonError::into_inner);
+                            let room = MOST.saturating_sub(taken.bytes.len());
+                            taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
+                            taken.cut |= count > room;
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                let _ = done.send(());
+            });
+        }
+        None => {
+            let _ = done.send(());
+        }
+    }
+    (taken, wait)
+}
+
+/// Runs a program in a folder and says what it said. The program gets no terminal (it is the leader of a session of
+/// its own, so that neither git nor ssh can ask a person for a password on one), no stdin but `input`, and a
+/// time to end in: past it, it and everything it started are ended. Not a shell: `args` are the arguments.
+pub(crate) fn run(
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    input: Option<&[u8]>,
+    patience: Duration,
+) -> Result<Ran, Trouble> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C")
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    #[cfg(test)]
+    for (key, value) in tests::env() {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            crate::pty::unblock_signals();
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => Trouble::Missing,
+        _ => Trouble::Io(error.to_string()),
+    })?;
+    // It is its own group, so that all it started can be ended with it.
+    let group = child.id() as i32;
+    if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
+        let bytes = bytes.to_vec();
+        // A thread, so that a patch that fills the pipe does not wait for a program that is waiting to say something.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+    }
+    let (out, out_done) = drain(child.stdout.take());
+    let (err, err_done) = drain(child.stderr.take());
+    let deadline = Instant::now() + patience;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                // SAFETY: a signal to the group that the child is the leader of; it is not waited for yet, so its
+                // number is not another's.
+                unsafe {
+                    libc::kill(-group, libc::SIGKILL);
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let _ = out_done.recv_timeout(GRACE);
+    let _ = err_done.recv_timeout(GRACE);
+    let Some(status) = status else { return Err(Trouble::Timeout) };
+    let take = |taken: &Mutex<Taken>| {
+        let taken = taken.lock().unwrap_or_else(PoisonError::into_inner);
+        (taken.bytes.clone(), taken.cut)
+    };
+    let ((stdout, cut_out), (stderr, cut_err)) = (take(&out), take(&err));
+    Ok(Ran { code: status.code(), stdout, stderr, cut: cut_out || cut_err })
+}
+
+/// Why a program was not run, as the error a window is told.
+pub(crate) fn trouble(trouble: Trouble, patience: Duration, missing: Error) -> Error {
+    match trouble {
+        Trouble::Missing => missing,
+        Trouble::Timeout => Error::Timeout { secs: patience.as_secs() },
+        Trouble::Io(error) => Error::Failed { code: None, output: error },
+    }
+}
+
+/// Runs git in a project. A call that only looks takes no lock (a commit that an agent makes at the same time is not
+/// made to fail by it); neither starts a daemon.
+fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Option<&[u8]>) -> Result<Ran, Error> {
+    if !root.is_dir() {
+        return Err(Error::NotARepo);
+    }
+    let program = disk::git().ok_or(Error::NoGit)?;
+    let mut all = vec!["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"];
+    if looking {
+        all.insert(0, "--no-optional-locks");
+    }
+    all.extend_from_slice(args);
+    let envs: &[(&str, &str)] = if looking { &[("GIT_OPTIONAL_LOCKS", "0")] } else { &[] };
+    run(&program, root, &all, envs, input, patience).map_err(|problem| trouble(problem, patience, Error::NoGit))
+}
+
+/// The same, and a git that refused is the error it says.
+fn git_ok(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Option<&[u8]>) -> Result<Ran, Error> {
+    let ran = git(root, args, patience, looking, input)?;
+    if ran.ok() { Ok(ran) } else { Err(failure(&ran)) }
+}
+
+// ---- paths -----------------------------------------------------------------------
+
+/// A path from the root of the project, cleaned of `./` and doubled slashes, and refused when it is empty, goes out of
+/// the project, is absolute, or begins with `-` (a person who has a file of that name names it `./-name`).
+pub fn clean(path: &str) -> Result<String, Error> {
+    use std::path::Component;
+    let bad = || Error::BadPath { path: path.chars().take(200).collect() };
+    if path.is_empty() || path.starts_with('-') || path.contains('\0') {
+        return Err(bad());
+    }
+    let mut parts = Vec::new();
+    for part in Path::new(path).components() {
+        match part {
+            Component::Normal(name) => parts.push(name.to_str().ok_or_else(bad)?),
+            Component::CurDir => {}
+            _ => return Err(bad()),
+        }
+    }
+    if parts.is_empty() {
+        return Err(bad());
+    }
+    let mut text = parts.join("/");
+    if path.ends_with('/') {
+        text.push('/');
+    }
+    Ok(text)
+}
+
+/// What git is told of a path: from the root of the project, whatever folder git is run in, and as a name and not a
+/// pattern (a file called `*.rs` is not every Rust file).
+fn spec(path: &str) -> Result<String, Error> {
+    Ok(format!(":(top,literal){}", clean(path)?))
+}
+
+/// The paths as git is told of them, in the groups that fit an argument list.
+fn specs(paths: &[String]) -> Result<Vec<Vec<String>>, Error> {
+    const GROUP: usize = 100_000;
+    let mut groups: Vec<Vec<String>> = vec![Vec::new()];
+    let mut size = 0;
+    for path in paths {
+        let spec = spec(path)?;
+        if size + spec.len() > GROUP && !groups.last().is_some_and(Vec::is_empty) {
+            groups.push(Vec::new());
+            size = 0;
+        }
+        size += spec.len() + 1;
+        groups.last_mut().expect("there is a group").push(spec);
+    }
+    groups.retain(|group| !group.is_empty());
+    Ok(groups)
+}
+
+/// Runs git with `args`, then `--`, then each group of paths in turn.
+fn with_paths(root: &Path, args: &[&str], paths: &[String], patience: Duration) -> Result<(), Error> {
+    for group in specs(paths)? {
+        let mut all: Vec<&str> = args.to_vec();
+        all.push("--");
+        all.extend(group.iter().map(String::as_str));
+        git_ok(root, &all, patience, false, None)?;
+    }
+    Ok(())
+}
+
+// ---- what has changed ------------------------------------------------------------
+
+/// How a file differs, in the index from the last commit or in the folder from the index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Modified,
+    /// A file that is a link now, or the other way round.
+    TypeChanged,
+    Added,
+    Deleted,
+    Renamed,
+    Copied,
+}
+
+/// How the two sides of a merge left a file that is in conflict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Conflict {
+    BothModified,
+    BothAdded,
+    BothDeleted,
+    AddedByUs,
+    AddedByThem,
+    DeletedByUs,
+    DeletedByThem,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A path from the root of the project in the one form that `clean` accepts when it begins with a dash.
+fn undashed(path: &str) -> String {
+    if path.starts_with('-') { format!("./{path}") } else { path.to_string() }
+}
+
+/// A file that is not as it was committed, by its path from the root of the project.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct File {
+    /// A folder that is all new is one file, and its path ends with `/` as git says it.
+    pub path: String,
+    /// Where a file that was renamed or copied was from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// How the index differs from the last commit: what is staged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<Kind>,
+    /// How the folder differs from the index: what is not staged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Kind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<Conflict>,
+    /// Not known to git yet.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub untracked: bool,
+}
+
+impl File {
+    pub fn is_staged(&self) -> bool {
+        self.index.is_some() && self.conflict.is_none()
+    }
+
+    /// There is something to stage in it: a change in the folder, or a file that is new.
+    pub fn is_unstaged(&self) -> bool {
+        (self.worktree.is_some() || self.untracked) && self.conflict.is_none()
+    }
+
+    /// What to name to take this file out of the next commit (`unstage`): where it is now and, for a rename, where it
+    /// was, so that the rename goes whole. A name that begins with a dash is given as `./name`, which is the one way to
+    /// name it (see `clean`).
+    pub fn paths(&self) -> Vec<String> {
+        std::iter::once(&self.path).chain(self.from.as_ref()).map(|path| undashed(path)).collect()
+    }
+
+    /// What to name to stage this file or to throw its changes away (`stage`, `discard`): where it is now. The name that
+    /// a rename left is in neither the folder nor the index, and git refuses a name that matches nothing there.
+    pub fn here(&self) -> Vec<String> {
+        vec![undashed(&self.path)]
+    }
+}
+
+/// Which branch a project is on, and how it stands with the one it follows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Branch {
+    /// None when HEAD is on a commit and not on a branch.
+    pub name: Option<String>,
+    /// The commit it is at: none before the first commit.
+    pub oid: Option<Oid>,
+    /// What it follows, as `origin/main`.
+    pub upstream: Option<String>,
+    /// How many commits it has that the upstream has not, and the other way round.
+    pub ahead: usize,
+    pub behind: usize,
+}
+
+impl Branch {
+    pub fn detached(&self) -> bool {
+        self.name.is_none() && self.oid.is_some()
+    }
+}
+
+/// What `git status` says of a project.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub branch: Branch,
+    /// In the order of the paths.
+    pub files: Vec<File>,
+    /// How many there were past the last that is kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+/// The most files of a project that are kept: more than this is not a list to look at.
+const MOST_FILES: usize = 3000;
+
+impl Status {
+    pub fn is_clean(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub fn staged(&self) -> impl Iterator<Item = &File> {
+        self.files.iter().filter(|file| file.is_staged())
+    }
+
+    pub fn unstaged(&self) -> impl Iterator<Item = &File> {
+        self.files.iter().filter(|file| file.is_unstaged())
+    }
+
+    pub fn conflicted(&self) -> impl Iterator<Item = &File> {
+        self.files.iter().filter(|file| file.conflict.is_some())
+    }
+}
+
+fn kind_of(letter: char) -> Option<Kind> {
+    Some(match letter {
+        'M' => Kind::Modified,
+        'T' => Kind::TypeChanged,
+        'A' => Kind::Added,
+        'D' => Kind::Deleted,
+        'R' => Kind::Renamed,
+        'C' => Kind::Copied,
+        _ => return None,
+    })
+}
+
+fn conflict_of(x: char, y: char) -> Option<Conflict> {
+    Some(match (x, y) {
+        ('U', 'U') => Conflict::BothModified,
+        ('A', 'A') => Conflict::BothAdded,
+        ('D', 'D') => Conflict::BothDeleted,
+        ('A', 'U') => Conflict::AddedByUs,
+        ('U', 'A') => Conflict::AddedByThem,
+        ('D', 'U') => Conflict::DeletedByUs,
+        ('U', 'D') => Conflict::DeletedByThem,
+        _ => return None,
+    })
+}
+
+/// The first `N` words of a line, and the rest of it as the last (a path has spaces in it).
+fn words<const N: usize>(line: &str) -> Option<[&str; N]> {
+    let mut found = [""; N];
+    let mut parts = line.splitn(N, ' ');
+    for slot in &mut found {
+        *slot = parts.next()?;
+    }
+    Some(found)
+}
+
+/// What `git status --porcelain=v2 --branch -z` said. Each entry ends at a zero; the entry of a rename is followed by
+/// where it was from, as one of its own.
+pub fn parse_status(said: &[u8]) -> Status {
+    let text = String::from_utf8_lossy(said);
+    let mut status = Status::default();
+    let mut parts = text.split('\0');
+    while let Some(entry) = parts.next() {
+        let Some((what, rest)) = entry.split_once(' ') else { continue };
+        let tracked = |xy: &str, path: &str, from: Option<&str>| {
+            let mut letters = xy.chars();
+            let (x, y) = (letters.next().unwrap_or('.'), letters.next().unwrap_or('.'));
+            File {
+                path: path.to_string(),
+                from: from.map(str::to_string),
+                index: kind_of(x),
+                worktree: kind_of(y),
+                conflict: conflict_of(x, y),
+                untracked: false,
+            }
+        };
+        match what {
+            "#" => {
+                let Some((key, value)) = rest.split_once(' ') else { continue };
+                let branch = &mut status.branch;
+                match key {
+                    "branch.oid" if value != "(initial)" => branch.oid = Some(value.to_string()),
+                    "branch.head" if value != "(detached)" => branch.name = Some(value.to_string()),
+                    "branch.upstream" => branch.upstream = Some(value.to_string()),
+                    "branch.ab" => {
+                        let count = |word: Option<&str>, sign: char| {
+                            word.and_then(|word| word.strip_prefix(sign)).and_then(|number| number.parse().ok()).unwrap_or(0)
+                        };
+                        let mut both = value.split(' ');
+                        branch.ahead = count(both.next(), '+');
+                        branch.behind = count(both.next(), '-');
+                    }
+                    _ => {}
+                }
+            }
+            "1" => {
+                if let Some(word) = words::<8>(rest) {
+                    status.files.push(tracked(word[0], word[7], None));
+                }
+            }
+            "2" => {
+                if let Some(word) = words::<9>(rest) {
+                    let from = parts.next();
+                    status.files.push(tracked(word[0], word[8], from));
+                }
+            }
+            "u" => {
+                if let Some(word) = words::<10>(rest) {
+                    status.files.push(tracked(word[0], word[9], None));
+                }
+            }
+            "?" => status.files.push(File { path: rest.to_string(), untracked: true, ..File::default() }),
+            _ => {}
+        }
+    }
+    status.files.sort_by(|a, b| a.path.cmp(&b.path));
+    status.more = status.files.len().saturating_sub(MOST_FILES);
+    status.files.truncate(MOST_FILES);
+    status
+}
+
+/// What has changed in a project, in the index and in the folder, and which branch it is on.
+pub fn status(root: &Path) -> Result<Status, Error> {
+    let ran = git_ok(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
+    Ok(parse_status(&ran.stdout))
+}
+
+// ---- staging ---------------------------------------------------------------------
+
+/// Puts these paths, as they are now, in the next commit: a file, a folder, a file that was deleted. (A file that was
+/// renamed is named by where it is now: `File::here`.)
+pub fn stage(root: &Path, paths: &[String]) -> Result<(), Error> {
+    with_paths(root, &["add", "-A"], paths, WRITE)
+}
+
+/// Takes these paths out of the next commit; the files are as they were.
+pub fn unstage(root: &Path, paths: &[String]) -> Result<(), Error> {
+    with_paths(root, &["reset", "-q"], paths, WRITE)
+}
+
+/// Puts everything in the next commit.
+pub fn stage_all(root: &Path) -> Result<(), Error> {
+    git_ok(root, &["add", "-A"], WRITE, false, None).map(|_| ())
+}
+
+/// Takes everything out of the next commit.
+pub fn unstage_all(root: &Path) -> Result<(), Error> {
+    git_ok(root, &["reset", "-q"], WRITE, false, None).map(|_| ())
+}
+
+/// Which changes of a file a diff is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// What is in the folder and not in the index yet: the hunks that can be staged.
+    Unstaged,
+    /// What is in the index and not in the last commit: the hunks that can be unstaged.
+    Staged,
+}
+
+/// What git writes for one file in a scope, to be read with `diff::parse`. A hunk of it is staged or unstaged by its
+/// head (`diff::Hunk::head`).
+pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error> {
+    let spec = spec(path)?;
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3"];
+    if scope == Scope::Staged {
+        args.push("--cached");
+    }
+    args.extend(["--", &spec]);
+    git_ok(root, &args, QUICK, true, None).map(|ran| ran.out())
+}
+
+/// The numbers of a hunk's head, `@@ -10,6 +12,8 @@ fn foo()`: where it starts in the file that was and in the file that is, and what
+/// follows (`" fn foo()"`).
+fn head_starts(head: &str) -> Option<(usize, usize, &str)> {
+    let rest = head.trim_end_matches('\r').strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(' ')?;
+    let (new, rest) = rest.strip_prefix('+')?.split_once(" @@")?;
+    let first = |text: &str| text.split(',').next().and_then(|number| number.parse().ok());
+    Some((first(old)?, first(new)?, rest))
+}
+
+/// Where a hunk of this many lines starts in the file it is applied to, given where it starts in the one that was: a
+/// hunk that puts lines in (and takes none out) is said by the line before them, and one that takes lines out (and
+/// puts none in) by the line before them too, in the file that is.
+fn starts_new(start: usize, old: usize, new: usize) -> usize {
+    match (old, new) {
+        (0, _) => start + 1,
+        (_, 0) => start.saturating_sub(1),
+        _ => start,
+    }
+}
+
+/// The patch that puts the one hunk of `path` whose head is `head` in the index (or, with `undo`, takes it out of
+/// it), made from `text`, what `git diff` wrote of the file (`Scope::Unstaged` for putting in, `Scope::Staged` for
+/// taking out). The patch has that hunk and no other, so it is made to be applied to the index as it is: the lines are
+/// counted again and the place is where the hunk is in the index and not where it was among the hunks before it, so
+/// that a hunk that is staged alone is not put where the same lines are elsewhere. What a line ends with (a
+/// carriage return too) is as it was. None when the file has no hunk with that head.
+pub fn patch_for(path: &str, text: &str, head: &str, undo: bool) -> Option<String> {
+    let same = |line: &str| line.trim_end_matches('\r') == head.trim_end_matches('\r');
+    let lines: Vec<&str> = text.strip_suffix('\n').unwrap_or(text).split('\n').collect();
+    let first = lines.iter().position(|line| line.starts_with("@@ ") && same(line))?;
+    let body: Vec<&str> = lines[first + 1..].iter().copied().take_while(|line| !line.starts_with('@') && !line.starts_with("diff --git ")).collect();
+    let (old_start, new_start, rest) = head_starts(lines[first])?;
+    // What the patch that is made takes out of the file it is applied to (the index), and what it puts there.
+    let (mut taken, mut put) = (0, 0);
+    let mut out = String::new();
+    for line in &body {
+        match line.chars().next() {
+            Some(sign @ ('+' | '-')) => {
+                // A line that the hunk puts in is, when the hunk is taken out instead, a line that is taken out.
+                let puts = (sign == '+') != undo;
+                if puts {
+                    put += 1;
+                } else {
+                    taken += 1;
+                }
+                out.push(if puts { '+' } else { '-' });
+                out.push_str(&line[1..]);
+            }
+            Some('\\') => out.push_str(line),
+            first => {
+                taken += 1;
+                put += 1;
+                // A blank line of context that an editor took the space from (`""`, or `"\r"` in a file with
+                // carriage returns) is given it back.
+                if first != Some(' ') {
+                    out.push(' ');
+                }
+                out.push_str(line);
+            }
+        }
+        out.push('\n');
+    }
+    // It begins where the hunk is in the index: the index is the file that was for putting in, and the file that is
+    // for taking out.
+    let at = if undo { new_start } else { old_start };
+    let place = starts_new(at, taken, put);
+    Some(format!(
+        "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -{at},{taken} +{place},{put} @@{rest}\n{out}"
+    ))
+}
+
+/// A path that a patch can name as it is, with no quoting: a file that has a tab, a quote, a backslash or a line
+/// break in its name is staged whole.
+fn plain_name(path: &str) -> bool {
+    !path.chars().any(|ch| ch.is_control() || ch == '"' || ch == '\\')
+}
+
+fn hunk_apply(root: &Path, path: &str, head: &str, undo: bool) -> Result<(), Error> {
+    let path = clean(path)?;
+    if path.ends_with('/') || !plain_name(&path) {
+        return Err(Error::BadPath { path });
+    }
+    let text = diff_text(root, &path, if undo { Scope::Staged } else { Scope::Unstaged })?;
+    let patch = patch_for(&path, &text, head, undo).ok_or(Error::Stale)?;
+    // Not `--reverse`, and not `--recount`: the patch says exactly where it goes and how long it is. The index only:
+    // the folder is as it is.
+    git_ok(root, &["apply", "--cached", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_bytes())).map(|_| ())
+}
+
+/// Puts one hunk of a file in the next commit: the one whose head is `head` in the diff of `Scope::Unstaged`.
+/// `Error::Stale` when the file has no such hunk now.
+pub fn stage_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
+    hunk_apply(root, path, head, false)
+}
+
+/// Takes one hunk of a file out of the next commit: the one whose head is `head` in the diff of `Scope::Staged`.
+pub fn unstage_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
+    hunk_apply(root, path, head, true)
+}
+
+/// Every hunk of a file in a scope, to choose from: what `diff` says, read.
+pub fn hunks(root: &Path, path: &str, scope: Scope) -> Result<Vec<diff::Hunk>, Error> {
+    Ok(diff::parse(&diff_text(root, path, scope)?).hunks)
+}
+
+/// Throws away what has not been staged, and cannot be had back: a changed file is as the index has it, and a file
+/// that is not known to git is deleted (a folder, with what is in it, when it is all new; what the ignore files
+/// leave out is not touched). What is staged is left as it is: it is unstaged first, when it is to go too. Only with
+/// `confirmed`, which a window passes once the person has said yes; without it, nothing is done. A file in conflict is
+/// not touched.
+pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Error> {
+    if !confirmed {
+        return Err(Error::NotConfirmed);
+    }
+    let paths: Vec<String> = paths.iter().map(|path| clean(path)).collect::<Result<_, _>>()?;
+    let status = status(root)?;
+    let (mut restore, mut remove) = (Vec::new(), Vec::new());
+    for path in &paths {
+        let folder = path.trim_end_matches('/');
+        let inside = |file: &&File| file.path.trim_end_matches('/') == folder || file.path.starts_with(&format!("{folder}/"));
+        let found: Vec<&File> = status.files.iter().filter(inside).collect();
+        if found.is_empty() {
+            return Err(Error::NoChange { path: path.clone() });
+        }
+        if found.iter().any(|file| file.conflict.is_some()) {
+            return Err(Error::Conflicts);
+        }
+        for file in found {
+            if file.untracked {
+                remove.push(file.path.clone());
+            } else if file.worktree.is_some() {
+                restore.push(file.path.clone());
+            }
+        }
+    }
+    if !restore.is_empty() {
+        with_paths(root, &["checkout"], &restore, WRITE)?;
+    }
+    if !remove.is_empty() {
+        with_paths(root, &["clean", "-f", "-d", "-q"], &remove, WRITE)?;
+    }
+    Ok(())
+}
+
+// ---- committing ------------------------------------------------------------------
+
+/// Whether the person has a hook of one of these names that could have stopped what git was doing.
+fn has_hook(root: &Path, names: &[&str]) -> bool {
+    let Ok(ran) = git(root, &["rev-parse", "--git-path", "hooks"], QUICK, true, None) else { return false };
+    let dir = root.join(ran.out().trim());
+    names.iter().any(|name| dir.join(name).metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0))
+}
+
+/// Whether git knows who to put on a commit: a name and an email that are in its config (or in what the environment
+/// says), and not what it would make of the user name and the host name.
+fn knows_who(root: &Path) -> Result<(), Error> {
+    for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
+        let ran = git(root, &["-c", "user.useConfigOnly=true", "var", who], QUICK, true, None)?;
+        if !ran.ok() {
+            return Err(if ran.said().contains("not a git repository") { Error::NotARepo } else { Error::NoIdentity });
+        }
+    }
+    Ok(())
+}
+
+/// The commit that HEAD is at.
+pub fn head_oid(root: &Path) -> Result<Oid, Error> {
+    git_ok(root, &["rev-parse", "--verify", "HEAD"], QUICK, true, None).map(|ran| ran.out().trim().to_string())
+}
+
+/// What the last commit said, to be written again when it is amended.
+pub fn head_message(root: &Path) -> Result<String, Error> {
+    git_ok(root, &["log", "-1", "--format=%B"], QUICK, true, None).map(|ran| ran.out().trim_end().to_string())
+}
+
+/// Commits what is staged, or with `amend` puts it (and the message) in the last commit instead of making a new one.
+/// The hooks of the project run as they would for the person (`pre-commit`, `commit-msg`), with what they say kept;
+/// one that fails stops the commit, and nothing goes round it. Who it is by is the person's git config: where there is
+/// none, an error that says what to run. The hash of the commit.
+pub fn commit(root: &Path, message: &str, amend: bool) -> Result<Oid, Error> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(Error::EmptyMessage);
+    }
+    knows_who(root)?;
+    // The message goes in on standard input: any length, and no argument that could be taken for an option.
+    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "-F", "-"];
+    if amend {
+        args.push("--amend");
+    }
+    let ran = git(root, &args, HOOKS, false, Some(format!("{message}\n").as_bytes()))?;
+    if !ran.ok() {
+        let said = ran.said();
+        return Err(match known(&said, ran.code) {
+            Some(error) => error,
+            None if has_hook(root, &["pre-commit", "commit-msg", "prepare-commit-msg"]) => Error::Hook { output: said },
+            None => Error::Failed { code: ran.code, output: said },
+        });
+    }
+    head_oid(root)
+}
+
+// ---- remotes ---------------------------------------------------------------------
+
+/// What a push did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pushed {
+    pub remote: String,
+    /// The branch it went to, on the remote.
+    pub branch: String,
+    /// Nothing was new to it.
+    pub up_to_date: bool,
+    /// What git said.
+    pub output: String,
+}
+
+/// What a pull did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pulled {
+    pub up_to_date: bool,
+    pub output: String,
+}
+
+fn config_get(root: &Path, key: &str) -> Option<String> {
+    let ran = git(root, &["config", "--get", key], QUICK, true, None).ok()?;
+    Some(ran.out().trim().to_string()).filter(|value| ran.ok() && !value.is_empty())
+}
+
+/// Where the current branch is pushed to: the remote it follows, or else `origin`, or else the only one there is.
+fn remote_of(root: &Path, branch: &str) -> Result<String, Error> {
+    if let Some(remote) = config_get(root, &format!("branch.{branch}.remote")).filter(|remote| remote != ".") {
+        return Ok(remote);
+    }
+    let ran = git_ok(root, &["remote"], QUICK, true, None)?;
+    let remotes: Vec<String> = ran.out().lines().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect();
+    match remotes.as_slice() {
+        [only] => Ok(only.clone()),
+        _ if remotes.iter().any(|remote| remote == "origin") => Ok("origin".to_string()),
+        _ => Err(Error::NoRemote),
+    }
+}
+
+fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Error> {
+    let status = status(root)?;
+    let name = status.branch.name.clone().ok_or(Error::Detached)?;
+    // What a branch follows is where its pushes go, under the name that it has there. One that follows a branch of
+    // this project (`.`) follows nothing that can be pushed to.
+    let followed = status
+        .branch
+        .upstream
+        .as_ref()
+        .and_then(|_| config_get(root, &format!("branch.{name}.merge")))
+        .filter(|_| config_get(root, &format!("branch.{name}.remote")).is_none_or(|remote| remote != "."));
+    // A branch that follows nothing is sent only to be made to follow, and only when that was asked for; and there is
+    // nothing to hold a lease on.
+    if followed.is_none() && (!set_upstream || lease) {
+        return Err(Error::NoUpstream);
+    }
+    let first = followed.is_none();
+    let remote = remote_of(root, &name)?;
+    let target = followed.unwrap_or_else(|| format!("refs/heads/{name}"));
+    let refspec = format!("HEAD:{target}");
+    let mut args = vec!["push", "--porcelain"];
+    if first {
+        args.push("--set-upstream");
+    }
+    if lease {
+        args.push("--force-with-lease");
+    }
+    args.extend([remote.as_str(), refspec.as_str()]);
+    let ran = git(root, &args, NETWORK, false, None)?;
+    let said = ran.said();
+    if !ran.ok() {
+        return Err(match known(&said, ran.code) {
+            Some(error) => error,
+            None if has_hook(root, &["pre-push"]) => Error::Hook { output: said },
+            None => Error::Failed { code: ran.code, output: said },
+        });
+    }
+    // `--porcelain` says a line for each ref: a flag, a tab, `from:to`, a tab, and what happened to it; `=` is "up to date".
+    let flags: Vec<char> = said.lines().filter(|line| line.contains('\t')).filter_map(|line| line.chars().next()).collect();
+    let up_to_date = !flags.is_empty() && flags.iter().all(|flag| *flag == '=');
+    Ok(Pushed { remote, branch: target.strip_prefix("refs/heads/").unwrap_or(&target).to_string(), up_to_date, output: said })
+}
+
+/// Sends the branch to the branch it follows. Never forced: a remote that has commits this branch has not refuses
+/// (`Error::Rejected`). A branch that follows nothing is an error (`Error::NoUpstream`), unless `set_upstream`: then it
+/// is sent to a branch of its own name, on the remote it follows or `origin` or the only one there is, and follows it.
+pub fn push(root: &Path, set_upstream: bool) -> Result<Pushed, Error> {
+    push_with(root, set_upstream, false)
+}
+
+/// Sends the branch over what the remote has, as long as the remote has only what this computer has last seen of it
+/// (`--force-with-lease`): a branch that was amended or rebased, whose remote is not changed by someone else since. For
+/// a window to call on purpose, after the person has said so; `push` never does it.
+pub fn push_force_with_lease(root: &Path) -> Result<Pushed, Error> {
+    push_with(root, false, true)
+}
+
+/// Brings in what the branch follows, when that is only a matter of moving forward: a branch that has commits of its
+/// own that the other has not is not merged or rebased, and says so (`Error::NotFastForward`). What is changed in the
+/// folder is kept, unless it is in the way (`Error::Dirty`).
+pub fn pull_ff_only(root: &Path) -> Result<Pulled, Error> {
+    let status = status(root)?;
+    if status.branch.name.is_none() {
+        return Err(Error::Detached);
+    }
+    if status.branch.upstream.is_none() {
+        return Err(Error::NoUpstream);
+    }
+    let ran = git_ok(root, &["pull", "--ff-only", "--no-rebase", "--no-edit"], NETWORK, false, None)?;
+    let output = ran.said();
+    Ok(Pulled { up_to_date: output.contains("Already up to date"), output })
+}
+
+// ---- branches and history --------------------------------------------------------
+
+/// A branch of the project, or one that a remote has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchRef {
+    /// `feature`, or `origin/feature` for a remote's.
+    pub name: String,
+    /// It is the one that is checked out.
+    pub current: bool,
+    /// It is a remote's.
+    pub remote: bool,
+    pub upstream: Option<String>,
+    pub ahead: usize,
+    pub behind: usize,
+    /// What the commit at its tip is, and when (seconds since 1970).
+    pub oid: Oid,
+    pub subject: String,
+    pub time: i64,
+}
+
+impl BranchRef {
+    /// What `switch` is told to go to this branch: its own name, and for a remote's, the name past the remote's.
+    pub fn switch_name(&self) -> &str {
+        if self.remote { self.name.split_once('/').map_or(&self.name, |(_, name)| name) } else { &self.name }
+    }
+}
+
+/// How far a branch is from what it follows, as git's `%(upstream:track)` says it: `ahead 2, behind 1`.
+fn track(said: &str) -> (usize, usize) {
+    let count = |word: &str| {
+        said.split(',').filter_map(|part| part.trim().strip_prefix(word)).filter_map(|number| number.trim().parse::<usize>().ok()).next().unwrap_or(0)
+    };
+    (count("ahead"), count("behind"))
+}
+
+/// What `git for-each-ref` said, in the format that `branches` asks for.
+pub fn parse_branches(said: &str) -> Vec<BranchRef> {
+    let mut found = Vec::new();
+    for record in said.split('\x1e') {
+        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
+        let [head, full, short, upstream, tracked, oid, time, subject] = fields.as_slice() else { continue };
+        // The one that a remote's `HEAD` points at is not a branch of its own.
+        if full.ends_with("/HEAD") {
+            continue;
+        }
+        let (ahead, behind) = track(tracked);
+        found.push(BranchRef {
+            name: short.to_string(),
+            current: *head == "*",
+            remote: full.starts_with("refs/remotes/"),
+            upstream: Some(upstream.to_string()).filter(|upstream| !upstream.is_empty()),
+            ahead,
+            behind,
+            oid: oid.to_string(),
+            subject: subject.to_string(),
+            time: time.parse().unwrap_or(0),
+        });
+    }
+    found
+}
+
+/// The branches of the project, the newest first, and then those that remotes have.
+pub fn branches(root: &Path) -> Result<Vec<BranchRef>, Error> {
+    let format = "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname)%1f%(committerdate:unix)%1f%(contents:subject)%1e";
+    let ran = git_ok(root, &["for-each-ref", "--sort=-committerdate", format, "refs/heads", "refs/remotes"], QUICK, true, None)?;
+    let mut found = parse_branches(&ran.out());
+    // Stable: those of the project first, each in the order of its dates.
+    found.sort_by_key(|branch| branch.remote);
+    Ok(found)
+}
+
+/// Whether a name can be handed to git as a branch: it is not empty, is not taken for an option, and has none of what
+/// git does not allow in one.
+fn branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name.ends_with('/')
+        && !name.ends_with('.')
+        && !name.chars().any(|ch| ch.is_control() || ch.is_whitespace() || "~^:?*[\\".contains(ch))
+}
+
+/// Goes to a branch. What is changed in the folder goes along when the branch can carry it, and when it cannot,
+/// nothing is done and it is said (`Error::Dirty`): nothing is ever thrown away for it. A name that is a remote's
+/// branch, and not the project's, makes one that follows it.
+pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
+    if !branch_name(branch) {
+        return Err(Error::BadName { name: branch.chars().take(200).collect() });
+    }
+    // `--` after the name: it is a branch, whatever files are called.
+    git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ())
+}
+
+/// A commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    pub oid: Oid,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    /// Seconds since 1970.
+    pub time: i64,
+}
+
+/// What `git log` said, in the format that `log` asks for.
+pub fn parse_log(said: &str) -> Vec<Commit> {
+    let mut found = Vec::new();
+    for record in said.split('\x1e') {
+        let fields: Vec<&str> = record.trim_start_matches('\n').split('\x1f').collect();
+        let [oid, short, author, time, subject] = fields.as_slice() else { continue };
+        found.push(Commit {
+            oid: oid.to_string(),
+            short: short.to_string(),
+            subject: subject.to_string(),
+            author: author.to_string(),
+            time: time.parse().unwrap_or(0),
+        });
+    }
+    found
+}
+
+/// The most commits that `log` gives.
+const MOST_LOG: usize = 500;
+
+/// The last `n` commits of the branch, the newest first. A branch with no commits has none.
+pub fn log(root: &Path, n: usize) -> Result<Vec<Commit>, Error> {
+    let count = format!("-n{}", n.clamp(1, MOST_LOG));
+    let ran = git(root, &["log", &count, "--no-color", "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e"], QUICK, true, None)?;
+    if !ran.ok() {
+        // `fatal: your current branch 'main' does not have any commits yet`.
+        return if ran.said().contains("does not have any commits yet") { Ok(Vec::new()) } else { Err(failure(&ran)) };
+    }
+    Ok(parse_log(&ran.out()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::fs;
+    use std::path::PathBuf;
+
+    thread_local! {
+        /// What the programs that a test of this thread runs are told in their environment (`None`: not told at all),
+        /// so that none of them reads the home of whoever runs the tests.
+        static ENV: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn env() -> Vec<(String, Option<String>)> {
+        ENV.with(|env| env.borrow().clone())
+    }
+
+    fn test_name() -> String {
+        std::thread::current().name().unwrap_or("a test").to_string()
+    }
+
+    /// A place of a test's own: a folder with a home in it (a git config of a person, and hooks), and the repositories
+    /// the test makes. Nothing of the real home is read.
+    struct Place {
+        dir: PathBuf,
+    }
+
+    impl Place {
+        /// None, with the reason said, where there is no git or it is refused its folders.
+        fn new(name: &str) -> Option<Place> {
+            if disk::git().is_none() {
+                println!("SKIPPED: {}: git is not installed here", test_name());
+                return None;
+            }
+            let dir = std::env::temp_dir().join(format!("cursio-gitops-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            for folder in ["home/xdg", "hooks", "template"] {
+                fs::create_dir_all(dir.join(folder)).unwrap();
+            }
+            let place = Place { dir };
+            place.identify(true);
+            let home = place.dir.join("home");
+            let told = |key: &str, value: &Path| (key.to_string(), Some(value.display().to_string()));
+            let mut env = vec![
+                told("HOME", &home),
+                told("GIT_CONFIG_GLOBAL", &home.join("gitconfig")),
+                told("XDG_CONFIG_HOME", &home.join("xdg")),
+                told("GH_CONFIG_DIR", &home.join("gh")),
+                ("GIT_CONFIG_SYSTEM".to_string(), Some("/dev/null".to_string())),
+                ("GIT_CONFIG_NOSYSTEM".to_string(), Some("1".to_string())),
+            ];
+            for name in [
+                "GIT_AUTHOR_NAME",
+                "GIT_AUTHOR_EMAIL",
+                "GIT_COMMITTER_NAME",
+                "GIT_COMMITTER_EMAIL",
+                "EMAIL",
+                "GIT_DIR",
+                "GIT_WORK_TREE",
+                "GIT_INDEX_FILE",
+                "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_PARAMETERS",
+                "GH_TOKEN",
+                "GITHUB_TOKEN",
+            ] {
+                env.push((name.to_string(), None));
+            }
+            ENV.with(|slot| *slot.borrow_mut() = env);
+            let probe = place.dir.join("probe");
+            fs::create_dir_all(&probe).unwrap();
+            let said = place.raw(&probe, &["init", "-q"]);
+            if !said.status.success() && String::from_utf8_lossy(&said.stderr).contains("Operation not permitted") {
+                println!("SKIPPED: {}: git is refused its folders here (Operation not permitted)", test_name());
+                return None;
+            }
+            assert!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr));
+            Some(place)
+        }
+
+        /// The git config of the person: with who they are, or without.
+        fn identify(&self, who: bool) {
+            let mut text = String::new();
+            if who {
+                text.push_str("[user]\n\tname = Test Person\n\temail = test@example.com\n");
+            }
+            text.push_str(&format!(
+                "[core]\n\thooksPath = {}\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[pull]\n\trebase = false\n",
+                self.dir.join("hooks").display()
+            ));
+            fs::write(self.dir.join("home/gitconfig"), text).unwrap();
+        }
+
+        /// A hook of the person's, for every project.
+        fn hook(&self, name: &str, script: &str) {
+            let path = self.dir.join("hooks").join(name);
+            fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        fn raw(&self, dir: &Path, args: &[&str]) -> std::process::Output {
+            let mut command = Command::new(disk::git().unwrap());
+            command.args(args).current_dir(dir).stdin(Stdio::null());
+            for (key, value) in env() {
+                match value {
+                    Some(value) => command.env(key, value),
+                    None => command.env_remove(key),
+                };
+            }
+            command.output().unwrap()
+        }
+
+        /// Runs git for the test's own setup, and says what it printed.
+        fn git(&self, dir: &Path, args: &[&str]) -> String {
+            let said = self.raw(dir, args);
+            assert!(said.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&said.stderr));
+            String::from_utf8_lossy(&said.stdout).trim_end().to_string()
+        }
+
+        fn init(&self, name: &str, bare: bool) -> PathBuf {
+            let path = self.dir.join(name);
+            fs::create_dir_all(&path).unwrap();
+            let template = format!("--template={}", self.dir.join("template").display());
+            self.git(&path, &["init", "-q", &template, if bare { "--bare" } else { "." }]);
+            self.git(&path, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+            path
+        }
+
+        fn repo(&self, name: &str) -> PathBuf {
+            self.init(name, false)
+        }
+
+        fn bare(&self, name: &str) -> PathBuf {
+            self.init(name, true)
+        }
+
+        fn clone_of(&self, remote: &Path, name: &str) -> PathBuf {
+            let path = self.dir.join(name);
+            let template = format!("--template={}", self.dir.join("template").display());
+            self.git(&self.dir, &["clone", "-q", &template, &remote.display().to_string(), name]);
+            path
+        }
+
+        fn write(&self, repo: &Path, file: &str, text: &str) {
+            let path = repo.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        fn save(&self, repo: &Path, message: &str) -> Oid {
+            self.git(repo, &["add", "-A"]);
+            self.git(repo, &["commit", "-q", "-m", message]);
+            self.git(repo, &["rev-parse", "HEAD"])
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            ENV.with(|slot| slot.borrow_mut().clear());
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn strings(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|path| path.to_string()).collect()
+    }
+
+    fn file<'a>(status: &'a Status, path: &str) -> &'a File {
+        status.files.iter().find(|file| file.path == path).unwrap_or_else(|| panic!("{path} is not in {:?}", status.files))
+    }
+
+    // ---- what is read ------------------------------------------------------------
+
+    #[test]
+    fn what_git_status_says_is_read_with_the_branch_the_renames_the_conflicts_and_the_new() {
+        let said = [
+            "# branch.oid eeffcdb15a52068e0973c428b73bc55be52b7932",
+            "# branch.head main",
+            "# branch.upstream origin/main",
+            "# branch.ab +2 -1",
+            "1 .D N... 100644 100644 000000 5626abf 5626abf a.txt",
+            "2 R. N... 100644 100644 100644 df967b9 df967b9 R100 renamed x.txt\0x.txt",
+            "1 .M N... 100644 100644 100644 2fa992c 2fa992c y.txt",
+            "1 MM N... 100644 100644 100644 aaaaaaa bbbbbbb both.txt",
+            "1 A. N... 000000 100644 100644 0000000 abcdef0 with space.txt",
+            "u UU N... 100644 100644 100644 100644 fe58 ba29 2299 clash.txt",
+            "u DU N... 100644 000000 100644 100644 fe58 0000 2299 gone.txt",
+            "? untracked file.txt",
+            "? dir/",
+            "! ignored.log",
+            "",
+        ]
+        .join("\0");
+        let status = parse_status(said.as_bytes());
+        assert_eq!(
+            status.branch,
+            Branch {
+                name: Some("main".into()),
+                oid: Some("eeffcdb15a52068e0973c428b73bc55be52b7932".into()),
+                upstream: Some("origin/main".into()),
+                ahead: 2,
+                behind: 1
+            }
+        );
+        let paths: Vec<&str> = status.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["a.txt", "both.txt", "clash.txt", "dir/", "gone.txt", "renamed x.txt", "untracked file.txt", "with space.txt", "y.txt"],
+            "in the order of the paths, and what is ignored is not there"
+        );
+        let deleted = file(&status, "a.txt");
+        assert_eq!((deleted.index, deleted.worktree), (None, Some(Kind::Deleted)));
+        assert!(deleted.is_unstaged() && !deleted.is_staged());
+        let renamed = file(&status, "renamed x.txt");
+        assert_eq!((renamed.index, renamed.from.as_deref()), (Some(Kind::Renamed), Some("x.txt")));
+        assert_eq!(renamed.paths(), ["renamed x.txt", "x.txt"], "a rename is two paths to stage");
+        let dashed = File { path: "-odd.txt".into(), ..File::default() };
+        assert_eq!(dashed.paths(), ["./-odd.txt"], "a name with a dash first is given in the one way it is accepted");
+        assert!(clean(&dashed.paths()[0]).is_ok());
+        let both = file(&status, "both.txt");
+        assert!(both.is_staged() && both.is_unstaged(), "staged, and changed again");
+        assert_eq!(file(&status, "with space.txt").index, Some(Kind::Added));
+        assert_eq!(file(&status, "clash.txt").conflict, Some(Conflict::BothModified));
+        assert_eq!(file(&status, "gone.txt").conflict, Some(Conflict::DeletedByUs));
+        assert!(!file(&status, "clash.txt").is_staged() && !file(&status, "clash.txt").is_unstaged());
+        assert!(file(&status, "dir/").untracked && file(&status, "untracked file.txt").untracked);
+        assert_eq!(status.conflicted().count(), 2);
+        assert_eq!(status.staged().count(), 3);
+        assert!(!status.is_clean());
+
+        // Before the first commit, and on a commit that is no branch.
+        let first = parse_status(b"# branch.oid (initial)\0# branch.head main\0");
+        assert_eq!((first.branch.oid.clone(), first.branch.name.as_deref(), first.branch.detached()), (None, Some("main"), false));
+        assert!(first.is_clean());
+        let detached = parse_status(b"# branch.oid 5566d59580ad46dc3ed474dce0aff7d5763bb3e4\0# branch.head (detached)\0");
+        assert!(detached.branch.detached() && detached.branch.name.is_none());
+        assert_eq!(parse_status(b"").files, []);
+        assert_eq!(parse_status(b"1 short\0u x\0nonsense\0").files, [], "what is not an entry is not read");
+
+        let json = serde_json::to_string(&status).unwrap();
+        assert_eq!(serde_json::from_str::<Status>(&json).unwrap(), status, "it goes as JSON and comes back");
+    }
+
+    #[test]
+    fn a_path_is_cleaned_and_refused_when_it_could_be_more_than_a_path_of_the_project() {
+        assert_eq!(clean("src/a.rs").unwrap(), "src/a.rs");
+        assert_eq!(clean("./src//a.rs").unwrap(), "src/a.rs");
+        assert_eq!(clean("dir/").unwrap(), "dir/", "a folder says so");
+        assert_eq!(clean("./-odd").unwrap(), "-odd", "a file with a dash first is named with ./");
+        assert_eq!(spec("a b/c.txt").unwrap(), ":(top,literal)a b/c.txt");
+        for bad in ["", ".", "./", "..", "a/../b", "../a", "/etc/hosts", "-rf", "--force", "a\0b"] {
+            assert!(matches!(clean(bad), Err(Error::BadPath { .. })), "{bad:?}");
+            assert!(spec(bad).is_err(), "{bad:?}");
+        }
+        assert!(plain_name("a b.txt") && !plain_name("a\"b") && !plain_name("a\tb") && !plain_name("a\\b"));
+        // Many paths go in several groups, and each of them is under what an argument list can hold.
+        let many: Vec<String> = (0..4000).map(|number| format!("some/deep/folder/with/a/file-{number:05}.txt")).collect();
+        let groups = specs(&many).unwrap();
+        assert!(groups.len() > 1 && groups.iter().all(|group| group.iter().map(|path| path.len() + 1).sum::<usize>() <= 100_000));
+        assert_eq!(groups.concat().len(), 4000);
+        assert!(specs(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_git_says_when_it_refuses_is_told_by_kind_and_in_words_that_say_what_to_do() {
+        let kind = |said: &str| known(said, Some(1));
+        assert_eq!(kind("fatal: not a git repository (or any of the parent directories): .git"), Some(Error::NotARepo));
+        assert_eq!(kind("Author identity unknown\n\n*** Please tell me who you are."), Some(Error::NoIdentity));
+        assert_eq!(kind("fatal: no email was given and auto-detection is disabled"), Some(Error::NoIdentity));
+        assert_eq!(kind("On branch main\nnothing to commit, working tree clean"), Some(Error::NothingStaged));
+        assert_eq!(kind("no changes added to commit (use \"git add\")"), Some(Error::NothingStaged));
+        assert_eq!(kind("fatal: Unable to create '/p/.git/index.lock': File exists."), Some(Error::Busy));
+        assert_eq!(kind("error: Committing is not possible because you have unmerged files."), Some(Error::Conflicts));
+        assert!(matches!(
+            kind("error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt"),
+            Some(Error::Dirty { .. })
+        ));
+        assert_eq!(kind("fatal: The current branch x has no upstream branch."), Some(Error::NoUpstream));
+        assert!(matches!(kind("fatal: Not possible to fast-forward, aborting."), Some(Error::NotFastForward { .. })));
+        assert!(matches!(kind(" ! [rejected]        main -> main (fetch first)"), Some(Error::Rejected { .. })));
+        assert!(matches!(kind("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), Some(Error::Auth { .. })));
+        assert!(matches!(kind("fatal: unable to access 'https://x.y/z.git/': Could not resolve host: x.y"), Some(Error::Offline { .. })));
+        assert_eq!(kind("fatal: something that is not known"), None);
+        assert_eq!(
+            kind(" ! [remote rejected] main -> main (protected branch hook declined)"),
+            None,
+            "a remote that declines for its own reasons is not taken for one that has more commits"
+        );
+
+        let hook = Error::Hook { output: "checking...\nlint failed: trailing space\n".into() };
+        assert_eq!(hook.to_string(), "a git hook stopped it: checking...");
+        assert_eq!(hook.output(), Some("checking...\nlint failed: trailing space\n"));
+        assert_eq!(Error::Failed { code: Some(128), output: "hint: x\nfatal: bad thing\n".into() }.to_string(), "git said: bad thing");
+        assert!(Error::NoIdentity.to_string().contains("git config --global user.email"));
+        assert_eq!(Error::Timeout { secs: 15 }.to_string(), "it did not answer in 15 s");
+        assert_eq!(Error::NoGit.output(), None);
+        let json = serde_json::to_string(&hook).unwrap();
+        assert_eq!(json, r#"{"kind":"hook","output":"checking...\nlint failed: trailing space\n"}"#);
+        assert_eq!(serde_json::from_str::<Error>(&json).unwrap(), hook);
+        assert_eq!(serde_json::to_string(&Error::EmptyMessage).unwrap(), r#"{"kind":"empty_message"}"#);
+    }
+
+    /// What `git diff` writes of a file that changed in two places, the second at the end of a file that has no last
+    /// line break.
+    fn two_hunks() -> String {
+        [
+            "diff --git a/src/a.rs b/src/a.rs",
+            "index 1111111..2222222 100644",
+            "--- a/src/a.rs",
+            "+++ b/src/a.rs",
+            "@@ -3,4 +3,5 @@ fn first()",
+            " keep one",
+            "-old line",
+            "+new line",
+            "+one more",
+            " keep two",
+            " keep three",
+            "@@ -20,2 +21,2 @@",
+            "-x",
+            "+y",
+            " z",
+            "\\ No newline at end of file",
+        ]
+        .join("\n")
+            + "\n"
+    }
+
+    #[test]
+    fn the_patch_of_a_hunk_is_that_hunk_alone_where_it_is_in_the_index_and_counted_again() {
+        let text = two_hunks();
+        let patch = patch_for("src/a.rs", &text, "@@ -20,2 +21,2 @@", false).unwrap();
+        assert_eq!(
+            patch,
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -20,2 +20,2 @@\n-x\n+y\n z\n\\ No newline at end of file\n",
+            "the hunk before it is not staged, so it starts where it was in the index, not 1 line further down"
+        );
+        let first = patch_for("src/a.rs", &text, "@@ -3,4 +3,5 @@ fn first()", false).unwrap();
+        assert!(first.contains("\n@@ -3,4 +3,5 @@ fn first()\n keep one\n-old line\n+new line\n+one more\n keep two\n keep three\n"), "{first}");
+        assert!(!first.contains("-x"), "the other hunk is not in it");
+
+        // Taken out: what was put in is taken out, in the file that is the index now.
+        let undo = patch_for("src/a.rs", &text, "@@ -20,2 +21,2 @@", true).unwrap();
+        assert_eq!(
+            undo,
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -21,2 +21,2 @@\n+x\n-y\n z\n\\ No newline at end of file\n"
+        );
+        let undo_first = patch_for("src/a.rs", &text, "@@ -3,4 +3,5 @@ fn first()", true).unwrap();
+        assert!(undo_first.contains("@@ -3,5 +3,4 @@ fn first()\n keep one\n+old line\n-new line\n-one more\n"), "{undo_first}");
+
+        assert_eq!(patch_for("src/a.rs", &text, "@@ -99,2 +99,2 @@", false), None, "a hunk that is not there");
+        assert_eq!(patch_for("src/a.rs", "", "@@ -1 +1 @@", false), None);
+    }
+
+    #[test]
+    fn a_hunk_that_puts_lines_in_or_takes_them_out_is_placed_by_the_line_before_them() {
+        let insertion = "@@ -5,0 +9,2 @@\n+N1\n+N2\n";
+        assert_eq!(
+            patch_for("f", insertion, "@@ -5,0 +9,2 @@", false).unwrap(),
+            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -5,0 +6,2 @@\n+N1\n+N2\n",
+            "the line before is 5, and what is put in is from 6 when nothing before it is"
+        );
+        assert!(patch_for("f", insertion, "@@ -5,0 +9,2 @@", true).unwrap().contains("@@ -9,2 +8,0 @@\n-N1\n-N2\n"));
+        let deletion = "@@ -8,2 +7,0 @@\n-a\n-b\n";
+        assert!(patch_for("f", deletion, "@@ -8,2 +7,0 @@", false).unwrap().contains("@@ -8,2 +7,0 @@\n-a\n-b\n"));
+        assert!(patch_for("f", deletion, "@@ -8,2 +7,0 @@", true).unwrap().contains("@@ -7,0 +8,2 @@\n+a\n+b\n"));
+        // The lines are counted again: a head that says more than there is does not make a patch that does not fit.
+        let lying = "@@ -3,9 +3,9 @@\n same\n-old\n+new\n";
+        assert!(patch_for("f", lying, "@@ -3,9 +3,9 @@", false).unwrap().contains("@@ -3,2 +3,2 @@\n same\n-old\n+new\n"));
+        // A blank line of context that an editor took the space from is context, and the line ends are as they were.
+        let crlf = "@@ -1,4 +1,4 @@\r\n one\r\n\r\n \r\n-two\r\n+TWO\r\n";
+        let patch = patch_for("f", crlf, "@@ -1,4 +1,4 @@", false).unwrap();
+        assert!(patch.ends_with("@@ -1,4 +1,4 @@\n one\r\n \r\n \r\n-two\r\n+TWO\r\n"), "{patch:?}");
+        assert!(!patch.contains("\n\n") && !patch.contains("\n\r\n"), "every line has its sign");
+    }
+
+    #[test]
+    fn the_branches_and_the_log_are_read_from_what_git_says_in_the_format_asked_for() {
+        let said = "*\x1frefs/heads/main\x1fmain\x1forigin/main\x1fahead 2, behind 1\x1faaa1\x1f1700000100\x1fthird\x1e\n\
+                    \x1frefs/heads/old\x1fold\x1f\x1f\x1fbbb2\x1f1700000050\x1fsecond\x1e\n\
+                    \x1frefs/remotes/origin/HEAD\x1forigin\x1f\x1f\x1fccc3\x1f1700000010\x1fx\x1e\n\
+                    \x1frefs/remotes/origin/feature\x1forigin/feature\x1f\x1f\x1fddd4\x1f1700000020\x1ffeature work\x1e\n";
+        let branches = parse_branches(said);
+        assert_eq!(branches.len(), 3, "a remote's HEAD is no branch");
+        assert!(branches[0].current && !branches[0].remote);
+        assert_eq!((branches[0].name.as_str(), branches[0].upstream.as_deref(), branches[0].ahead, branches[0].behind), ("main", Some("origin/main"), 2, 1));
+        assert_eq!((branches[1].name.as_str(), branches[1].upstream.clone(), branches[1].time), ("old", None, 1700000050));
+        assert!(branches[2].remote && branches[2].subject == "feature work");
+        assert_eq!(branches[2].switch_name(), "feature", "to go to a remote's branch is to go to the name past the remote's");
+        assert_eq!(branches[0].switch_name(), "main");
+        assert_eq!((track("ahead 3"), track("behind 4"), track("gone"), track("")), ((3, 0), (0, 4), (0, 0), (0, 0)));
+
+        let log = parse_log("h1\x1fh1s\x1fAda\x1f1700000100\x1ffix the thing\x1e\nh2\x1fh2s\x1fBob\x1f1700000000\x1fstart\x1e\n");
+        assert_eq!(log.len(), 2);
+        assert_eq!((log[0].oid.as_str(), log[0].short.as_str(), log[0].author.as_str(), log[0].time), ("h1", "h1s", "Ada", 1700000100));
+        assert_eq!(log[1].subject, "start");
+        assert!(parse_log("").is_empty());
+
+        for name in ["main", "feature/x", "v1.2", "ünï"] {
+            assert!(branch_name(name), "{name}");
+        }
+        for name in ["", "-d", "--detach", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b", "x@{u}", "dir/", "end.", "a\nb"] {
+            assert!(!branch_name(name), "{name:?}");
+        }
+    }
+
+    // ---- running a program -------------------------------------------------------
+
+    #[test]
+    fn a_program_that_does_not_end_is_ended_with_everything_it_started() {
+        let dir = std::env::temp_dir().join(format!("cursio-gitops-run-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("pid");
+        let _ = fs::remove_file(&pidfile);
+        let pidfile_text = pidfile.display().to_string();
+        let began = Instant::now();
+        let ran = run(
+            Path::new("/bin/sh"),
+            &dir,
+            &["-c", "sleep 60 & echo $! > \"$0\"; wait", &pidfile_text],
+            &[],
+            None,
+            Duration::from_millis(500),
+        );
+        assert_eq!(ran.unwrap_err(), Trouble::Timeout);
+        assert!(began.elapsed() < Duration::from_secs(5), "it was ended in its time and not waited for: {:?}", began.elapsed());
+        let pid: i32 = fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        let gone = (0..60).any(|_| {
+            // SAFETY: signal 0 only asks whether there is such a process.
+            let alive = unsafe { libc::kill(pid, 0) } == 0;
+            if alive {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            !alive
+        });
+        assert!(gone, "what the program started is ended with it");
+        assert_eq!(trouble(Trouble::Timeout, Duration::from_secs(15), Error::NoGit), Error::Timeout { secs: 15 });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_program_says_is_bounded_it_is_not_left_waiting_and_its_words_are_not_a_shell_line() {
+        let dir = std::env::temp_dir();
+        let ran = run(Path::new("/bin/sh"), &dir, &["-c", "yes | head -c 10000000"], &[], None, Duration::from_secs(30)).unwrap();
+        assert!(ran.ok() && ran.cut);
+        assert_eq!(ran.stdout.len(), MOST, "the first part is kept and the rest was let go");
+
+        let place = std::env::temp_dir().join(format!("cursio-gitops-argv-{}", std::process::id()));
+        fs::create_dir_all(&place).unwrap();
+        let ran = run(Path::new("/usr/bin/printf"), &place, &["%s", "a; touch pwned $(touch pwned2)"], &[], None, Duration::from_secs(10)).unwrap();
+        assert_eq!(ran.out(), "a; touch pwned $(touch pwned2)");
+        assert!(!place.join("pwned").exists() && !place.join("pwned2").exists(), "no shell reads the arguments");
+        let _ = fs::remove_dir_all(&place);
+
+        // Standard input is given in full, also when it is more than a pipe holds and the program answers as it reads.
+        let big = vec![b'x'; 1 << 20];
+        let ran = run(Path::new("/bin/cat"), &dir, &[], &[], Some(&big), Duration::from_secs(30)).unwrap();
+        assert_eq!(ran.stdout.len(), big.len());
+        let ran = run(Path::new("/bin/sh"), &dir, &["-c", "echo out; echo err >&2; exit 3"], &[], None, Duration::from_secs(10)).unwrap();
+        assert_eq!((ran.code, ran.said().as_str()), (Some(3), "out\nerr"));
+        let ran = run(Path::new("/bin/sh"), &dir, &["-c", "echo $CURSIO_X $GIT_TERMINAL_PROMPT"], &[("CURSIO_X", "set")], None, Duration::from_secs(10)).unwrap();
+        assert_eq!(ran.out().trim(), "set 0", "what the call adds, and that nothing waits for a person");
+        assert_eq!(run(Path::new("/no/such/program"), &dir, &[], &[], None, Duration::from_secs(1)).unwrap_err(), Trouble::Missing);
+    }
+
+    #[test]
+    fn a_folder_that_is_no_repository_or_is_not_there_says_so() {
+        let Some(place) = Place::new("norepo") else { return };
+        let plain = place.dir.join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        assert_eq!(status(&plain), Err(Error::NotARepo));
+        assert_eq!(status(&place.dir.join("not-here")), Err(Error::NotARepo));
+        assert_eq!(stage(&plain, &strings(&["a"])), Err(Error::NotARepo));
+        assert_eq!(log(&plain, 5), Err(Error::NotARepo));
+    }
+
+    // ---- a real repository -------------------------------------------------------
+
+    #[test]
+    fn a_real_repository_says_what_is_staged_what_is_not_and_what_is_new() {
+        let Some(place) = Place::new("status") else { return };
+        let repo = place.repo("r");
+        let before = status(&repo).unwrap();
+        assert_eq!((before.branch.name.as_deref(), before.branch.oid.clone(), before.is_clean()), (Some("main"), None, true));
+        for name in ["a", "b", "c", "d", "e"] {
+            place.write(&repo, &format!("{name}.txt"), &format!("{name}\n"));
+        }
+        place.write(&repo, ".gitignore", "*.log\n");
+        let first = place.save(&repo, "first");
+        assert_eq!(status(&repo).unwrap().branch.oid, Some(first.clone()));
+        assert!(status(&repo).unwrap().is_clean());
+
+        place.write(&repo, "a.txt", "a changed\n");
+        place.write(&repo, "b.txt", "b staged\n");
+        place.git(&repo, &["add", "b.txt"]);
+        place.write(&repo, "c.txt", "c staged\n");
+        place.git(&repo, &["add", "c.txt"]);
+        place.write(&repo, "c.txt", "c staged and changed\n");
+        fs::remove_file(repo.join("d.txt")).unwrap();
+        place.git(&repo, &["mv", "e.txt", "e renamed.txt"]);
+        place.write(&repo, "new.txt", "new\n");
+        place.git(&repo, &["add", "new.txt"]);
+        place.write(&repo, "fresh file.txt", "fresh\n");
+        place.write(&repo, "folder/inside.txt", "x\n");
+        place.write(&repo, "noise.log", "ignored\n");
+        let index = fs::metadata(repo.join(".git/index")).unwrap().modified().unwrap();
+        let found = status(&repo).unwrap();
+        assert_eq!(fs::metadata(repo.join(".git/index")).unwrap().modified().unwrap(), index, "looking leaves the index alone");
+        assert!(!repo.join(".git/index.lock").exists());
+        let paths: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "b.txt", "c.txt", "d.txt", "e renamed.txt", "folder/", "fresh file.txt", "new.txt"]);
+        assert_eq!((file(&found, "a.txt").index, file(&found, "a.txt").worktree), (None, Some(Kind::Modified)));
+        assert_eq!((file(&found, "b.txt").index, file(&found, "b.txt").worktree), (Some(Kind::Modified), None));
+        assert_eq!((file(&found, "c.txt").index, file(&found, "c.txt").worktree), (Some(Kind::Modified), Some(Kind::Modified)));
+        assert_eq!(file(&found, "d.txt").worktree, Some(Kind::Deleted));
+        assert_eq!((file(&found, "e renamed.txt").index, file(&found, "e renamed.txt").from.as_deref()), (Some(Kind::Renamed), Some("e.txt")));
+        assert_eq!(file(&found, "new.txt").index, Some(Kind::Added));
+        assert!(file(&found, "fresh file.txt").untracked && file(&found, "folder/").untracked);
+
+        // A merge that is not settled: both sides changed one file.
+        place.git(&repo, &["add", "-A"]);
+        place.git(&repo, &["commit", "-q", "-m", "second"]);
+        place.git(&repo, &["checkout", "-q", "-b", "side"]);
+        place.write(&repo, "a.txt", "side\n");
+        place.save(&repo, "side");
+        place.git(&repo, &["checkout", "-q", "main"]);
+        place.write(&repo, "a.txt", "main\n");
+        place.save(&repo, "main");
+        assert!(!place.raw(&repo, &["merge", "side"]).status.success());
+        let merging = status(&repo).unwrap();
+        assert_eq!(file(&merging, "a.txt").conflict, Some(Conflict::BothModified));
+        assert_eq!(merging.conflicted().count(), 1);
+        assert_eq!(commit(&repo, "settle", false), Err(Error::Conflicts), "a commit with files in conflict is refused in words");
+        place.git(&repo, &["merge", "--abort"]);
+
+        place.git(&repo, &["checkout", "-q", "--detach", "HEAD"]);
+        assert!(status(&repo).unwrap().branch.detached());
+        assert_eq!(push(&repo, true), Err(Error::Detached));
+        assert_eq!(pull_ff_only(&repo), Err(Error::Detached));
+    }
+
+    #[test]
+    fn stage_and_unstage_name_exactly_what_is_asked_and_nothing_a_pattern_could_catch() {
+        let Some(place) = Place::new("stage") else { return };
+        let repo = place.repo("r");
+        // Before the first commit there is nothing to take a file back to, and a file is unstaged all the same.
+        place.write(&repo, "one.txt", "1\n");
+        stage(&repo, &strings(&["one.txt"])).unwrap();
+        assert_eq!(file(&status(&repo).unwrap(), "one.txt").index, Some(Kind::Added));
+        unstage(&repo, &strings(&["one.txt"])).unwrap();
+        assert!(file(&status(&repo).unwrap(), "one.txt").untracked);
+
+        place.write(&repo, "a b.txt", "x\n");
+        place.write(&repo, "gone.txt", "g\n");
+        place.write(&repo, "dir/inner.txt", "i\n");
+        place.write(&repo, "*.txt", "star\n");
+        place.write(&repo, "-dash.txt", "dash\n");
+        let moving: String = (1..=10).map(|n| format!("line {n} of the file that is moved\n")).collect();
+        place.write(&repo, "mv.txt", &moving);
+        place.save(&repo, "base");
+        place.write(&repo, "a b.txt", "y\n");
+        fs::remove_file(repo.join("gone.txt")).unwrap();
+        place.write(&repo, "dir/inner.txt", "changed\n");
+        place.write(&repo, "dir/new.txt", "n\n");
+        place.write(&repo, "other.txt", "o\n");
+
+        stage(&repo, &strings(&["a b.txt", "gone.txt", "dir/"])).unwrap();
+        let staged = status(&repo).unwrap();
+        assert_eq!(file(&staged, "a b.txt").index, Some(Kind::Modified), "a name with a space");
+        assert_eq!(file(&staged, "gone.txt").index, Some(Kind::Deleted), "a file that was deleted is staged as deleted");
+        assert_eq!(file(&staged, "dir/inner.txt").index, Some(Kind::Modified), "a folder is what is in it");
+        assert_eq!(file(&staged, "dir/new.txt").index, Some(Kind::Added));
+        assert!(file(&staged, "other.txt").untracked, "nothing else is staged");
+
+        unstage(&repo, &strings(&["gone.txt", "dir/"])).unwrap();
+        let unstaged = status(&repo).unwrap();
+        assert_eq!(file(&unstaged, "gone.txt").worktree, Some(Kind::Deleted), "the file is as it was");
+        assert!(unstaged.staged().map(|file| file.path.as_str()).eq(["a b.txt"]));
+        assert_eq!(fs::read_to_string(repo.join("dir/inner.txt")).unwrap(), "changed\n");
+
+        // A path is a name and not a pattern: `*.txt` is the file called that, not every text file.
+        place.write(&repo, "*.txt", "star changed\n");
+        stage(&repo, &strings(&["*.txt"])).unwrap();
+        let literal = status(&repo).unwrap();
+        assert!(literal.staged().map(|file| file.path.as_str()).eq(["*.txt", "a b.txt"]), "{:?}", literal.files);
+        // A path that begins with a dash is refused, and with `./` it is named.
+        assert!(matches!(stage(&repo, &strings(&["-dash.txt"])), Err(Error::BadPath { .. })));
+        place.write(&repo, "-dash.txt", "dash changed\n");
+        stage(&repo, &strings(&["./-dash.txt"])).unwrap();
+        assert_eq!(file(&status(&repo).unwrap(), "-dash.txt").index, Some(Kind::Modified));
+        // What is outside the project, and what is nothing, is refused before git is asked.
+        for bad in ["../x", "/etc/hosts", "a/../../x", ""] {
+            assert!(matches!(stage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
+            assert!(matches!(unstage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
+        }
+        assert_eq!(stage(&repo, &[]), Ok(()), "no paths is nothing to do");
+        // Git's own refusal comes back in its words: a file that is not there.
+        assert!(matches!(stage(&repo, &strings(&["missing.txt"])), Err(Error::Failed { .. })));
+        // From a folder inside the project the paths are still from the root.
+        let inside = repo.join("dir");
+        place.write(&repo, "top.txt", "t\n");
+        stage(&inside, &strings(&["top.txt"])).unwrap();
+        assert!(file(&status(&inside).unwrap(), "top.txt").index.is_some());
+
+        stage_all(&repo).unwrap();
+        assert_eq!(status(&repo).unwrap().unstaged().count(), 0);
+        unstage_all(&repo).unwrap();
+        assert_eq!(status(&repo).unwrap().staged().count(), 0);
+        // A renamed file is taken out of the next commit by both its names.
+        place.git(&repo, &["mv", "mv.txt", "mv moved.txt"]);
+        assert!(status(&repo).unwrap().files.iter().any(|file| file.from.as_deref() == Some("mv.txt")));
+        unstage(&repo, &status(&repo).unwrap().files.iter().flat_map(File::paths).collect::<Vec<_>>()).unwrap();
+        assert_eq!(status(&repo).unwrap().staged().count(), 0);
+        // One that was edited as well is staged, and its edit thrown away, by where it is now: the name it left is in
+        // neither the folder nor the index.
+        place.git(&repo, &["checkout", "--", "mv.txt"]);
+        fs::remove_file(repo.join("mv moved.txt")).unwrap();
+        place.git(&repo, &["mv", "mv.txt", "mv moved.txt"]);
+        place.write(&repo, "mv moved.txt", &format!("{moving}edited\n"));
+        let moved = file(&status(&repo).unwrap(), "mv moved.txt").clone();
+        assert_eq!((moved.index, moved.worktree, moved.from.as_deref()), (Some(Kind::Renamed), Some(Kind::Modified), Some("mv.txt")));
+        assert_eq!(moved.here(), ["mv moved.txt"]);
+        stage(&repo, &moved.here()).unwrap();
+        let after = status(&repo).unwrap();
+        assert_eq!((file(&after, "mv moved.txt").index, file(&after, "mv moved.txt").worktree), (Some(Kind::Renamed), None));
+        assert!(place.git(&repo, &["diff", "--cached", "-M"]).contains("+edited"));
+        place.write(&repo, "mv moved.txt", &format!("{moving}edited\nmore\n"));
+        discard(&repo, &moved.here(), true).unwrap();
+        assert_eq!(fs::read_to_string(repo.join("mv moved.txt")).unwrap(), format!("{moving}edited\n"), "back to what is staged");
+        unstage(&repo, &moved.paths()).unwrap();
+        assert_eq!(status(&repo).unwrap().staged().count(), 0);
+    }
+
+    /// The text of a file with a hunk of each kind: `a b c d` over and over, so that what a hunk is next to is the same
+    /// everywhere and only where it is tells it apart.
+    fn periodic() -> String {
+        "a\nb\nc\nd\n".repeat(10)
+    }
+
+    fn changed() -> String {
+        let mut lines: Vec<String> = periodic().lines().map(str::to_string).collect();
+        lines[5] = "B".to_string();
+        lines.splice(21..21, ["N1".to_string(), "N2".to_string()]);
+        // Two lines taken out, further down (the numbers of the lines have moved by the two put in).
+        lines.drain(38..40);
+        lines.join("\n") + "\n"
+    }
+
+    /// The head of the hunk that is of a kind: a line that is changed, one that is put in, or lines that are taken out.
+    fn head_of(hunks: &[diff::Hunk], kind: &str) -> String {
+        let has = |hunk: &diff::Hunk, side: diff::Side, text: Option<&str>| {
+            hunk.lines.iter().any(|line| line.side == side && text.is_none_or(|text| line.text == text))
+        };
+        hunks
+            .iter()
+            .find(|hunk| match kind {
+                "changed" => has(hunk, diff::Side::Added, Some("B")),
+                "inserted" => has(hunk, diff::Side::Added, Some("N1")),
+                _ => has(hunk, diff::Side::Removed, None) && !has(hunk, diff::Side::Added, None),
+            })
+            .unwrap_or_else(|| panic!("no {kind} hunk in {hunks:?}"))
+            .head
+            .clone()
+    }
+
+    #[test]
+    fn hunks_are_staged_one_at_a_time_in_any_order_to_the_same_whole_and_taken_out_again() {
+        let Some(place) = Place::new("hunks") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "p.txt", &periodic());
+        place.save(&repo, "base");
+        place.write(&repo, "p.txt", &changed());
+        let whole = place.git(&repo, &["diff", "--no-color", "--unified=3"]);
+        let hunks = hunks(&repo, "p.txt", Scope::Unstaged).unwrap();
+        assert_eq!(hunks.len(), 3, "{whole}");
+
+        // Every hunk, in an order that is not the order of the file, each looked up again after the one before it.
+        for kind in ["deleted", "inserted", "changed"] {
+            let heads = hunks_of(&repo, Scope::Unstaged);
+            stage_hunk(&repo, "p.txt", &head_of(&heads, kind)).unwrap();
+            let cached = place.git(&repo, &["diff", "--cached", "--numstat"]);
+            assert!(!cached.is_empty(), "{kind}");
+        }
+        assert_eq!(place.git(&repo, &["diff", "--no-color", "--cached", "--unified=3"]), whole, "all of it, and exactly as it was");
+        assert_eq!(place.git(&repo, &["diff", "--no-color"]), "", "nothing is left that is not staged");
+
+        for kind in ["changed", "deleted", "inserted"] {
+            let heads = hunks_of(&repo, Scope::Staged);
+            unstage_hunk(&repo, "p.txt", &head_of(&heads, kind)).unwrap();
+        }
+        assert_eq!(place.git(&repo, &["diff", "--cached"]), "", "all taken out");
+        assert_eq!(place.git(&repo, &["diff", "--no-color", "--unified=3"]), whole, "and the file is as it was changed");
+        assert_eq!(fs::read_to_string(repo.join("p.txt")).unwrap(), changed(), "the file itself was never touched");
+
+        // One alone is only that one.
+        let heads = hunks_of(&repo, Scope::Unstaged);
+        stage_hunk(&repo, "p.txt", &head_of(&heads, "deleted")).unwrap();
+        assert_eq!(place.git(&repo, &["diff", "--cached", "--numstat"]), "0\t2\tp.txt");
+        // A hunk that is not there (the file has changed since it was looked at) is not guessed.
+        assert_eq!(stage_hunk(&repo, "p.txt", "@@ -1,1 +1,1 @@"), Err(Error::Stale));
+        assert_eq!(stage_hunk(&repo, "p.txt", &head_of(&heads, "deleted")), Err(Error::Stale), "it is staged already");
+        assert_eq!(unstage_hunk(&repo, "p.txt", &head_of(&heads, "changed")), Err(Error::Stale), "and this was never staged");
+        assert!(matches!(stage_hunk(&repo, "../p.txt", "@@ -1 +1 @@"), Err(Error::BadPath { .. })));
+        assert!(matches!(stage_hunk(&repo, "dir/", "@@ -1 +1 @@"), Err(Error::BadPath { .. })));
+        assert!(matches!(stage_hunk(&repo, "we\"ird.txt", "@@ -1 +1 @@"), Err(Error::BadPath { .. })));
+    }
+
+    fn hunks_of(repo: &Path, scope: Scope) -> Vec<diff::Hunk> {
+        hunks(repo, "p.txt", scope).unwrap()
+    }
+
+    #[test]
+    fn a_hunk_of_a_file_with_carriage_returns_and_a_name_with_a_space_is_staged_as_it_is() {
+        let Some(place) = Place::new("crlf") else { return };
+        let repo = place.repo("r");
+        let lines: Vec<String> = (1..=14).map(|number| format!("line {number}")).collect();
+        let crlf = |lines: &[String]| lines.iter().map(|line| format!("{line}\r\n")).collect::<String>();
+        place.write(&repo, "with space.txt", &crlf(&lines));
+        place.save(&repo, "base");
+        let mut edited = lines.clone();
+        edited[1] = "LINE 2".to_string();
+        edited[10] = "LINE 11".to_string();
+        place.write(&repo, "with space.txt", &crlf(&edited));
+        let heads = hunks(&repo, "with space.txt", Scope::Unstaged).unwrap();
+        assert_eq!(heads.len(), 2);
+        assert_eq!(heads[1].lines.iter().find(|line| line.side == diff::Side::Added).unwrap().text, "LINE 11", "read without its carriage return");
+        stage_hunk(&repo, "with space.txt", &heads[1].head).unwrap();
+        let mut once = lines.clone();
+        once[10] = "LINE 11".to_string();
+        let blob = place.raw(&repo, &["show", ":with space.txt"]).stdout;
+        assert_eq!(String::from_utf8(blob).unwrap(), crlf(&once), "line 11 is changed in the index, with its line ends as they were");
+        assert_eq!(place.git(&repo, &["diff", "--cached", "--numstat"]), "1\t1\twith space.txt");
+        unstage_hunk(&repo, "with space.txt", &heads_after(&repo)).unwrap();
+        assert_eq!(place.git(&repo, &["diff", "--cached", "--numstat"]), "");
+    }
+
+    fn heads_after(repo: &Path) -> String {
+        hunks(repo, "with space.txt", Scope::Staged).unwrap().remove(0).head
+    }
+
+    #[test]
+    fn discard_needs_a_yes_and_throws_away_only_what_is_not_staged() {
+        let Some(place) = Place::new("discard") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "a\n");
+        place.write(&repo, "b.txt", "b\n");
+        place.write(&repo, "c.txt", "c\n");
+        place.write(&repo, ".gitignore", "*.log\n");
+        place.save(&repo, "base");
+        place.write(&repo, "a.txt", "a edited\n");
+        place.write(&repo, "b.txt", "b staged\n");
+        place.git(&repo, &["add", "b.txt"]);
+        place.write(&repo, "b.txt", "b staged and edited\n");
+        fs::remove_file(repo.join("c.txt")).unwrap();
+        place.write(&repo, "new.txt", "new\n");
+        place.write(&repo, "newdir/deep/x.txt", "x\n");
+        place.write(&repo, "keep.log", "ignored\n");
+
+        let all = strings(&["a.txt", "b.txt", "c.txt", "new.txt", "newdir/"]);
+        assert_eq!(discard(&repo, &all, false), Err(Error::NotConfirmed));
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "a edited\n", "nothing was done without the yes");
+        assert!(repo.join("new.txt").exists());
+
+        assert_eq!(discard(&repo, &strings(&["nothing-changed.txt"]), true), Err(Error::NoChange { path: "nothing-changed.txt".into() }));
+        assert!(matches!(discard(&repo, &strings(&["../x"]), true), Err(Error::BadPath { .. })));
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "a edited\n", "a path that is refused stops it all");
+        discard(&repo, &all, true).unwrap();
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "a\n", "a changed file is as it was");
+        assert_eq!(fs::read_to_string(repo.join("b.txt")).unwrap(), "b staged\n", "as it is staged, which is kept");
+        assert_eq!(fs::read_to_string(repo.join("c.txt")).unwrap(), "c\n", "a file that was deleted is back");
+        assert!(!repo.join("new.txt").exists() && !repo.join("newdir").exists(), "what git does not know is deleted");
+        assert!(repo.join("keep.log").exists(), "what the ignore files leave out is not touched");
+        let left = status(&repo).unwrap();
+        assert!(left.files.len() == 1 && left.files[0].path == "b.txt" && left.files[0].worktree.is_none());
+
+        // A file in conflict is not touched.
+        place.git(&repo, &["add", "-A"]);
+        place.git(&repo, &["commit", "-q", "-m", "second"]);
+        place.git(&repo, &["checkout", "-q", "-b", "side"]);
+        place.write(&repo, "a.txt", "side\n");
+        place.save(&repo, "side");
+        place.git(&repo, &["checkout", "-q", "main"]);
+        place.write(&repo, "a.txt", "main\n");
+        place.save(&repo, "main");
+        let _ = place.raw(&repo, &["merge", "side"]);
+        assert_eq!(discard(&repo, &strings(&["a.txt"]), true), Err(Error::Conflicts));
+        assert!(fs::read_to_string(repo.join("a.txt")).unwrap().contains("<<<<<<<"));
+    }
+
+    #[test]
+    fn a_commit_runs_the_hooks_says_who_it_is_by_and_never_goes_round_what_stops_it() {
+        let Some(place) = Place::new("commit") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "a\n");
+        assert_eq!(commit(&repo, "  \n ", false), Err(Error::EmptyMessage));
+        assert_eq!(commit(&repo, "first", false), Err(Error::NothingStaged), "nothing is staged: the first commit has no files");
+        stage(&repo, &strings(&["a.txt"])).unwrap();
+
+        // Without a name and an email in the git config there is no commit, and the error says what to run. What git would
+        // guess from the user name and the host name is not taken.
+        place.identify(false);
+        let error = commit(&repo, "no one", false).unwrap_err();
+        assert_eq!(error, Error::NoIdentity);
+        assert!(error.to_string().contains("git config --global user.name"));
+        assert!(head_oid(&repo).is_err(), "no commit was made");
+        place.identify(true);
+
+        // A hook of the person's that says no stops it, with what it said, and nothing goes round it.
+        let marker = place.dir.join("marker");
+        place.hook("pre-commit", &format!("echo ran >> {}\necho 'lint failed: trailing space' >&2\nexit 1", marker.display()));
+        let stopped = commit(&repo, "stopped", false).unwrap_err();
+        assert!(matches!(&stopped, Error::Hook { output } if output.contains("lint failed: trailing space")), "{stopped:?}");
+        assert!(stopped.to_string().contains("lint failed"));
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "ran\n", "the hook ran, once");
+        assert!(head_oid(&repo).is_err(), "and no commit was made");
+        // The commit-msg hook has the message.
+        fs::remove_file(place.dir.join("hooks/pre-commit")).unwrap();
+        place.hook("commit-msg", "grep -q WIP \"$1\" && { echo 'no WIP commits' >&2; exit 1; }\nexit 0");
+        assert!(matches!(commit(&repo, "WIP things", false), Err(Error::Hook { output }) if output.contains("no WIP commits")));
+        fs::remove_file(place.dir.join("hooks/commit-msg")).unwrap();
+
+        // A hook that passes runs, and the commit is made, with the name that the config has.
+        place.hook("pre-commit", &format!("echo passed >> {}", marker.display()));
+        let first = commit(&repo, "  # first\n\nthe body\nof it  \n", false).unwrap();
+        assert_eq!(first, place.git(&repo, &["rev-parse", "HEAD"]));
+        assert!(fs::read_to_string(&marker).unwrap().ends_with("passed\n"));
+        assert_eq!(head_message(&repo).unwrap(), "# first\n\nthe body\nof it", "a first line that begins with # is kept, as are the paragraphs");
+        assert_eq!(place.git(&repo, &["log", "-1", "--format=%an <%ae>"]), "Test Person <test@example.com>");
+        assert_eq!(head_oid(&repo).unwrap(), first);
+
+        // Amended: the same place in the history, another commit.
+        place.write(&repo, "b.txt", "b\n");
+        stage(&repo, &strings(&["b.txt"])).unwrap();
+        let amended = commit(&repo, "first, with b", true).unwrap();
+        assert_ne!(amended, first);
+        assert_eq!(place.git(&repo, &["rev-list", "--count", "HEAD"]), "1", "it replaced the commit and did not add one");
+        assert_eq!(place.git(&repo, &["show", "--stat", "--format=%s", "HEAD"]).lines().next(), Some("first, with b"));
+        assert!(place.git(&repo, &["show", "--stat", "HEAD"]).contains("b.txt"));
+        assert_eq!(commit(&repo, "again", false), Err(Error::NothingStaged));
+        let messages: Vec<String> = log(&repo, 10).unwrap().into_iter().map(|commit| commit.subject).collect();
+        assert_eq!(messages, ["first, with b"]);
+    }
+
+    #[test]
+    fn a_branch_is_pushed_to_where_it_follows_never_forced_and_pulled_only_forward() {
+        let Some(place) = Place::new("remote") else { return };
+        let remote = place.bare("remote.git");
+        // Not a clone: a clone of an empty repository already follows the branch that it is yet to make.
+        let ann = place.repo("ann");
+        place.git(&ann, &["remote", "add", "origin", &remote.display().to_string()]);
+        place.write(&ann, "a.txt", "one\n");
+        place.save(&ann, "one");
+
+        // A branch that follows nothing is not pushed unless it is asked to follow.
+        assert_eq!(push(&ann, false), Err(Error::NoUpstream));
+        assert_eq!(pull_ff_only(&ann), Err(Error::NoUpstream));
+        assert_eq!(push_force_with_lease(&ann), Err(Error::NoUpstream), "there is nothing to hold a lease on");
+        let pushed = push(&ann, true).unwrap();
+        assert_eq!((pushed.remote.as_str(), pushed.branch.as_str(), pushed.up_to_date), ("origin", "main", false));
+        let branch = status(&ann).unwrap().branch;
+        assert_eq!((branch.upstream.as_deref(), branch.ahead, branch.behind), (Some("origin/main"), 0, 0));
+        assert_eq!(place.git(&remote, &["rev-parse", "main"]), place.git(&ann, &["rev-parse", "HEAD"]));
+        assert!(push(&ann, false).unwrap().up_to_date, "nothing new is told so");
+        assert!(pull_ff_only(&ann).unwrap().up_to_date);
+
+        let bob = place.clone_of(&remote, "bob");
+        let carl = place.clone_of(&remote, "carl");
+        place.write(&ann, "a.txt", "one\ntwo\n");
+        place.save(&ann, "two");
+        assert_eq!(status(&ann).unwrap().branch.ahead, 1);
+        let sent = push(&ann, false).unwrap();
+        assert!(!sent.up_to_date && sent.output.contains("main"), "{sent:?}");
+        assert_eq!(status(&ann).unwrap().branch.ahead, 0);
+
+        // Bob has a commit of his own and has not seen Ann's: refused, whichever way, and nothing is forced.
+        place.write(&bob, "b.txt", "bob\n");
+        place.save(&bob, "bob");
+        assert!(matches!(push(&bob, false), Err(Error::Rejected { .. })));
+        assert!(matches!(push_force_with_lease(&bob), Err(Error::Rejected { .. })), "the lease is of what he has seen of the remote");
+        assert_eq!(place.git(&remote, &["rev-parse", "main"]), place.git(&ann, &["rev-parse", "HEAD"]), "the remote is as Ann left it");
+        // And he cannot pull it forward: each has moved.
+        let error = pull_ff_only(&bob).unwrap_err();
+        assert!(matches!(&error, Error::NotFastForward { .. }), "{error:?}");
+        assert!(error.to_string().contains("merge or rebase"));
+        // Now he has seen it. A lease on what he has seen is a lease on what is there: he may put his over it, on purpose.
+        let forced = push_force_with_lease(&bob).unwrap();
+        assert!(!forced.up_to_date);
+        assert_eq!(place.git(&remote, &["rev-parse", "main"]), place.git(&bob, &["rev-parse", "HEAD"]));
+        assert!(place.git(&remote, &["log", "--format=%s", "main"]).lines().eq(["bob", "one"]), "Ann's second commit is what he put his over");
+
+        // Carl is behind and has nothing of his own: he is brought forward, and what is not committed stays.
+        assert!(pull_ff_only(&carl).unwrap().output.contains("Fast-forward") || pull_ff_only(&carl).unwrap().up_to_date);
+        assert_eq!(fs::read_to_string(carl.join("b.txt")).unwrap(), "bob\n");
+        place.write(&carl, "local.txt", "mine\n");
+        place.write(&bob, "a.txt", "one\nbob again\n");
+        place.save(&bob, "bob again");
+        push(&bob, false).unwrap();
+        assert!(pull_ff_only(&carl).is_ok(), "an untracked file that is not in the way is no matter");
+        assert_eq!(fs::read_to_string(carl.join("local.txt")).unwrap(), "mine\n");
+        // What is changed and in the way is not overwritten.
+        place.write(&carl, "a.txt", "one\nlocal edit\n");
+        place.write(&bob, "a.txt", "one\nbob again\nand more\n");
+        place.save(&bob, "bob more");
+        push(&bob, false).unwrap();
+        assert!(matches!(pull_ff_only(&carl), Err(Error::Dirty { .. })));
+        assert_eq!(fs::read_to_string(carl.join("a.txt")).unwrap(), "one\nlocal edit\n");
+    }
+
+    #[test]
+    fn a_remote_that_is_not_there_or_not_named_is_told_and_no_prompt_waits_for_a_person() {
+        let Some(place) = Place::new("noremote") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "a\n");
+        place.save(&repo, "one");
+        assert_eq!(push(&repo, true), Err(Error::NoRemote));
+        place.git(&repo, &["remote", "add", "up", &place.dir.join("one.git").display().to_string()]);
+        place.git(&repo, &["remote", "add", "down", &place.dir.join("two.git").display().to_string()]);
+        assert_eq!(push(&repo, true), Err(Error::NoRemote), "two remotes and neither is origin: it does not choose");
+        place.git(&repo, &["remote", "rename", "up", "origin"]);
+        // `origin` is not there as a repository: git says so, in its words.
+        let error = push(&repo, true).unwrap_err();
+        assert!(matches!(error, Error::Failed { .. }), "{error:?}");
+        assert!(error.output().is_some());
+    }
+
+    #[test]
+    fn a_branch_is_switched_to_with_what_it_can_carry_and_not_with_what_it_cannot() {
+        let Some(place) = Place::new("switch") else { return };
+        let remote = place.bare("remote.git");
+        let repo = place.clone_of(&remote, "r");
+        place.write(&repo, "a.txt", "main\n");
+        place.write(&repo, "b.txt", "b\n");
+        place.save(&repo, "base");
+        push(&repo, true).unwrap();
+        place.git(&repo, &["checkout", "-q", "-b", "side"]);
+        place.write(&repo, "a.txt", "side\n");
+        place.save(&repo, "side");
+        place.git(&repo, &["checkout", "-q", "main"]);
+
+        // What is changed and is not in the way goes with it.
+        place.write(&repo, "b.txt", "b edited\n");
+        switch(&repo, "side").unwrap();
+        let status_now = status(&repo).unwrap();
+        assert_eq!(status_now.branch.name.as_deref(), Some("side"));
+        assert_eq!(file(&status_now, "b.txt").worktree, Some(Kind::Modified), "carried");
+        place.git(&repo, &["checkout", "-q", "--", "b.txt"]);
+        switch(&repo, "main").unwrap();
+
+        // What would be overwritten stops it, in words, and is not touched.
+        place.write(&repo, "a.txt", "edited on main\n");
+        let refused = switch(&repo, "side").unwrap_err();
+        assert!(matches!(&refused, Error::Dirty { output } if output.contains("a.txt")), "{refused:?}");
+        assert_eq!(status(&repo).unwrap().branch.name.as_deref(), Some("main"));
+        assert_eq!(fs::read_to_string(repo.join("a.txt")).unwrap(), "edited on main\n", "nothing was thrown away");
+        place.git(&repo, &["checkout", "-q", "--", "a.txt"]);
+
+        assert!(matches!(switch(&repo, "--detach"), Err(Error::BadName { .. })));
+        assert!(matches!(switch(&repo, "no such branch"), Err(Error::BadName { .. })));
+        assert!(matches!(switch(&repo, "nope"), Err(Error::Failed { .. })));
+        // A file that has a branch's name does not make it a file.
+        place.write(&repo, "side-file", "x\n");
+        switch(&repo, "side").unwrap();
+        switch(&repo, "main").unwrap();
+
+        // A branch that only the remote has: the name past the remote's makes one that follows it.
+        let other = place.clone_of(&remote, "other");
+        place.git(&other, &["checkout", "-q", "-b", "feature"]);
+        place.write(&other, "f.txt", "f\n");
+        place.save(&other, "feature");
+        place.git(&other, &["push", "-q", "-u", "origin", "feature"]);
+        place.git(&repo, &["fetch", "-q"]);
+        let listed = branches(&repo).unwrap();
+        let names: Vec<(&str, bool, bool)> = listed.iter().map(|branch| (branch.name.as_str(), branch.current, branch.remote)).collect();
+        assert!(names.contains(&("main", true, false)) && names.contains(&("side", false, false)));
+        assert!(names.contains(&("origin/feature", false, true)) && names.contains(&("origin/main", false, true)), "{names:?}");
+        assert!(!names.iter().any(|(name, _, _)| name.ends_with("HEAD")));
+        assert!(listed.iter().take_while(|branch| !branch.remote).count() == 2, "the project's first, then the remote's");
+        let main = listed.iter().find(|branch| branch.name == "main").unwrap();
+        assert_eq!((main.upstream.as_deref(), main.subject.as_str()), (Some("origin/main"), "base"));
+        let remote_branch = listed.iter().find(|branch| branch.name == "origin/feature").unwrap();
+        switch(&repo, remote_branch.switch_name()).unwrap();
+        let on_feature = status(&repo).unwrap().branch;
+        assert_eq!((on_feature.name.as_deref(), on_feature.upstream.as_deref()), (Some("feature"), Some("origin/feature")));
+    }
+
+    #[test]
+    fn the_log_is_the_last_commits_newest_first_and_a_branch_with_none_has_none() {
+        let Some(place) = Place::new("log") else { return };
+        let repo = place.repo("r");
+        assert_eq!(log(&repo, 5), Ok(Vec::new()), "before the first commit");
+        assert!(branches(&repo).unwrap().is_empty());
+        for number in 1..=5 {
+            place.write(&repo, "n.txt", &format!("{number}\n"));
+            place.save(&repo, &format!("commit {number}"));
+        }
+        let last = log(&repo, 3).unwrap();
+        assert_eq!(last.iter().map(|commit| commit.subject.as_str()).collect::<Vec<_>>(), ["commit 5", "commit 4", "commit 3"]);
+        assert_eq!(last[0].oid, place.git(&repo, &["rev-parse", "HEAD"]));
+        assert!(last[0].oid.starts_with(&last[0].short) && last[0].author == "Test Person" && last[0].time > 1_600_000_000);
+        assert_eq!(log(&repo, 0).unwrap().len(), 1, "at least one");
+        assert_eq!(log(&repo, 100_000).unwrap().len(), 5);
+    }
+}
