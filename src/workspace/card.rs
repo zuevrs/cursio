@@ -617,44 +617,6 @@ fn middle(path: &str, most: usize) -> String {
     format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
 }
 
-/// One choice of the three, in the switch at the top of the card.
-fn segment(view: View, active: bool, count: Option<usize>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    div()
-        .id(("card-view", view as usize))
-        .flex_1()
-        .min_w_0()
-        .h(px(24.0))
-        .px(px(4.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(4.0))
-        .rounded(px(widgets::RADIUS - 2.0))
-        .cursor_pointer()
-        .text_size(px(12.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .when(active, |segment| {
-            segment
-                .bg(theme.pill_active)
-                .border_1()
-                .border_color(theme.pill_active_border)
-                .text_color(theme.text)
-                .shadow(soft_shadow(theme.card_shadow, 4.0))
-        })
-        .when(!active, |segment| {
-            segment
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
-                .text_color(theme.text_dim)
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
-        })
-        .child(view.label())
-        .when_some(count, |segment, count| {
-            segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
-        })
-}
-
 /// How high the words over a group of rows are: as the sidebar's headings are.
 const GROUP: f32 = 28.0;
 
@@ -1751,7 +1713,7 @@ impl Workspace {
             div()
                 .flex_none()
                 .w_full()
-                .px(px(10.0))
+                .px(px(14.0))
                 .pt(px(6.0))
                 .pb(px(4.0))
                 .flex()
@@ -1778,7 +1740,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .w_full()
-                    .px(px(12.0))
+                    .px(px(3.0))
                     .pt(px(6.0))
                     .pb(px(8.0))
                     .border_t_1()
@@ -1816,8 +1778,8 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(11.5))
-                        .text_color(theme.text_dim)
+                        .text_size(px(11.0))
+                        .text_color(theme.text_faint)
                         .child(SharedString::from(format!(
                             "{} today \u{b7} {} in {} days",
                             sessions::tokens_said(spend.today().total()),
@@ -1831,7 +1793,7 @@ impl Workspace {
         let mut foot = div()
             .flex_none()
             .w_full()
-            .px(px(10.0))
+            .px(px(14.0))
             .pt(px(3.0))
             .pb(px(6.0))
             .flex()
@@ -3438,8 +3400,18 @@ impl Workspace {
         div().flex_none().px(px(10.0)).pb(px(6.0)).child(
             widgets::segments().w_full().bg(theme.chip).children(View::ALL.into_iter().map(|view| {
                 let count = (view == View::Changes && changed > 0).then_some(changed);
+                // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fill the card.
                 probe::named(
-                    segment(view, view == current, count, theme)
+                    widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(22.0))
+                        .px(px(4.0))
+                        .justify_center()
+                        .gap(px(4.0))
+                        .when_some(count, |segment, count| {
+                            segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count.to_string()))
+                        })
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
                     move || format!("card-{}", view.slug()),
                 )
