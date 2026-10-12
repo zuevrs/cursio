@@ -961,7 +961,7 @@ impl Workspace {
                     if let Some(trouble) = self.earlier_trouble(&root) {
                         list = list.child(said(trouble, theme));
                     } else if earlier.is_empty() {
-                        list = list.child(said("No earlier session of Claude Code, Codex or omp in this project.", theme));
+                        list = list.child(said("No earlier session of Claude Code, Codex, omp or pi in this project.", theme));
                     }
                     let now = SystemTime::now();
                     for (ix, past) in earlier.into_iter().enumerate() {
