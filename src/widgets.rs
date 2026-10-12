@@ -5,15 +5,14 @@ use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Selectable as _, Size, Sizable as _};
+use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
+    Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
     FocusHandle, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
     Render, RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    anchored, div, point, px,
+    div, px,
 };
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -104,12 +103,6 @@ impl RoundButton {
     /// tooltip says one line, and these say what it does, a line more, and its key.
     pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
         self.button.interactivity().tooltip(build);
-        self
-    }
-
-    /// Whether what it opens is open: it stays lit, as when it is pressed.
-    pub fn selected(mut self, open: bool) -> Self {
-        self.button = self.button.selected(open).toggled(open);
         self
     }
 }
@@ -412,46 +405,6 @@ pub fn menu_row(
         .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
         .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
-}
-
-/// What a line of a menu of the library holds: the words, and at the end what else says it (the keys). The menu
-/// lights it when it is pointed at or reached by the keys, and takes the click.
-pub fn menu_line(label: impl Into<SharedString>, hint: Option<SharedString>, enabled: bool, theme: Theme) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .text_size(px(12.5))
-        .text_color(if enabled { theme.text } else { theme.text_faint })
-        .child(div().flex_1().min_w_0().truncate().child(label.into()))
-        .children(hint.map(|hint| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(hint)))
-}
-
-/// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a
-/// click on the layer is a click "anywhere else" (`away`). The menu lets itself go when Esc is pressed, a line is
-/// taken or a click lands outside it, and says so (`DismissEvent`); where it opens is kept inside the window.
-pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
-    let (away_left, away_right) = (away.clone(), away);
-    div()
-        .id(id)
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
-        .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-        .child(arrive(
-            div().child(
-                anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(8.0)).child(
-                    // The library keeps its menu flat (see `apply_component_theme`): this one floats like the rest.
-                    div().rounded(px(CARD_RADIUS)).shadow(soft_shadow(gpui_kit::black().opacity(0.28), 48.0)).child(menu.clone()),
-                ),
-            ),
-            id,
-        ))
-        .into_any_element()
 }
 
 /// How tall a menu is with this many rows and rules between them.
