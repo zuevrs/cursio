@@ -1088,7 +1088,8 @@ fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> Told {
         plugin_done.says(plugin, "put Cursio's plugin in", "has Cursio's plugin already"),
         patch_done.says(patch, "added Cursio's plugin to", "already names Cursio's plugin"),
     ];
-    if !dry && !(plugin_done.nothing() && patch_done.nothing()) {
+    let unchanged = plugin_done.nothing() && patch_done.nothing();
+    if !dry && !unchanged {
         lines.push("(a dsh that is running reads its patches when it starts: it counts from its next start)".to_string());
     }
     (lines, None)
