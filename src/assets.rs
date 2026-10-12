@@ -77,6 +77,16 @@ pub const WRENCH: &str = "cursio/wrench.svg";
 pub const STACK: &str = "cursio/stack.svg";
 /// A filled square: what the send button becomes while the agent is at work, to stop it.
 pub const SQUARE: &str = "cursio/square.svg";
+/// The card's own: a play (go back to a session), a branch, and the looks of the files by what they are.
+pub const PLAY: &str = "cursio/play.svg";
+pub const GIT_BRANCH: &str = "cursio/git-branch.svg";
+pub const FILE_CODE: &str = "cursio/file-code.svg";
+pub const FILE_TEXT: &str = "cursio/file-text.svg";
+pub const FILE_IMAGE: &str = "cursio/file-image.svg";
+pub const FILE_CONFIG: &str = "cursio/file-config.svg";
+pub const FILE_LOCK: &str = "cursio/file-lock.svg";
+pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
+pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 
 const ICONS: &[(&str, &str)] = &[
     // An eye: to look only at what is going on.
@@ -276,6 +286,41 @@ const ICONS: &[(&str, &str)] = &[
         "mark-ghost",
         r#"<path d="M15 10v1"/><path d="M7.528 20.472a1.6 1.6 0 012.277 0l1.057 1.056a1.6 1.6 0 002.276 0l1.057-1.056a1.6 1.6 0 012.277 0l1.114 1.114a1.4 1.4 0 002.414-1V10a8 8 0 00-16 0v10.586a1.4 1.4 0 002.414 1z"/><path d="M9 10v1"/>"#
     ),
+    // A play: go back to it.
+    icon!("play", r#"<polygon points="6 3 20 12 6 21 6 3"/>"#),
+    // A branch of git.
+    icon!(
+        "git-branch",
+        r#"<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>"#
+    ),
+    // A page with code in it.
+    icon!(
+        "file-code",
+        r#"<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>"#
+    ),
+    // A page with lines of words.
+    icon!(
+        "file-text",
+        r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>"#
+    ),
+    // A picture.
+    icon!(
+        "file-image",
+        r#"<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>"#
+    ),
+    // Braces: a file of settings or of data.
+    icon!(
+        "file-config",
+        r#"<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>"#
+    ),
+    // A padlock: a file that tools lock the versions in.
+    icon!(
+        "file-lock",
+        r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
+    ),
+    // Two chevrons up or down: fold or unfold all of a list.
+    icon!("chevrons-up", r#"<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>"#),
+    icon!("chevrons-down", r#"<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>"#),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
@@ -373,7 +418,7 @@ mod tests {
 
     #[test]
     fn the_icons_that_say_what_a_tool_is_are_there() {
-        for path in [GLOBE, THINK, WRENCH, STACK, PROMPT, FILE, PENCIL, SEARCH] {
+        for path in [GLOBE, THINK, WRENCH, STACK, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
     }
