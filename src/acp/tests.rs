@@ -1578,6 +1578,31 @@ fn what_is_said_of_the_client_has_the_form_only_where_somebody_can_fill_it_in() 
 }
 
 #[test]
+fn a_way_to_sign_in_at_the_terminal_is_said_to_be_one_only_where_somebody_is_at_one() {
+    let mut talk = Talk::new(options(true));
+    talk.ev(Ev::Start);
+    let said = &talk.sent[0]["params"]["clientCapabilities"];
+    assert_eq!(said["auth"], json!({"terminal": true}));
+    // What else is said is what it was: the agent is not to run terminals for it.
+    assert_eq!((&said["terminal"], &said["elicitation"]), (&json!(false), &json!({"form": {}})));
+    // Nobody to go through it: not said.
+    let mut talk = Talk::new(Options { once: true, prompt: Some("go".into()), ..options(false) });
+    talk.ev(Ev::Start);
+    assert!(talk.sent[0]["params"]["clientCapabilities"].get("auth").is_none());
+    // The connection that is begun again after a sign-in says the same as the first.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent.last().unwrap()["method"], "initialize");
+    assert_eq!(talk.sent.last().unwrap()["params"]["clientCapabilities"], talk.sent[0]["params"]["clientCapabilities"]);
+    assert_eq!(talk.sent.last().unwrap()["params"]["clientCapabilities"]["auth"], json!({"terminal": true}));
+}
+
+#[test]
 fn a_select_is_a_list_and_a_number_answers_it() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
     talk.up();
