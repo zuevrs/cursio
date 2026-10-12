@@ -566,36 +566,62 @@ pub struct Tip {
 }
 
 impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        div()
+        let label = SharedString::from(tip_words(&self.label, TIP_CHARS));
+        let hint = self.hint.as_deref().map(|hint| tip_words(hint, TIP_CHARS)).filter(|hint| !hint.is_empty()).map(SharedString::from);
+        let most = tip_most(f32::from(window.viewport_size().width));
+        // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
+        // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
+        // box was made as high as the lines that were not there: so what wraps is given the width that it wraps at.
+        let wraps = tip_wraps(
+            tip_measure(window, &label, 12.0, FontWeight::MEDIUM),
+            hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, 11.5, FontWeight::NORMAL)),
+            if self.key.is_some() { TIP_KEY } else { 0.0 },
+            most,
+        );
+        // Named for the scripted runs of an offscreen build, which check that it is where it should be (see `controls`).
+        crate::probe::named(div(), || "tooltip".to_string())
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .max_w(px(300.0))
+            .gap(px(3.0))
+            .max_w(px(most))
+            .when(wraps, |this| this.w(px(most)))
             .px(px(10.0))
-            .py(px(6.0))
+            .py(px(7.0))
             .rounded(px(RADIUS))
-            .bg(theme.overlay)
+            .bg(tip_fill(theme))
             .border_1()
             .border_color(theme.overlay_border)
             .shadow(soft_shadow(gpui_kit::black().opacity(0.22), 18.0))
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .gap(px(10.0))
-                    .text_size(px(12.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(self.label.clone())
-                    .children(self.key.clone().map(|key| key_cap(&key, theme))),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .line_clamp(TIP_LINES)
+                            .text_ellipsis()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(label),
+                    )
+                    .children(self.key.clone().map(|key| div().flex_none().pt(px(1.0)).child(key_cap(&key, theme)))),
             )
-            .children(
-                self.hint
-                    .clone()
-                    .map(|hint| div().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_dim).child(hint)),
-            )
+            .children(hint.map(|hint| {
+                div()
+                    .min_w_0()
+                    .line_clamp(TIP_LINES)
+                    .text_ellipsis()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .text_color(tip_hint(theme))
+                    .child(hint)
+            }))
     }
 }
 
@@ -787,6 +813,98 @@ pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> An
 pub fn ring(percent: u32, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
     let step = (percent.min(100) + 2) / 5 * 5;
     gpui_kit::svg().path(SharedString::from(format!("cursio/ring-{step}.svg"))).size(px(size)).flex_none().text_color(color)
+}
+
+// card
+
+/// The widest a tooltip is, in points: what it says wraps there, and a word that is longer than the line (a path, an
+/// address) is broken where the line ends.
+const TIP_WIDTH: f32 = 320.0;
+/// How many lines of what a tooltip says show; an ellipsis ends the last. The whole of it is in what was pointed at.
+const TIP_LINES: usize = 6;
+/// How many characters of what is said are laid out at all: a row can say a great deal and a tooltip is a glance.
+const TIP_CHARS: usize = 420;
+/// How near the edge of the window a tooltip may come.
+const TIP_MARGIN: f32 = 8.0;
+/// What a tooltip takes round its words: the padding on both sides and the hairline.
+const TIP_AROUND: f32 = 22.0;
+/// The room a key cap and the gap before it are given when it is not known how wide the cap is.
+const TIP_KEY: f32 = 70.0;
+
+/// What a tooltip says as it is laid out: on one line (a newline or a tab is a space and a run of spaces is one, and what
+/// is not meant for the eye, a control character or a mark that turns text round, is gone), and no more than `most`
+/// characters: more is cut where a word ends when one does in the last fifth, else at the limit, and an ellipsis stands
+/// where it was cut.
+pub fn tip_words(text: &str, most: usize) -> String {
+    let mut words = String::with_capacity(text.len().min(most.saturating_mul(4)));
+    let mut apart = false;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            apart = !words.is_empty();
+        } else if ch.is_control() || matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            continue;
+        } else {
+            if apart {
+                words.push(' ');
+                apart = false;
+            }
+            words.push(ch);
+        }
+        // Past the limit with room to spare, the rest is not looked at.
+        if words.len() > most.saturating_mul(4) {
+            break;
+        }
+    }
+    if words.chars().count() <= most {
+        return words;
+    }
+    let kept: Vec<char> = words.chars().take(most.saturating_sub(1)).collect();
+    let end = match kept.iter().rposition(|ch| *ch == ' ') {
+        Some(space) if space >= kept.len() * 4 / 5 => space,
+        _ => kept.len(),
+    };
+    let mut cut: String = kept[..end].iter().collect();
+    cut.truncate(cut.trim_end_matches([' ', ',', ';', ':']).len());
+    cut.push('\u{2026}');
+    cut
+}
+
+/// How wide a tooltip is at most in a window `window` points wide: the width it wraps at, and never so wide that it
+/// runs off the window.
+pub fn tip_most(window: f32) -> f32 {
+    TIP_WIDTH.min(window - 2.0 * TIP_MARGIN).max(120.0)
+}
+
+/// Whether what a tooltip says is wider than it may be: the label (with the room of its key cap) or the hint, each set on
+/// one line, against the width left of `most` when the padding is taken.
+fn tip_wraps(label: f32, hint: f32, key: f32, most: f32) -> bool {
+    label + key > most - TIP_AROUND || hint > most - TIP_AROUND
+}
+
+/// How wide `text` is on one line in the window's own font at `size` and `weight`.
+fn tip_measure(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
+    let mut style = window.text_style();
+    style.font_weight = weight;
+    let run = style.to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width)
+}
+
+/// What a tooltip is filled with: the theme's overlay, and never less than nearly solid, so that it reads over anything
+/// that is under it, a terminal or the desktop through a glass window.
+pub fn tip_fill(theme: Theme) -> Hsla {
+    Hsla { a: theme.overlay.a.max(0.96), ..theme.overlay }
+}
+
+/// The colour of the second line of a tooltip: the theme's dim text, brought towards its text as far as it takes to be
+/// read (4.5 to 1) on the fill.
+pub fn tip_hint(theme: Theme) -> Hsla {
+    use crate::theme::{contrast, mix, over};
+    let ground = Hsla { a: 1.0, ..tip_fill(theme) };
+    let dim = over(theme.text_dim, ground);
+    (0..=10)
+        .map(|step| mix(dim, over(theme.text, ground), step as f32 * 0.1))
+        .find(|hint| contrast(*hint, ground) >= 4.5)
+        .unwrap_or_else(|| over(theme.text, ground))
 }
 
 #[cfg(test)]
@@ -1009,5 +1127,90 @@ mod tests {
         // Off: the very div that was given, with no animation round it. On: the animation, and not the plain div.
         assert_eq!(made(false), (true, false));
         assert_eq!(made(true), (false, true));
+    }
+
+    #[test]
+    fn the_words_of_a_tooltip_are_on_one_line_and_short_ones_stay_as_they_are() {
+        assert_eq!(tip_words("Close the tab", 420), "Close the tab");
+        assert_eq!(tip_words("  fix\tthe \n\n bug  ", 420), "fix the bug");
+        assert_eq!(tip_words("", 420), "");
+        assert_eq!(tip_words(" \n\t ", 420), "");
+        // What is not for the eye is gone: a control character, and a mark that makes text run backwards.
+        assert_eq!(tip_words("fix \u{1b}]0;x\u{7} the \u{202e}build\u{200f}", 420), "fix ]0;x the build");
+        // A title of a session is 90 characters at most, with or without spaces: it is never cut.
+        let title = "Refactor the parser so it keeps going after an error and then reports every problem together";
+        assert_eq!(tip_words(title, TIP_CHARS), title);
+        let word = "Supercalifragilisticexpialidocious_".repeat(3);
+        assert_eq!(tip_words(&word, TIP_CHARS), word);
+    }
+
+    #[test]
+    fn what_is_too_long_for_a_tooltip_is_cut_at_a_word_and_ends_in_an_ellipsis() {
+        let said = "word ".repeat(200);
+        let cut = tip_words(&said, 100);
+        assert!(cut.chars().count() <= 100, "{}", cut.chars().count());
+        assert!(cut.ends_with("word\u{2026}"), "a word is not cut in two: {cut:?}");
+        // A word that there is none of in the last fifth is not looked for: it is cut at the limit.
+        let long = format!("go {}", "x".repeat(500));
+        let cut = tip_words(&long, 50);
+        assert_eq!(cut.chars().count(), 50);
+        assert!(cut.starts_with("go xxx") && cut.ends_with('\u{2026}'), "{cut:?}");
+        // One word with no end (an address) is cut at the limit, and its last character is the ellipsis.
+        let cut = tip_words(&"a".repeat(1000), 60);
+        assert_eq!(cut, format!("{}\u{2026}", "a".repeat(59)));
+        // Exactly the limit stays whole; one more is cut.
+        assert_eq!(tip_words(&"b".repeat(60), 60), "b".repeat(60));
+        assert_eq!(tip_words(&"b".repeat(61), 60).chars().count(), 60);
+        // Letters of more bytes are counted as letters, and are never cut in the middle.
+        let russian = "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442} ".repeat(100);
+        let cut = tip_words(&russian, 40);
+        assert!(cut.chars().count() <= 40 && cut.ends_with("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}\u{2026}"), "{cut:?}");
+        // Punctuation that was left at the cut does not stand in front of the ellipsis.
+        assert_eq!(tip_words("alpha, beta, gamma, delta", 13), "alpha, beta\u{2026}");
+    }
+
+    #[test]
+    fn a_tooltip_is_320_wide_at_most_and_never_wider_than_the_window() {
+        assert_eq!(tip_most(1280.0), 320.0);
+        assert_eq!(tip_most(336.0), 320.0);
+        assert_eq!(tip_most(300.0), 284.0);
+        assert_eq!(tip_most(100.0), 120.0);
+        assert_eq!((TIP_LINES, TIP_CHARS), (6, 420));
+    }
+
+    #[test]
+    fn a_tooltip_wraps_when_a_line_of_it_is_wider_than_the_room_it_has() {
+        let room = 320.0 - TIP_AROUND;
+        // A few words fit as they are, with or without a key.
+        assert!(!tip_wraps(120.0, 0.0, 0.0, 320.0));
+        assert!(!tip_wraps(120.0, 200.0, TIP_KEY, 320.0));
+        // The label, the label with its key, or the hint is wider than the room.
+        assert!(tip_wraps(room + 1.0, 0.0, 0.0, 320.0));
+        assert!(tip_wraps(room - 10.0, 0.0, TIP_KEY, 320.0));
+        assert!(tip_wraps(100.0, room + 1.0, 0.0, 320.0));
+        assert!(!tip_wraps(room, room, 0.0, 320.0));
+    }
+
+    #[test]
+    fn a_tooltip_is_nearly_solid_and_its_second_line_is_read_on_every_look() {
+        use crate::theme::{Theme, contrast, over, schemes};
+        for scheme in schemes::all() {
+            for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
+                let fill = tip_fill(theme);
+                assert!(fill.a >= 0.96, "{}: a tooltip's fill is {}", scheme.name, fill.a);
+                // Over the worst there could be (white or black behind it), the words are still readable.
+                for behind in [gpui_kit::white(), gpui_kit::black()] {
+                    let ground = over(fill, behind);
+                    assert!(contrast(over(theme.text, ground), ground) >= 7.0, "{}: label on {behind:?}", scheme.name);
+                    assert!(contrast(over(tip_hint(theme), ground), ground) >= 4.5, "{}: hint on {behind:?}", scheme.name);
+                }
+            }
+        }
+        // A fill that was clearer than that is brought to it; a solid one is as it was.
+        let mut theme = Theme::from_scheme(schemes::default_for(crate::theme::Appearance::Dark));
+        theme.overlay.a = 0.5;
+        assert_eq!(tip_fill(theme).a, 0.96);
+        theme.overlay.a = 1.0;
+        assert_eq!(tip_fill(theme).a, 1.0);
     }
 }
