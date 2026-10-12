@@ -484,6 +484,8 @@ pub struct Engine {
     /// Whether the agent took a way of signing in that was given to it: one that is wanted again after it was is
     /// not asked for again, but said.
     signed_in: bool,
+    /// The title the agent gave the session, that the pane was called by (see `learn_title`).
+    titled: Option<String>,
 }
 
 impl Engine {
@@ -536,6 +538,7 @@ impl Engine {
             retry_at: None,
             retries: 0,
             signed_in: false,
+            titled: None,
         }
     }
 

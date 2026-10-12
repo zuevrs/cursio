@@ -107,6 +107,12 @@ impl Engine {
             Err(_) => ("error".to_string(), false),
         };
         let (mark, words, state, said) = match (&result, reason.as_str()) {
+            // omp, with nothing signed in, says it in a few lines of its own: what to do about it is the line.
+            (Err(failure), _) if dialect::signed_out(failure) => {
+                let who = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
+                let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
+                (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
+            }
             (Err(failure), _) => (
                 self.look.red("\u{2717}"),
                 format!("it failed: {}", failure.said()),

@@ -15,6 +15,7 @@
 
 mod ask;
 mod cli;
+mod dialect;
 mod engine;
 mod options;
 #[cfg(test)]

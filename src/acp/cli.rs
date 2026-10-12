@@ -64,6 +64,17 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
     let _ = tx.send(Ev::InputEnd);
 }
 
+/// What the environment of an agent is given besides what it inherits, by the program that is run (by its name, not by where it
+/// is). OpenCode is told that a client speaks to it over ACP, and that it has no question tool: ACP cannot answer one, and the
+/// agent would wait for ever. What the owner has set himself is left as he set it: `set` says whether he has.
+fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+    let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()) {
+        Some("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
+        _ => &[],
+    };
+    table.iter().filter(|(name, _)| !set(name)).copied().collect()
+}
+
 /// `cursio acp`.
 pub fn command(args: &[String]) -> i32 {
     let tty = ttyio::is_tty(0) && ttyio::is_tty(1);
@@ -95,6 +106,7 @@ fn run(mut options: Options) -> i32 {
     let program = command[0].clone();
     let mut child = match Command::new(&program)
         .args(&command[1..])
+        .envs(agent_env(&program, |name| std::env::var_os(name).is_some()))
         .current_dir(&options.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -257,4 +269,26 @@ fn run(mut options: Options) -> i32 {
     drop(told_tx);
     let _ = teller.join();
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_is_told_it_speaks_acp_and_has_no_question_tool_unless_the_owner_said_otherwise() {
+        let nothing_set = |_: &str| false;
+        let both = [("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")];
+        assert_eq!(agent_env("opencode", nothing_set), both);
+        // Where the program is does not matter, only what it is called.
+        assert_eq!(agent_env("/Users/me/.opencode/bin/opencode", nothing_set), both);
+        // What the owner set is his: the other is still given.
+        assert_eq!(agent_env("opencode", |name| name == "OPENCODE_ENABLE_QUESTION_TOOL"), [("OPENCODE_CLIENT", "acp")]);
+        assert_eq!(agent_env("opencode", |name| name == "OPENCODE_CLIENT"), [("OPENCODE_ENABLE_QUESTION_TOOL", "false")]);
+        assert!(agent_env("opencode", |_| true).is_empty());
+        // Any other program is given nothing, and a name that only has opencode in it is another program.
+        for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
+            assert!(agent_env(program, nothing_set).is_empty(), "{program}");
+        }
+    }
 }

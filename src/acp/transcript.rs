@@ -36,6 +36,8 @@ pub enum Detail {
     More(usize),
     /// Lines of what a tool printed, between the first of them and the last, that are left out.
     Left(usize),
+    /// A command ended with this code, which is not 0 (zero is not told). It is the last of the details, after what it printed.
+    Exit(i32),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +62,8 @@ pub struct Tool {
     status: String,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
+    /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
+    output: Option<Value>,
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
@@ -95,7 +99,7 @@ pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
 
 /// A block of content as text.
-fn block_text(content: Option<&Value>) -> String {
+pub(super) fn block_text(content: Option<&Value>) -> String {
     let Some(content) = content else {
         return String::new();
     };
@@ -323,7 +327,7 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
                 hidden += count;
                 false
             }
-            Detail::Same(_) | Detail::Skip(_) => false,
+            Detail::Same(_) | Detail::Skip(_) | Detail::Exit(_) => false,
             _ => true,
         })
         .cloned()
@@ -335,6 +339,8 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
     if hidden > 0 {
         shown.push(Detail::More(hidden));
     }
+    // How a command ended is the last line, whatever of what it printed is not shown.
+    shown.extend(details.iter().filter(|detail| matches!(detail, Detail::Exit(_))).cloned());
     shown
 }
 
@@ -471,6 +477,9 @@ impl Transcript {
         if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
             tool.input = Some(input.clone());
         }
+        if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
+            tool.output = Some(output.clone());
+        }
         if tool.title.is_empty() {
             tool.title = "tool call".to_string();
         }
@@ -483,15 +492,14 @@ impl Transcript {
         }
         if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
             tool.ended = true;
-            let printed = details_of(&tool.content, tool.diff_shown);
+            let shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            let printed = details_of(&shown.content, tool.diff_shown);
             // What a card leaves out of what was printed can be had by opening it.
             let whole = is_cut(&printed).then(|| whole_of(&printed));
-            draws.push(Draw::Ended {
-                id: id.to_string(),
-                title: tool.title.clone(),
-                ok: tool.status == "completed",
-                details: cap(printed),
-            });
+            let mut details = cap(printed);
+            // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
+            details.extend(shown.exit.filter(|code| *code != 0).map(Detail::Exit));
+            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: tool.status == "completed", details });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
             }
