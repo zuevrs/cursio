@@ -752,6 +752,11 @@ pub struct Config {
     /// Whether a program in a pane may put text on the clipboard with OSC 52: `write` (the default) or `off`. Reading
     /// the clipboard that way is never allowed.
     pub clipboard_osc52: ClipboardOsc52,
+    /// Where a task (a git worktree with an agent in it: New Task, in the palette, or `cursio worktree new`) is made:
+    /// `<this>/<project>/<task>`, `~` being the home folder. Left out, a task goes next to its project, in
+    /// `<project>-worktrees/<task>`, so that a project that lives in a synced or watched folder is not made to watch
+    /// the work of its tasks as its own.
+    pub worktree_dir: Option<String>,
 }
 
 impl Config {
@@ -849,6 +854,8 @@ impl Config {
             (root.starts_with("~/") || root.starts_with('/')) && roots.insert(root.clone())
         });
         config.project_roots.truncate(MOST_ROOTS);
+        // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
+        config.worktree_dir = config.worktree_dir.take().map(|dir| dir.trim().to_string()).filter(|dir| !dir.is_empty());
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -1111,6 +1118,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the bar), together with the ones you did work in. `~` is the home folder.
 # (The settings, Projects, add and take them out.)
 # project_roots = ["~/Projects", "~/code"]
+
+# Where a task is made: "New Task..." in the palette, or `cursio worktree new NAME`,
+# makes a git worktree on a branch called cursio/NAME, copies the files a project
+# keeps out of git (.env and the like), and starts an agent in it. Left out, a task
+# goes next to its project: ~/Projects/app-worktrees/NAME. Set, it goes in
+# <this>/app/NAME. `~` is the home folder. A project can say more of what a task
+# gets in .cursio/worktree.toml: `copy` (files to copy as .env is) and `setup`
+# (what to run in the new folder, once, before the agent starts).
+# worktree_dir = "~/Projects/tasks"
 
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
@@ -1615,6 +1631,14 @@ mod tests {
         assert_eq!(rig.seats[0].prompt.as_deref(), Some("Do it."));
         assert!(config.rigs[1].seats.is_empty());
         assert!(Config::parse("").unwrap().rigs.is_empty());
+    }
+
+    #[test]
+    fn the_folder_of_tasks_may_be_left_out_and_is_never_only_blanks() {
+        assert_eq!(Config::default().worktree_dir, None);
+        assert_eq!(Config::parse("").unwrap().worktree_dir, None);
+        assert_eq!(Config::parse("worktree_dir = \"  ~/tasks \"").unwrap().worktree_dir.as_deref(), Some("~/tasks"));
+        assert_eq!(Config::parse("worktree_dir = \"   \"").unwrap().worktree_dir, None);
     }
 
     #[test]
