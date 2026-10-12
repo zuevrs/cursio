@@ -1,0 +1,297 @@
+use super::*;
+
+impl Workspace {
+    /// Opens the menu of a pane where the right button was pressed in it. The
+    /// keyboard goes to it, to be given back when it is closed.
+    pub(super) fn open_pane_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_focus(id, cx);
+        let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
+        let (ask, _) = self.who(cx);
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let items = Self::pane_menu_items(selected, &ask);
+        // A line sets the ask, and the rest of the screen, apart.
+        let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(268.0));
+            for (label, key, shortcut, what, enabled) in items {
+                if apart(what) {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        probe::named(widgets::menu_line(label.clone(), Some(shortcut.into()), enabled, theme), move || {
+                            format!("pane-menu-{key}")
+                        })
+                    })
+                    .disabled(!enabled)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.pane_menu_do(what, id, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        self.pane_menu_focus = Some(focus);
+        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), selected, ask, popup, _let_go: let_go });
+        self.files_menu = None;
+        self.mark_menu = None;
+        self.rail_menu = false;
+        cx.notify();
+    }
+
+    pub(super) fn close_pane_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane_menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the menu of a pane has, in the order it is shown: the label, the
+    /// name the probes know it by, the keys that do the same, what it does, and
+    /// whether it can be done now.
+    pub(super) fn pane_menu_items(selected: bool, ask: &Who) -> Vec<(String, &'static str, &'static str, PaneDo, bool)> {
+        let mut items = Vec::new();
+        if selected {
+            items.push(("Copy".to_string(), "copy", "\u{2318}C", PaneDo::Copy, true));
+        }
+        items.push(("Paste".to_string(), "paste", "\u{2318}V", PaneDo::Paste, true));
+        // Which agent is asked: the one in front, the only one, or one that is picked from a list.
+        match (ask, selected) {
+            (Who::Here(name) | Who::One(name), true) => {
+                items.push((format!("Ask {name} about this"), "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, true));
+            }
+            (Who::Many, true) => {
+                items.push(("Ask an agent about this\u{2026}".to_string(), "ask", "\u{21e7}\u{2318}A", PaneDo::AskWhich, true));
+            }
+            (_, selected) => {
+                let label = if selected { "Ask an agent about this" } else { "Ask an agent about the selection" };
+                items.push((label.to_string(), "ask", "\u{21e7}\u{2318}A", PaneDo::Ask, false));
+            }
+        }
+        items.push(("Select all".to_string(), "select-all", "\u{2318}A", PaneDo::SelectAll, true));
+        items.push(("Clear screen".to_string(), "clear", "\u{2318}K", PaneDo::Clear, true));
+        items
+    }
+
+    /// Does what was picked in the menu of a pane, and closes the menu.
+    fn pane_menu_do(&mut self, what: PaneDo, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane_menu = None;
+        self.focus_current(window, cx);
+        let Some(view) = self.panes.get(&pane).map(|pane| pane.view.clone()) else {
+            return;
+        };
+        match what {
+            PaneDo::Copy => {
+                view.update(cx, |view, cx| view.copy_selection(cx));
+            }
+            PaneDo::Paste => view.update(cx, |view, cx| view.paste_text(cx)),
+            PaneDo::Ask | PaneDo::AskWhich => self.ask_agent(window, cx),
+            PaneDo::SelectAll => view.update(cx, |view, cx| view.select_everything(cx)),
+            PaneDo::Clear => view.read(cx).terminal.read(cx).clear_screen(),
+        }
+        cx.notify();
+    }
+
+    // ---- what can be done with a file --------------------------------------
+
+    /// Opens the menu of a file or a folder where it was asked for. The
+    /// keyboard goes to it, to be given back when it is closed.
+    pub(super) fn open_files_menu(&mut self, path: PathBuf, dir: bool, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let mark = self.files.tree.as_ref().and_then(|tree| tree.mark_of(&path));
+        // The pane in front takes the name as it is. An agent that is not in front is another place it can go.
+        let agent = match self.who(cx).0 {
+            who @ (Who::One(_) | Who::Many) => who,
+            _ => Who::Nobody,
+        };
+        let far = self.far.is_some();
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let items = Self::files_menu_items(dir, far, mark.is_some(), &agent);
+        let popup = PopupMenu::build(window, cx, {
+            let path = path.clone();
+            move |mut menu, _, _| {
+                menu = menu.min_w(px(252.0));
+                for (label, key, what) in items {
+                    let (this, path) = (this.clone(), path.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            probe::named(widgets::menu_line(label.clone(), None, true, theme), {
+                                let key = key.clone();
+                                move || format!("files-menu-{key}")
+                            })
+                        })
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| this.files_menu_do(what, path.clone(), window, cx)).ok();
+                        }),
+                    );
+                }
+                menu
+            }
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_files_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        // When the press is over: the tree of the files takes the keyboard on a press that is on it, after the row has
+        // had it, and the menu is to have it, for Esc and the arrows.
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| window.focus(&focus, cx)
+        });
+        self.files_menu_focus = Some(focus);
+        self.files_menu = Some(FilesMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.mark_menu = None;
+        self.rail_menu = false;
+        cx.notify();
+    }
+
+    pub(super) fn close_files_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_menu.take().is_some() {
+            // The row the menu was of is outlined by the tree until its rows are made again.
+            self.files.list_made = 0;
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the menu of a file has, in the order it is shown: the label, the
+    /// name the probes know it by, and what it does.
+    pub(super) fn files_menu_items(dir: bool, far: bool, changed: bool, agent: &Who) -> Vec<(String, String, FilesDo)> {
+        let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
+        let mut items = vec![item("Put its name in the prompt", "mention", FilesDo::Mention)];
+        match agent {
+            Who::One(name) => {
+                items.push((format!("Put its name in {name}\u{2019}s prompt"), "mention-agent".to_string(), FilesDo::MentionAgent));
+            }
+            Who::Many => {
+                items.push(item("Put its name in an agent\u{2019}s prompt\u{2026}", "mention-agent", FilesDo::MentionAgent));
+            }
+            Who::Here(_) | Who::Nobody => {}
+        }
+        if !dir && changed {
+            items.push(item("Show what changed", "diff", FilesDo::Diff));
+        }
+        if far {
+            // What is on another computer is not for the Finder or the apps of this Mac.
+            if dir {
+                items.push(item("Open a tab here", "tab", FilesDo::Tab));
+            }
+        } else if dir {
+            items.push(item("Open a tab here", "tab", FilesDo::Tab));
+            items.push(item("Show in Finder", "show", FilesDo::Show));
+        } else {
+            items.push(item("Show in Finder", "show", FilesDo::Show));
+            items.push(item("Open", "open", FilesDo::Open));
+            for editor in files::editors() {
+                items.push((format!("Open in {}", editor.name), format!("edit-{}", probe::slug(editor.name, || "editor".into())), FilesDo::Edit(editor.app)));
+            }
+        }
+        items.push(item("Copy path", "copy", FilesDo::CopyPath));
+        items.push(item("Copy path from the project", "copy-relative", FilesDo::CopyRelative));
+        items
+    }
+
+    /// Does what was picked in the menu of a file, and closes the menu.
+    fn files_menu_do(&mut self, what: FilesDo, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.files_menu = None;
+        self.focus_current(window, cx);
+        match what {
+            FilesDo::Mention => self.mention_path(&path, window, cx),
+            FilesDo::MentionAgent => {
+                self.send_to_agent(Send::Mention(path), window, cx);
+            }
+            FilesDo::Tab => self.open_tab(Some(path), None, window, cx),
+            FilesDo::Diff => self.show_changes(&path, window, cx),
+            FilesDo::Show => files::open(&path, files::Open::Show),
+            FilesDo::Open => files::open(&path, files::Open::Default),
+            FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
+            FilesDo::CopyPath | FilesDo::CopyRelative => {
+                let text = match (what, self.files.tree.as_ref()) {
+                    (FilesDo::CopyRelative, Some(tree)) => {
+                        path.strip_prefix(tree.root()).unwrap_or(&path).to_string_lossy().into_owned()
+                    }
+                    _ => path.to_string_lossy().into_owned(),
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.say(id, "Copied".to_string(), false, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// A tab in the project that shows what changed in a file, as git says it
+    /// (what is new to git is shown against nothing).
+    pub(super) fn show_changes(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let Some(mark) = tree.mark_of(path) else { return };
+        let root = tree.root().to_path_buf();
+        let inside = crate::view::shell_quote(&path.strip_prefix(&root).unwrap_or(path).to_string_lossy());
+        let command = if mark == files::Mark::Untracked {
+            format!("git diff --no-index -- /dev/null {inside}")
+        } else {
+            format!("git diff HEAD -- {inside}")
+        };
+        self.open_tab(Some(root), Some(format!("{command}\r")), window, cx);
+    }
+
+    /// Asks git what has changed in the project that is shown, here or over
+    /// there, out of the way of the window. Not while it is being asked, and
+    /// not more often than it is worth: a big project takes git a while.
+    pub(super) fn ask_changes(&mut self, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        if self.files.changing.is_some() {
+            return;
+        }
+        let far = match (&self.machine, &self.far) {
+            (Some(_), Some(far)) => Some(far.clone()),
+            (Some(_), None) => return,
+            (None, _) => None,
+        };
+        let wait = CHANGES_EVERY.max(self.files.changes_took * 3);
+        if self.files.changes_at.is_some_and(|at| at.elapsed() < wait) {
+            return;
+        }
+        self.files.changes_at = Some(Instant::now());
+        let root = tree.root().to_path_buf();
+        self.files.changing = Some(cx.spawn(async move |this, cx| {
+            let started = Instant::now();
+            let asked = root.clone();
+            let said = cx
+                .background_executor()
+                .spawn(async move {
+                    match far {
+                        Some(far) => far.ask(Question::Status { root: far::text_of(&asked) }).map(|told| told.changes),
+                        None => crate::disk::status(&asked),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.changing = None;
+                this.files.changes_took = started.elapsed();
+                this.changes_came(&root, said, cx);
+            });
+        }));
+    }
+
+    /// Git said what has changed. Where it could not say, what was known stays.
+    fn changes_came(&mut self, root: &Path, said: Result<Vec<crate::disk::Change>, String>, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_mut() else { return };
+        if tree.root() != root {
+            return;
+        }
+        let news = match said {
+            Ok(list) => tree.set_changes(list),
+            Err(_) => false,
+        };
+        // Only the changed ones were listed, and none are left: the tree is what there is to see.
+        if !tree.has_changes() {
+            self.files.changed_only = false;
+        }
+        if news {
+            cx.notify();
+        }
+    }
+}

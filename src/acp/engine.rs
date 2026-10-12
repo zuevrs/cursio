@@ -1,0 +1,861 @@
+mod asks;
+mod session;
+mod turns;
+mod updates;
+
+use super::*;
+
+// ---- the conversation -------------------------------------------------------------------
+
+/// What happens, for the engine to answer.
+#[derive(Debug)]
+pub enum Ev {
+    Start,
+    Agent(Message),
+    /// The agent wrote something that is no message.
+    Noise(String),
+    /// A line of what the agent says on its error output.
+    Log(String),
+    /// The agent ended, with this code if it had one.
+    Gone(Option<i32>),
+    Key(Key),
+    /// A line of input, where there is no keyboard to type on.
+    Said(String),
+    InputEnd,
+    Tick,
+    Resize(usize),
+}
+
+/// What the engine would have done.
+#[derive(Debug)]
+pub enum Out {
+    /// Write this on the screen.
+    Screen(String),
+    /// Send this line to the agent.
+    Agent(String),
+    /// Tell the pane how this is.
+    Told(Told),
+    /// Tell a window that shows the conversation in its own way (see `chat`).
+    Chat(chat::Event),
+    /// End, with this code.
+    Exit(i32),
+}
+
+/// What a window is told of the conversation, and what is kept of it, to tell
+/// it again to a window that comes later.
+#[derive(Default)]
+pub(super) struct Telling {
+    on: bool,
+    hello: Option<chat::Event>,
+    /// What can be changed in the session, as it is now (no part of the conversation).
+    settings: Option<chat::Event>,
+    /// The commands of its own that the agent has, as they are now (no part of the conversation either).
+    commands: Option<chat::Event>,
+    /// How much of its context the session uses, and what it cost, as it is now (nor is this).
+    usage: Option<chat::Event>,
+    pub(super) kept: VecDeque<chat::Event>,
+    /// About how much is kept, in bytes.
+    pub(super) size: usize,
+    /// What it is doing now, if it is at work.
+    working: Option<chat::Event>,
+    /// When a beat was last told.
+    beat: Duration,
+}
+
+/// How often a window is told that the program is there, which is how a window that comes later knows that it
+/// may ask it for all that was said.
+const BEAT: Duration = Duration::from_secs(1);
+
+/// The most that is kept to be told again: a conversation of a day is far
+/// less.
+pub(super) const MOST_KEPT: usize = 1 << 20;
+pub(super) const MOST_KEPT_EVENTS: usize = 4000;
+/// A message that is kept in one piece is at most so long, so that what is told
+/// again is never an event too long for a window to take.
+pub(super) const MOST_PIECE: usize = 16 * 1024;
+
+impl Telling {
+    pub(super) fn weight(event: &chat::Event) -> usize {
+        64 + match event {
+            chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } => text.len(),
+            chat::Event::ToolEnded { details, .. } => details.len() * 80,
+            chat::Event::Ask { details, .. } => details.len() * 80,
+            chat::Event::Plan { steps } => steps.len() * 80,
+            chat::Event::Output { lines, .. } => lines.len() * 80,
+            _ => 0,
+        }
+    }
+
+    /// Keeps an event to be told again. What is said in pieces is kept as
+    /// one, up to a size.
+    fn keep(&mut self, event: &chat::Event) {
+        match (self.kept.back_mut(), event) {
+            (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if kept.len() < MOST_PIECE => {
+                kept.push_str(text);
+                self.size += text.len();
+            }
+            (Some(chat::Event::Thought { text: kept }), chat::Event::Thought { text }) if kept.len() < MOST_PIECE => {
+                kept.push_str(text);
+                self.size += text.len();
+            }
+            _ => {
+                self.size += Self::weight(event);
+                self.kept.push_back(event.clone());
+            }
+        }
+        while self.size > MOST_KEPT || self.kept.len() > MOST_KEPT_EVENTS {
+            let Some(old) = self.kept.pop_front() else {
+                break;
+            };
+            self.size = self.size.saturating_sub(Self::weight(&old));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// `initialize` was sent, and is waited for.
+    Init(u64),
+    Auth(u64),
+    Session(u64),
+    Idle,
+    /// A prompt, with this id, is being worked on.
+    Turn(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Block {
+    Nothing,
+    Prompt,
+    Words,
+    Tool,
+    Plan,
+    Footer,
+}
+
+/// Where the writing is, so that what follows can start on a line of its own.
+struct Page {
+    fresh: bool,
+    last: Block,
+}
+
+/// What the user says to the agent: words, and files that go along.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Saying {
+    text: String,
+    files: Vec<String>,
+}
+
+impl Saying {
+    fn words(text: String) -> Saying {
+        Saying { text, files: Vec::new() }
+    }
+}
+
+pub(super) struct Pending {
+    id: Value,
+    ask: Ask,
+    choice: Choice,
+    what: What,
+    /// What a window knows the question by.
+    chat_id: u64,
+    /// What a window is told of the offers when it is not what the list says (the list has a row for words of the
+    /// user's own, which a window has its own way to take), and how the answer may be given.
+    window: Option<(Vec<String>, chat::Shape)>,
+}
+
+impl Pending {
+    /// What the agent is answered when the user gives the question up.
+    fn given_up(&self) -> Value {
+        match self.what {
+            What::Form { .. } => elicit::cancelled(),
+            _ => cancelled(),
+        }
+    }
+}
+
+/// What an answer of the user is for.
+enum What {
+    /// A permission: the answer is one of the agent's offers.
+    Permission,
+    /// Questions of Cursor's (`cursor/ask_question`), put one after the
+    /// other: the one that is asked, and what was answered to those before.
+    Questions { queries: Vec<Query>, at: usize, answers: Vec<Value> },
+    /// A plan of Cursor's (`cursor/create_plan`) to be accepted or not.
+    Plan,
+    /// A form that the agent asks to have filled in (`elicitation/create`), a field after the other: the field that
+    /// is asked, and what was filled in of those before.
+    Form { form: elicit::Form, at: usize, content: serde_json::Map<String, Value>, stage: Stage },
+    /// The way to sign in to an agent that wants it, of those it offers (their ids and names); and what is said if
+    /// none is chosen.
+    SignIn { methods: Vec<(String, String)>, words: String },
+}
+
+/// How far the user is in filling in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The list, or the line of text, that the field is.
+    Field,
+    /// Words of their own, where none of the list is what they mean.
+    Own,
+}
+
+/// What the user gave to the field that is asked.
+#[derive(Debug)]
+enum Given {
+    /// A row of the list.
+    Row(usize),
+    /// Words that were written.
+    Words(String),
+    /// Some of the rows, and perhaps words of their own with them (what a window says).
+    Several { rows: Vec<usize>, words: Option<String> },
+    /// Nothing: it was let go of.
+    Nothing,
+}
+
+impl From<Picked> for Given {
+    fn from(picked: Picked) -> Given {
+        match picked {
+            Picked::Option(row) => Given::Row(row),
+            Picked::Text(words) => Given::Words(words),
+            Picked::Dismissed => Given::Nothing,
+        }
+    }
+}
+
+/// One of the questions that Cursor's agent asks: what it asks, and the
+/// answers that it gives to choose from (their ids, and their words).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Query {
+    id: String,
+    prompt: String,
+    options: Vec<(String, String)>,
+}
+
+/// The questions that a `cursor/ask_question` asks. One that has nothing to
+/// choose from is no question; the answers to one that may have more than one
+/// are one here, which is what the list can do.
+pub(super) fn queries_of(params: &Value) -> Vec<Query> {
+    let Some(list) = params.get("questions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|question| {
+            let options: Vec<(String, String)> = question
+                .get("options")?
+                .as_array()?
+                .iter()
+                .filter_map(|option| {
+                    let id = text(option, "id")?;
+                    Some((id.to_string(), text(option, "label").unwrap_or(id).to_string()))
+                })
+                .collect();
+            (!options.is_empty()).then(|| Query {
+                id: text(question, "id").unwrap_or_default().to_string(),
+                prompt: text(question, "prompt").unwrap_or("?").to_string(),
+                options,
+            })
+        })
+        .collect()
+}
+
+/// A value that a setting may have, as the agent says it: by which of its fields.
+fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
+    let own = text(value, id)?;
+    Some(chat::Choose {
+        value: own.to_string(),
+        name: text(value, name).unwrap_or(own).to_string(),
+        note: text(value, "description").unwrap_or_default().to_string(),
+    })
+}
+
+/// The options of the configuration of a session that are a choice among values (a select), with the values in
+/// groups made one list.
+fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
+    let Some(options) = options.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    options
+        .iter()
+        .filter_map(|option| {
+            let id = text(option, "id")?;
+            if text(option, "type").is_some_and(|kind| kind != "select") {
+                return None;
+            }
+            let mut choices = Vec::new();
+            let mut take = |list: &Vec<Value>| {
+                for value in list {
+                    if let Some(inner) = value.get("options").and_then(Value::as_array) {
+                        choices.extend(inner.iter().filter_map(|value| choose_of(value, "value", "name")));
+                    } else if let Some(choice) = choose_of(value, "value", "name") {
+                        choices.push(choice);
+                    }
+                }
+            };
+            take(option.get("options")?.as_array()?);
+            (!choices.is_empty()).then(|| chat::Setting {
+                id: id.to_string(),
+                name: text(option, "name").unwrap_or(id).to_string(),
+                category: text(option, "category").unwrap_or_default().to_string(),
+                current: text(option, "currentValue").unwrap_or_default().to_string(),
+                choices,
+            })
+        })
+        .collect()
+}
+
+/// What stands in for a permission, for what is asked by other means: the
+/// pane is told of it as of one.
+fn standing_in(call: &str, title: &str) -> Ask {
+    Ask { call: call.to_string(), title: title.to_string(), kind: "other".to_string(), details: Vec::new(), offers: Vec::new() }
+}
+
+/// The steps that Cursor's todos are: what is cancelled is done with.
+fn steps_of(params: &Value) -> Vec<Step> {
+    params
+        .get("todos")
+        .and_then(Value::as_array)
+        .map(|todos| {
+            todos
+                .iter()
+                .filter_map(|todo| {
+                    let what = text(todo, "content")?;
+                    Some(match text(todo, "status") {
+                        Some("completed") => Step { what: what.to_string(), status: StepStatus::Done },
+                        Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
+                        Some("in_progress") => Step { what: what.to_string(), status: StepStatus::Doing },
+                        _ => Step { what: what.to_string(), status: StepStatus::Pending },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) struct Look {
+    pub(super) color: bool,
+}
+
+impl Look {
+    fn paint(&self, code: &str, text: &str) -> String {
+        if self.color { format!("\x1b[{code}m{text}\x1b[0m") } else { text.to_string() }
+    }
+    fn dim(&self, text: &str) -> String {
+        self.paint("2", text)
+    }
+    fn bold(&self, text: &str) -> String {
+        self.paint("1", text)
+    }
+    fn red(&self, text: &str) -> String {
+        self.paint("31", text)
+    }
+    fn green(&self, text: &str) -> String {
+        self.paint("32", text)
+    }
+    fn yellow(&self, text: &str) -> String {
+        self.paint("33", text)
+    }
+    fn cyan(&self, text: &str) -> String {
+        self.paint("36", text)
+    }
+
+    /// A line of what an agent wrote in Markdown, as a terminal can say it: a
+    /// heading in bold, a bullet as a dot, `code` in colour, **bold** in bold.
+    /// Where there is no colour it is left as it was written, which is also
+    /// what reads best in a file.
+    pub(super) fn markdown(&self, line: &str) -> String {
+        if !self.color {
+            return line.to_string();
+        }
+        let indent = line.len() - line.trim_start().len();
+        let (space, body) = line.split_at(indent);
+        if let Some(heading) = body.trim_start_matches('#').strip_prefix(' ').filter(|_| body.starts_with('#')) {
+            return format!("{space}{}", self.bold(&self.inline(heading)));
+        }
+        for bullet in ["- ", "* ", "+ "] {
+            if let Some(rest) = body.strip_prefix(bullet) {
+                return format!("{space}\u{2022} {}", self.inline(rest));
+            }
+        }
+        format!("{space}{}", self.inline(body))
+    }
+
+    /// `code` in colour and **bold** in bold, inside a line. A mark that is not
+    /// closed is left as it is.
+    fn inline(&self, text: &str) -> String {
+        let mut shown = String::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let code = rest.find('`');
+            let bold = rest.find("**");
+            let (at, mark) = match (code, bold) {
+                (Some(code), Some(bold)) if code < bold => (code, "`"),
+                (Some(code), None) => (code, "`"),
+                (_, Some(bold)) => (bold, "**"),
+                (None, None) => break,
+            };
+            let after = &rest[at + mark.len()..];
+            match after.find(mark) {
+                // Nothing between the marks is no mark at all.
+                Some(end) if end > 0 => {
+                    shown.push_str(&rest[..at]);
+                    let inside = &after[..end];
+                    shown.push_str(&if mark == "`" { self.cyan(inside) } else { self.bold(inside) });
+                    rest = &after[end + mark.len()..];
+                }
+                _ => {
+                    shown.push_str(&rest[..at + mark.len()]);
+                    rest = after;
+                }
+            }
+        }
+        shown.push_str(rest);
+        shown
+    }
+}
+
+const SPIN: [&str; 10] = [
+    "\u{280b}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283c}", "\u{2834}", "\u{2826}", "\u{2827}", "\u{2807}",
+    "\u{280f}",
+];
+
+/// How long an agent has to answer `initialize`.
+const START_WITHIN: Duration = Duration::from_secs(30);
+/// How long after text was pasted a Return is not an answer.
+const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
+/// How long a cancelled turn may take to end before it is said.
+const CANCEL_TAKES: Duration = Duration::from_secs(10);
+/// A session that another program still holds is asked for again after this long, and so many times: for as long as
+/// it takes (a minute, for what Codex's shared server holds on to after its own screen was closed, whatever way it was
+/// closed), and a little longer.
+pub(super) const HELD_RETRY_AFTER: Duration = Duration::from_secs(2);
+pub(super) const HELD_RETRIES: u32 = 40;
+
+pub struct Engine {
+    opts: Options,
+    look: Look,
+    phase: Phase,
+    ids: u64,
+    now: Duration,
+    since: Duration,
+    session: Option<String>,
+    who: String,
+    methods: Vec<(String, String)>,
+    transcript: Transcript,
+    line: Line,
+    pub(super) asks: VecDeque<Pending>,
+    page: Page,
+    /// What was said while it was busy, to be said when it is not.
+    queue: VecDeque<Saying>,
+    input_ended: bool,
+    log: VecDeque<String>,
+    told: Option<Told>,
+    cancelling: Option<Duration>,
+    cancel_said: bool,
+    turn_began: Duration,
+    thought_of: bool,
+    /// What it is doing, for the line that shows it is at work.
+    doing: Option<String>,
+    spinner: bool,
+    no_return_until: Option<Duration>,
+    width: usize,
+    /// Whether the agent's thoughts were being shown, in a line of their own.
+    in_thought: bool,
+    /// What a window that shows the conversation is told.
+    pub(super) chat: Telling,
+    ask_ids: u64,
+    /// What can be changed in the session, as the agent said.
+    settings: Vec<chat::Setting>,
+    /// The commands of its own that the agent has.
+    commands: Vec<chat::Command>,
+    /// Which of them the agent has a method of its own for (the older way to say modes and models), by id.
+    older: Vec<(String, &'static str)>,
+    /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be.
+    changes: HashMap<u64, (String, String, String)>,
+    /// What the agent can do with a session of an earlier time, and with a picture, as it said.
+    can_load: bool,
+    can_resume: bool,
+    can_image: bool,
+    /// What a session that was gone back to said is being told again: it is not the agent at work.
+    replaying: bool,
+    /// When a session that another program held is asked for again, and how many times it was.
+    retry_at: Option<Duration>,
+    retries: u32,
+    /// Whether the agent took a way of signing in that was given to it: one that is wanted again after it was is
+    /// not asked for again, but said.
+    signed_in: bool,
+}
+
+impl Engine {
+    pub fn new(opts: Options) -> Engine {
+        let width = opts.width;
+        let chat = Telling { on: opts.chat, ..Telling::default() };
+        let look = Look { color: opts.color };
+        let who = opts
+            .name
+            .clone()
+            .or_else(|| opts.command.first().map(|program| base_name(program)))
+            .unwrap_or_default();
+        Engine {
+            opts,
+            look,
+            phase: Phase::Idle,
+            ids: 0,
+            now: Duration::ZERO,
+            since: Duration::ZERO,
+            session: None,
+            who,
+            methods: Vec::new(),
+            transcript: Transcript::default(),
+            line: Line::default(),
+            asks: VecDeque::new(),
+            page: Page { fresh: true, last: Block::Nothing },
+            queue: VecDeque::new(),
+            input_ended: false,
+            log: VecDeque::new(),
+            told: None,
+            cancelling: None,
+            cancel_said: false,
+            turn_began: Duration::ZERO,
+            thought_of: false,
+            doing: None,
+            spinner: false,
+            no_return_until: None,
+            width,
+            in_thought: false,
+            chat,
+            ask_ids: 0,
+            settings: Vec::new(),
+            commands: Vec::new(),
+            older: Vec::new(),
+            changes: HashMap::new(),
+            can_load: false,
+            can_resume: false,
+            can_image: false,
+            replaying: false,
+            retry_at: None,
+            retries: 0,
+            signed_in: false,
+        }
+    }
+
+    pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
+        self.now = now;
+        let mut out = Vec::new();
+        match ev {
+            Ev::Start => self.start(&mut out),
+            Ev::Agent(message) => self.agent(message, &mut out),
+            Ev::Noise(line) | Ev::Log(line) => {
+                if !line.trim().is_empty() {
+                    self.log.push_back(line);
+                    while self.log.len() > 8 {
+                        self.log.pop_front();
+                    }
+                }
+            }
+            Ev::Gone(code) => self.gone(code, &mut out),
+            Ev::Key(key) => self.key(key, &mut out),
+            Ev::Said(line) => self.said(line, Vec::new(), &mut out),
+            Ev::InputEnd => {
+                self.input_ended = true;
+                if self.phase == Phase::Idle && self.queue.is_empty() {
+                    self.leave(0, &mut out);
+                }
+            }
+            Ev::Tick => self.tick(&mut out),
+            Ev::Resize(width) => self.width = width,
+        }
+        out
+    }
+
+    /// Ends: with the line that was being written finished.
+    fn leave(&mut self, code: i32, out: &mut Vec<Out>) {
+        if self.spinner {
+            self.spinner = false;
+            out.push(Out::Screen("\r\x1b[K".to_string()));
+        }
+        if !self.page.fresh {
+            out.push(Out::Screen("\n".to_string()));
+            self.page.fresh = true;
+        }
+        self.window(out, chat::Event::Over);
+        out.push(Out::Exit(code));
+    }
+
+    fn next_id(&mut self) -> u64 {
+        self.ids += 1;
+        self.ids
+    }
+
+    /// What a window knows a question by.
+    fn next_ask(&mut self) -> u64 {
+        self.ask_ids += 1;
+        self.ask_ids
+    }
+
+    fn enter(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.since = self.now;
+    }
+
+    // ---- writing
+
+    /// Writes, taking away the line that says the agent is at work first.
+    fn put(&mut self, out: &mut Vec<Out>, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let mut written = String::new();
+        if self.spinner {
+            written.push_str("\r\x1b[K");
+            self.spinner = false;
+        }
+        written.push_str(text);
+        self.page.fresh = text.ends_with('\n');
+        out.push(Out::Screen(written));
+    }
+
+    /// Starts a block on a line of its own, an empty line after one of
+    /// another kind.
+    fn begin(&mut self, out: &mut Vec<Out>, block: Block, apart: bool) {
+        let mut gap = String::new();
+        if !self.page.fresh {
+            gap.push('\n');
+        }
+        if self.page.last != Block::Nothing && (self.page.last != block || apart) {
+            gap.push('\n');
+        }
+        self.page.last = block;
+        self.in_thought = false;
+        self.put(out, &gap);
+    }
+
+    /// A line of a block that goes on from the one before.
+    fn line(&mut self, out: &mut Vec<Out>, block: Block, text: &str) {
+        self.begin(out, block, false);
+        self.put(out, &format!("{text}\n"));
+    }
+
+    /// A line that is about what just happened, and goes with it.
+    fn note(&mut self, out: &mut Vec<Out>, text: &str) {
+        if !self.page.fresh {
+            self.put(out, "\n");
+        }
+        self.put(out, &format!("{text}\n"));
+    }
+
+    fn room(&self) -> usize {
+        self.width.saturating_sub(6).max(20)
+    }
+
+    fn tell(&mut self, mut told: Told, out: &mut Vec<Out>) {
+        told.agent = Some(self.who.clone());
+        // At work, a step said again is not news; a new task always is.
+        if told.task.is_none() && self.told.as_ref() == Some(&told) {
+            return;
+        }
+        self.told = Some(told.clone());
+        out.push(Out::Told(told));
+    }
+
+    // ---- what a window is told
+
+    /// Tells a window what happened, and keeps it to tell again to one that
+    /// comes later.
+    fn window(&mut self, out: &mut Vec<Out>, event: chat::Event) {
+        if !self.chat.on {
+            return;
+        }
+        match &event {
+            chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
+            chat::Event::Hello { .. } => self.chat.hello = Some(event.clone()),
+            chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
+            chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
+            chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
+            chat::Event::Reset => {}
+            chat::Event::Done { .. } | chat::Event::Over => {
+                self.chat.working = None;
+                self.chat.keep(&event);
+            }
+            _ => self.chat.keep(&event),
+        }
+        out.push(Out::Chat(event));
+    }
+
+    /// What the agent is doing, and for how long it has been at work.
+    fn window_works(&mut self, out: &mut Vec<Out>, doing: Option<String>) {
+        let secs = self.now.saturating_sub(self.turn_began).as_secs();
+        self.window(out, chat::Event::Working { doing, secs });
+    }
+
+    /// What there is to show of what the agent said or did.
+    fn window_draws(&mut self, draw: &Draw, stopped: bool, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        let event = match draw {
+            Draw::Said { text, fresh } => chat::Event::Said { text: text.clone(), fresh: *fresh },
+            Draw::Thought(text) => chat::Event::Thought { text: text.clone() },
+            Draw::Began { id, title, kind } => {
+                chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: kind.clone() }
+            }
+            Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
+                id: id.clone(),
+                title: title.clone(),
+                ok: *ok,
+                details: details.clone(),
+                stopped,
+            },
+            Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
+            Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
+            Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
+        };
+        self.window(out, event);
+        // What it began is what it is doing: unless that was long ago, and is only told again.
+        if let Draw::Began { title, .. } = draw
+            && !self.replaying
+        {
+            self.window_works(out, Some(title.clone()));
+        }
+    }
+
+    /// Says it all again, to a window that has none of it: from the beginning
+    /// to where the conversation is.
+    fn window_resend(&mut self, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        out.push(Out::Chat(chat::Event::Reset));
+        if let Some(hello) = self.chat.hello.clone() {
+            out.push(Out::Chat(hello));
+        }
+        if let Some(settings) = self.chat.settings.clone() {
+            out.push(Out::Chat(settings));
+        }
+        if let Some(commands) = self.chat.commands.clone() {
+            out.push(Out::Chat(commands));
+        }
+        if let Some(usage) = self.chat.usage.clone() {
+            out.push(Out::Chat(usage));
+        }
+        for event in self.chat.kept.iter().cloned() {
+            out.push(Out::Chat(event));
+        }
+        if let (Phase::Turn(_), Some(chat::Event::Working { doing, .. })) = (self.phase, self.chat.working.clone()) {
+            let secs = self.now.saturating_sub(self.turn_began).as_secs();
+            out.push(Out::Chat(chat::Event::Working { doing, secs }));
+        }
+    }
+
+    /// What the window says: the program takes it as it takes what is typed.
+    fn window_says(&mut self, json: &str, out: &mut Vec<Out>) {
+        if !self.chat.on {
+            return;
+        }
+        let Ok(input) = serde_json::from_str::<chat::Input>(json) else {
+            return;
+        };
+        match input {
+            chat::Input::Say { text, files } => self.said(text, files, out),
+            chat::Input::Answer { ask, choice } => {
+                let Some(pending) = self.asks.front() else {
+                    return;
+                };
+                // An answer to what is no longer asked is not an answer to what is.
+                if pending.chat_id != ask {
+                    return;
+                }
+                match choice {
+                    Some(at) if at < pending.choice.options.len() => self.settle(Picked::Option(at), out),
+                    // What is not one of the offers is no answer, and not a no.
+                    Some(_) => {}
+                    None => self.settle(Picked::Dismissed, out),
+                }
+            }
+            chat::Input::Pick { ask, chosen, text } => {
+                if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Form { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_form(pending, Given::Several { rows: chosen, words: text }, out);
+                }
+            }
+            chat::Input::Reply { ask, text } => {
+                if self.asks.front().is_some_and(|pending| pending.chat_id == ask && matches!(pending.what, What::Form { .. })) {
+                    let Some(pending) = self.asks.pop_front() else {
+                        return;
+                    };
+                    self.settle_form(pending, Given::Words(text), out);
+                }
+            }
+            chat::Input::Set { id, value } => self.change(&id, &value, out),
+            chat::Input::Cancel => self.cancel(out),
+            chat::Input::Resend => self.window_resend(out),
+            chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
+        }
+    }
+
+    /// What waits for its turn is taken back, as the user asked: the message at this place, or, if it is not the one with these
+    /// words any more (the hand was on its way while the one before it was taken up), the first that waits with them. A window
+    /// is told, to drop the row; one that came later is told of it too, in its place.
+    fn unqueue(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
+        let place = match self.queue.get(at) {
+            Some(waiting) if waiting.text == text => at,
+            _ => match self.queue.iter().position(|waiting| waiting.text == text) {
+                Some(found) => found,
+                None => return,
+            },
+        };
+        self.queue.remove(place);
+        self.window(out, chat::Event::Unqueued { at: place });
+    }
+
+    /// What waits for its turn is given up, the oldest first, as a window is told: Stop is to stop, and not to go on to the
+    /// next message at once. How many were given up.
+    fn drop_queue(&mut self, out: &mut Vec<Out>) -> usize {
+        let mut dropped = 0;
+        while self.queue.pop_front().is_some() {
+            self.window(out, chat::Event::Unqueued { at: 0 });
+            dropped += 1;
+        }
+        dropped
+    }
+}
+
+/// Whether an agent says that the session it was asked for is held by another program that has it open for writing.
+fn held_by_another(failure: &Failure) -> bool {
+    let said = failure.said().to_lowercase();
+    ["in use by another", "active writer", "already in use", "is locked by"].iter().any(|words| said.contains(words))
+}
+
+fn base_name(program: &str) -> String {
+    std::path::Path::new(program)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.to_string())
+}
+
+fn tidy_home(path: &std::path::Path) -> String {
+    let shown = path.display().to_string();
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && shown.starts_with(&home) => format!("~{}", &shown[home.len()..]),
+        _ => shown,
+    }
+}
+
+fn first_line(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+/// How long something took, the way a person would say it.
+fn took_words(took: Duration) -> String {
+    let secs = took.as_secs();
+    match secs {
+        0 => "<1s".to_string(),
+        1..=59 => format!("{secs}s"),
+        _ => format!("{}m {}s", secs / 60, secs % 60),
+    }
+}

@@ -1,0 +1,349 @@
+use super::*;
+
+impl Workspace {
+    // ---- what is kept for next time -----------------------------------------
+
+    /// Notes that the arrangement changed; it is written out a moment later,
+    /// once, however many changes there were.
+    pub(super) fn touch(&mut self, cx: &mut Context<Self>) {
+        if !self.persist || self.save_task.is_some() {
+            return;
+        }
+        self.save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.save_task = None;
+                this.save_now(cx);
+            });
+        }));
+    }
+
+    fn state(&self, cx: &gpui_kit::App) -> State {
+        let cwd_of = |id: PaneId| -> Option<String> {
+            let terminal = self.panes.get(&id)?.terminal.read(cx);
+            terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
+        };
+        State {
+            server_id: self.session.server_id(),
+            active: self.active,
+            tabs: self
+                .tabs
+                .iter()
+                .map(|tab| TabState {
+                    root: tab.root.to_state(&cwd_of),
+                    focused: tab.focused,
+                    name: tab.name.clone(),
+                    pinned: tab.pinned.as_ref().map(|root| root.to_string_lossy().into_owned()),
+                    marks: tab
+                        .root
+                        .leaves()
+                        .into_iter()
+                        .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
+                        .collect(),
+                })
+                .collect(),
+            appearance: self.appearance_chosen.then(|| match self.theme.appearance {
+                Appearance::Light => "light".to_string(),
+                Appearance::Dark => "dark".to_string(),
+            }),
+            font_size: ((self.font_size - self.default_font_size).abs() > f32::EPSILON)
+                .then_some(self.font_size),
+            window: self.window_state,
+            machines: self.extras.machines.clone(),
+            machine: self.extras.machine.clone(),
+            style: self.extras.style,
+            fullscreen: self.extras.fullscreen,
+            rail_side: self.extras.rail_side,
+            rail_at: self.extras.rail_at,
+            files: self.files.open,
+            files_width: self.files.width.filter(|width| (width - FILES_WIDTH).abs() > 0.5),
+            files_view: self.files.card.view.saved(),
+            projects: self.projects.recents.list().to_vec(),
+            session_names: self.files.card.names.clone(),
+            screen_first: self.screen_first,
+            folded: {
+                let mut open: Vec<PathBuf> = self
+                    .folded
+                    .iter()
+                    .filter(|root| (0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_ref() == Some(*root)))
+                    .cloned()
+                    .collect();
+                open.sort();
+                open
+            },
+        }
+    }
+
+    /// Notes where the window is; a change is saved with the rest.
+    pub fn set_window_state(&mut self, now: WindowState, cx: &mut Context<Self>) {
+        if self.window_state != Some(now) {
+            self.window_state = Some(now);
+            self.touch(cx);
+        }
+    }
+
+    /// What the window keeps about itself changed.
+    pub fn set_extras(&mut self, extras: Extras, cx: &mut Context<Self>) {
+        if self.extras != extras {
+            self.extras = extras;
+            self.touch(cx);
+        }
+    }
+
+    pub fn save_now(&mut self, cx: &gpui_kit::App) {
+        if !self.persist || self.tabs.is_empty() {
+            return;
+        }
+        let state = self.state(cx);
+        let Ok(text) = serde_json::to_string(&state) else {
+            return;
+        };
+        if text == self.last_saved {
+            return;
+        }
+        if state.save_for(self.machine.as_deref()).is_ok() {
+            self.last_saved = text;
+        }
+    }
+
+    // ---- appearance ------------------------------------------------------
+
+    /// The user zoomed: the other machines follow.
+    pub(super) fn apply_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.set_font_size(size, cx);
+        cx.emit(WorkspaceEvent::FontSize(self.font_size));
+    }
+
+    fn set_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        let size = size.clamp(FONT_MIN, FONT_MAX);
+        if (size - self.font_size).abs() < f32::EPSILON {
+            return;
+        }
+        self.font_size = size;
+        self.touch(cx);
+        let size = px(self.font_size);
+        for pane in self.panes.values() {
+            pane.view.update(cx, |view, cx| view.set_font_size(size, cx));
+        }
+        cx.notify();
+    }
+
+    /// Another machine was zoomed; this one follows.
+    pub fn sync_font_size(&mut self, size: f32, cx: &mut Context<Self>) {
+        self.set_font_size(size, cx);
+    }
+
+    /// Light or dark, or what the system says, as it is chosen in the settings.
+    pub fn choose_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let appearance = match choice {
+            ThemeChoice::Light => Appearance::Light,
+            ThemeChoice::Dark => Appearance::Dark,
+            ThemeChoice::Auto => match cx.window_appearance() {
+                gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+                _ => Appearance::Light,
+            },
+        };
+        self.appearance_chosen = choice != ThemeChoice::Auto;
+        if self.theme.appearance == appearance {
+            self.touch(cx);
+        } else {
+            self.set_theme(appearance, window, cx);
+        }
+    }
+
+    /// What the theme is: light or dark when it was chosen (with the
+    /// keyboard, or in the settings), and what the config says otherwise.
+    pub fn theme_choice(&self) -> ThemeChoice {
+        match (self.appearance_chosen, self.theme.appearance) {
+            (false, _) => self.config.theme,
+            (true, Appearance::Light) => ThemeChoice::Light,
+            (true, Appearance::Dark) => ThemeChoice::Dark,
+        }
+    }
+
+    /// The config was changed: what can be taken up while the window is open
+    /// is. (The keys that are registered with the system, and what is read
+    /// once when Cursio opens, are for the next time.)
+    pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.config, new.clone());
+        if (new.font.size - old.font.size).abs() > f32::EPSILON {
+            self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
+            self.set_font_size(self.default_font_size, cx);
+        }
+        if new.terminal.option_as_meta != old.terminal.option_as_meta
+            || new.terminal.copy_on_select != old.terminal.copy_on_select
+        {
+            let (option_as_meta, copy_on_select) = (new.terminal.option_as_meta, new.terminal.copy_on_select);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, _| {
+                    view.option_as_meta = option_as_meta;
+                    view.copy_on_select = copy_on_select;
+                });
+            }
+        }
+        if new.project_roots != old.project_roots {
+            // What is looked for in is what the config says now.
+            self.projects.scanning = None;
+            self.projects.scanned_at = None;
+            self.scan_projects(cx);
+        }
+        if new.terminal.suggest != old.terminal.suggest {
+            let suggest = new.terminal.suggest;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.suggest = suggest;
+                    cx.notify();
+                });
+            }
+        }
+        if new.terminal.tab_menu != old.terminal.tab_menu {
+            let tab_menu = new.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.tab_menu = tab_menu;
+                    cx.notify();
+                });
+            }
+        }
+        if new.terminal.history_file != old.terminal.history_file || new.machines != old.machines {
+            self.history.set_place(history_place(new, self.machine.as_deref()));
+        }
+        // A machine that was changed in the config is asked over a connection of its own again.
+        if new.machines != old.machines
+            && let Some(name) = self.machine.clone()
+        {
+            let was = old.machines.iter().find(|known| known.name == name);
+            let is = new.machines.iter().find(|known| known.name == name);
+            if was != is {
+                self.far = far_of(new, Some(&name));
+                self.files.following = None;
+                self.files.finding = None;
+                self.files.reading_far = None;
+                self.files.trouble = None;
+                self.files.tree = None;
+                let far = self.far.clone();
+                let tab_menu = new.terminal.tab_menu && far.is_some();
+                for pane in self.panes.values() {
+                    pane.view.update(cx, |view, _| {
+                        view.far = far.clone();
+                        view.tab_menu = tab_menu;
+                    });
+                }
+            }
+        }
+        if new.agents != old.agents
+            || new.agent_programs != old.agent_programs
+            || new.acp_agents != old.acp_agents
+            || new.builtin_agents != old.builtin_agents
+        {
+            self.candidates = agents::candidates(new);
+        }
+        cx.notify();
+    }
+
+    /// The user picked light or dark: the other machines follow.
+    pub(super) fn apply_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        self.appearance_chosen = true;
+        self.set_theme(appearance, window, cx);
+        cx.emit(WorkspaceEvent::Appearance(appearance));
+    }
+
+    /// Another machine's was picked; this one follows.
+    pub fn sync_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theme.appearance != appearance {
+            self.appearance_chosen = true;
+            self.set_theme(appearance, window, cx);
+        }
+    }
+
+    fn set_theme(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = Theme::new(appearance);
+        let theme = self.theme;
+        for pane in self.panes.values() {
+            pane.view.update(cx, |view, cx| view.set_theme(theme, cx));
+            if let Some(chat) = &pane.chat {
+                chat.update(cx, |chat, cx| chat.set_theme(theme, cx));
+            }
+        }
+        self.session.set_palette(&theme.term);
+        if let Some(palette) = &self.palette {
+            palette.update(cx, |palette, cx| palette.set_theme(theme, cx));
+        }
+        if let Some(field) = &self.files.search {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        if let Some(field) = self.files.card.field() {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        self.touch(cx);
+        crate::theme::apply_component_theme(appearance, cx);
+        #[cfg(target_os = "macos")]
+        crate::macos::set_appearance(window, appearance);
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        cx.notify();
+    }
+
+    // ---- what the window around it asks of it ------------------------------
+
+    /// Gives the keyboard to the pane that had it.
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+    }
+
+    /// Whether this is the machine the window is showing.
+    pub fn set_in_front(&mut self, in_front: bool, cx: &mut Context<Self>) {
+        if self.in_front != in_front {
+            self.in_front = in_front;
+            cx.notify();
+        }
+    }
+
+    /// A tab with a new shell, as when the last one was closed.
+    pub fn open_fresh_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = start_directory();
+        self.open_tab(cwd, None, window, cx);
+    }
+
+    /// Opens the palette at the machines.
+    pub fn open_machine_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_none() {
+            self.toggle_palette(window, cx);
+        }
+        if let Some(palette) = self.palette.clone() {
+            palette.update(cx, |palette, cx| palette.type_text("machine", window, cx));
+        }
+    }
+
+    pub fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    /// How many panes here ask to be looked at.
+    pub fn attention(&self) -> usize {
+        self.panes.values().filter(|pane| pane.attention).count()
+    }
+
+    /// Lets the chip of this machine know how many panes here ask to be
+    /// looked at.
+    pub(super) fn report_attention(&mut self, cx: &mut Context<Self>) {
+        let attention = self.attention();
+        if attention == self.reported_attention {
+            return;
+        }
+        self.reported_attention = attention;
+        let name = match &self.machine {
+            Some(name) => SharedString::from(name.clone()),
+            None => self.machines.read(cx).chips[0].name.clone(),
+        };
+        self.machines
+            .update(cx, |machines, cx| machines.set_attention(&name, attention, cx));
+    }
+
+    /// Ends the conversation with this machine's server; what runs there
+    /// carries on.
+    pub fn disconnect(&mut self, cx: &mut Context<Self>) {
+        self.save_now(cx);
+        self.session.close();
+    }
+}

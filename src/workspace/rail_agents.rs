@@ -1,0 +1,449 @@
+use super::*;
+
+impl Workspace {
+    // ---- the rail ----------------------------------------------------------
+
+    /// The agents here: every pane that runs one, and every pane that has an
+    /// agent say how it is, in the order of the tabs.
+    pub fn agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        let mut agents = Vec::new();
+        for tab in &self.tabs {
+            for id in tab.root.leaves() {
+                let Some(pane) = self.panes.get(&id) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                if terminal.exited.is_some() || terminal.lost {
+                    continue;
+                }
+                let process = terminal.process.as_deref();
+                // A pane that tells a conversation is an agent's, whatever
+                // program it is that tells it, and whether or not it has
+                // said how it is just now: what it said is let go of when its
+                // user types, and its next word comes after.
+                let chatting = terminal.chat().is_some();
+                let known = chatting || process.is_some_and(|process| self.is_agent(process));
+                if terminal.status.is_none() && !known {
+                    continue;
+                }
+                // An agent that says what it is called is that, whatever
+                // program it is that talks to it.
+                let told_by = terminal.chat().map(|chat| chat.who.as_str()).filter(|who| !who.is_empty());
+                let name = match (terminal.status.as_ref().and_then(|status| status.agent.clone()), told_by, process) {
+                    (Some(name), _, _) => name,
+                    (None, Some(who), _) => who.to_string(),
+                    (None, None, Some(process)) if !is_shell(process) => self.program_name(process),
+                    _ => "Agent".to_string(),
+                };
+                // An agent that says nothing is read from its screen: the line
+                // that says how to stop it is work, a question is a question.
+                // One that went quiet after working is taken to want its user.
+                let (look, guessed) = match (&terminal.status, pane.seen) {
+                    // One whose hooks do not say when it asks, and is at work by
+                    // them, is asking when its screen says so.
+                    (Some(status), Some(Seen::Asking)) if status.state == AgentState::Working => {
+                        (rail::Look::Waiting, true)
+                    }
+                    (Some(status), _) => (rail::Look::of(status.state), false),
+                    // One that tells a conversation says how it is, and it
+                    // says nothing when there is nothing: that is not a quiet
+                    // to read as wanting its user.
+                    (None, _) if chatting => (rail::Look::Idle, false),
+                    (None, Some(Seen::Asking)) => (rail::Look::Waiting, true),
+                    (None, Some(Seen::Working)) => (rail::Look::Working, true),
+                    (None, None) if pane.attention => (rail::Look::Waiting, true),
+                    (None, None) => (rail::Look::Idle, false),
+                };
+                let silence = self.silence_of(process, terminal.status.is_some(), pane.seen.is_some());
+                let status = terminal.status.as_ref();
+                // A tab of its own that is named after a seat of a rig is
+                // that seat: it is called so, and the rig is where it is.
+                let seat = match (&tab.root, tab.name.as_deref()) {
+                    (Node::Leaf(_), Some(name)) => rigs::seat_of(&self.config.rigs, name),
+                    _ => None,
+                };
+                agents.push(rail::Agent {
+                    key: (self.machine.clone(), id),
+                    name,
+                    seat: seat.map(|(_, seat)| seat.to_string()),
+                    place: match seat {
+                        Some((rig, _)) => Some(rig.to_string()),
+                        None => tab.name.clone().or_else(|| terminal.folder()),
+                    },
+                    look,
+                    message: status.and_then(|status| status.message.clone()),
+                    task: status.and_then(|status| status.task.clone()),
+                    activity: status.and_then(|status| status.activity.clone()),
+                    for_secs: terminal
+                        .status_age()
+                        .or_else(|| terminal.running_for())
+                        .map_or(0, |age| age.as_secs()),
+                    guessed,
+                    silence,
+                    subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),
+                    mark: pane.mark,
+                });
+            }
+        }
+        agents
+    }
+
+    /// What a pane's screen says now, for the rail's card.
+    pub fn pane_screen(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        Some(self.panes.get(&id)?.terminal.read(cx).screen_text())
+    }
+
+    /// The same, with the buttons on it marked: what a question is read from.
+    pub fn pane_screen_marked(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        Some(self.panes.get(&id)?.terminal.read(cx).screen_text_marked())
+    }
+
+    /// The window says how the rail is: what its menu in the bar shows.
+    pub fn set_rail_info(&mut self, info: RailInfo, cx: &mut Context<Self>) {
+        if self.rail_info != info {
+            self.rail_info = info;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_rail_menu(&mut self, cx: &mut Context<Self>) {
+        self.rail_menu = !self.rail_menu;
+        self.mark_menu = None;
+        cx.notify();
+    }
+
+    // ---- marks -------------------------------------------------------------
+
+    /// Opens the menu to mark a pane with, near where it was asked for. The
+    /// keyboard goes to it, to be given back to the pane when it is closed.
+    pub(super) fn open_mark_menu(&mut self, pane: PaneId, at: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.contains_key(&pane) {
+            self.mark_menu = Some(MarkMenu { pane, at });
+            self.rail_menu = false;
+            window.focus(&self.mark_focus, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn close_mark_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mark_menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the user marked a pane with changed: it is kept, and shown.
+    pub(super) fn set_mark(&mut self, id: PaneId, mark: Mark, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get_mut(&id)
+            && pane.mark != mark
+        {
+            pane.mark = mark;
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// What a tab tells of its panes: a disc for each, the program's logo or
+    /// letters for an agent, the prompt for a shell that is none.
+    pub(super) fn badges(&self, leaves: &[PaneId], agents: &[rail::Agent]) -> Vec<Badge> {
+        leaves
+            .iter()
+            .filter_map(|id| {
+                let pane = self.panes.get(id)?;
+                match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
+                    Some(agent) => Some(Badge {
+                        pane: *id,
+                        face: match pane.mark.glyph_path() {
+                            Some(path) => widgets::Face::Glyph(path),
+                            // Where discs lie over one another there is room for one letter.
+                            None => own_face(Some(agent), leaves.len() > 1),
+                        },
+                        tint: agent.tint(),
+                        // A failure that was seen is over, as far as a tab goes.
+                        look: match agent.look {
+                            rail::Look::Error if !pane.attention => rail::Look::Idle,
+                            look => look,
+                        },
+                        said: {
+                            let mut said = format!("{} \u{b7} {}", agent.title(), agent.look.word());
+                            // What it asks, or what failed, is what the tab has to say.
+                            if matches!(agent.look, rail::Look::Waiting | rail::Look::Error)
+                                && let Some(message) = agent.message.as_deref().map(str::trim).filter(|message| !message.is_empty())
+                            {
+                                let cut: String = message.chars().take(90).collect();
+                                said.push_str(&format!(": {cut}{}", if message.chars().count() > 90 { "\u{2026}" } else { "" }));
+                            }
+                            said
+                        },
+                    }),
+                    // A pane that has no agent in it: a shell, in a grey that is nobody's colour
+                    // until it is marked. What wants the user is a ring, as with an agent.
+                    None => Some(Badge {
+                        pane: *id,
+                        face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
+                        tint: pane.mark.tint_rgb().unwrap_or(SHELL_GREY),
+                        look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
+                        said: if pane.attention { "Shell \u{b7} wants you".to_string() } else { "Shell".to_string() },
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    /// Why the agent in a pane says nothing of how it is, when that is for the
+    /// user to put right. What Cursio sets up is in the folders of the computer
+    /// the agent runs on: this Mac's, or what Cursio there says of its own.
+    pub(super) fn silence_of(&self, process: Option<&str>, speaks: bool, seen: bool) -> Option<rail::Silence> {
+        if speaks {
+            return None;
+        }
+        let agent = crate::welcome::Agent::of_program(process?)?;
+        let (_, standing) = self.standings.get(&agent)?;
+        rail::silence_of(agent, standing, seen)
+    }
+
+    /// Looks at what the agents that say nothing show on their screens, and at
+    /// how their folders stand with Cursio, so that the rail has something to
+    /// say of them. Whether anything changed is the answer.
+    pub(super) fn look_at_silent_agents(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        let mut kinds: Vec<crate::welcome::Agent> = Vec::new();
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            let (terminal, silent, blind, process) = {
+                let Some(pane) = self.panes.get(&id) else {
+                    continue;
+                };
+                let terminal = pane.terminal.read(cx);
+                let silent = terminal.status.is_none()
+                    && terminal.exited.is_none()
+                    && !terminal.lost
+                    && terminal.process.as_deref().is_some_and(|process| self.is_agent(process));
+                // An agent that says it is at work, and has no word for when it asks
+                // (Cursor's hooks have none): its screen is read for that.
+                let blind = terminal.exited.is_none()
+                    && !terminal.lost
+                    && terminal.status.as_ref().is_some_and(|status| status.state == AgentState::Working)
+                    && terminal
+                        .process
+                        .as_deref()
+                        .and_then(crate::welcome::Agent::of_program)
+                        .is_some_and(|agent| !agent.tells_when_it_asks());
+                (pane.terminal.clone(), silent, blind, terminal.process.clone())
+            };
+            let seen = if silent || blind { agent_sense::seen(&terminal.read(cx).screen_text()) } else { None };
+            if let Some(pane) = self.panes.get_mut(&id)
+                && pane.seen != seen
+            {
+                // It began to ask: a thing for the user to be told of, as when an
+                // agent says so itself.
+                if blind && seen == Some(Seen::Asking) {
+                    self.asked.push(id);
+                }
+                pane.seen = seen;
+                changed = true;
+            }
+            if silent
+                && let Some(agent) = process.as_deref().and_then(crate::welcome::Agent::of_program)
+                && !kinds.contains(&agent)
+            {
+                kinds.push(agent);
+            }
+        }
+        // Another computer's folders are not looked at from here: Cursio there says how they stand.
+        if self.machine.is_some() {
+            self.look_over_there(kinds, cx);
+            return changed;
+        }
+        for agent in kinds {
+            let stale = self.standings.get(&agent).is_none_or(|(at, _)| at.elapsed() >= STANDING_EVERY);
+            if !stale {
+                continue;
+            }
+            let now = crate::welcome::standing_running(agent);
+            if self.standings.get(&agent).is_none_or(|(_, before)| *before != now) {
+                changed = true;
+            }
+            self.standings.insert(agent, (Instant::now(), now));
+        }
+        changed
+    }
+
+    /// How the agents that say nothing stand with Cursio on the computer this
+    /// is of: asked of Cursio there (`cursio hooks look`, which changes
+    /// nothing), as often as a thing over ssh may be, and not while it is being
+    /// asked. The agents that are running are said to be there, so that their
+    /// programs need not be found on the path of a shell that is not theirs.
+    /// An older Cursio there cannot say, and then nothing is offered.
+    fn look_over_there(&mut self, kinds: Vec<crate::welcome::Agent>, cx: &mut Context<Self>) {
+        if kinds.is_empty() || self.looking_there.is_some() {
+            return;
+        }
+        let stale = kinds
+            .iter()
+            .any(|agent| self.standings.get(agent).is_none_or(|(at, _)| at.elapsed() >= STANDING_THERE_EVERY));
+        if !stale {
+            return;
+        }
+        let Some(machine) = self
+            .machine
+            .as_deref()
+            .and_then(|name| self.config.machines.iter().find(|known| known.name == name))
+            .cloned()
+        else {
+            return;
+        };
+        let mut args = vec!["hooks".to_string(), "look".to_string()];
+        args.extend(kinds.iter().map(|agent| agent.word().to_string()));
+        self.looking_there = Some(cx.spawn(async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { crate::remote::exec(&machine, &args, false) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.looking_there = None;
+                let now = Instant::now();
+                let entries = match told {
+                    Ok(done) if done.code == 0 => crate::welcome::parse_lines(&done.stdout),
+                    _ => Vec::new(),
+                };
+                if entries.is_empty() {
+                    // It could not say (an older Cursio, or no answer): nothing is offered for what is not known, and it is asked again later.
+                    for agent in kinds {
+                        let cannot = crate::welcome::Standing::Trouble("it could not be asked".to_string());
+                        this.standings.insert(agent, (now, cannot));
+                    }
+                } else {
+                    for entry in entries {
+                        this.standings.insert(entry.agent, (now, entry.standing));
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// The user asked for the agent in a pane to be set up, so that it says
+    /// how it is. What was done, or what went wrong, is said in the pane.
+    pub fn set_up_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let agent = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).process.clone())
+            .as_deref()
+            .and_then(crate::welcome::Agent::of_program);
+        let Some(agent) = agent else {
+            return;
+        };
+        if let Some(name) = self.machine.clone() {
+            self.set_up_over_there(id, agent, name, cx);
+            return;
+        }
+        let (_, problem) = crate::welcome::set_up(agent);
+        // How it stands is looked at again at once.
+        self.standings.remove(&agent);
+        self.look_at_silent_agents(cx);
+        match problem {
+            Some(problem) => self.say_for(id, problem, true, TROUBLED, cx),
+            None => {
+                let text = format!("Set up. {} says how it is from its next start", agent.title());
+                self.say_for(id, text, false, SETTLED, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The same for an agent on another computer: Cursio there puts its hooks
+    /// into the agent's settings there (`cursio hooks install`), and what it
+    /// says of that is said in the pane. Only a click gets here.
+    fn set_up_over_there(&mut self, id: PaneId, agent: crate::welcome::Agent, name: String, cx: &mut Context<Self>) {
+        let Some(machine) = self.config.machines.iter().find(|known| known.name == name).cloned() else {
+            let text = format!("{name} is not among the computers of the settings any more");
+            self.say_for(id, text, true, TROUBLED, cx);
+            return;
+        };
+        let args = vec!["hooks".to_string(), "install".to_string(), agent.word().to_string()];
+        cx.spawn(async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { crate::remote::exec(&machine, &args, false) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // How it stands is looked at again at once.
+                this.standings.remove(&agent);
+                match told {
+                    Ok(done) if done.code == 0 => {
+                        let text = format!("Set up on {name}. {} says how it is from its next start", agent.title());
+                        this.say_for(id, text, false, SETTLED, cx);
+                    }
+                    Ok(done) => {
+                        let said = [done.stderr.as_str(), done.stdout.as_str()]
+                            .into_iter()
+                            .flat_map(str::lines)
+                            .map(str::trim)
+                            .find(|line| !line.is_empty())
+                            .unwrap_or("it did not say why")
+                            .to_string();
+                        this.say_for(id, said, true, TROUBLED, cx);
+                    }
+                    Err(why) => this.say_for(id, why.to_string(), true, TROUBLED, cx),
+                }
+                this.look_at_silent_agents(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Answers an agent with words. They are typed in as a paste, and sent a
+    /// moment later: a program that is shown a paste and a Return together
+    /// takes the Return for a part of the paste.
+    pub fn reply_to(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        terminal.update(cx, |terminal, cx| {
+            terminal.paste(&text);
+            // Answering is moving on from whatever the agent said.
+            terminal.acknowledge(cx);
+        });
+        let terminal = terminal.downgrade();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(REPLY_DELAY).await;
+            let _ = terminal.update(cx, |terminal, _| terminal.input(&b"\r"[..]));
+        })
+        .detach();
+    }
+
+    /// Presses keys in a pane one after another, as a person would: a menu
+    /// that is read one key at a time would take them all at once for one.
+    pub fn press_in(&mut self, id: PaneId, keys: Vec<Press>, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.downgrade()) else {
+            return;
+        };
+        cx.spawn(async move |_, cx| {
+            for (at, key) in keys.into_iter().enumerate() {
+                if at > 0 {
+                    cx.background_executor().timer(KEY_DELAY).await;
+                }
+                let sent = terminal.update(cx, |terminal, cx| {
+                    let application = terminal.mode().contains(alacritty_terminal::term::TermMode::APP_CURSOR);
+                    terminal.input(key.bytes(application));
+                    terminal.acknowledge(cx);
+                });
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The user has seen what an agent said: it is no longer news.
+    pub fn clear_status(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+            pane.terminal.update(cx, |terminal, cx| terminal.acknowledge(cx));
+        }
+        self.report_attention(cx);
+        cx.notify();
+    }
+}

@@ -4,7 +4,7 @@
 //! keeps a session loaded, with the lock on its file held, for about a minute after the last screen is gone. The chat
 //! of Codex is the adapter of the ACP registry (`@agentclientprotocol/codex-acp`), and the adapter starts a server of
 //! its own (`$CODEX_PATH app-server`, JSON lines on its output and input) whose `thread/resume` has to take that
-//! lock: it waits out the minute (see `acp::held_by_another`).
+//! lock: it waits out the minute (see `acp::engine::held_by_another`).
 //!
 //! The protocol of the server lets a second client join a thread that is loaded (`thread/resume`: "if thread_id
 //! identifies a running thread, app-server rejoins that thread"), and the daemon is the one process that holds the

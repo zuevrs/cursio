@@ -1,0 +1,220 @@
+use super::*;
+
+impl Engine {
+    // ---- what the agent sends
+
+    pub(super) fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
+        match message {
+            Message::Response { id, result } => self.answered(&id, result, out),
+            Message::Notice { method, params } => match method.as_str() {
+                "session/update" => self.updated(&params, out),
+                // What Cursor's agent adds, that is told and needs no answer.
+                "cursor/update_todos" => self.todos(&params, out),
+                "cursor/task" => self.helper(&params, out),
+                "cursor/generate_image" => self.image(&params, out),
+                _ => {}
+            },
+            Message::Request { id, method, params } => match method.as_str() {
+                "session/request_permission" => self.permission(id, &params, out),
+                // What Cursor's agent asks of the user besides: the agent waits
+                // for each, and the pane says it does.
+                "cursor/ask_question" => self.questions(id, &params, out),
+                "cursor/create_plan" => self.plan(id, &params, out),
+                // What agents ask by the standard way of asking a user for words: a form.
+                "elicitation/create" => self.elicit(id, &params, out),
+                // The same that are told, when they come as requests: answered
+                // as it takes them.
+                "cursor/update_todos" => {
+                    self.todos(&params, out);
+                    let todos = params.get("todos").cloned().unwrap_or_else(|| json!([]));
+                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "accepted", "todos": todos}}))));
+                }
+                "cursor/task" => {
+                    self.helper(&params, out);
+                    out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "completed"}}))));
+                }
+                "cursor/generate_image" => {
+                    self.image(&params, out);
+                    let no = json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}});
+                    out.push(Out::Agent(reply(&id, no)));
+                }
+                other => out.push(Out::Agent(refuse(
+                    &id,
+                    NO_SUCH_METHOD,
+                    &format!("{other}: this client does not do that"),
+                ))),
+            },
+        }
+    }
+
+    fn answered(&mut self, id: &Value, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let Some(id) = id.as_u64() else {
+            return;
+        };
+        if let Some((setting, before, value)) = self.changes.remove(&id) {
+            self.changed(&setting, &before, &value, result, out);
+            return;
+        }
+        match (self.phase, result) {
+            (Phase::Init(mine), Ok(result)) if mine == id => self.initialized(result, out),
+            (Phase::Init(mine), Err(failure)) if mine == id => {
+                self.fatal(format!("the agent did not take `initialize`: {}", failure.said()), out);
+            }
+            (Phase::Auth(mine), Ok(_)) if mine == id => {
+                self.signed_in = true;
+                self.new_session(out);
+            }
+            (Phase::Auth(mine), Err(failure)) if mine == id => {
+                // Where a way was chosen from a list, another may be: they are asked again, with what went wrong.
+                if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
+                    let ways: Vec<String> = self
+                        .methods
+                        .iter()
+                        .map(|(id, name)| if id == name { id.clone() } else { format!("{id} ({name})") })
+                        .collect();
+                    let words = format!("signing in failed: {}; sign in with --auth: {}", failure.said(), ways.join(", "));
+                    let shown = format!("{} signing in failed: {}", self.look.red("\u{2717}"), failure.said());
+                    self.note(out, &shown);
+                    self.window(out, chat::Event::Note { text: format!("signing in failed: {}", failure.said()), bad: true });
+                    return self.ask_to_sign_in(&failure.said(), words, out);
+                }
+                self.fatal(format!("signing in failed: {}", failure.said()), out);
+            }
+            (Phase::Session(mine), Ok(result)) if mine == id => self.session_ready(result, out),
+            (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
+            (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
+            _ => {}
+        }
+    }
+
+    fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
+        if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
+            && mine != theirs {
+                return;
+            }
+        let Some(update) = params.get("update") else {
+            return;
+        };
+        match text(update, "sessionUpdate") {
+            Some("config_option_update") => {
+                self.learn_settings(update, out);
+                return;
+            }
+            Some("current_mode_update") => {
+                if let Some(mode) = text(update, "currentModeId") {
+                    self.set_current("mode", mode, out);
+                }
+                return;
+            }
+            Some("available_commands_update") => {
+                self.learn_commands(update, out);
+                return;
+            }
+            Some("usage_update") => {
+                self.learn_usage(update, out);
+                return;
+            }
+            _ => {}
+        }
+        for draw in self.transcript.update(update) {
+            self.show(draw, out);
+        }
+    }
+
+    pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
+        self.window_draws(&draw, false, out);
+        match draw {
+            Draw::Said { text, fresh } => {
+                if self.page.last != Block::Words || self.in_thought || fresh {
+                    // What it thought is set apart from what it says.
+                    let apart = fresh || self.in_thought;
+                    self.begin(out, Block::Words, apart);
+                }
+                self.put(out, &text);
+            }
+            Draw::Thought(piece) => {
+                if self.opts.thoughts {
+                    if !self.in_thought {
+                        self.begin(out, Block::Words, true);
+                        self.in_thought = true;
+                    }
+                    let shown = self.look.dim(&piece);
+                    self.put(out, &shown);
+                } else if !self.thought_of {
+                    self.thought_of = true;
+                    let shown = self.look.dim("\u{b7} thinking");
+                    self.line(out, Block::Tool, &shown);
+                }
+            }
+            Draw::Began { title, kind, .. } => {
+                let mut shown = format!("{} {}", self.look.cyan("\u{25cf}"), cut(&title, self.room()));
+                if kind != "other" && !kind.is_empty() {
+                    shown.push_str(&self.look.dim(&format!("  {kind}")));
+                }
+                self.line(out, Block::Tool, &shown);
+                // What was done long ago is not what is being done: the rail is told of the latter.
+                if !self.replaying {
+                    self.transcript.stepped();
+                    self.doing = Some(title.clone());
+                    // omp asks first, and tells of the tool that asks after it: an agent that waits for an answer is not at
+                    // work, whatever it began. What it began is what it is at once the answer is given.
+                    if self.asks.is_empty() {
+                        self.tell(
+                            Told { state: Some(AgentState::Working), activity: Some(title), ..Told::default() },
+                            out,
+                        );
+                    }
+                }
+            }
+            Draw::Asked(words) => {
+                let shown = format!("{}{}", self.look.bold("\u{203a} "), cut(&words.replace('\n', " "), self.room()));
+                self.line(out, Block::Prompt, &shown);
+            }
+            Draw::Ended { ok, details, .. } => {
+                if !ok {
+                    let shown = format!("  {}", self.look.red("\u{2717} failed"));
+                    self.line(out, Block::Tool, &shown);
+                }
+                for detail in glance(&details) {
+                    let shown = self.detail(&detail);
+                    self.line(out, Block::Tool, &shown);
+                }
+            }
+            // The screen has what a card is opened to show, as far as it shows any (see `Ended`).
+            Draw::Output { .. } => {}
+            Draw::Plan(steps) => {
+                self.begin(out, Block::Plan, true);
+                // How far it has come, then each step: done, at it, and to do.
+                let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
+                let heading = self.look.dim(&format!("  Steps {done}/{}", steps.len()));
+                self.put(out, &format!("{heading}\n"));
+                for step in steps {
+                    let shown = match step.status {
+                        StepStatus::Done => self.look.dim(&format!("  \u{2713} {}", cut(&step.what, self.room()))),
+                        StepStatus::Doing => format!(
+                            "  {} {}",
+                            self.look.yellow("\u{25b8}"),
+                            self.look.bold(&cut(&step.what, self.room()))
+                        ),
+                        StepStatus::Pending => format!("  \u{25cb} {}", cut(&step.what, self.room())),
+                    };
+                    self.put(out, &format!("{shown}\n"));
+                }
+            }
+        }
+    }
+
+    pub(super) fn detail(&self, detail: &Detail) -> String {
+        let room = self.room().saturating_sub(4);
+        match detail {
+            Detail::Output(line) => format!("    {}", self.look.dim(&format!("\u{2502} {}", cut(line, room)))),
+            Detail::File(path) => format!("    {}", self.look.cyan(&format!("~ {}", cut(path, room)))),
+            Detail::Added(line) => format!("    {}", self.look.green(&format!("+ {}", cut(line, room)))),
+            Detail::Removed(line) => format!("    {}", self.look.red(&format!("- {}", cut(line, room)))),
+            Detail::Same(line) => format!("    {}", self.look.dim(&format!("  {}", cut(line, room)))),
+            Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged lines"))),
+            Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
+            Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
+        }
+    }
+}

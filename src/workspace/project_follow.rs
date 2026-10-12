@@ -1,0 +1,254 @@
+use super::*;
+
+impl Workspace {
+    // ---- projects ------------------------------------------------------------
+
+    /// Learns which project each pane is in, and which branch it is on, and
+    /// keeps the latest of the projects. The folders are looked at out of the
+    /// way of the window, now and then and when what runs in a pane changed.
+    /// Called with every frame; it does something only when it is due.
+    pub(super) fn follow_projects(&mut self, cx: &mut Context<Self>) {
+        // What a machine over there has is looked at there.
+        if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
+        if self.projects.scanned_at.is_none_or(|at| at.elapsed() >= SCANNED_EVERY) {
+            self.scan_projects(cx);
+        }
+        if self.projects.watch.is_none() {
+            self.projects.watch = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(PROJECTS_EVERY).await;
+                    if this.update(cx, |this, cx| this.follow_projects(cx)).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        if self.projects.reading.is_some() {
+            return;
+        }
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        let at = self.front_folder(cx);
+        let due = self.projects.at.is_none_or(|at| at.elapsed() >= PROJECTS_EVERY);
+        if at == self.projects.front && !due {
+            return;
+        }
+        self.projects.front = at;
+        self.projects.at = Some(Instant::now());
+        let asked: Vec<(PaneId, PathBuf)> = self
+            .panes
+            .iter()
+            .filter_map(|(id, pane)| {
+                let terminal = pane.terminal.read(cx);
+                terminal.cwd.clone().filter(|_| terminal.exited.is_none()).map(|cwd| (*id, cwd))
+            })
+            .collect();
+        let home = crate::procinfo::home();
+        let far = self.far.clone();
+        self.projects.reading = Some(cx.spawn(async move |this, cx| {
+            let (found, far_home) = cx
+                .background_executor()
+                .spawn(async move {
+                    let Some(far) = far else {
+                        let found = asked.into_iter().map(|(id, cwd)| (id, projects::find(&cwd, home.as_deref()))).collect::<Vec<_>>();
+                        return (found, None);
+                    };
+                    // Over there: all the folders are asked at once. A pane that could not be asked
+                    // about is left as it was.
+                    let questions = asked.iter().map(|(_, cwd)| Question::Project { dir: far::text_of(cwd) }).collect();
+                    let mut far_home = None;
+                    let found = asked
+                        .into_iter()
+                        .zip(far.ask_all(questions))
+                        .filter_map(|((id, _), answer)| {
+                            let told = answer.ok()?;
+                            far_home = far_home.take().or(told.home.clone());
+                            let project = told.root.map(|root| Found { root: PathBuf::from(root), branch: told.branch });
+                            Some((id, project))
+                        })
+                        .collect::<Vec<_>>();
+                    (found, far_home)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.projects.reading = None;
+                if let Some(home) = far_home {
+                    this.projects.far_home = Some(PathBuf::from(home));
+                }
+                this.note_projects(found, front, cx);
+                // Frames that came while the folders were being looked at did
+                // nothing; if what they would have looked at is different
+                // now, one more is asked for.
+                if this.projects.at.is_none() || this.front_folder(cx) != this.projects.front {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Looks for the projects in the folders that the config names (the
+    /// projects that are known before they were worked in), out of the way of
+    /// the window. What a computer over there has is not looked for from here.
+    pub(super) fn scan_projects(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.projects.scanning.is_some() {
+            return;
+        }
+        let home = crate::procinfo::home();
+        let roots: Vec<PathBuf> =
+            self.config.project_roots.iter().filter_map(|named| projects::expand_root(named, home.as_deref())).collect();
+        self.projects.scanned_at = Some(Instant::now());
+        if roots.is_empty() {
+            self.projects.scanned.clear();
+            return;
+        }
+        self.projects.scanning = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { projects::scan(&roots, home.as_deref()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.projects.scanning = None;
+                this.projects.scanned_at = Some(Instant::now());
+                if this.projects.scanned != found {
+                    this.projects.scanned = found;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The folder of the pane in front.
+    pub(super) fn front_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let tab = self.tabs.get(self.active)?;
+        self.panes.get(&tab.focused)?.terminal.read(cx).cwd.clone()
+    }
+
+    /// What was found of the projects of the panes: shown in their headers,
+    /// the one in front made the latest, the others known.
+    fn note_projects(&mut self, found: Vec<(PaneId, Option<Found>)>, front: Option<PaneId>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let mut kept = false;
+        for (id, project) in found {
+            let Some(pane) = self.panes.get_mut(&id) else {
+                continue;
+            };
+            if pane.project != project {
+                pane.project = project.clone();
+                changed = true;
+            }
+            let Some(project) = project else {
+                continue;
+            };
+            kept |= if Some(id) == front {
+                self.projects.recents.touch(&project.root)
+            } else {
+                self.projects.recents.know(&project.root)
+            };
+        }
+        if kept {
+            self.touch(cx);
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// The projects that were worked in lately, the latest first, as the
+    /// palette lists them, and whether a tab is in each. What is not there
+    /// any more is left out.
+    pub(super) fn project_entries(&self, cx: &gpui_kit::App) -> Vec<(Entry, bool)> {
+        // What a machine over there has is known by what it told: its folders are not looked at from here.
+        if self.machine.is_some() {
+            if self.far.is_none() {
+                return Vec::new();
+            }
+            let home = self.projects.far_home.clone();
+            return self
+                .projects
+                .recents
+                .list()
+                .iter()
+                .map(|root| {
+                    let open = self.tab_in(root, cx).is_some();
+                    // The branch is known of a project that a pane is in.
+                    let branch = self
+                        .panes
+                        .values()
+                        .find_map(|pane| pane.project.as_ref().filter(|found| found.root == *root))
+                        .and_then(|found| found.branch.clone());
+                    (Entry::project(root, branch.as_deref(), home.as_deref(), open), open)
+                })
+                .collect();
+        }
+        let home = crate::procinfo::home();
+        // What was worked in lately comes first; then what was found in the folders that are named, by name.
+        let recent = self.projects.recents.list();
+        recent
+            .iter()
+            .chain(self.projects.scanned.iter().filter(|root| !recent.contains(root)))
+            .filter(|root| root.is_dir())
+            .map(|root| {
+                let open = self.tab_in(root, cx).is_some();
+                (Entry::project(root, files::branch_of(root).as_deref(), home.as_deref(), open), open)
+            })
+            .collect()
+    }
+
+    /// The tab that has a pane in a project, from the one in front on: one
+    /// whose pane in front is in it before one that has another pane there.
+    fn tab_in(&self, root: &Path, cx: &gpui_kit::App) -> Option<usize> {
+        let inside = |id: &PaneId| {
+            self.panes
+                .get(id)
+                .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::contains(root, cwd)))
+        };
+        let order = (self.active..self.tabs.len()).chain(0..self.active);
+        order
+            .clone()
+            .find(|&ix| inside(&self.tabs[ix].focused))
+            .or_else(|| order.into_iter().find(|&ix| self.tabs[ix].root.leaves().iter().any(inside)))
+    }
+
+    /// Opens the list of the projects; the key that opens it closes it again.
+    pub(super) fn open_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_projects = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_projects());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_projects {
+            return;
+        }
+        let nothing = match &self.machine {
+            Some(machine) if self.far.is_none() => format!("{machine} is not in the config any more."),
+            Some(machine) => format!("No project of {machine} yet. A folder with a git repository in it is one as soon as a pane is in it."),
+            None => "No project yet. A folder with a git repository in it is one as soon as a pane is in it.".to_string(),
+        };
+        let entries = self.project_entries(cx).into_iter().map(|(entry, _)| entry).collect();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::projects(entries, nothing, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// Goes to a project: to the tab that is in it, when there is one and a
+    /// tab of its own was not asked for, else to a new tab in it.
+    pub(super) fn open_project(&mut self, root: PathBuf, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
+        // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
+        if self.machine.is_none() && !root.is_dir() {
+            if self.projects.recents.forget(&root) {
+                self.touch(cx);
+            }
+            let shown = projects::shown(&root, crate::procinfo::home().as_deref());
+            cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
+            return;
+        }
+        if self.projects.recents.touch(&root) {
+            self.touch(cx);
+        }
+        if !new_tab && let Some(ix) = self.tab_in(&root, cx) {
+            self.select_tab_at(ix, window, cx);
+            return;
+        }
+        self.open_tab(Some(root), None, window, cx);
+    }
+}
