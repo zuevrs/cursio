@@ -1555,6 +1555,45 @@ fn failure(id: &Value, code: i64, message: &str) -> Value {
 pub struct Server {
     tools: Vec<Tool>,
     runner: Box<dyn Runner>,
+    /// The pane this server runs in, when it was started by a chat or an agent that is in one (`CURSIO_PANE`): the tools
+    /// that type into a pane, press keys in one, answer one or end one never work this one, for that is an agent
+    /// talking to itself (and a chat that ends its own pane has ended itself).
+    pane: Option<u32>,
+}
+
+/// The pane the environment says this program runs in.
+fn own_pane() -> Option<u32> {
+    std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
+}
+
+/// The pane that `wanted` means among `panes` (what `ps --json` says), as `cursio` itself takes it: a number, or a name, or
+/// the beginning of one that only one pane has.
+fn pane_meant(panes: &Value, wanted: &str) -> Option<u64> {
+    let all: Vec<(u64, Option<String>)> = panes
+        .as_array()?
+        .iter()
+        .filter_map(|pane| {
+            let name = pane.get("name").and_then(Value::as_str).map(str::to_lowercase);
+            Some((pane.get("pane")?.as_u64()?, name))
+        })
+        .collect();
+    let wanted = wanted.trim();
+    if let Ok(number) = wanted.parse::<u64>() {
+        return all.iter().any(|(id, _)| *id == number).then_some(number);
+    }
+    let lower = wanted.to_lowercase();
+    if let Some((id, _)) = all.iter().find(|(_, name)| name.as_deref() == Some(lower.as_str())) {
+        return Some(*id);
+    }
+    let near: Vec<u64> = all
+        .iter()
+        .filter(|(_, name)| name.as_deref().is_some_and(|name| !lower.is_empty() && name.starts_with(&lower)))
+        .map(|(id, _)| *id)
+        .collect();
+    match near.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    }
 }
 
 impl Server {
@@ -1564,7 +1603,39 @@ impl Server {
             .filter(|tool| options.groups.contains(&tool.group))
             .filter(|tool| !options.read_only || tool.effect == Effect::Reads)
             .collect();
-        Server { tools, runner }
+        Server { tools, runner, pane: own_pane() }
+    }
+
+    /// The same, as if it were run in this pane (none: in no pane), whatever the environment of the test says.
+    #[cfg(test)]
+    fn in_pane(mut self, pane: Option<u32>) -> Server {
+        self.pane = pane;
+        self
+    }
+
+    /// Words that refuse a call that is aimed at the pane this server runs in, and none when it is aimed at another one.
+    /// What is asked of another computer is not about this one's panes, whatever the number is.
+    fn aimed_at_own_pane(&self, params: &Params, cancel: &Cancel) -> Option<String> {
+        let own = self.pane?;
+        let wanted = params.some("pane")?;
+        if params.some("machine").is_some() {
+            return None;
+        }
+        let same = match wanted.trim().parse::<u32>() {
+            Ok(number) => number == own,
+            // A name is looked for among the panes, as `cursio` looks for it; where they cannot be listed it is let be.
+            Err(_) => {
+                let listed = self.runner.run(&Argv::of(&["ps", "--json"]).done(30), cancel);
+                let panes = serde_json::from_str::<Value>(&listed.out).ok();
+                panes.and_then(|panes| pane_meant(&panes, wanted)) == Some(u64::from(own))
+            }
+        };
+        same.then(|| {
+            format!(
+                "pane {own} is the pane you are running in: typing into it, pressing keys in it, answering it or ending it \
+                 is not yours to do. Start a pane of your own with pane_spawn or agent_start."
+            )
+        })
     }
 
     pub fn tools(&self) -> &[Tool] {
@@ -1643,10 +1714,19 @@ impl Server {
         let name = params.get("name").and_then(Value::as_str).ok_or("a tool call needs the name of the tool")?;
         let tool = self.tools.iter().find(|tool| tool.name == name).ok_or_else(|| format!("no tool {name}"))?;
         let given = params.get("arguments").cloned().unwrap_or(Value::Null);
-        let call = match Params::check(&tool.args, &given).and_then(|params| (tool.plan)(&params)) {
+        let checked = match Params::check(&tool.args, &given) {
+            Ok(checked) => checked,
+            Err(message) => return Ok(Some(said(&format!("{name}: {message}"), true))),
+        };
+        let call = match (tool.plan)(&checked) {
             Ok(call) => call,
             Err(message) => return Ok(Some(said(&format!("{name}: {message}"), true))),
         };
+        if tool.effect == Effect::Does
+            && let Some(refusal) = self.aimed_at_own_pane(&checked, cancel)
+        {
+            return Ok(Some(said(&format!("{name}: {refusal}"), true)));
+        }
         let outcome = self.runner.run(&call, cancel);
         Ok(answer_of(&call, outcome))
     }
@@ -1891,8 +1971,9 @@ mod tests {
         Outcome { code, out: out.to_string(), err: err.to_string(), end: End::Done }
     }
 
+    /// A server that runs in no pane, whatever pane the test itself is run in.
     fn server(options: &Options, fake: &Arc<Fake>) -> Server {
-        Server::new(options, Box::new(Arc::clone(fake)))
+        Server::new(options, Box::new(Arc::clone(fake))).in_pane(None)
     }
 
     fn ask(server: &Server, message: Value) -> Option<Value> {
@@ -2399,6 +2480,85 @@ mod tests {
         assert!(text_of(&sent).contains("ended"));
         let strange = call_tool(&server, "pane_name", json!({ "pane": 4 }));
         assert_eq!(text_of(&strange), "it failed (9)");
+    }
+
+    // ---- the pane the server runs in ----
+
+    #[test]
+    fn a_pane_is_meant_by_a_number_a_name_or_the_beginning_of_a_name_that_only_one_pane_has() {
+        let panes = json!([{"pane": 3, "name": "Chat"}, {"pane": 7, "name": "build"}, {"pane": 8, "name": "builder"}, {"pane": 9, "name": null}]);
+        let meant = |wanted: &str| pane_meant(&panes, wanted);
+        assert_eq!((meant("7"), meant(" 3 "), meant("70")), (Some(7), Some(3), None));
+        assert_eq!((meant("build"), meant("BUILDER"), meant("cha")), (Some(7), Some(8), Some(3)));
+        assert_eq!((meant("buil"), meant("nobody"), meant("")), (None, None, None));
+        assert_eq!(pane_meant(&json!("not a list"), "7"), None);
+    }
+
+    #[test]
+    fn what_works_a_pane_is_refused_for_the_pane_the_server_runs_in_and_for_that_one_only() {
+        let listing = r#"[{"pane": 3, "name": "Chat"}, {"pane": 7, "name": "build"}, {"pane": 8, "name": "builder"}, {"pane": 9, "name": null}]"#;
+        let fake = Fake::giving(move |call| match call.argv[0].as_str() {
+            "ps" => outcome(0, listing, ""),
+            _ => outcome(0, "ok", ""),
+        });
+        let in_seven = |fake: &Arc<Fake>| Server::new(&Options::default(), Box::new(Arc::clone(fake))).in_pane(Some(7));
+        let server = in_seven(&fake);
+        // What types, presses keys, answers and ends is refused for its own pane, however it is named.
+        let works = [
+            ("pane_send", json!({"text": "hello"})),
+            ("pane_keys", json!({"keys": ["enter"]})),
+            ("agent_prompt", json!({"prompt": "go"})),
+            ("agent_answer", json!({"option": 1})),
+            ("pane_close", json!({})),
+        ];
+        for (tool, extra) in &works {
+            for wanted in [json!(7), json!("7"), json!(" 7 "), json!("build")] {
+                let mut given = extra.clone();
+                given["pane"] = wanted.clone();
+                let answer = call_tool(&server, tool, given);
+                assert_eq!(answer["result"]["isError"], true, "{tool} {wanted}");
+                let said = text_of(&answer);
+                assert!(said.starts_with(&format!("{tool}: pane 7 is the pane you are running in")), "{said}");
+                assert!(said.contains("pane_spawn or agent_start"), "{said}");
+            }
+        }
+        // Nothing was run for any of that, but listing the panes to know what a name meant.
+        assert!(fake.calls().iter().all(|call| call.argv[0] == "ps"), "{:?}", fake.calls());
+        // A tool that works a pane and is not in that list is a tool that was not thought of here.
+        let mut does: Vec<&str> = all_tools(&Options::default())
+            .iter()
+            .filter(|tool| tool.effect == Effect::Does && tool.args.iter().any(|arg| arg.name == "pane"))
+            .map(|tool| tool.name)
+            .collect();
+        does.sort();
+        let mut tested: Vec<&str> = works.iter().map(|(tool, _)| *tool).collect();
+        tested.sort();
+        assert_eq!(does, tested);
+
+        // Another pane is not refused: by number, by name, by the beginning of a name that only one pane has, or by a
+        // name that is nobody's (which `cursio` itself says).
+        for wanted in [json!(3), json!("8"), json!("builder"), json!("chat"), json!("cha"), json!("buil"), json!("nobody"), json!(70)] {
+            let answer = call_tool(&server, "pane_send", json!({"pane": wanted, "text": "x"}));
+            assert_eq!(answer["result"]["isError"], false, "{wanted}: {}", text_of(&answer));
+        }
+        assert_eq!(fake.calls().iter().filter(|call| call.argv[0] == "send").count(), 8);
+        // What only looks is not refused, nor is giving a pane a name: none of that is typing into it.
+        for (tool, given) in [("pane_read", json!({"pane": 7})), ("pane_wait", json!({"pane": 7})), ("pane_name", json!({"pane": 7, "name": "me"}))] {
+            assert_eq!(call_tool(&server, tool, given)["result"]["isError"], false, "{tool}");
+        }
+        // A pane of another computer is numbered by that computer: its 7 is not this one's.
+        let there = call_tool(&server, "pane_send", json!({"pane": 7, "text": "x", "machine": "devbox"}));
+        assert_eq!(there["result"]["isError"], false, "{}", text_of(&there));
+        assert!(fake.calls().last().unwrap().argv.contains(&"devbox".to_string()));
+        // A server that runs in no pane has none to keep from.
+        let nowhere = server_of(&fake);
+        for given in [("pane_send", json!({"pane": 7, "text": "x"})), ("pane_close", json!({"pane": "build"}))] {
+            assert_eq!(call_tool(&nowhere, given.0, given.1)["result"]["isError"], false, "{}", given.0);
+        }
+        // Where the panes cannot be listed, a name is let be: the command says what it makes of it.
+        let blind = Fake::giving(|call| if call.argv[0] == "ps" { outcome(1, "", "no session server") } else { outcome(0, "ok", "") });
+        let answer = call_tool(&in_seven(&blind), "pane_send", json!({"pane": "build", "text": "x"}));
+        assert_eq!(answer["result"]["isError"], false, "{}", text_of(&answer));
     }
 
     #[test]
