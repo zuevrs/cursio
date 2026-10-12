@@ -179,7 +179,7 @@ pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
         };
         let Some(argv) = agents::acp_command_of(chat).and_then(words_of) else { continue };
         let Some(program) = agents::needs_of(chat) else { continue };
-        if !found.contains(program) {
+        if !found.contains(program) || agents::lacks_own_program(agent, found) {
             continue;
         }
         let on_click = fetches(program);
@@ -422,6 +422,10 @@ mod tests {
         assert_eq!(names(&askers, false), ["Cursor Agent"], "omp is read from its files");
         let codex = askers.iter().find(|asker| asker.name == "Codex").unwrap();
         assert_eq!(codex.argv, ["npx", "-y", "@agentclientprotocol/codex-acp"]);
+        // The adapter of pi runs the pi that is installed: npx alone is no sign that there is one to ask.
+        assert!(!askers.iter().any(|asker| asker.name == "pi"), "{askers:?}");
+        let askers = super::askers(&candidates, &found(&["npx", "pi"]));
+        assert_eq!(names(&askers, true), ["Claude Code", "Codex", "pi"], "{askers:?}");
         // Without npx there is no chat of Codex to ask.
         let askers = super::askers(&candidates, &found(&["claude", "codex", "omp"]));
         assert!(askers.is_empty(), "{askers:?}");

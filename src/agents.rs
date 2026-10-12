@@ -270,6 +270,12 @@ pub fn both_ways() -> Vec<&'static str> {
 /// program is, in either form.
 const ADAPTED: &[&str] = &["pi"];
 
+/// Whether an agent is one of those that are only an adapter (see `ADAPTED`) and its own program is not among the
+/// programs found: there is then no chat to start, and none to ask about its sessions.
+pub fn lacks_own_program(agent: &Agent, found: &HashSet<String>) -> bool {
+    ADAPTED.contains(&agent.name.as_str()) && !agent.binaries().iter().all(|program| found.contains(*program))
+}
+
 /// The program that has to be installed for an agent to be started over ACP:
 /// mostly the one of its own screen, and not always (`vibe-acp`).
 pub fn needs_over_acp(name: &str) -> Option<&'static str> {
@@ -375,7 +381,7 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
             if agent.listed {
                 return Some(agent.clone());
             }
-            if ADAPTED.contains(&agent.name.as_str()) && !agent.binaries().iter().all(|program| found.contains(*program)) {
+            if lacks_own_program(agent, found) {
                 return None;
             }
             match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
