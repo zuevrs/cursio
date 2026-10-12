@@ -1096,6 +1096,7 @@ fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
         Some(80..) => theme.warn,
         _ => dim(theme),
     };
+    let color = legible_on(color, field_ground(theme), theme);
     let chip = div()
         .id("chat-usage")
         .flex_none()
@@ -1673,6 +1674,49 @@ fn dim(theme: Theme) -> gpui_kit::Hsla {
     legible(theme.text_dim, theme)
 }
 
+/// What a fill that lets some of the ground through comes to over `ground`: the card that is tinted by `tone.opacity(0.07)` is
+/// `over(tone.opacity(0.07), pane(theme))`.
+fn over(top: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    mix(ground, gpui_kit::Hsla { a: 1.0, ..top }, top.a)
+}
+
+/// A word in `ink` on `ground`: `ink` itself where it can be read there, and else moved towards the text of the theme by as little as
+/// makes it so. A colour that carries words (the warning, the accent, the red of a failure) keeps its hue as far as its ground lets
+/// it, and is only deeper in the light theme and paler in the dark one.
+fn legible_on(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    if contrast(ink, ground) >= READABLE {
+        return ink;
+    }
+    (1..=10).map(|step| mix(ink, theme.text, step as f32 / 10.0)).find(|tried| contrast(*tried, ground) >= READABLE).unwrap_or(theme.text)
+}
+
+/// How much of its tone a card that asks something is tinted by, and how much the tag on one of its choices is.
+const CARD_TINT: f32 = 0.07;
+const TAG_TINT: f32 = 0.16;
+
+/// The red of a failure and the green of a change that was made, as words on the pane.
+fn red(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.danger, pane(theme), theme)
+}
+
+fn green(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.ok, pane(theme), theme)
+}
+
+/// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it.
+fn field_ground(theme: Theme) -> gpui_kit::Hsla {
+    over(theme.chip, pane(theme))
+}
+
+/// What the card that asks something is, as one colour, and what the tag of a choice in it is.
+fn ask_ground(tone: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    over(tone.opacity(CARD_TINT), pane(theme))
+}
+
+fn tag_ground(tone: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
+    over(tone.opacity(TAG_TINT), over(theme.chip, ask_ground(tone, theme)))
+}
+
 // ---- what a row is --------------------------------------------------------------------------
 
 /// What tells a row apart from what it was: when it is different, it is measured again.
@@ -1748,11 +1792,14 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     named(
         Button::new("chat-retry")
             .label("Retry")
-            .ghost()
+            .outline()
             .compact()
             .with_size(Size::XSmall)
+            .h(px(PILL - 2.0))
+            .px(px(S3))
+            .rounded(px(PILL / 2.0))
             .text_size(px(META))
-            .text_color(dim(theme))
+            .text_color(theme.text)
             .tab_stop(false)
             .tooltip("Say it to the agent again")
             .on_click(move |_: &ClickEvent, _, cx| {
@@ -1821,7 +1868,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             .w_full()
             .font_family(mono.clone())
             .text_size(px(META))
-            .text_color(if *bad { theme.danger } else { dim(theme) })
+            .text_color(if *bad { red(theme) } else { dim(theme) })
             .child(SharedString::from(text.clone()))
             .into_any_element(),
     };
@@ -1870,7 +1917,7 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &
         .items_center()
         .gap(px(S2))
         .text_size(px(META))
-        .text_color(if how == How::Failed { theme.danger } else { dim(theme) })
+        .text_color(if how == How::Failed { red(theme) } else { dim(theme) })
         .child(glyph(icon, 12.0, color))
         .child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
         .when(again, |this| this.child(retry_button(theme, view)))
@@ -2112,7 +2159,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                         .truncate()
                         .text_size(px(ROW))
                         .text_color(match tool.state {
-                            ToolState::Failed => theme.danger,
+                            ToolState::Failed => red(theme),
                             _ => theme.text,
                         })
                         .child(SharedString::from(tool.title.clone())),
@@ -2234,7 +2281,7 @@ fn exit_chip(code: i32, ix: usize, theme: Theme, mono: &SharedString) -> Div {
             .flex_none()
             .text_size(px(META))
             .font_family(mono.clone())
-            .text_color(theme.danger)
+            .text_color(red(theme))
             .child(SharedString::from(format!("exit {code}"))),
         move || format!("chat-tool-exit-{ix}"),
     )
@@ -2248,8 +2295,8 @@ fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedStri
         .gap(px(S1))
         .text_size(px(META))
         .font_family(mono.clone())
-        .child(div().text_color(theme.ok).child(SharedString::from(format!("+{added}"))))
-        .child(div().text_color(theme.danger).child(SharedString::from(format!("\u{2212}{removed}"))))
+        .child(div().text_color(green(theme)).child(SharedString::from(format!("+{added}"))))
+        .child(div().text_color(red(theme)).child(SharedString::from(format!("\u{2212}{removed}"))))
 }
 
 /// The lines of what a step printed or changed, as a code view shows them.
@@ -2301,7 +2348,7 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
                 Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), dim, None, dim),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), dim, None, dim),
                 Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
-                Detail::Exit(code) => (" ", format!("exit {code}"), theme.danger, None, theme.danger),
+                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, over(theme.chip, pane(theme)), theme), None, theme.danger),
             };
             div()
                 .w_full()
@@ -2592,9 +2639,9 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                                                 .flex_none()
                                                 .px(px(S2))
                                                 .rounded(px(S1))
-                                                .bg(tone.opacity(0.16))
+                                                .bg(tone.opacity(TAG_TINT))
                                                 .text_size(px(META))
-                                                .text_color(tone)
+                                                .text_color(legible_on(tone, tag_ground(tone, theme), theme))
                                                 .child("Recommended"),
                                         )
                                     }),
@@ -2712,7 +2759,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
         .px(px(S3))
         .py(px(S3))
         .rounded(px(CARD))
-        .bg(tone.opacity(0.07))
+        .bg(tone.opacity(CARD_TINT))
         .border_1()
         .border_color(theme.card_border)
         .child(
@@ -2720,7 +2767,14 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                 .flex()
                 .items_center()
                 .gap(px(S2))
-                .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::SEMIBOLD).text_color(tone).child(kind))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(META))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(legible_on(tone, ask_ground(tone, theme), theme))
+                        .child(kind),
+                )
                 .when_some(shape.step, |this, (at, of)| {
                     this.child(
                         div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))),
@@ -3169,5 +3223,43 @@ mod tests {
         // What does not pass is not used for words: the text is taken where the dim one would not do.
         let theme = Theme::new(Appearance::Light);
         assert_eq!(legible(gpui_kit::rgb(0xd0d0d0).into(), theme), theme.text);
+    }
+
+    #[test]
+    fn a_colour_that_carries_words_is_deepened_only_as_far_as_its_ground_asks() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let theme = Theme::new(appearance);
+            // What stands behind the head of a card that asks, the tag of one of its choices, the field, and the pane.
+            for tone in [theme.accent, theme.warn] {
+                let (card, tag) = (ask_ground(tone, theme), tag_ground(tone, theme));
+                assert!(contrast(legible_on(tone, card, theme), card) >= READABLE, "{appearance:?}: the head of a card");
+                assert!(contrast(legible_on(tone, tag, theme), tag) >= READABLE, "{appearance:?}: the tag of a choice");
+            }
+            for ink in [theme.danger, theme.ok, theme.warn] {
+                let field = field_ground(theme);
+                assert!(contrast(legible_on(ink, field, theme), field) >= READABLE, "{appearance:?}: on the field");
+            }
+            assert!(contrast(red(theme), pane(theme)) >= READABLE, "{appearance:?}: the red of a failure");
+            assert!(contrast(green(theme), pane(theme)) >= READABLE, "{appearance:?}: the green of a change");
+        }
+        // What can be read already is left as it is; what cannot is moved off its own colour, and then can.
+        let dark = Theme::new(Appearance::Dark);
+        assert_eq!(legible_on(dark.accent, pane(dark), dark), dark.accent);
+        let light = Theme::new(Appearance::Light);
+        let card = ask_ground(light.accent, light);
+        assert!(contrast(light.accent, card) < READABLE, "the accent on a tinted card is what the light theme gets wrong");
+        let moved = legible_on(light.accent, card, light);
+        assert_ne!(moved, light.accent);
+        assert!(contrast(moved, card) >= READABLE);
+    }
+
+    #[test]
+    fn a_fill_that_lets_some_of_the_ground_through_comes_to_a_colour_between_them() {
+        let (ground, top): (gpui_kit::Hsla, gpui_kit::Hsla) = (gpui_kit::rgb(0x202020).into(), gpui_kit::rgb(0xe0e0e0).into());
+        let red = |colour: gpui_kit::Hsla| colour.to_rgb().r;
+        assert!((red(over(top, ground)) - red(top)).abs() < 0.001, "nothing lets through: it is the fill");
+        assert!((red(over(top.opacity(0.0), ground)) - red(ground)).abs() < 0.001, "all lets through: it is the ground");
+        let half = red(over(top.opacity(0.5), ground));
+        assert!(red(ground) < half && half < red(top));
     }
 }
