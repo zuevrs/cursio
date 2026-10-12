@@ -80,7 +80,7 @@ pub(crate) const BAR_HEIGHT: f32 = 38.0;
 const INSET: f32 = 12.0;
 /// Space between neighbouring panes; a divider lives in it.
 const GAP: f32 = 8.0;
-const HEADER_HEIGHT: f32 = 30.0;
+const HEADER_HEIGHT: f32 = 36.0;
 /// How wide the files beside the panes are, until they are taken by the edge.
 const FILES_WIDTH: f32 = 244.0;
 /// The least they are made, and the most, of the width of the window.
@@ -105,7 +105,7 @@ const SCANNED_EVERY: Duration = Duration::from_secs(60);
 /// How long the files that the search looks through are taken to be what the
 /// project has, before they are read again.
 const INDEX_FRESH: Duration = Duration::from_secs(10);
-pub(crate) const CARD_RADIUS: f32 = 14.0;
+pub(crate) const CARD_RADIUS: f32 = controls::RADIUS_CARD;
 /// Where the bar's content starts, clear of the traffic lights.
 pub(crate) const BAR_LEFT: f32 = 88.0;
 const FONT_STEP: f32 = 1.0;
