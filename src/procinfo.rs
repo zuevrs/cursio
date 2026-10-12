@@ -4,6 +4,7 @@
 //! macOS asks the system's process API; elsewhere the answer is in `/proc`.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
@@ -25,6 +26,34 @@ fn command_name(pid: libc::pid_t, fallback: &str) -> String {
         return fallback.to_string();
     };
     friendly_name(&args, fallback)
+}
+
+/// How long the name of a program is trusted before its arguments are read again, in case it retitled itself.
+const NAME_FRESH: Duration = Duration::from_secs(5);
+
+/// What the last look at the foreground of a pty found. The name a program goes by comes from its arguments (on a
+/// Mac the system copies all of its environment along with them), they are the same for as long as the program
+/// runs, and a server looks at each of its panes several times a second: reading them again only for another
+/// program is what keeps two dozen panes from costing a tenth of a core.
+#[derive(Default)]
+pub struct Looked {
+    pid: libc::pid_t,
+    /// What the system calls the program: it is another when the process runs another program.
+    comm: String,
+    name: String,
+    at: Option<Instant>,
+}
+
+impl Looked {
+    /// The name of the program `pid` runs, which `read` finds out only when it is not what was looked at last, or
+    /// the last look is old.
+    fn name_of(&mut self, pid: libc::pid_t, comm: &str, now: Instant, read: impl FnOnce() -> String) -> String {
+        let fresh = self.at.is_some_and(|at| now.saturating_duration_since(at) < NAME_FRESH);
+        if self.pid != pid || self.comm != comm || !fresh {
+            *self = Looked { pid, comm: comm.to_string(), name: read(), at: Some(now) };
+        }
+        self.name.clone()
+    }
 }
 
 pub fn friendly_name(args: &[String], fallback: &str) -> String {
@@ -147,9 +176,10 @@ pub fn foreground_group(master_fd: i32) -> Option<i32> {
     (group > 0).then_some(group)
 }
 
-/// The name and working directory of the pty's foreground process.
+/// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
+/// the same pty (see `Looked`).
 #[cfg(not(target_os = "macos"))]
-pub fn foreground(master_fd: i32) -> Option<(String, Option<PathBuf>)> {
+pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
     // SAFETY: a plain system call on a descriptor the caller keeps open; a
     // stale descriptor just makes it fail.
     let pid = unsafe { libc::tcgetpgrp(master_fd) };
@@ -157,16 +187,18 @@ pub fn foreground(master_fd: i32) -> Option<(String, Option<PathBuf>)> {
         return None;
     }
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    let name = command_name(pid, comm.trim_end());
+    let comm = comm.trim_end();
+    let name = last.name_of(pid, comm, Instant::now(), || command_name(pid, comm));
     let cwd = std::fs::read_link(format!("/proc/{pid}/cwd"))
         .ok()
         .filter(|path| !path.as_os_str().is_empty());
     Some((name, cwd))
 }
 
-/// The name and working directory of the pty's foreground process.
+/// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
+/// the same pty (see `Looked`).
 #[cfg(target_os = "macos")]
-pub fn foreground(master_fd: i32) -> Option<(String, Option<PathBuf>)> {
+pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
     // SAFETY: plain system calls on a descriptor the caller keeps open; a
     // stale descriptor just makes them fail.
     unsafe {
@@ -180,8 +212,8 @@ pub fn foreground(master_fd: i32) -> Option<(String, Option<PathBuf>)> {
         if len <= 0 {
             return None;
         }
-        let name = String::from_utf8_lossy(&name[..len as usize]).into_owned();
-        let name = command_name(pid, &name);
+        let comm = String::from_utf8_lossy(&name[..len as usize]).into_owned();
+        let name = last.name_of(pid, &comm, Instant::now(), || command_name(pid, &comm));
 
         let mut info: libc::proc_vnodepathinfo = std::mem::zeroed();
         let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
@@ -258,6 +290,29 @@ mod tests {
         let mut buffer = 3_i32.to_ne_bytes().to_vec();
         buffer.extend_from_slice(b"/bin/echo\0\0\0echo\0a\0b\0HOME=/\0");
         assert_eq!(parse_args(&buffer).unwrap(), args(&["echo", "a", "b"]));
+    }
+
+    #[test]
+    fn the_arguments_of_a_program_are_read_again_only_for_another_one_or_after_a_while() {
+        let (mut looked, start) = (Looked::default(), Instant::now());
+        let mut reads = 0;
+        let mut name = |looked: &mut Looked, pid, comm: &str, after: u64| {
+            looked.name_of(pid, comm, start + Duration::from_secs(after), || {
+                reads += 1;
+                format!("{comm}-{reads}")
+            })
+        };
+        assert_eq!(name(&mut looked, 10, "zsh", 0), "zsh-1");
+        // The same program a moment later: the name from before, and no read.
+        assert_eq!(name(&mut looked, 10, "zsh", 1), "zsh-1");
+        assert_eq!(name(&mut looked, 10, "zsh", 4), "zsh-1");
+        // Another process, or the same process running another program: read.
+        assert_eq!(name(&mut looked, 11, "zsh", 4), "zsh-2");
+        assert_eq!(name(&mut looked, 11, "vim", 4), "vim-3");
+        // A program that retitled itself is found out in the end.
+        assert_eq!(name(&mut looked, 11, "vim", 9), "vim-4");
+        assert_eq!(name(&mut looked, 11, "vim", 10), "vim-4");
+        assert_eq!(reads, 4);
     }
 
     #[test]

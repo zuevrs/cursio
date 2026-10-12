@@ -1268,16 +1268,19 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
 /// windows when it changes.
 fn watch_panes(server: Arc<Server>) {
     let mut pause = 200;
+    // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
+    let mut looked: HashMap<u32, procinfo::Looked> = HashMap::new();
     loop {
         std::thread::sleep(Duration::from_millis(pause));
         pause = 700;
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+        looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         for pane in panes {
             if lock(&pane.inner).exited.is_some() {
                 continue;
             }
             let fd = pane.master.as_raw_fd();
-            let Some((process, cwd)) = procinfo::foreground(fd) else {
+            let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
             };
             let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
