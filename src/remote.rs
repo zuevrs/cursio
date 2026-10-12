@@ -288,24 +288,95 @@ fn ssh_command(program: &str, args: Vec<String>) -> Command {
     command
 }
 
+/// The most that a small script run on the other computer may say: `uname -sm` is a line, and what a login says before it is a few.
+const MOST_SMALL: usize = 64 << 10;
+/// What a login may say in front of the answer that is asked of a history (see `history_with`): the answer is at most what was
+/// asked for, the biggest there is (`history::THERE_TAIL`, 4 MiB), and a few lines.
+const MOST_AROUND: usize = 64 << 10;
+/// The most that Cursio run on the other computer (`exec`) may print on its standard output (the biggest is what `hooks look`
+/// says: a few lines) and on its error output (a complaint, of which only the end is shown): a far end that prints for ever is
+/// ended at these, and is not held in memory.
+const MOST_EXEC_OUT: usize = 4 << 20;
+const MOST_EXEC_ERR: usize = 1 << 20;
+
 /// Runs a small `sh` script on the other computer, and returns what it said.
 fn run_there(program: &str, machine: &MachineConfig, script: &str) -> Result<String, String> {
-    run_there_bytes(program, machine, script).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    run_there_bytes(program, machine, script, MOST_SMALL).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The same, for what is not text.
-fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str) -> Result<Vec<u8>, String> {
-    let output = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(script))))
+/// The same, for what is not text, and for at most `most` bytes of it: a far end that says more is ended, and that is the error.
+fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: usize) -> Result<Vec<u8>, String> {
+    let child = ssh_command(program, ssh_args_to_run(machine, format!("sh -c {}", quote(script))))
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    let said = String::from_utf8_lossy(&output.stderr).into_owned();
-    match output.status.code() {
-        Some(0) => Ok(output.stdout),
+    let printed = print_of(child, most, MOST_EXEC_ERR).map_err(|error| format!("cannot wait for {program}: {error}"))?;
+    if printed.too_long {
+        return Err(too_long_words(&machine.host, most));
+    }
+    let said = String::from_utf8_lossy(&printed.stderr).into_owned();
+    match printed.status.code() {
+        Some(0) => Ok(printed.stdout),
         // ssh itself ends with 255 when it could not do what it was asked.
         Some(255) | None => Err(explain(&said, &machine.host)),
         Some(_) => Err(said.trim().to_string()),
     }
+}
+
+/// What is said of a far end that printed more than it may.
+fn too_long_words(host: &str, most: usize) -> String {
+    format!("{host} said more than {most} bytes, which no answer is: it was ended")
+}
+
+/// What a program that was run over ssh printed, and how it ended.
+struct Printed {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    status: std::process::ExitStatus,
+    /// Whether it was ended for printing more than it may (what it printed is not kept then).
+    too_long: bool,
+}
+
+/// Waits for the program, and for what it prints on the outputs that are piped: at most `most_out` bytes on the one and
+/// `most_err` on the other. At more than that it is ended and what it printed is let go of, so that a far end that prints for
+/// ever costs a bounded buffer, and is not waited for (it would never end, and a pipe that is read is one it can go on filling).
+fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize) -> io::Result<Printed> {
+    let (over_tx, over) = mpsc::channel::<()>();
+    let reading = |pipe: Option<Box<dyn Read + Send>>, most: usize| {
+        let over_tx = over_tx.clone();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(pipe) = pipe {
+                let _ = pipe.take(most as u64 + 1).read_to_end(&mut bytes);
+            }
+            if bytes.len() > most {
+                let _ = over_tx.send(());
+                bytes = Vec::new();
+            }
+            bytes
+        })
+    };
+    let out = reading(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_out);
+    let err = reading(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_err);
+    drop(over_tx);
+    let mut too_long = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        match over.recv_timeout(Duration::from_millis(25)) {
+            Ok(()) => {
+                too_long = true;
+                let _ = child.kill();
+            }
+            // Nothing more can come of the readers: it is only waited for.
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(10)),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    };
+    Ok(Printed { stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), status, too_long })
 }
 
 /// The line that begins the answer, after whatever a login says.
@@ -332,7 +403,8 @@ fn history_with(program: &str, machine: &MachineConfig, limit: u64) -> Result<(S
          printf '%s\\n' '{ANSWER}' \"$shell\"; \
          if [ -n \"$file\" ] && [ -r \"$file\" ]; then tail -c {limit} \"$file\"; fi; true"
     );
-    let bytes = run_there_bytes(program, machine, &script)?;
+    let most = usize::try_from(limit).unwrap_or(usize::MAX).saturating_add(MOST_AROUND);
+    let bytes = run_there_bytes(program, machine, &script, most)?;
     let marker = format!("{ANSWER}\n");
     let at = bytes
         .windows(marker.len())
@@ -503,29 +575,17 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
             Ok(())
         });
     }
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {error}")))?;
-    let stderr = child.stderr.take();
-    let said = std::thread::Builder::new().name("ssh errors".into()).spawn(move || {
-        let mut text = String::new();
-        if let Some(mut stderr) = stderr {
-            let mut bytes = Vec::new();
-            let _ = stderr.read_to_end(&mut bytes);
-            text = String::from_utf8_lossy(&bytes).into_owned();
-        }
-        text
-    })?;
-    let mut stdout = String::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let mut bytes = Vec::new();
-        let _ = pipe.read_to_end(&mut bytes);
-        stdout = String::from_utf8_lossy(&bytes).into_owned();
+    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR)?;
+    if printed.too_long {
+        return Err(io::Error::other(too_long_words(&machine.host, MOST_EXEC_OUT)));
     }
-    let status = child.wait()?;
-    let stderr = said.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
     // ssh itself ends with 255 when it could not do what it was asked.
-    let code = status.code().unwrap_or(255);
+    let code = printed.status.code().unwrap_or(255);
     if code == 255 && !stderr.trim().is_empty() {
         return Err(io::Error::other(explain(&stderr, &machine.host)));
     }
@@ -817,6 +877,28 @@ Hostname-looking-line
         let fake = Fake::new("ssh-history-refused", "echo 'Permission denied (publickey).' >&2; exit 255");
         assert!(history_with(fake.program(), &machine(), 1 << 20).is_err());
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_far_end_that_prints_more_than_an_answer_can_be_is_ended_and_not_held() {
+        // Some megabytes of text, and then it stays for half a minute: what waits for its end waits that long.
+        let began = std::time::Instant::now();
+        let fake = Fake::new("ssh-flood-out", "head -c 6000000 /dev/zero | tr '\\0' x; exec sleep 30");
+        let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err();
+        assert!(error.to_string().contains("said more than"), "{error}");
+        // Its error output is bounded the same way.
+        let fake = Fake::new("ssh-flood-err", "head -c 3000000 /dev/zero | tr '\\0' x >&2; exec sleep 30");
+        let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err();
+        assert!(error.to_string().contains("said more than"), "{error}");
+        // A history is asked for so many bytes: a far end that says far more than that is ended too.
+        let fake = Fake::new("ssh-flood-history", "head -c 300000 /dev/zero | tr '\\0' x; exec sleep 30");
+        let error = history_with(fake.program(), &machine(), 1000).unwrap_err();
+        assert!(error.contains("said more than"), "{error}");
+        assert!(began.elapsed() < Duration::from_secs(20), "it was waited for: {:?}", began.elapsed());
+        // What is within the bounds is as it was.
+        let fake = Fake::new("ssh-not-too-much", "head -c 3000000 /dev/zero | tr '\\0' x; echo oops >&2");
+        let done = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap();
+        assert_eq!((done.code, done.stdout.len(), done.stderr.as_str()), (0, 3_000_000, "oops\n"));
     }
 
     #[test]
