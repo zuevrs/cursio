@@ -41,6 +41,8 @@ const LISTED: usize = 24;
 /// kept, both in the `usage` folder of Cursio's data.
 const CLAUDE_FILE: &str = "claude-limits.json";
 pub const ORIGINAL_FILE: &str = "claude-statusline-original.json";
+/// What the status line of the user is told in its environment, to be known for one that Cursio's runs.
+const INSIDE: &str = "CURSIO_STATUSLINE";
 
 /// One window of a limit: how much of it is used (0 to 100), and when it resets.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -296,7 +298,7 @@ fn saved_text(limits: &Limits) -> String {
 }
 
 /// Writes a file whole or not at all, for the user alone to read.
-fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = target.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -349,7 +351,16 @@ pub fn is_ours(command: &str) -> bool {
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
 /// it was.
 fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
-    let mut child = Command::new("sh").arg("-c").arg(command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // (It is told that it is inside Cursio's: see `statusline_command`.)
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(command)
+        .env(INSIDE, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut stdin = child.stdin.take()?;
     let input = input.to_vec();
     // A thread gives it what it is to read, so that a command that prints before it has read all of it does not wait on us.
@@ -384,6 +395,11 @@ pub fn statusline(input: &[u8], usage: &Path, now: i64) -> Vec<u8> {
 
 /// `cursio statusline`: the command that Claude Code's status line is set to run (`cursio hooks install claude --usage`).
 pub fn statusline_command() -> i32 {
+    // A status line that runs Cursio's (the user's own, put there by hand) inside Cursio's would be run inside itself
+    // without end: what is run by Cursio's is told so, and prints nothing.
+    if std::env::var_os(INSIDE).is_some() {
+        return 0;
+    }
     let mut input = Vec::new();
     // Run by hand there is no input to wait for.
     if !std::io::stdin().is_terminal() {
