@@ -1901,7 +1901,7 @@ impl Workspace {
             Some(field) => two_lines_with(field, below, None, theme),
             None => two_lines(top, below, theme),
         };
-        probe::named(
+        let shown = probe::named(
             row(("session-running", ix), theme)
                 .relative()
                 .group(group.clone())
@@ -1936,8 +1936,9 @@ impl Workspace {
                     }))
                 }),
             move || format!("session-running-{ix}"),
-        )
-        .into_any_element()
+        );
+        // An agent that has come to work arrives in the list: the row fades in, once, where motion is wanted.
+        widgets::eased(widgets::moves(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
     }
 
     /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent and

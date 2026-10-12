@@ -307,7 +307,14 @@ impl Workspace {
             .child(header)
             .child(self.card_switch(cx))
             .children(search)
-            .child(body)
+            // Another view comes in with a short fade where motion is wanted; where it is not, this is the body as it is.
+            .child(widgets::eased(
+                widgets::moves(),
+                div().flex_1().min_h_0().flex().flex_col().child(body),
+                ("card-body", self.files.card.view as usize),
+                Duration::from_millis(120),
+                |body: gpui_kit::Div, done| body.opacity(done),
+            ))
     }
 
     /// The edge of the card of the files, which is taken to make it wider or
