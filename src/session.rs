@@ -10,7 +10,7 @@
 
 use crate::osc::{self, Heard, Notice, Scanner};
 use crate::theme::TermPalette;
-use crate::wire::{self, Outgoing, PaneInfo, PaneStatus, Reply, Request, Spawn};
+use crate::wire::{self, Elsewhere, Outgoing, PaneInfo, PaneStatus, Reply, Request, Spawn};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
@@ -89,6 +89,8 @@ pub enum News {
     Named { pane: u32, name: Option<String> },
     /// A pane was closed from somewhere else.
     Gone(u32),
+    /// The agents that run outside Cursio, all of them as they are now.
+    Elsewhere(Vec<Elsewhere>),
 }
 
 /// Hands the terminal's events over to the UI thread. Redraw requests are
@@ -275,6 +277,8 @@ struct Shared {
     /// Where the news that is about no pane in particular is sent, once
     /// something listens.
     news: Mutex<Option<UnboundedSender<News>>>,
+    /// The agents outside Cursio, as the server last said they are: said again to what starts listening late.
+    elsewhere: Mutex<Vec<Elsewhere>>,
 }
 
 /// A connection that has been greeted.
@@ -293,8 +297,11 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     let mut write_half = stream.try_clone()?;
     let kept = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
+    // A window wants to hear of the agents outside Cursio, whatever its setting says of showing them: it hides them
+    // when it is turned off, and shows them at once when it is turned on.
     write_half.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
+        outside: true,
     }))?;
     let (server_id, panes) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
@@ -392,6 +399,7 @@ impl Session {
             stream: Mutex::new(Some(open.stream)),
             closed: AtomicBool::new(false),
             news: Mutex::new(None),
+            elsewhere: Mutex::new(Vec::new()),
         });
         Session::listen(&shared, open.reader)?;
         Ok(Session { shared })
@@ -424,6 +432,11 @@ impl Session {
     /// Where the news arrives: panes that appeared, were named, were closed.
     pub fn news(&self) -> UnboundedReceiver<News> {
         let (tx, rx) = unbounded();
+        // What the server said of the agents outside before anything listened is not lost.
+        let elsewhere = lock(&self.shared.elsewhere).clone();
+        if !elsewhere.is_empty() {
+            let _ = tx.unbounded_send(News::Elsewhere(elsewhere));
+        }
         *lock(&self.shared.news) = Some(tx);
         rx
     }
@@ -700,6 +713,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Appeared(info)) => bring_news(shared, News::Appeared(Box::new(info))),
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
             Outgoing::Reply(Reply::Gone { pane }) => bring_news(shared, News::Gone(pane)),
+            Outgoing::Reply(Reply::Elsewhere(list)) => {
+                *lock(&shared.elsewhere) = list.clone();
+                bring_news(shared, News::Elsewhere(list));
+            }
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
             Outgoing::Reply(Reply::Panes(panes)) => {

@@ -417,11 +417,14 @@ pub struct RailConfig {
     /// from anywhere, ready to be answered with the number keys. Empty for
     /// none.
     pub key: String,
+    /// Whether the agents that were started outside Cursio (in iTerm, in the terminal of an IDE) and say how they are
+    /// through their hooks are taken in, and shown on the rail under the ones in panes.
+    pub outside: bool,
 }
 
 impl Default for RailConfig {
     fn default() -> Self {
-        RailConfig { show: RailShow::default(), side: RailSide::default(), undo: 2.0, key: "ctrl-alt-i".to_string() }
+        RailConfig { show: RailShow::default(), side: RailSide::default(), undo: 2.0, key: "ctrl-alt-i".to_string(), outside: true }
     }
 }
 
@@ -960,12 +963,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # e marks one done as seen, and Esc closes it. An answer picked is sent after
 # `undo` seconds, in which Esc takes it back (0 sends it at once). `key` is a
 # shortcut that brings the card of the agent that wants you most from
-# anywhere, ready for the number keys (empty for none).
+# anywhere, ready for the number keys (empty for none). Agents that you start
+# somewhere else (iTerm, the terminal of Cursor or VS Code) are on the rail too,
+# under the others, once `cursio hooks install` has put its hooks in them; the
+# `outside` setting turns that off.
 # [rail]
 # show = "auto"
 # side = "right"
 # undo = 2
 # key = "ctrl-alt-i"
+# outside = true
 
 # Pointing at the screen. The key dims the screen for you to drag a frame round
 # something, an error in another window, a part of a page; let go, and a picture
@@ -1750,6 +1757,15 @@ mod tests {
         assert_eq!(config.rail.side, RailSide::Left);
         assert!(Config::parse("[rail]\nshow = \"sometimes\"").is_err());
         assert!(Config::parse("[rail]\nside = \"top\"").is_err());
+    }
+
+    #[test]
+    fn agents_started_outside_cursio_are_shown_unless_the_user_says_not() {
+        assert!(Config::parse("").unwrap().rail.outside);
+        assert!(Config::parse("[rail]\nshow = \"never\"").unwrap().rail.outside);
+        assert!(!Config::parse("[rail]\noutside = false").unwrap().rail.outside);
+        assert!(Config::parse("[rail]\noutside = true").unwrap().rail.outside);
+        assert!(Config::parse("[rail]\noutside = \"no\"").is_err());
     }
 
     #[test]

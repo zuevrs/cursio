@@ -295,9 +295,9 @@ impl Workspace {
         self.font_size
     }
 
-    /// How many panes here ask to be looked at.
+    /// How many panes here ask to be looked at, and agents that run outside Cursio.
     pub fn attention(&self) -> usize {
-        self.panes.values().filter(|pane| pane.attention).count()
+        self.panes.values().filter(|pane| pane.attention).count() + self.elsewhere_waiting()
     }
 
     /// Lets the chip of this machine know how many panes here ask to be

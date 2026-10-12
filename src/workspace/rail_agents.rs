@@ -82,6 +82,7 @@ impl Workspace {
                     silence,
                     subagents: status.map(|status| status.subagents.clone()).unwrap_or_default(),
                     mark: pane.mark,
+                    outside: None,
                 });
             }
         }

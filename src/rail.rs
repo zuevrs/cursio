@@ -121,9 +121,31 @@ pub struct Agent {
     pub subagents: Vec<Subagent>,
     /// What the user marked its pane with.
     pub mark: crate::mark::Mark,
+    /// Set for an agent that was not started in a pane of Cursio: where it is, and how it can be gone back to. It has
+    /// no pane to answer in, so it has no reply, no Stop and no Open.
+    pub outside: Option<Outside>,
+}
+
+/// What an agent that runs outside Cursio has that one in a pane has not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outside {
+    /// The app that holds its terminal: `iTerm`, `Cursor`, `ssh`.
+    pub host: String,
+    /// The folder it works in, whole.
+    pub cwd: Option<String>,
+    /// The command that goes back to its session in a tab of Cursio, when the session is known and the agent is one
+    /// that can be gone back to.
+    pub resume: Option<String>,
+    /// At work, and without a word for this long (in seconds): it is shown as quiet, and dimmed.
+    pub quiet_secs: Option<u64>,
 }
 
 impl Agent {
+    /// Whether it was started outside Cursio.
+    pub fn is_outside(&self) -> bool {
+        self.outside.is_some()
+    }
+
     /// How many helpers it has at work.
     pub fn helpers_at_work(&self) -> usize {
         self.subagents.iter().filter(|sub| !sub.done).count()
@@ -819,6 +841,7 @@ mod tests {
             silence: None,
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
+            outside: None,
         }
     }
 
