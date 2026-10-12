@@ -1303,6 +1303,7 @@ pub fn hooks_command(args: &[String]) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn the_command_is_the_same_as_written_and_as_run() {
