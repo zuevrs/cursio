@@ -371,6 +371,23 @@ pub struct Tool {
     pub whole: Vec<Detail>,
 }
 
+/// How far the plan of the turn that goes on has come: where it is among the items, how many of its steps are done, how
+/// many there are, and the step that is at work.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Progress {
+    pub item: usize,
+    pub done: usize,
+    pub of: usize,
+    pub doing: Option<String>,
+}
+
+impl Progress {
+    /// What a chip says of it: `Plan 1/2`.
+    pub fn words(&self) -> String {
+        format!("Plan {}/{}", self.done, self.of)
+    }
+}
+
 impl Tool {
     /// How many lines the whole of what it printed holds, and how many more were printed than it holds: (0, 0) when
     /// its card has all of what it printed.
@@ -617,6 +634,24 @@ impl ChatLog {
         })
     }
 
+    /// The plan of the turn that goes on, while some of its steps are not done. A plan of a turn that is over is not at work
+    /// any more, and one that is all done has nothing to say: neither is a chip above the field.
+    pub fn progress(&self) -> Option<Progress> {
+        self.working.as_ref()?;
+        let turn = self.turn_start();
+        let (item, steps) = self.items.iter().enumerate().skip(turn).rev().find_map(|(at, item)| match item {
+            Item::Plan(steps) => Some((at, steps)),
+            _ => None,
+        })?;
+        let done = steps.iter().filter(|step| step.status == crate::acp::StepStatus::Done).count();
+        (done < steps.len()).then(|| Progress {
+            item,
+            done,
+            of: steps.len(),
+            doing: steps.iter().find(|step| step.status == crate::acp::StepStatus::Doing).map(|step| step.what.clone()),
+        })
+    }
+
     /// The question that waits for an answer, if there is one.
     pub fn asked(&self) -> Option<&Ask> {
         self.items.iter().rev().find_map(|item| match item {
@@ -796,6 +831,43 @@ mod tests {
         assert_eq!(log.describe(), vec!["tool failed: Run it [execute] +1 lines"]);
         // Only the lines that were printed are counted, and the notes that stand for others are not.
         assert_eq!(count_lines(&[out("a"), Detail::Left(5), Detail::More(2), Detail::Skip(1), Detail::Added("b".into())]), (2, 5));
+    }
+
+    #[test]
+    fn the_plan_that_is_at_work_says_how_far_it_has_come_and_only_while_it_has_steps_to_take() {
+        let plan = |steps: Vec<(&str, StepStatus)>| Event::Plan {
+            steps: steps.into_iter().map(|(what, status)| Step { what: what.to_string(), status }).collect(),
+        };
+        let user = |text: &str| Event::User { text: text.into(), queued: false, files: vec![] };
+        let mut log = log(vec![user("go"), Event::Started]);
+        // No plan, nothing to say.
+        assert_eq!(log.progress(), None);
+        log.apply(Event::Said { text: "Looking".into(), fresh: true });
+        log.apply(plan(vec![("Look at the code", StepStatus::Doing), ("Change it", StepStatus::Pending)]));
+        let first = log.progress().expect("a plan at work");
+        // The plan is the third of what there is; none of it is done and one step is at it.
+        assert_eq!((first.item, first.done, first.of, first.doing.as_deref()), (2, 0, 2, Some("Look at the code")));
+        assert_eq!(first.words(), "Plan 0/2");
+        // The same plan told again as it goes on is the one plan, and the step that is at work is the one that is now.
+        log.apply(plan(vec![("Look at the code", StepStatus::Done), ("Change it", StepStatus::Doing)]));
+        let second = log.progress().expect("a plan at work");
+        assert_eq!((second.item, second.done, second.doing.as_deref(), second.words().as_str()), (2, 1, Some("Change it"), "Plan 1/2"));
+        // A plan that has no step that is at work says only how far it is.
+        log.apply(plan(vec![("Look at the code", StepStatus::Done), ("Change it", StepStatus::Pending)]));
+        assert_eq!(log.progress().map(|progress| progress.doing), Some(None));
+        // All done is no news; and a plan of a turn that is over is not at work, whatever it was left at.
+        log.apply(plan(vec![("Look at the code", StepStatus::Done), ("Change it", StepStatus::Done)]));
+        assert_eq!(log.progress(), None);
+        log.apply(plan(vec![("Look at the code", StepStatus::Done), ("Change it", StepStatus::Doing)]));
+        assert!(log.progress().is_some());
+        log.apply(Event::Done { how: How::Stopped, words: "stopped".into(), secs: 3 });
+        assert_eq!(log.progress(), None);
+        // The next turn is not the turn of the plan before it, until it makes one.
+        log.apply(user("and then?"));
+        log.apply(Event::Started);
+        assert_eq!(log.progress(), None);
+        log.apply(plan(vec![("Test it", StepStatus::Pending)]));
+        assert_eq!(log.progress().map(|progress| (progress.of, progress.item)), Some((1, 5)));
     }
 
     #[test]
