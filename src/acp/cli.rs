@@ -267,6 +267,28 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
     Ok(Agent { pid, to, retired, reaped })
 }
 
+/// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
+/// that is killed. The agent's own end is not its group's: a child of it that ignores the request stays when the agent is gone.
+fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
+    // SAFETY: signals the agent's group, which is ours to end.
+    unsafe {
+        libc::kill(-pid, libc::SIGTERM);
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    while let Some(wait) = until.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(wait) {
+            Ok(Ev::Gone(_)) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    // SAFETY: as above; signal 0 only asks whether anyone of the group is left.
+    unsafe {
+        if libc::kill(-pid, 0) == 0 {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+}
+
 /// Runs the agent's own program at this terminal, with what a way of signing in adds to it, for the person to go through,
 /// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
 /// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program.
@@ -472,28 +494,7 @@ fn run(mut options: Options) -> i32 {
     drop(raw);
     let Agent { pid, to, .. } = agent;
     drop(to);
-    // SAFETY: signals the agent's group, which is ours to end.
-    unsafe {
-        libc::kill(-pid, libc::SIGTERM);
-    }
-    let until = Instant::now() + Duration::from_secs(1);
-    let mut gone = false;
-    while let Some(wait) = until.checked_duration_since(Instant::now()) {
-        match rx.recv_timeout(wait) {
-            Ok(Ev::Gone(_)) => {
-                gone = true;
-                break;
-            }
-            Ok(_) => {}
-            Err(_) => break,
-        }
-    }
-    if !gone {
-        // SAFETY: as above.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-    }
+    end_group(pid, &rx);
     drop(told_tx);
     let _ = teller.join();
     code
@@ -652,6 +653,35 @@ mod tests {
         }
         let _ = std::fs::remove_file(&file);
         assert_eq!(heard, "one\n{\"two\":2}\nthree\n");
+    }
+
+    #[test]
+    fn what_an_agent_left_running_is_ended_with_it_even_when_it_ignores_the_request() {
+        let (tx, rx) = mpsc::channel();
+        // A child that ignores SIGTERM and says its number; the agent itself ends by it.
+        let script = "(trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & sleep 30";
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx).unwrap();
+        let child = loop {
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(Ev::Noise(line)) => break line.trim().parse::<i32>().expect("a number"),
+                Ok(_) => {}
+                Err(_) => panic!("the agent did not say its child"),
+            }
+        };
+        let Agent { pid, to, .. } = agent;
+        drop(to);
+        end_group(pid, &rx);
+        let until = Instant::now() + Duration::from_secs(5);
+        // SAFETY: signal 0 only asks whether the process is there.
+        while Instant::now() < until && unsafe { libc::kill(child, 0) } == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: as above; and the child is not left, whatever the test found.
+        let alive = unsafe { libc::kill(child, 0) } == 0;
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+        }
+        assert!(!alive, "the child that ignores SIGTERM was left running");
     }
 
     #[test]
