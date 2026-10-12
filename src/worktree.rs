@@ -1,0 +1,1642 @@
+//! Tasks: a git worktree of its own and an agent in it, made in one step. Agents that work side by side in one
+//! repository step on each other's files; a task gives each its own folder on its own branch, carries over the files
+//! that are not in git (`.env`) so that it can run, runs the project's setup if the project says so, and is archived
+//! again when the work is done.
+//!
+//! Everything here is plain functions on folders and on git, with no window, so that the same code is `cursio worktree`
+//! (for scripts and for an agent's tools), and the window's "New Task" and "Archive Task". Git is always run with its
+//! arguments as a list (a name that a person typed is never part of a shell line), with no password asked, and given
+//! a time to answer. The project's own file, `.cursio/worktree.toml`, can say which more files to copy and which setup
+//! to run: nothing is run that it does not say, and the window shows what it will run before it does.
+
+use crate::config::Config;
+use crate::disk;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Read;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The branch of a task is called this and the name of the task, unless a person names it.
+pub const BRANCH_PREFIX: &str = "cursio/";
+/// The file in the project that says what more to copy and what to run.
+pub const SETTINGS: &str = ".cursio/worktree.toml";
+/// What is kept of a task in the folder that git keeps for its worktree: that it is Cursio's, what it was made from.
+const MARKER: &str = "cursio-task";
+/// What the setup said, in the same place.
+const SETUP_LOG: &str = "cursio-setup.log";
+/// The files that are copied to a task if the project has them and git does not: what a project needs to run and
+/// keeps out of git.
+const CARRIED: [&str; 5] = [".env", ".env.local", ".envrc", ".npmrc", ".tool-versions"];
+/// The most that is copied of one file: these are small files, and a big one in the list is a mistake.
+const MOST_COPIED: u64 = 1 << 20;
+/// The most files the project's file may list, and the most of what it says that is read.
+const MOST_LISTED: usize = 64;
+const MOST_SETTINGS: u64 = 64 * 1024;
+/// How long a name may be.
+const MOST_NAME: usize = 64;
+/// How many branches the window offers to start from.
+const MOST_BRANCHES: usize = 40;
+/// What is taken of what git says at once.
+const MOST_SAID: u64 = 4 * 1024 * 1024;
+/// How long git has to answer: a worktree of a big project takes a while to be checked out.
+const GIT_PATIENCE: Duration = Duration::from_secs(120);
+/// How long for the questions that are answered from the repository's own files.
+const GIT_QUICK: Duration = Duration::from_secs(20);
+/// How long the project's setup has to end.
+pub const SETUP_PATIENCE: Duration = Duration::from_secs(600);
+
+// ---- git -----------------------------------------------------------------------------------------------------------
+
+/// What git said: whether it ended well, and what it wrote.
+struct Said {
+    ok: bool,
+    out: String,
+    err: String,
+}
+
+impl Said {
+    /// Its complaint, in a line: what a person is told.
+    fn complaint(&self) -> String {
+        let line = self.err.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("git failed");
+        line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line).to_string()
+    }
+}
+
+/// Reads a pipe to its end on a thread of its own, so that what git writes does not fill it and stop git.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = (&mut pipe).take(MOST_SAID).read_to_end(&mut bytes);
+            // What is more is read and let go, so that git is not left waiting to say it.
+            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+        }
+        bytes
+    })
+}
+
+/// Runs git in a folder with these arguments: no shell, no password asked, and ended if it takes too long.
+fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
+    let program = disk::git().ok_or("git is not here")?;
+    let mut child = Command::new(program)
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot run git: {error}"))?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + patience;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(3)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    let status = status.ok_or_else(|| format!("git did not answer in {} seconds", patience.as_secs()))?;
+    Ok(Said {
+        ok: status.success(),
+        out: String::from_utf8_lossy(&out).into_owned(),
+        err: String::from_utf8_lossy(&err).into_owned(),
+    })
+}
+
+/// What git writes, trimmed, when it ends well; else its complaint.
+fn ask(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let said = run(dir, args, GIT_QUICK)?;
+    if said.ok { Ok(said.out.trim().to_string()) } else { Err(said.complaint()) }
+}
+
+/// Whether git ends well with these arguments (a yes or no that it answers with its status).
+fn yes(dir: &Path, args: &[&str]) -> bool {
+    run(dir, args, GIT_QUICK).is_ok_and(|said| said.ok)
+}
+
+// ---- names and places ----------------------------------------------------------------------------------------------
+
+/// What a task is called: the name of its folder, of its tab, and of its branch after `cursio/`. The words are
+/// trimmed and joined by a dash. A name is one folder and nothing more: a `/` in it would put the task somewhere
+/// else (an absolute one replaces the whole path), a `..` would climb out, and a name that begins with a dash or
+/// a dot is taken for an option or a hidden folder.
+pub fn tidy_name(name: &str) -> Result<String, String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+    if name.is_empty() {
+        return Err("a task needs a name".to_string());
+    }
+    if name.chars().count() > MOST_NAME {
+        return Err(format!("a name is at most {MOST_NAME} letters"));
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err("a name is one folder: it has no / in it".to_string());
+    }
+    if name.contains("..") {
+        return Err("a name has no .. in it".to_string());
+    }
+    if name.starts_with(['-', '.']) {
+        return Err("a name does not begin with a dash or a dot".to_string());
+    }
+    if name.ends_with(['.', '/']) || name.ends_with(".lock") {
+        return Err("git does not take a name that ends so".to_string());
+    }
+    if let Some(bad) = name.chars().find(|ch| ch.is_control() || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
+        return Err(format!("a name has no {} in it", if bad.is_control() { "control character".to_string() } else { bad.to_string() }));
+    }
+    Ok(name)
+}
+
+/// The folder that holds the tasks of every project, as the config says it: `~` is the home folder, and what is not a
+/// whole path is refused, since where it would be taken from is anyone's guess.
+pub fn resolve_dir(setting: &str, home: Option<&Path>) -> Result<PathBuf, String> {
+    let written = crate::rigs::expand(setting, home);
+    let path = PathBuf::from(&written);
+    if !path.is_absolute() {
+        return Err(format!("worktree_dir is {setting:?}: it has to be a whole path, or begin with ~/"));
+    }
+    Ok(path)
+}
+
+/// Where a task goes: next to the project, in `<project>-worktrees/<name>`, or in `<dir>/<project>/<name>` when the
+/// config has a folder for them.
+pub fn place(main: &Path, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+    let project = main.file_name()?.to_string_lossy().into_owned();
+    Some(match dir {
+        Some(dir) => dir.join(&project).join(name),
+        None => main.parent()?.join(format!("{project}-worktrees")).join(name),
+    })
+}
+
+/// A path as it is shown: with the home folder written as `~`.
+pub fn shown(path: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+// ---- what the project says -----------------------------------------------------------------------------------------
+
+/// What `.cursio/worktree.toml` can say.
+#[derive(Deserialize, Default, Debug, PartialEq)]
+#[serde(default)]
+struct Settings {
+    /// More files to copy to a task, by their paths from the project.
+    copy: Vec<String>,
+    /// A command to run in the task once it is made.
+    setup: Option<String>,
+}
+
+/// The project's file, and what is wrong with it in words (it is then as if it said nothing).
+fn read_settings(top: &Path) -> (Settings, Option<String>) {
+    let path = top.join(SETTINGS);
+    let text = match fs::File::open(&path) {
+        Ok(file) => {
+            let mut text = String::new();
+            if file.take(MOST_SETTINGS + 1).read_to_string(&mut text).is_err() {
+                return (Settings::default(), Some(format!("{SETTINGS} cannot be read")));
+            }
+            text
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
+        Err(error) => return (Settings::default(), Some(format!("{SETTINGS} cannot be read: {error}"))),
+    };
+    if text.len() as u64 > MOST_SETTINGS {
+        return (Settings::default(), Some(format!("{SETTINGS} is too big to be a list of files and a command")));
+    }
+    match toml::from_str::<Settings>(&text) {
+        Ok(mut settings) => {
+            settings.setup = settings.setup.map(|command| command.trim().to_string()).filter(|command| !command.is_empty());
+            if settings.setup.as_deref().is_some_and(|command| command.contains('\0') || command.len() > 4096) {
+                return (Settings::default(), Some(format!("the setup in {SETTINGS} is not a command")));
+            }
+            settings.copy.truncate(MOST_LISTED);
+            (settings, None)
+        }
+        Err(error) => (Settings::default(), Some(format!("{SETTINGS}: {}", Config::mistake_in(&text, &error)))),
+    }
+}
+
+/// A path from the project that may be copied: it begins nowhere else, climbs nowhere, and is not git's own.
+fn safe_relative(path: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let path = Path::new(path.trim());
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) if name != ".git" => clean.push(name),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!clean.as_os_str().is_empty()).then_some(clean)
+}
+
+/// The files that would be copied to a task made from this checkout: the usual ones and the ones the project lists,
+/// that are there, and that git does not have (a file that git has is in the task already).
+fn carry_list(top: &Path, listed: &[String]) -> Vec<String> {
+    let mut wanted: Vec<String> = Vec::new();
+    for name in CARRIED.iter().map(|name| name.to_string()).chain(listed.iter().cloned()) {
+        let Some(clean) = safe_relative(&name) else { continue };
+        let name = clean.to_string_lossy().into_owned();
+        if !wanted.contains(&name) && fs::symlink_metadata(top.join(&clean)).is_ok() {
+            wanted.push(name);
+        }
+    }
+    if wanted.is_empty() {
+        return wanted;
+    }
+    // What git has, it has in the new folder too.
+    let mut args = vec!["ls-files", "-z", "--"];
+    args.extend(wanted.iter().map(String::as_str));
+    if let Ok(said) = run(top, &args, GIT_QUICK)
+        && said.ok
+    {
+        let tracked: Vec<&str> = said.out.split('\0').filter(|name| !name.is_empty()).collect();
+        wanted.retain(|name| !tracked.contains(&name.as_str()));
+    }
+    wanted
+}
+
+// ---- the project a task is made from ------------------------------------------------------------------------------
+
+/// What a task is made from, as the folder a person is in says it: all that the form shows before anything is made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+    /// The checkout the person is in (its top folder): the files that are carried over are its.
+    pub top: PathBuf,
+    /// The first worktree of the repository, which is the project itself: the folders of tasks are named after it.
+    pub main: PathBuf,
+    /// The branch that is checked out in `top`, if one is.
+    pub branch: Option<String>,
+    /// The branches, the one touched last first.
+    pub branches: Vec<String>,
+    /// The files that will be copied to a task.
+    pub carry: Vec<String>,
+    /// What the project says to run in a task once it is made.
+    pub setup: Option<String>,
+    /// What is wrong with the project's file, in words.
+    pub trouble: Option<String>,
+}
+
+/// Looks at the project that `dir` is in.
+pub fn look(dir: &Path) -> Result<Project, String> {
+    // Git's own words for a folder that is no project say it all (and twice, if they were put in brackets after ours).
+    let top = ask(dir, &["rev-parse", "--show-toplevel"]).map_err(|error| {
+        let home = crate::procinfo::home();
+        if error.starts_with("not a git repository") {
+            format!("{} is not in a git repository", shown(dir, home.as_deref()))
+        } else {
+            format!("git cannot look at {}: {error}", shown(dir, home.as_deref()))
+        }
+    })?;
+    let top = PathBuf::from(top);
+    let entries = list(&top)?;
+    let main = entries.first().map(|entry| entry.path.clone()).unwrap_or_else(|| top.clone());
+    let branch = ask(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|branch| !branch.is_empty());
+    let branches = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])
+        .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).take(MOST_BRANCHES).collect())
+        .unwrap_or_default();
+    let (settings, trouble) = read_settings(&top);
+    Ok(Project { carry: carry_list(&top, &settings.copy), setup: settings.setup, top, main, branch, branches, trouble })
+}
+
+/// What more is asked of a plan than the project and a name.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// A branch of the person's own, in place of `cursio/<name>`.
+    pub branch: Option<String>,
+    /// The folder that holds the tasks of every project (`worktree_dir` of the config).
+    pub dir: Option<PathBuf>,
+}
+
+/// What making a task comes to: where, on which branch, from what, what is copied, and what runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub project: Project,
+    pub name: String,
+    pub branch: String,
+    /// What it is made from, as it was asked for (a branch, a tag, a commit), and the commit that is.
+    pub base: String,
+    pub base_commit: String,
+    pub path: PathBuf,
+}
+
+/// Whether a word that was typed can be passed to git as a name of something: it must not be taken for an option.
+fn plain(word: &str) -> bool {
+    !word.is_empty() && !word.starts_with('-') && !word.contains(['\0', '\n', '\r'])
+}
+
+/// What a task would be, or why it cannot: the name is one folder, the base is a commit, the branch is a new one and
+/// is a name that git takes, and the folder is not there. Nothing is made.
+pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options) -> Result<Plan, String> {
+    let name = tidy_name(name)?;
+    let base = base.map(str::trim).filter(|base| !base.is_empty()).map(str::to_string);
+    let base = base.or_else(|| project.branch.clone()).unwrap_or_else(|| "HEAD".to_string());
+    if !plain(&base) {
+        return Err(format!("{base:?} is not a branch, a tag or a commit"));
+    }
+    // A branch of the repository, a tag or a commit; and a branch that only the remote has is taken from there.
+    let base_commit = [base.clone(), format!("origin/{base}")]
+        .iter()
+        .find_map(|rev| ask(&project.top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok())
+        .filter(|commit| !commit.is_empty())
+        .ok_or_else(|| format!("there is no branch, tag or commit called {base}"))?;
+    let branch = match options.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()) {
+        Some(branch) => branch.to_string(),
+        None => format!("{BRANCH_PREFIX}{name}"),
+    };
+    if !plain(&branch) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{branch}")]) {
+        return Err(format!("git does not take {branch:?} as the name of a branch"));
+    }
+    if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
+        return Err(format!("a branch called {branch} is there already: another name, or archive the task that has it"));
+    }
+    let path = place(&project.main, &name, options.dir.as_deref()).ok_or("the project has no place to put a task")?;
+    if path.starts_with(&project.top) || path.starts_with(&project.main) {
+        return Err(format!("{} is inside the project: its files would show as changes of it", path.display()));
+    }
+    if fs::symlink_metadata(&path).is_ok() {
+        return Err(format!("{} is there already: another name", path.display()));
+    }
+    Ok(Plan { project: project.clone(), name, branch, base, base_commit, path })
+}
+
+// ---- making it -------------------------------------------------------------------------------------------------------
+
+/// The folder where git keeps what is its own of a linked worktree: the file `.git` of the worktree says where.
+fn git_dir_of(worktree: &Path) -> Option<PathBuf> {
+    let git = worktree.join(".git");
+    if git.is_dir() {
+        return Some(git);
+    }
+    let text = fs::read_to_string(&git).ok()?;
+    let target = Path::new(text.lines().next()?.trim().strip_prefix("gitdir:")?.trim());
+    let found = if target.is_absolute() { target.to_path_buf() } else { worktree.join(target) };
+    found.canonicalize().ok().filter(|dir| dir.is_dir())
+}
+
+/// What is kept of a task in git's folder for it: that it is Cursio's, and what it was made from.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+struct Marker {
+    name: String,
+    base: String,
+    branch: String,
+    /// When, in seconds of the epoch.
+    made: u64,
+    /// The files that were copied to it: they are not work of the task, and are not counted among its changes.
+    copied: Vec<String>,
+}
+
+fn write_marker(admin: &Path, marker: &Marker) -> Result<(), String> {
+    let text = toml::to_string(marker).map_err(|error| error.to_string())?;
+    fs::write(admin.join(MARKER), text).map_err(|error| error.to_string())
+}
+
+fn read_marker(admin: &Path) -> Option<Marker> {
+    toml::from_str(&fs::read_to_string(admin.join(MARKER)).ok()?).ok()
+}
+
+/// The task, made: git has the worktree on its branch, and Cursio has the mark that it is its own.
+pub struct Created {
+    pub path: PathBuf,
+    pub branch: String,
+}
+
+/// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
+/// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
+/// it found it.
+pub fn create(plan: &Plan) -> Result<Created, String> {
+    let path = plan.path.to_string_lossy().into_owned();
+    let said = run(
+        &plan.project.main,
+        &["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
+        GIT_PATIENCE,
+    )?;
+    if !said.ok {
+        return Err(format!("cannot make the worktree: {}", said.complaint()));
+    }
+    // The path git made, however the system names it, and the mark.
+    let made = plan.path.canonicalize().unwrap_or_else(|_| plan.path.clone());
+    let admin = git_dir_of(&made).ok_or("git made the worktree and did not say where it keeps it")?;
+    let marker = Marker {
+        name: plan.name.clone(),
+        base: plan.base.clone(),
+        branch: plan.branch.clone(),
+        made: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
+        copied: Vec::new(),
+    };
+    write_marker(&admin, &marker).map_err(|error| format!("the worktree is made but could not be marked as a task: {error}"))?;
+    Ok(Created { path: made, branch: plan.branch.clone() })
+}
+
+/// What was copied to a task, and what was not and why.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Carried {
+    pub copied: Vec<String>,
+    pub skipped: Vec<(String, String)>,
+}
+
+/// Copies the files that a project keeps out of git and a task needs (`.env` and the like, and the ones the project's
+/// file lists: `Project::carry` is that list, which is also what the form shows before anything is made), by their
+/// paths from `top`, to the same paths in `new`. Never over a file that is there. A file that is a link is followed
+/// only when it stays in the project; `.git` is never touched; a path that climbs is refused. The copy is made private
+/// first and has the mode of the original last, so that what is secret is not readable for a moment.
+pub fn carry_env(top: &Path, new: &Path, list: &[String]) -> Carried {
+    let mut done = Carried::default();
+    let (Ok(top), Ok(new)) = (top.canonicalize(), new.canonicalize()) else {
+        done.skipped.push((String::new(), "the folders are not there".to_string()));
+        return done;
+    };
+    for name in list {
+        let Some(relative) = safe_relative(name) else {
+            done.skipped.push((name.clone(), "it is not a path inside the project".to_string()));
+            continue;
+        };
+        match carry_one(&top, &new, &relative) {
+            Ok(()) => done.copied.push(name.clone()),
+            Err(why) => done.skipped.push((name.clone(), why)),
+        }
+    }
+    done
+}
+
+fn carry_one(top: &Path, new: &Path, relative: &Path) -> Result<(), String> {
+    let from = top.join(relative).canonicalize().map_err(|_| "it is not there".to_string())?;
+    if !from.starts_with(top) {
+        return Err("it is a link that leaves the project".to_string());
+    }
+    let meta = fs::metadata(&from).map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err("it is not a file".to_string());
+    }
+    if meta.len() > MOST_COPIED {
+        return Err("it is too big to be one of these".to_string());
+    }
+    let to = new.join(relative);
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        // A folder of the new worktree that is a link must not take the file out of it.
+        if !folder.canonicalize().is_ok_and(|folder| folder.starts_with(new)) {
+            return Err("its place in the task is a link that leaves it".to_string());
+        }
+    }
+    let mut source = fs::File::open(&from).map_err(|error| error.to_string())?;
+    let mut target = match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&to) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Err("it is there already".to_string()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let copied = std::io::copy(&mut source, &mut target)
+        .map_err(|error| error.to_string())
+        .and_then(|_| fs::set_permissions(&to, fs::Permissions::from_mode(meta.permissions().mode() & 0o7777)).map_err(|error| error.to_string()));
+    if let Err(error) = copied {
+        let _ = fs::remove_file(&to);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// How the project's setup ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Setup {
+    /// Nothing was to be run, or it was not wanted.
+    Nothing,
+    Done { command: String, log: PathBuf },
+    /// It did not end well, or not in time: what was wrong, and where what it said is.
+    Failed { command: String, why: String, log: PathBuf },
+}
+
+/// Where the setup's words are kept: in git's folder for the task, away from its files, and gone with it.
+fn log_of(new: &Path, name: &str) -> PathBuf {
+    match git_dir_of(new) {
+        Some(admin) => admin.join(SETUP_LOG),
+        None => std::env::temp_dir().join(format!("cursio-setup-{name}-{}.log", std::process::id())),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The shell a test runs a setup with: the tests do not read the rc files of whoever runs them.
+    static TEST_SHELL: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The shell that runs the project's setup, and how it is asked to: the person's own zsh or bash, as a terminal
+/// has it, so that the PATH is the one a terminal has (a version manager is applied there and nowhere else); a plain
+/// `sh` for any other.
+fn setup_shell() -> (PathBuf, Vec<&'static str>) {
+    #[cfg(test)]
+    if TEST_SHELL.with(|shell| shell.borrow().is_some()) {
+        return (PathBuf::from("/bin/sh"), vec!["-c"]);
+    }
+    let own = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| {
+        shell.is_absolute() && matches!(shell.file_name().and_then(|name| name.to_str()), Some("zsh" | "bash"))
+    });
+    match own {
+        Some(shell) => (shell, vec!["-l", "-i", "-c"]),
+        None => (PathBuf::from("/bin/sh"), vec!["-c"]),
+    }
+}
+
+/// Runs the project's setup in the new folder: its words go to a log, it is given a time, and what it was started
+/// with (a group of its own) is ended with it. It runs with what the person's terminal would give it, and with
+/// `CURSIO_WORKTREE`, `CURSIO_ROOT` and `CURSIO_TASK` to say where it is.
+pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Duration) -> Setup {
+    let (shell, flags) = setup_shell();
+    run_setup(&shell, &flags, new, top, name, command, patience)
+}
+
+fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration) -> Setup {
+    let log = log_of(new, name);
+    let failed = |why: String| Setup::Failed { command: command.to_string(), why, log: log.clone() };
+    let file = match fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&log) {
+        Ok(file) => file,
+        Err(error) => return failed(format!("cannot keep its words in {}: {error}", log.display())),
+    };
+    use std::io::Write as _;
+    let _ = writeln!(&file, "$ {command}");
+    let (Ok(out), Ok(err)) = (file.try_clone(), file.try_clone()) else {
+        return failed("cannot keep its words".to_string());
+    };
+    let mut process = Command::new(shell);
+    process
+        .args(flags)
+        .arg(command)
+        .current_dir(new)
+        .env("CURSIO_WORKTREE", new)
+        .env("CURSIO_ROOT", top)
+        .env("CURSIO_TASK", name)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err));
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. The
+    // shell has a session of its own, so that all that it starts can be ended with it, and no terminal to disturb.
+    unsafe {
+        process.pre_exec(|| {
+            crate::pty::unblock_signals();
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = match process.spawn() {
+        Ok(child) => child,
+        Err(error) => return failed(format!("cannot run {}: {error}", shell.display())),
+    };
+    let group = child.id() as i32;
+    let deadline = Instant::now() + patience;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => break None,
+        }
+    };
+    // Whatever it left running goes with it.
+    // SAFETY: a signal to the group of the process that was just started, which is its own session.
+    unsafe {
+        libc::kill(-group, libc::SIGKILL);
+    }
+    match status {
+        Some(status) if status.success() => Setup::Done { command: command.to_string(), log },
+        Some(status) => failed(match status.code() {
+            Some(code) => format!("it ended with {code}"),
+            None => "it was ended by a signal".to_string(),
+        }),
+        None => {
+            let _ = child.wait();
+            failed(format!("it did not end in {} seconds", patience.as_secs().max(1)))
+        }
+    }
+}
+
+/// What making a task did.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Made {
+    pub path: PathBuf,
+    pub branch: String,
+    pub carried: Carried,
+    pub setup: Setup,
+    /// What did not go as it should, though the task is made.
+    pub notes: Vec<String>,
+}
+
+/// Makes the task: the worktree, the files, and (when it is asked for and the project says one) the setup. A setup
+/// that fails does not undo the task: it is made, and what the setup said is where its log is.
+pub fn make(plan: &Plan, run_setup: bool) -> Result<Made, String> {
+    let made = make_files(plan)?;
+    Ok(if run_setup { make_setup(plan, made) } else { made })
+}
+
+/// The first part of making a task, which is quick: the worktree and the files that go to it. The window does the
+/// second part after it has said that it is next, since that one can take minutes.
+pub fn make_files(plan: &Plan) -> Result<Made, String> {
+    let created = create(plan)?;
+    let carried = carry_env(&plan.project.top, &created.path, &plan.project.carry);
+    let mut notes = Vec::new();
+    if let Some(admin) = git_dir_of(&created.path)
+        && let Some(mut marker) = read_marker(&admin)
+    {
+        marker.copied = carried.copied.clone();
+        if let Err(error) = write_marker(&admin, &marker) {
+            notes.push(format!("the files that were copied are not marked: {error}"));
+        }
+    }
+    Ok(Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, notes })
+}
+
+/// The second part: what the project says to run in the new folder, if it says something.
+pub fn make_setup(plan: &Plan, mut made: Made) -> Made {
+    if let Some(command) = &plan.project.setup {
+        made.setup = setup(&made.path, &plan.project.top, &plan.name, command, SETUP_PATIENCE);
+    }
+    made
+}
+
+// ---- the worktrees there are -----------------------------------------------------------------------------------------
+
+/// Who made a worktree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The project itself, the first worktree.
+    Main,
+    /// A task, as `cursio worktree new` and the window make it.
+    Task,
+    /// The worktree of a seat of a rig (`worktree = true`): on a branch of `cursio/`.
+    Rig,
+    /// Somebody's own.
+    Other,
+}
+
+impl Origin {
+    /// Whether Cursio made it, and so may take it away.
+    pub fn made(self) -> bool {
+        matches!(self, Origin::Task | Origin::Rig)
+    }
+}
+
+/// A worktree of a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub head: String,
+    pub branch: Option<String>,
+    pub locked: bool,
+    pub prunable: bool,
+    pub origin: Origin,
+    /// What it is called: a task's name, else its folder's.
+    pub name: String,
+    /// What a task was made from.
+    pub base: Option<String>,
+    /// The files that were copied to it.
+    pub copied: Vec<String>,
+}
+
+/// What `git worktree list --porcelain` says, a block to a worktree.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Raw {
+    path: PathBuf,
+    head: String,
+    branch: Option<String>,
+    locked: bool,
+    prunable: bool,
+}
+
+fn parse_list(text: &str) -> Vec<Raw> {
+    let mut found: Vec<Raw> = Vec::new();
+    for block in text.split("\n\n") {
+        let mut raw = Raw::default();
+        let mut any = false;
+        for line in block.lines() {
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match word {
+                "worktree" => {
+                    raw.path = PathBuf::from(rest);
+                    any = true;
+                }
+                "HEAD" => raw.head = rest.to_string(),
+                "branch" => raw.branch = Some(rest.strip_prefix("refs/heads/").unwrap_or(rest).to_string()),
+                "locked" => raw.locked = true,
+                "prunable" => raw.prunable = true,
+                _ => {}
+            }
+        }
+        if any {
+            found.push(raw);
+        }
+    }
+    found
+}
+
+/// The worktrees of the repository that `dir` is in, the project itself first, and who made each.
+pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
+    let said = ask(dir, &["worktree", "list", "--porcelain"])?;
+    Ok(parse_list(&said)
+        .into_iter()
+        .enumerate()
+        .map(|(at, raw)| {
+            let marker = git_dir_of(&raw.path).and_then(|admin| read_marker(&admin)).filter(|_| at > 0);
+            let origin = if at == 0 {
+                Origin::Main
+            } else if marker.is_some() {
+                Origin::Task
+            } else if raw.branch.as_deref().is_some_and(|branch| branch.starts_with(BRANCH_PREFIX)) {
+                Origin::Rig
+            } else {
+                Origin::Other
+            };
+            let folder = raw.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            Entry {
+                name: marker.as_ref().map(|marker| marker.name.clone()).filter(|name| !name.is_empty()).unwrap_or(folder),
+                base: marker.as_ref().map(|marker| marker.base.clone()).filter(|base| !base.is_empty()),
+                copied: marker.map(|marker| marker.copied).unwrap_or_default(),
+                path: raw.path,
+                head: raw.head,
+                branch: raw.branch,
+                locked: raw.locked,
+                prunable: raw.prunable,
+                origin,
+            }
+        })
+        .collect())
+}
+
+/// A task that a folder is in, found from the files alone (no git is run): what the window asks of the folder of every
+/// tab to tell whether it has "Archive Task".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Here {
+    /// The worktree's folder.
+    pub root: PathBuf,
+    pub name: String,
+    pub branch: Option<String>,
+}
+
+/// The task that `dir` is in, or in a folder of: a linked worktree that Cursio made.
+pub fn made_in(dir: &Path) -> Option<Here> {
+    let mut at = Some(dir);
+    while let Some(folder) = at {
+        match fs::symlink_metadata(folder.join(".git")) {
+            Ok(meta) if meta.is_file() => {
+                let admin = git_dir_of(folder)?;
+                let branch = fs::read_to_string(admin.join("HEAD"))
+                    .ok()
+                    .and_then(|head| head.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
+                let name = match read_marker(&admin) {
+                    Some(marker) if !marker.name.is_empty() => marker.name,
+                    Some(_) => folder.file_name()?.to_string_lossy().into_owned(),
+                    None if branch.as_deref().is_some_and(|branch| branch.starts_with(BRANCH_PREFIX)) => {
+                        folder.file_name()?.to_string_lossy().into_owned()
+                    }
+                    None => return None,
+                };
+                return Some(Here { root: folder.to_path_buf(), name, branch });
+            }
+            // A clone: the project itself.
+            Ok(_) => return None,
+            Err(_) => at = folder.parent(),
+        }
+    }
+    None
+}
+
+// ---- how a task stands, and archiving it -----------------------------------------------------------------------------
+
+/// How a task stands: what would be lost if its folder went.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub branch: Option<String>,
+    /// What it is compared with: the base it was made from, or where the project is.
+    pub base: String,
+    /// Files with changes, new ones too, not counting the files that were copied to it.
+    pub changed: usize,
+    /// Commits that the base does not have.
+    pub ahead: usize,
+    /// Of those, the ones that no branch of any remote has either: work that is only here.
+    pub alone: usize,
+    /// All that the branch has, the base has.
+    pub merged: bool,
+}
+
+impl State {
+    /// Work that archiving would lose, or leave hanging on a branch that nobody knows of.
+    pub fn at_risk(&self) -> bool {
+        self.changed > 0 || self.alone > 0
+    }
+
+    /// What it is, in words.
+    pub fn words(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
+        if self.changed > 0 {
+            parts.push(many(self.changed, "file with changes", "files with changes"));
+        }
+        if self.alone > 0 {
+            parts.push(format!("{} that no other branch has", many(self.alone, "commit", "commits")));
+        } else if self.ahead > 0 {
+            parts.push(format!("{} not in {}, but pushed", many(self.ahead, "commit", "commits"), self.base));
+        }
+        if parts.is_empty() {
+            parts.push("nothing to lose".to_string());
+        }
+        parts.push(if self.merged { format!("merged into {}", self.base) } else { format!("not merged into {}", self.base) });
+        parts.join("; ")
+    }
+}
+
+/// How an entry stands, asked of git. A base that is gone is replaced by where the project is. What is asked of the
+/// branches is asked in the project, so that it can be asked of a task whose folder is gone; what has changed is
+/// only in the folder.
+pub fn state_of(entry: &Entry, main: &Entry) -> State {
+    let base = entry
+        .base
+        .clone()
+        .filter(|base| plain(base) && yes(&main.path, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]))
+        .or_else(|| main.branch.clone())
+        .unwrap_or_else(|| main.head.clone());
+    // The tip is its branch, or where its head is when it has none.
+    let tip = entry.branch.clone().unwrap_or_else(|| entry.head.clone());
+    let count = |args: &[&str]| ask(&main.path, args).ok().and_then(|text| text.parse::<usize>().ok()).unwrap_or(0);
+    let changed = if entry.path.exists() {
+        run(&entry.path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"], GIT_QUICK)
+            .ok()
+            .filter(|said| said.ok)
+            .map(|said| {
+                disk::parse_status(said.out.as_bytes())
+                    .iter()
+                    .filter(|change| !entry.copied.contains(&change.path))
+                    .count()
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let range = format!("{base}..{tip}");
+    let ahead = count(&["rev-list", "--count", &range]);
+    let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
+    let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
+    State { branch: entry.branch.clone(), base, changed, ahead, alone, merged }
+}
+
+/// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
+fn whole(path: &Path) -> PathBuf {
+    let Some(there) = path.ancestors().find(|folder| folder.exists()) else { return path.to_path_buf() };
+    let mut found = there.canonicalize().unwrap_or_else(|_| there.to_path_buf());
+    if let Ok(rest) = path.strip_prefix(there) {
+        found.push(rest);
+    }
+    found
+}
+
+/// What archiving is asked to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Only look: how it stands.
+    Check,
+    /// Take it away if nothing would be lost.
+    Remove,
+    /// Take it away whatever is not committed in it. Its commits are not lost: the branch is kept unless it is merged.
+    Force,
+}
+
+/// What archiving did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Archived {
+    pub state: State,
+    /// The folder is gone.
+    pub removed: bool,
+    /// The branch is gone too: it was merged.
+    pub branch_deleted: bool,
+    /// Why it was not taken away, when it was not.
+    pub kept: Option<String>,
+}
+
+/// Archives a task: its state is looked at first, and what would be lost is never lost without `Mode::Force`. Only
+/// what Cursio made is taken away, and never the project itself. The branch goes with the folder when it is merged,
+/// and stays with its commits when it is not. `from` is a folder of the project that is there (the project's own, or
+/// any task's): the task named by `path` may be one whose folder was taken away by hand, which git still lists.
+pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String> {
+    let wanted = whole(path);
+    let entries = list(from)?;
+    let (main, entry) = (
+        entries.first().ok_or("the repository has no worktree")?,
+        entries
+            .iter()
+            .find(|entry| whole(&entry.path) == wanted)
+            .ok_or_else(|| format!("{} is not a worktree of this repository", path.display()))?,
+    );
+    match entry.origin {
+        Origin::Main => return Err("that is the project itself, and not a task".to_string()),
+        Origin::Other => return Err("it was not made by Cursio, and is not taken away by it (git worktree remove)".to_string()),
+        Origin::Task | Origin::Rig => {}
+    }
+    let state = state_of(entry, main);
+    let kept = |state: State, why: String| Ok(Archived { state, removed: false, branch_deleted: false, kept: Some(why) });
+    if mode == Mode::Check {
+        return Ok(Archived { state, removed: false, branch_deleted: false, kept: None });
+    }
+    if entry.locked {
+        return kept(state, "it is locked (git worktree unlock)".to_string());
+    }
+    if state.at_risk() && mode != Mode::Force {
+        let why = format!("it has {}", state.words());
+        return kept(state, why);
+    }
+    // What is asked of git here is only what git itself allows: without `--force` it refuses what has changes.
+    // (A folder that is gone has nothing in it to lose, and git forgets it the same way.)
+    let folder = entry.path.to_string_lossy().into_owned();
+    let force = mode == Mode::Force || !entry.path.exists();
+    let args: Vec<&str> = if force { vec!["worktree", "remove", "--force", "--", &folder] } else { vec!["worktree", "remove", "--", &folder] };
+    let said = run(&main.path, &args, GIT_PATIENCE)?;
+    if !said.ok {
+        let why = said.complaint();
+        return kept(state, why);
+    }
+    // A branch that has nothing that its base has not is of no use any more; one that has is kept with its commits.
+    let mut branch_deleted = false;
+    if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged) {
+        branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
+    }
+    Ok(Archived { state, removed: true, branch_deleted, kept: None })
+}
+
+// ---- `cursio worktree` -------------------------------------------------------------------------------------------------
+
+pub const USAGE: &str = "\
+       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--no-setup] [--repo DIR]
+                              a git worktree of its own for a task (next to the
+                              project, on a branch cursio/NAME), the project's
+                              .env files copied, its setup run when
+                              .cursio/worktree.toml says one; with --agent, the
+                              agent started in it, as a tab of the window
+       cursio worktree list [--repo DIR]
+                              the worktrees of the project, and which ones Cursio made
+       cursio worktree archive NAME [--force] [--repo DIR]
+                              take a task away when nothing would be lost; its
+                              branch with it when it is merged
+";
+
+/// The agent that was asked for by a word: its name, its first word, or the program that it is.
+fn find_agent(config: &Config, wanted: &str) -> Result<crate::agents::Agent, String> {
+    let all = crate::agents::candidates(config);
+    let wanted = wanted.trim().to_lowercase();
+    let by = |same: &dyn Fn(&crate::agents::Agent) -> bool| all.iter().find(|agent| same(agent)).cloned();
+    by(&|agent| agent.name.to_lowercase() == wanted)
+        .or_else(|| by(&|agent| agent.name.split_whitespace().next().is_some_and(|word| word.to_lowercase() == wanted)))
+        .or_else(|| by(&|agent| agent.programs().iter().any(|program| program.to_lowercase() == wanted)))
+        .ok_or_else(|| {
+            let names: Vec<String> = all.iter().take(8).map(|agent| agent.name.to_lowercase()).collect();
+            format!("no agent is called {wanted} ({}, ...)", names.join(", "))
+        })
+}
+
+/// What `cursio worktree` is run with, as the command line says it.
+pub fn command(rest: &[String]) -> i32 {
+    let (verb, rest) = match rest.split_first() {
+        Some((verb, rest)) => (verb.as_str(), rest),
+        None => ("list", rest),
+    };
+    let done = match verb {
+        "new" | "add" | "create" => new_task(rest),
+        "list" | "ls" => list_tasks(rest),
+        "archive" | "rm" | "remove" => archive_task(rest),
+        "--help" | "-h" | "help" => {
+            print!("{USAGE}");
+            Ok(0)
+        }
+        other => Err(format!("cursio worktree {other}? (new, list or archive)")),
+    };
+    done.unwrap_or_else(|message| {
+        eprintln!("cursio: {message}");
+        2
+    })
+}
+
+fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
+    match args.option(&["--repo"]) {
+        Some(dir) => Ok(PathBuf::from(crate::rigs::expand(dir, crate::procinfo::home().as_deref()))),
+        None => std::env::current_dir().map_err(|error| format!("where is this? ({error})")),
+    }
+}
+
+fn new_task(rest: &[String]) -> Result<i32, String> {
+    let args = crate::control::Args::read(rest, &["--no-setup"], &["--agent", "--base", "--branch", "--repo"])?;
+    let [name] = args.words.as_slice() else {
+        return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
+    };
+    let (config, problem) = Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    let home = crate::procinfo::home();
+    let dir = config.worktree_dir.as_deref().map(|setting| resolve_dir(setting, home.as_deref())).transpose()?;
+    // The agent is found before anything is made: a name that is wrong makes nothing.
+    let agent = args.option(&["--agent"]).map(|wanted| find_agent(&config, wanted)).transpose()?;
+    let project = look(&repo_of(&args)?)?;
+    let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir };
+    let plan = plan(&project, name, args.option(&["--base"]), &options)?;
+    if let Some(trouble) = &project.trouble {
+        eprintln!("cursio: {trouble}");
+    }
+    let made = make(&plan, !args.flag(&["--no-setup"]))?;
+    println!("task    {}", plan.name);
+    println!("folder  {}", made.path.display());
+    println!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]);
+    if !made.carried.copied.is_empty() {
+        println!("copied  {}", made.carried.copied.join(", "));
+    }
+    for (name, why) in &made.carried.skipped {
+        println!("not copied  {name}: {why}");
+    }
+    for note in &made.notes {
+        println!("note    {note}");
+    }
+    let mut failed = false;
+    match &made.setup {
+        Setup::Nothing => {
+            if let Some(command) = project.setup.as_deref().filter(|_| args.flag(&["--no-setup"])) {
+                println!("setup   not run ({command})");
+            }
+        }
+        Setup::Done { command, log } => println!("setup   {command}: done (what it said: {})", log.display()),
+        Setup::Failed { command, why, log } => {
+            failed = true;
+            println!("setup   {command}: {why} (what it said: {})", log.display());
+        }
+    }
+    if let Some(agent) = agent {
+        let mut line = crate::control::connect_to(None, true)?;
+        let pane = crate::control::launch(
+            &mut line,
+            crate::wire::Launch {
+                cwd: Some(made.path.to_string_lossy().into_owned()),
+                name: crate::wire::tidy_name(&plan.name),
+                input: Some(format!("{}\r", agent.command)),
+            },
+        )?;
+        println!("agent   {} in pane {pane}", agent.name);
+    }
+    Ok(i32::from(failed))
+}
+
+fn list_tasks(rest: &[String]) -> Result<i32, String> {
+    let args = crate::control::Args::read(rest, &[], &["--repo"])?;
+    let entries = list(&repo_of(&args)?)?;
+    let home = crate::procinfo::home();
+    let Some(main) = entries.first() else { return Ok(0) };
+    for entry in &entries {
+        let kind = match entry.origin {
+            Origin::Main => "project",
+            Origin::Task => "task",
+            Origin::Rig => "rig",
+            Origin::Other => "other",
+        };
+        let how = if entry.origin.made() && entry.path.exists() { state_of(entry, main).words() } else { String::new() };
+        let line = format!(
+            "{kind:<8}{:<20} {:<28} {}  {how}",
+            entry.name,
+            entry.branch.as_deref().unwrap_or("(detached)"),
+            shown(&entry.path, home.as_deref()),
+        );
+        println!("{}", line.trim_end());
+    }
+    Ok(0)
+}
+
+fn archive_task(rest: &[String]) -> Result<i32, String> {
+    let args = crate::control::Args::read(rest, &["--force"], &["--repo"])?;
+    let [name] = args.words.as_slice() else {
+        return Err("cursio worktree archive NAME [--force]".to_string());
+    };
+    let entries = list(&repo_of(&args)?)?;
+    let found = entries
+        .iter()
+        .filter(|entry| entry.origin.made())
+        .find(|entry| entry.name == *name || entry.branch.as_deref() == Some(name.as_str()) || entry.path == Path::new(name));
+    let Some(entry) = found else {
+        let names: Vec<&str> = entries.iter().filter(|entry| entry.origin.made()).map(|entry| entry.name.as_str()).collect();
+        return Err(format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") }));
+    };
+    let mode = if args.flag(&["--force"]) { Mode::Force } else { Mode::Remove };
+    let done = archive(&repo_of(&args)?, &entry.path, mode)?;
+    if let Some(why) = &done.kept {
+        println!("{}: kept: {why}", entry.name);
+        if done.state.at_risk() {
+            println!("(--force takes it away anyway; its commits stay on {})", entry.branch.as_deref().unwrap_or("its branch"));
+        }
+        return Ok(1);
+    }
+    println!("{}: archived ({})", entry.name, done.state.words());
+    match (&entry.branch, done.branch_deleted) {
+        (Some(branch), true) => println!("branch {branch} was merged and is gone"),
+        (Some(branch), false) => println!("branch {branch} is kept"),
+        _ => {}
+    }
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own for a test, empty.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-worktree-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    /// A git of the test's own: none of the user's settings are read or touched.
+    fn git_of(dir: &Path, args: &[&str]) -> std::process::Output {
+        Command::new(disk::git().expect("git"))
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .unwrap()
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let said = git_of(dir, args);
+        assert!(said.status.success(), "{args:?}: {}", String::from_utf8_lossy(&said.stderr));
+        String::from_utf8_lossy(&said.stdout).trim().to_string()
+    }
+
+    /// A repository to work in, `app`, in a folder of its own, with one commit and an `.env` that git does not have.
+    /// Where there is no git, or it is refused its hooks folder (the sandbox of an agent), the test is told so, as
+    /// `SKIPPED`, and the answer is `None`.
+    fn repository(name: &str) -> Option<(PathBuf, PathBuf)> {
+        if disk::git().is_none() {
+            println!("SKIPPED: {name}: there is no git here");
+            return None;
+        }
+        let dir = folder(name);
+        let top = dir.join("app");
+        fs::create_dir_all(top.join("web")).unwrap();
+        fs::write(top.join("web/file.txt"), "hello").unwrap();
+        fs::write(top.join(".gitignore"), ".env\n.env.local\nnode_modules/\n").unwrap();
+        fs::write(top.join(".tool-versions"), "node 22\n").unwrap();
+        let init = git_of(&top, &["init", "-q"]);
+        if !init.status.success() {
+            let said = String::from_utf8_lossy(&init.stderr);
+            if said.contains(".git/hooks") && said.contains("Operation not permitted") {
+                println!("SKIPPED: {name}: git is refused its hooks folder here (Operation not permitted)");
+                let _ = fs::remove_dir_all(&dir);
+                return None;
+            }
+            panic!("init: {said}");
+        }
+        git_ok(&top, &["add", "."]);
+        git_ok(&top, &["commit", "-q", "-m", "first"]);
+        // What a project keeps out of git, and needs to run.
+        fs::write(top.join(".env"), "TOKEN=secret\n").unwrap();
+        fs::set_permissions(top.join(".env"), fs::Permissions::from_mode(0o600)).unwrap();
+        Some((dir, top.canonicalize().unwrap()))
+    }
+
+    #[test]
+    fn a_name_is_one_folder_and_nothing_else() {
+        assert_eq!(tidy_name("  fix login  ").unwrap(), "fix-login");
+        assert_eq!(tidy_name("fix-login_2.1").unwrap(), "fix-login_2.1");
+        assert_eq!(tidy_name("исправить вход").unwrap(), "исправить-вход");
+        // (A tab is a space between words, and is made a dash; the bell is no letter.)
+        assert_eq!(tidy_name("a\tb").unwrap(), "a-b");
+        for bad in ["", "   ", "a/b", "/etc", "..", "a..b", ".hidden", "-rf", "x.lock", "x.", "a\\b", "a:b", "a~b", "a^b", "a$b", "a;b", "a\u{7}b", &"x".repeat(80)] {
+            let said = tidy_name(bad);
+            assert!(said.is_err(), "{bad:?} was taken as {said:?}");
+        }
+        assert!(tidy_name("a/b").unwrap_err().contains('/'));
+        assert!(tidy_name("a..b").unwrap_err().contains(".."));
+    }
+
+    #[test]
+    fn a_task_goes_next_to_the_project_or_where_the_config_says() {
+        let main = Path::new("/home/me/Projects/app");
+        assert_eq!(place(main, "fix", None), Some(PathBuf::from("/home/me/Projects/app-worktrees/fix")));
+        assert_eq!(place(main, "fix", Some(Path::new("/work"))), Some(PathBuf::from("/work/app/fix")));
+        assert_eq!(place(Path::new("/"), "fix", None), None);
+        let home = Some(Path::new("/home/me"));
+        assert_eq!(resolve_dir("~/tasks", home).unwrap(), PathBuf::from("/home/me/tasks"));
+        assert_eq!(resolve_dir("/srv/tasks", home).unwrap(), PathBuf::from("/srv/tasks"));
+        assert!(resolve_dir("tasks", home).unwrap_err().contains("whole path"));
+        assert!(resolve_dir("~/tasks", None).is_err(), "a ~ that has no home is not a path");
+        assert_eq!(shown(Path::new("/home/me/Projects/app"), home), "~/Projects/app");
+        assert_eq!(shown(Path::new("/srv/x"), home), "/srv/x");
+        assert_eq!(shown(Path::new("/home/me"), home), "~");
+    }
+
+    #[test]
+    fn the_project_says_what_more_to_copy_and_what_to_run() {
+        let dir = folder("settings");
+        assert_eq!(read_settings(&dir), (Settings::default(), None));
+        fs::create_dir_all(dir.join(".cursio")).unwrap();
+        fs::write(dir.join(SETTINGS), "copy = [\"web/.env\", \"secrets.json\"]\nsetup = \"  npm install  \"\n").unwrap();
+        let (settings, trouble) = read_settings(&dir);
+        assert_eq!(trouble, None);
+        assert_eq!(settings.copy, ["web/.env", "secrets.json"]);
+        assert_eq!(settings.setup.as_deref(), Some("npm install"));
+        // A setup of nothing is none; what is not understood is said, and is as if it said nothing.
+        fs::write(dir.join(SETTINGS), "setup = \"   \"\n").unwrap();
+        assert_eq!(read_settings(&dir).0.setup, None);
+        fs::write(dir.join(SETTINGS), "copy = [\n").unwrap();
+        let (settings, trouble) = read_settings(&dir);
+        assert_eq!(settings, Settings::default());
+        assert!(trouble.unwrap().starts_with(".cursio/worktree.toml: line"), "the line is said");
+        fs::write(dir.join(SETTINGS), format!("setup = \"{}\"\n", "x".repeat(5000))).unwrap();
+        assert!(read_settings(&dir).1.is_some(), "a command of a book is not one");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_paths_inside_the_project_are_copied_and_never_git_s_own() {
+        assert_eq!(safe_relative(".env"), Some(PathBuf::from(".env")));
+        assert_eq!(safe_relative(" ./web/.env "), Some(PathBuf::from("web/.env")));
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", ".git", ".git/config", "a/.git/hooks/post-checkout", "~"] {
+            if bad == "~" {
+                // (A folder that is called ~ is a name like another.)
+                assert_eq!(safe_relative(bad), Some(PathBuf::from("~")));
+            } else {
+                assert_eq!(safe_relative(bad), None, "{bad:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn files_are_carried_over_never_over_another_and_never_out_of_the_project() {
+        let dir = folder("carry");
+        let (top, new) = (dir.join("top"), dir.join("new"));
+        fs::create_dir_all(top.join("web")).unwrap();
+        fs::create_dir_all(new.join("web")).unwrap();
+        fs::write(top.join(".env"), "A=1\n").unwrap();
+        fs::set_permissions(top.join(".env"), fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(top.join("web/.env.local"), "B=2\n").unwrap();
+        fs::set_permissions(top.join("web/.env.local"), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::write(top.join(".npmrc"), "x=1\n").unwrap();
+        fs::write(new.join(".npmrc"), "mine=1\n").unwrap();
+        fs::write(dir.join("outside.txt"), "not yours\n").unwrap();
+        std::os::unix::fs::symlink("../outside.txt", top.join("link-out")).unwrap();
+        std::os::unix::fs::symlink(".env", top.join("link-in")).unwrap();
+        fs::write(top.join("big"), vec![b'x'; (MOST_COPIED + 1) as usize]).unwrap();
+        fs::create_dir_all(top.join("folder")).unwrap();
+        // A folder of the new worktree that leads out of it (a link that git checked out).
+        let away = dir.join("away");
+        fs::create_dir_all(&away).unwrap();
+        std::os::unix::fs::symlink(&away, new.join("leak")).unwrap();
+        fs::create_dir_all(top.join("leak")).unwrap();
+        fs::write(top.join("leak/.env"), "C=3\n").unwrap();
+
+        let list: Vec<String> =
+            [".env", "web/.env.local", ".npmrc", "link-out", "link-in", "big", "folder", "../outside.txt", ".git/config", "leak/.env", "gone"]
+                .iter()
+                .map(|name| name.to_string())
+                .collect();
+        let done = carry_env(&top, &new, &list);
+        assert_eq!(done.copied, [".env", "web/.env.local", "link-in"]);
+        assert_eq!(fs::read_to_string(new.join(".env")).unwrap(), "A=1\n");
+        // The mode is the original's, and the copy was private first.
+        assert_eq!(fs::metadata(new.join(".env")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(new.join("web/.env.local")).unwrap().permissions().mode() & 0o777, 0o640);
+        // A link that stays in the project is the file it leads to.
+        assert_eq!(fs::read_to_string(new.join("link-in")).unwrap(), "A=1\n");
+        assert!(!new.join("link-in").is_symlink());
+        let why = |name: &str| done.skipped.iter().find(|(skipped, _)| skipped == name).map(|(_, why)| why.clone()).unwrap_or_default();
+        assert_eq!(fs::read_to_string(new.join(".npmrc")).unwrap(), "mine=1\n", "a file that is there is not written over");
+        assert!(why(".npmrc").contains("there already"), "{:?}", done.skipped);
+        assert!(why("link-out").contains("leaves the project"));
+        assert!(why("big").contains("too big"));
+        assert!(why("folder").contains("not a file"));
+        assert!(why("../outside.txt").contains("not a path inside"));
+        assert!(why(".git/config").contains("not a path inside"));
+        assert!(why("leak/.env").contains("leaves it"), "{:?}", done.skipped);
+        assert!(!away.join(".env").exists(), "nothing was written outside the task");
+        assert!(why("gone").contains("not there"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_git_lists_of_worktrees_is_read_block_by_block() {
+        let text = "worktree /p/app\nHEAD aaaa\nbranch refs/heads/main\n\nworktree /p/app-worktrees/fix\nHEAD bbbb\nbranch refs/heads/cursio/fix\nlocked busy\n\nworktree /p/loose\nHEAD cccc\ndetached\nprunable gone\n";
+        let found = parse_list(text);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[0], Raw { path: "/p/app".into(), head: "aaaa".into(), branch: Some("main".into()), locked: false, prunable: false });
+        assert_eq!(found[1].branch.as_deref(), Some("cursio/fix"));
+        assert!(found[1].locked && !found[1].prunable);
+        assert_eq!(found[2].branch, None);
+        assert!(found[2].prunable);
+        assert!(parse_list("").is_empty());
+    }
+
+    #[test]
+    fn a_task_is_a_worktree_on_a_branch_of_its_own_with_the_files_it_needs() {
+        let Some((dir, top)) = repository("task") else { return };
+        let project = look(&top.join("web")).unwrap();
+        assert_eq!(project.top, top);
+        assert_eq!(project.main, top);
+        assert_eq!(project.branch.as_deref(), Some("main"));
+        assert_eq!(project.branches, ["main"]);
+        // `.env` is not in git and is carried; `.tool-versions` is, and is in the task already.
+        assert_eq!(project.carry, [".env"]);
+        assert_eq!(project.setup, None);
+
+        let planned = plan(&project, "  fix login ", None, &Options::default()).unwrap();
+        assert_eq!(planned.name, "fix-login");
+        assert_eq!(planned.branch, "cursio/fix-login");
+        assert_eq!(planned.base, "main");
+        assert_eq!(planned.path, dir.join("app-worktrees/fix-login"));
+        assert!(!planned.path.exists(), "planning makes nothing");
+
+        let made = make(&planned, true).unwrap();
+        assert_eq!(made.path, dir.join("app-worktrees/fix-login"));
+        assert!(made.path.join("web/file.txt").exists());
+        assert_eq!(fs::read_to_string(made.path.join(".env")).unwrap(), "TOKEN=secret\n");
+        assert_eq!(made.carried.copied, [".env"]);
+        assert_eq!(made.setup, Setup::Nothing);
+        assert_eq!(git_ok(&made.path, &["rev-parse", "--abbrev-ref", "HEAD"]), "cursio/fix-login");
+        assert_eq!(git_ok(&top, &["rev-parse", "main"]), git_ok(&made.path, &["rev-parse", "HEAD"]));
+        // The copied file is not work: it shows as no change of the task.
+        let entries = list(&top).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].origin, entries[1].origin), (Origin::Main, Origin::Task));
+        assert_eq!(entries[1].name, "fix-login");
+        assert_eq!(entries[1].base.as_deref(), Some("main"));
+        assert_eq!(entries[1].copied, [".env"]);
+        assert_eq!(entries[1].path, made.path);
+
+        // The same name again: the branch is there, and so is the folder.
+        let again = plan_again(&project, "fix login").unwrap_err();
+        assert!(again.contains("cursio/fix-login") && again.contains("there already"), "{again}");
+        // Another name, from a tag, and from a commit; and a base that is nothing.
+        git_ok(&top, &["tag", "v1"]);
+        let first = git_ok(&top, &["rev-parse", "HEAD"]);
+        assert_eq!(plan_with(&project, "from-tag", Some("v1")).unwrap().base_commit, first);
+        assert_eq!(plan_with(&project, "from-sha", Some(&first[..10])).unwrap().base_commit, first);
+        assert!(plan_with(&project, "nothing", Some("no-such-thing")).unwrap_err().contains("no-such-thing"));
+        assert!(plan_with(&project, "option", Some("--output=/tmp/x")).is_err(), "a base is not an option of git");
+        // A branch of the person's own, which git has to take.
+        let own = Options { branch: Some("feature/login".into()), dir: None };
+        assert_eq!(plan(&project, "mine", None, &own).unwrap().branch, "feature/login");
+        let bad = Options { branch: Some("a b..c".into()), dir: None };
+        assert!(plan(&project, "bad", None, &bad).unwrap_err().contains("branch"));
+        let option = Options { branch: Some("-x".into()), dir: None };
+        assert!(plan(&project, "option", None, &option).is_err());
+        // The config's folder, and a folder inside the project (which would show as its changes).
+        let elsewhere = Options { branch: None, dir: Some(dir.join("tasks")) };
+        assert_eq!(plan(&project, "there", None, &elsewhere).unwrap().path, dir.join("tasks/app/there"));
+        let inside = Options { branch: None, dir: Some(top.join("tasks")) };
+        assert!(plan(&project, "inside", None, &inside).unwrap_err().contains("inside the project"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
+        plan(project, name, base, &Options::default())
+    }
+
+    fn plan_again(project: &Project, name: &str) -> Result<Plan, String> {
+        plan_with(project, name, None)
+    }
+
+    #[test]
+    fn a_task_made_from_a_task_is_still_put_next_to_the_project() {
+        let Some((dir, top)) = repository("nested") else { return };
+        let first = make(&plan_with(&look(&top).unwrap(), "one", None).unwrap(), true).unwrap();
+        // Asked from inside the first task: it is the same project, and its folder is where the first one's is.
+        let project = look(&first.path).unwrap();
+        assert_eq!(project.top, first.path);
+        assert_eq!(project.main, top);
+        assert_eq!(project.branch.as_deref(), Some("cursio/one"));
+        assert_eq!(project.carry, [".env"], "the task has the .env that was carried to it");
+        let plan = plan_with(&project, "two", None).unwrap();
+        assert_eq!(plan.path, dir.join("app-worktrees/two"));
+        assert_eq!(plan.base, "cursio/one", "it begins where the person is");
+        let second = make(&plan, true).unwrap();
+        assert_eq!(list(&top).unwrap().len(), 3);
+        assert_eq!(made_in(&second.path.join("web")).unwrap().name, "two");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_is_known_by_its_files_alone() {
+        let Some((dir, top)) = repository("here") else { return };
+        let made = make(&plan_with(&look(&top).unwrap(), "known", None).unwrap(), true).unwrap();
+        let here = made_in(&made.path.join("web")).unwrap();
+        assert_eq!((here.name.as_str(), here.branch.as_deref(), &here.root), ("known", Some("cursio/known"), &made.path));
+        // The project is no task; a folder that is nowhere is none; a worktree of somebody's is none.
+        assert_eq!(made_in(&top), None);
+        assert_eq!(made_in(&dir), None);
+        let theirs = dir.join("theirs");
+        git_ok(&top, &["worktree", "add", "-q", "-b", "mine", theirs.to_str().unwrap()]);
+        assert_eq!(made_in(&theirs), None);
+        let entries = list(&top).unwrap();
+        let origin = |name: &str| entries.iter().find(|entry| entry.name == name).map(|entry| entry.origin);
+        assert_eq!(origin("theirs"), Some(Origin::Other));
+        // A worktree of a rig's seat is Cursio's, on a branch of its own namespace.
+        let seat = dir.join("app.cursio/review-builder");
+        git_ok(&top, &["worktree", "add", "-q", "-b", "cursio/review-builder", seat.to_str().unwrap()]);
+        assert_eq!(made_in(&seat).unwrap().name, "review-builder");
+        let entries = list(&top).unwrap();
+        assert_eq!(entries.iter().find(|entry| entry.name == "review-builder").map(|entry| entry.origin), Some(Origin::Rig));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn archiving_tells_what_would_be_lost_and_never_loses_it() {
+        let Some((dir, top)) = repository("archive") else { return };
+        let project = look(&top).unwrap();
+        let made = make(&plan_with(&project, "work", None).unwrap(), true).unwrap();
+        let entries = list(&top).unwrap();
+        let (main, entry) = (&entries[0], &entries[1]);
+
+        // Just made: nothing to lose, and the copied `.env` is no change of its own.
+        let fresh = state_of(entry, main);
+        assert_eq!((fresh.changed, fresh.ahead, fresh.alone, fresh.merged), (0, 0, 0, true), "{fresh:?}");
+        assert!(!fresh.at_risk());
+        assert_eq!(fresh.words(), "nothing to lose; merged into main");
+
+        // A file that is new, and a commit: both are work.
+        fs::write(made.path.join("new.txt"), "x").unwrap();
+        let dirty = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!dirty.removed && dirty.kept.as_deref().unwrap().contains("1 file with changes"), "{dirty:?}");
+        assert!(made.path.exists());
+        git_ok(&made.path, &["add", "new.txt"]);
+        git_ok(&made.path, &["commit", "-q", "-m", "work"]);
+        let committed = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(!committed.removed, "{committed:?}");
+        assert_eq!((committed.state.changed, committed.state.ahead, committed.state.alone, committed.state.merged), (0, 1, 1, false));
+        assert!(committed.kept.unwrap().contains("1 commit that no other branch has"));
+        let check = archive(&made.path, &made.path, Mode::Check).unwrap();
+        assert!(!check.removed && check.kept.is_none(), "a look takes nothing away");
+
+        // Once the commit is on a remote's branch it is not alone, and the task can go; the branch stays unmerged.
+        let tip = git_ok(&made.path, &["rev-parse", "HEAD"]);
+        git_ok(&top, &["update-ref", "refs/remotes/origin/work", &tip]);
+        fs::write(made.path.join("again.txt"), "y").unwrap();
+        let force = archive(&top, &made.path, Mode::Force).unwrap();
+        assert!(force.removed && !force.branch_deleted, "the commits stay on their branch: {force:?}");
+        assert!(!made.path.exists());
+        assert!(git_ok(&top, &["branch", "--list", "cursio/work"]).contains("cursio/work"));
+        assert_eq!(list(&top).unwrap().len(), 1, "git forgot the worktree");
+
+        // A task that was merged goes with its branch.
+        let merged = make(&plan_with(&project, "done", None).unwrap(), true).unwrap();
+        fs::write(merged.path.join("done.txt"), "z").unwrap();
+        git_ok(&merged.path, &["add", "done.txt"]);
+        git_ok(&merged.path, &["commit", "-q", "-m", "done"]);
+        git_ok(&top, &["merge", "-q", "--ff-only", "cursio/done"]);
+        let archived = archive(&merged.path, &merged.path, Mode::Remove).unwrap();
+        assert!(archived.removed && archived.branch_deleted, "{archived:?}");
+        assert!(git_ok(&top, &["branch", "--list", "cursio/done"]).is_empty());
+        assert!(!merged.path.exists());
+
+        // What is not a task is not taken away: the project, a worktree of somebody's, a folder that is no worktree.
+        assert!(archive(&top, &top, Mode::Force).unwrap_err().contains("project itself"));
+        let theirs = dir.join("theirs");
+        git_ok(&top, &["worktree", "add", "-q", "-b", "mine", theirs.to_str().unwrap()]);
+        assert!(archive(&top, &theirs, Mode::Force).unwrap_err().contains("not made by Cursio"));
+        assert!(theirs.exists());
+        assert!(archive(&top, &dir, Mode::Force).unwrap_err().contains("not a worktree"));
+        assert!(archive(&dir, &top, Mode::Force).is_err(), "a folder that is no repository has no tasks");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_whose_folder_was_taken_away_by_hand_is_forgotten_by_git_when_archived() {
+        let Some((dir, top)) = repository("gone") else { return };
+        let made = make(&plan_with(&look(&top).unwrap(), "lost", None).unwrap(), true).unwrap();
+        assert_eq!(list(&top).unwrap()[1].origin, Origin::Task);
+        fs::remove_dir_all(&made.path).unwrap();
+        // Git still lists it, as one to prune.
+        assert!(list(&top).unwrap()[1].prunable);
+        let done = archive(&top, &made.path, Mode::Remove).unwrap();
+        assert!(done.removed && done.branch_deleted, "{done:?}");
+        assert_eq!(list(&top).unwrap().len(), 1);
+        assert!(git_ok(&top, &["branch", "--list", "cursio/lost"]).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_setup_runs_in_the_new_folder_with_its_words_kept_and_a_time() {
+        let dir = folder("setup");
+        let (top, new) = (dir.join("top"), dir.join("new"));
+        fs::create_dir_all(&top).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let sh = Path::new("/bin/sh");
+        let done = run_setup(sh, &["-c"], &new, &top, "t", "pwd; echo \"$CURSIO_TASK $CURSIO_ROOT $CURSIO_WORKTREE\"; echo oops >&2", Duration::from_secs(20));
+        let Setup::Done { log, .. } = done else { panic!("{done:?}") };
+        let said = fs::read_to_string(&log).unwrap();
+        assert!(said.starts_with("$ pwd;"), "{said}");
+        assert!(said.contains(&format!("{}\n", new.display())), "it ran in the new folder: {said}");
+        assert!(said.contains(&format!("t {} {}", top.display(), new.display())), "{said}");
+        assert!(said.contains("oops"), "what it says on the error line is kept too");
+        assert_eq!(fs::metadata(&log).unwrap().permissions().mode() & 0o777, 0o600);
+        // It ended badly: how, and where its words are.
+        let failed = run_setup(sh, &["-c"], &new, &top, "t", "echo trouble; exit 3", Duration::from_secs(20));
+        let Setup::Failed { why, log, .. } = failed else { panic!("{failed:?}") };
+        assert_eq!(why, "it ended with 3");
+        assert!(fs::read_to_string(log).unwrap().contains("trouble"));
+        // It did not end in time: it, and what it started, are ended.
+        let marker = dir.join("still-here");
+        let started = Instant::now();
+        let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300));
+        let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
+        assert!(why.starts_with("it did not end in"), "{why}");
+        assert!(started.elapsed() < Duration::from_secs(10), "it was not waited for");
+        std::thread::sleep(Duration::from_millis(2600));
+        assert!(!marker.exists(), "what it started in the background went with it");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_made_with_a_project_file_that_says_a_setup_runs_it_after_the_files_are_there() {
+        let Some((dir, top)) = repository("project-file") else { return };
+        TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join("secrets.json"), "{}").unwrap();
+        fs::write(
+            top.join(SETTINGS),
+            "copy = [\"secrets.json\", \"../escape\", \".git/config\"]\nsetup = \"cat .env > setup-saw-env.txt; echo ready\"\n",
+        )
+        .unwrap();
+        let project = look(&top).unwrap();
+        assert_eq!(project.carry, [".env", "secrets.json"], "what climbs or is git's own is not even offered");
+        assert_eq!(project.setup.as_deref(), Some("cat .env > setup-saw-env.txt; echo ready"));
+        let plan = plan_with(&project, "with-setup", None).unwrap();
+        // Not asked for: not run.
+        let skipped = {
+            let mut other = plan.clone();
+            other.name = "no-setup".into();
+            other.branch = "cursio/no-setup".into();
+            other.path = dir.join("app-worktrees/no-setup");
+            make(&other, false).unwrap()
+        };
+        assert_eq!(skipped.setup, Setup::Nothing);
+        assert!(!skipped.path.join("setup-saw-env.txt").exists());
+        let made = make(&plan, true).unwrap();
+        assert!(matches!(made.setup, Setup::Done { .. }), "{:?}", made.setup);
+        assert_eq!(fs::read_to_string(made.path.join("setup-saw-env.txt")).unwrap(), "TOKEN=secret\n", "the files were there first");
+        assert!(made.path.join("secrets.json").exists());
+        // The words of the setup are in git's folder for the task, and not among its files.
+        let entries = list(&top).unwrap();
+        let task = entries.iter().find(|entry| entry.name == "with-setup").unwrap();
+        assert_eq!(task.copied, [".env", "secrets.json"]);
+        assert!(git_dir_of(&task.path).unwrap().join(SETUP_LOG).exists());
+        assert!(!task.path.join(SETUP_LOG).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_is_found_by_its_name_its_first_word_or_its_program() {
+        let config = Config::default();
+        let claude = |wanted: &str| find_agent(&config, wanted).map(|agent| agent.name);
+        assert_eq!(claude("Claude Code").unwrap(), "Claude Code");
+        assert_eq!(claude("claude").unwrap(), "Claude Code");
+        assert_eq!(claude(" CODEX ").unwrap(), "Codex");
+        assert_eq!(claude("omp").unwrap(), "omp");
+        let error = claude("nobody").unwrap_err();
+        assert!(error.contains("no agent is called nobody") && error.contains("claude code"), "{error}");
+    }
+
+    #[test]
+    fn the_command_line_is_understood_before_anything_is_made() {
+        // A word that is not a verb; an option that is not one; a task that is not there.
+        assert_eq!(command(&["nonsense".to_string()]), 2);
+        assert_eq!(new_task(&["--nonsense".to_string(), "x".to_string()]).unwrap_err(), "--nonsense is not an option of this command");
+        assert!(new_task(&[]).unwrap_err().contains("NAME"));
+        assert!(archive_task(&[]).unwrap_err().contains("NAME"));
+        let outside = folder("outside");
+        let there = vec!["--repo".to_string(), outside.to_string_lossy().into_owned()];
+        let mut listing = there.clone();
+        listing.insert(0, "x".to_string());
+        assert!(archive_task(&listing).is_err(), "a folder that is no repository has no tasks");
+        assert!(list_tasks(&there).unwrap_err().contains("git"), "it says why");
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_folder_that_is_no_project_is_said_to_be_none_once() {
+        if disk::git().is_none() {
+            println!("SKIPPED: a_folder_that_is_no_project_is_said_to_be_none_once: there is no git here");
+            return;
+        }
+        let outside = folder("nogit");
+        let said = look(&outside).unwrap_err();
+        assert!(said.ends_with(" is not in a git repository"), "git's own words are not said again after ours: {said}");
+        let _ = fs::remove_dir_all(&outside);
+    }
+}

@@ -60,6 +60,7 @@ mod tsp;
 mod ttyio;
 mod welcome;
 mod wire;
+mod worktree;
 
 // The window.
 #[cfg(feature = "gui")]
@@ -247,7 +248,7 @@ again brings them back. Settings: \u{2318}, in the window, or
 ";
 
 fn help() -> String {
-    format!("{HELP_HEAD}{}\n{}\n{HELP_TAIL}", control::USAGE, control::NOTES)
+    format!("{HELP_HEAD}{}{}\n{}\n{HELP_TAIL}", worktree::USAGE, control::USAGE, control::NOTES)
 }
 
 fn main() {
@@ -300,6 +301,9 @@ fn main() {
         Some("screen") => std::process::exit(screen::command(&rest())),
         Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
         Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
+        Some("worktree") => {
+            std::process::exit(on_machine("worktree", &rest()).unwrap_or_else(|| worktree::command(&rest())))
+        }
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
