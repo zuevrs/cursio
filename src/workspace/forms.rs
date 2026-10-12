@@ -144,6 +144,15 @@ impl Workspace {
         self.replace_pane(id, format!("{command}\r"), switch.cwd, switch.session.clone(), window, cx);
     }
 
+    /// The agent that was just started in this pane goes back to `session`: the pane knows it from the first moment (see
+    /// `Terminal::resumes`), as a pane that was switched does, so that its other form goes back to the same session even when the
+    /// agent never says which one it is in.
+    pub(super) fn pane_resumes(&mut self, id: PaneId, session: &str, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get(&id) {
+            pane.terminal.update(cx, |terminal, _| terminal.resumes(session.to_string()));
+        }
+    }
+
     /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
     /// same neighbours, the same mark, and the keyboard where it was. The old one is ended.
     fn replace_pane(

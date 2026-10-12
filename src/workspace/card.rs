@@ -1215,9 +1215,9 @@ impl Workspace {
     /// Goes back to a session that an agent had: a tab in the folder it was
     /// in, which says to the agent to carry on from it.
     fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation.
-        let command = if as_chat { past.product.resume_as_chat(&past.id) } else { past.product.resume(&past.id) };
-        let Some(command) = command else { return };
+        // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation. The pane is in
+        // that session from the start (`pane_resumes`), whatever the agent says of it.
+        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat) else { return };
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_some() && self.far.is_none() {
             return;
@@ -1230,6 +1230,7 @@ impl Workspace {
         self.open_tab(Some(past.cwd.clone()), Some(format!("{command}\r")), window, cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((past.id.clone(), pane));
+            self.pane_resumes(pane, &session, cx);
         }
         // A session that has a name goes back to its tab with it.
         if let Some(name) = self.files.card.names.get(&sessions::name_key(past.product, &past.id)).cloned()
@@ -1261,6 +1262,7 @@ impl Workspace {
         self.open_tab(Some(cwd), Some(format!("{command}\r")), window, cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((said.id.clone(), pane));
+            self.pane_resumes(pane, &said.id, cx);
         }
     }
 
