@@ -578,10 +578,12 @@ impl Engine {
             Ev::Agent(message) => self.agent(message, &mut out),
             Ev::Noise(line) | Ev::Log(line) => {
                 if !line.trim().is_empty() {
-                    // Kept for the words of an end nobody expected: the last few lines, and the head of each.
+                    // Kept for the words of an end nobody expected (and shown, for they are the agent's own): the last few lines,
+                    // and the head of each, inert.
+                    let line = inert(&line);
                     let line = match line.char_indices().nth(MOST_LOG_LINE) {
                         Some((end, _)) => line[..end].to_string(),
-                        None => line,
+                        None => line.into_owned(),
                     };
                     self.log.push_back(line);
                     while self.log.len() > 8 {
