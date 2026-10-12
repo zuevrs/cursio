@@ -19,7 +19,7 @@ use crate::actions::{OfferAccept, OfferClose, OfferDown, OfferUp};
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
-use crate::probe::named;
+use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
 use crate::widgets::{self, round_button};
@@ -28,7 +28,7 @@ use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentD
 use gpui_kit::component::bubble::{Bubble, BubbleVariant};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::message::{Message, MessageAlignment, MessageContent};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -37,7 +37,7 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
+    Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardEntry, ClipboardItem, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     StyleRefinement, Subscription, WeakEntity, Window, div, px, relative,
 };
@@ -75,6 +75,131 @@ struct Attached {
     size: u64,
 }
 
+/// How many of the messages that were sent the arrow up can bring back.
+const MOST_RECALLED: usize = 40;
+
+/// The messages that were sent in this chat, oldest first, and which of them the field holds because the arrows brought it
+/// back. It lives as long as the conversation is shown, and is kept apart from what the agent was told: a message that was
+/// taken back out of the queue was sent all the same, and comes back to be written again.
+#[derive(Default)]
+struct Recall {
+    said: Vec<String>,
+    at: Option<usize>,
+}
+
+impl Recall {
+    /// A message was sent: it is the one that comes back first. What is the same as the one before is not kept twice.
+    fn push(&mut self, text: &str) {
+        self.at = None;
+        let text = text.trim();
+        if text.is_empty() || self.said.last().is_some_and(|last| last == text) {
+            return;
+        }
+        self.said.push(text.to_string());
+        if self.said.len() > MOST_RECALLED {
+            self.said.remove(0);
+        }
+    }
+
+    /// Which message the field holds, when it holds what was brought back and nothing was done to it since.
+    fn shown(&self, field: &str) -> Option<usize> {
+        self.at.filter(|&at| self.said.get(at).is_some_and(|said| said == field))
+    }
+
+    /// The arrow up: what the field holds from now, when the key is the history's and not the editor's. That is when the field is
+    /// empty (the last message comes back), or holds what was brought back, with the caret on its first line (the one before
+    /// it, and at the oldest it stays). In the middle of a message of several lines the key moves the caret, as it always did.
+    fn older(&mut self, field: &str, cursor: usize) -> Option<String> {
+        let Some(at) = self.shown(field) else {
+            self.at = None;
+            if !field.trim().is_empty() || self.said.is_empty() {
+                return None;
+            }
+            self.at = Some(self.said.len() - 1);
+            return self.said.last().cloned();
+        };
+        if field.get(..cursor).is_some_and(|before| before.contains('\n')) {
+            return None;
+        }
+        self.at = Some(at.saturating_sub(1));
+        self.said.get(at.saturating_sub(1)).cloned()
+    }
+
+    /// The arrow down: forward again, from what was brought back, with the caret on its last line; past the last the
+    /// field is empty, as it was before the arrow up.
+    fn newer(&mut self, field: &str, cursor: usize) -> Option<String> {
+        let Some(at) = self.shown(field) else {
+            self.at = None;
+            return None;
+        };
+        if field.get(cursor..).is_some_and(|after| after.contains('\n')) {
+            return None;
+        }
+        if at + 1 < self.said.len() {
+            self.at = Some(at + 1);
+            self.said.get(at + 1).cloned()
+        } else {
+            self.at = None;
+            Some(String::new())
+        }
+    }
+
+    /// Escape: what was brought back stays in the field as it is, and is the field's own now. Whether there was something
+    /// brought back to leave (when there was not, Escape is not the history's).
+    fn leave(&mut self, field: &str) -> bool {
+        let brought = self.shown(field).is_some();
+        self.at = None;
+        brought
+    }
+}
+
+/// Where the end of a text is, as the field counts: its last line, and the characters on it.
+fn end_of(text: &str) -> Position {
+    let last = text.rsplit('\n').next().unwrap_or_default();
+    Position::new(text.matches('\n').count() as u32, last.chars().count() as u32)
+}
+
+/// A picture that was copied: its bytes, and the extension of a file that holds it.
+#[derive(Debug, PartialEq)]
+struct Picture {
+    bytes: Vec<u8>,
+    extension: &'static str,
+}
+
+/// The picture on the clipboard, when what was copied is one (a screenshot is). Words on the clipboard make it a paste of
+/// words, whatever else is with them: what a page copies has both, and the person meant the words.
+fn picture_on(item: &ClipboardItem) -> Option<Picture> {
+    if item.text().is_some() {
+        return None;
+    }
+    item.entries().iter().find_map(|entry| match entry {
+        ClipboardEntry::Image(image) if !image.bytes.is_empty() => Some(Picture { bytes: image.bytes.clone(), extension: image.format.extension() }),
+        _ => None,
+    })
+}
+
+/// Where the pictures that were pasted are kept: among the temporary files of the user, which the system clears in time.
+fn pasted_dir() -> PathBuf {
+    std::env::temp_dir().join("cursio-pasted")
+}
+
+/// A pasted picture as a file in `dir`, which is what goes along with a message (and what a dropped picture already is).
+/// It is named by what it is made of, so that the same picture pasted twice is the one file, and is private to the user:
+/// a screenshot is not for others to read. A file of that name that is not whole (a write that was cut short) is written again.
+fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    let mut hasher = DefaultHasher::new();
+    picture.bytes.hash(&mut hasher);
+    let path = dir.join(format!("pasted-{:012x}.{}", hasher.finish() & 0xffff_ffff_ffff, picture.extension));
+    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == picture.bytes.len() as u64) {
+        return Ok(path);
+    }
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?.write_all(&picture.bytes)?;
+    Ok(path)
+}
+
 /// What the conversation asks of the window.
 pub enum ChatEvent {
     /// The keyboard came to the field.
@@ -95,6 +220,8 @@ pub struct ChatView {
     /// What each row was like when it was last measured: a row that is
     /// different is measured again.
     sigs: Vec<u64>,
+    /// How many of the last rows were messages that wait their turn, when it was last looked at: only those can be taken back.
+    waiting: usize,
     /// How much of the conversation was told when it was last looked at.
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
@@ -109,6 +236,8 @@ pub struct ChatView {
     turned: Option<u64>,
     /// The files that go along with the message that is being written.
     files: Vec<Attached>,
+    /// The messages that were sent here, for the arrow up to bring back.
+    recall: Recall,
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
     local: bool,
     /// What is offered for the word that is being written, if there is a word to complete.
@@ -132,7 +261,8 @@ impl ChatView {
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let list = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let sigs = terminal.read(cx).chat().map(|log| log.items.iter().map(signature).collect()).unwrap_or_default();
+        let sigs = terminal.read(cx).chat().map(signatures).unwrap_or_default();
+        let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let subscriptions = vec![
             cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -179,6 +309,7 @@ impl ChatView {
             focus,
             list,
             sigs,
+            waiting,
             told,
             flipped: HashSet::new(),
             empty: true,
@@ -186,6 +317,7 @@ impl ChatView {
             picks: HashMap::new(),
             turned: None,
             files: Vec::new(),
+            recall: Recall::default(),
             local,
             offering: None,
             index: None,
@@ -266,10 +398,18 @@ impl ChatView {
             return;
         }
         let told = log.told;
-        let sigs: Vec<u64> = log.items.iter().map(signature).collect();
+        let sigs = signatures(log);
+        let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         self.told = told;
         if sigs.len() < before.len() {
+            // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was
+            // opened stays open. Any other loss of rows is that it began again.
+            let kept = before.iter().zip(&sigs).take_while(|(then, now)| then == now).count();
+            if before.len() - kept <= waiting {
+                self.list.update(cx, |list, cx| list.splice(kept..before.len(), sigs.len() - kept, cx));
+                return;
+            }
             // It began again: all of it is to be told as new, and what was opened is shut.
             self.flipped.clear();
             self.list.update(cx, |list, cx| list.reset(sigs.len(), cx));
@@ -305,14 +445,71 @@ impl ChatView {
             Some(ask) => self.terminal.read(cx).send_chat(&chat::Input::Reply { ask: ask.id, text }),
             None => {
                 let files = std::mem::take(&mut self.files).into_iter().map(|file| file.path).collect();
+                self.recall.push(&text);
                 self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
             }
         }
+        self.recall.at = None;
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
         // What was said is at the end of it.
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         self.empty = true;
         cx.notify();
+    }
+
+    /// The arrow up or down: it brings back what was sent, or goes forward again from there (see `Recall`). Whether the key
+    /// was the history's; when it was not, it is the editor's, and moves the caret.
+    fn recall_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (field, cursor) = {
+            let composer = self.composer.read(cx);
+            (composer.value().to_string(), composer.cursor())
+        };
+        let next = if older { self.recall.older(&field, cursor) } else { self.recall.newer(&field, cursor) };
+        let Some(text) = next else { return false };
+        if text != field {
+            self.composer.update(cx, |input, cx| {
+                input.set_value(text.clone(), window, cx);
+                input.set_cursor_position(end_of(&text), window, cx);
+            });
+            // What is held is not what the offers were for.
+            self.empty = text.trim().is_empty();
+            self.offering = None;
+            cx.notify();
+        }
+        true
+    }
+
+    /// Escape, while what was brought back is in the field: it stays there as it is. Whether the key was the history's;
+    /// when it was not, it is Escape as ever (which stops the agent when the field is empty).
+    fn recall_leave(&mut self, cx: &mut Context<Self>) -> bool {
+        let field = self.composer.read(cx).value().to_string();
+        self.recall.leave(&field)
+    }
+
+    /// What the agent was told in the last turn, which did not end well, is told again, as if it was written and sent once more.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(retry) = self.terminal.read(cx).chat().and_then(|log| log.retry()) else { return };
+        self.terminal.read(cx).send_chat(&chat::Input::Say { text: retry.text, files: retry.files });
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+    }
+
+    /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
+    /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
+    fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) {
+        self.terminal.read(cx).send_chat(&chat::Input::Unqueue { at, text });
+    }
+
+    /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
+    /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
+    /// clipboard it is the field's. Only where the files are the agent's too.
+    fn paste_picture(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.local {
+            return false;
+        }
+        let Some(picture) = cx.read_from_clipboard().as_ref().and_then(picture_on) else { return false };
+        let Ok(path) = keep_picture(&picture, &pasted_dir()) else { return false };
+        self.attach(&[path], cx);
+        true
     }
 
     /// What is written is read again: what is offered goes with the word that the caret is at the end of. Commands
@@ -848,6 +1045,9 @@ fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
+        forget_named("chat-unqueue-");
+        forget_named("chat-retry");
         let view = cx.entity().downgrade();
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
@@ -924,6 +1124,28 @@ impl Render for ChatView {
                                 .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
                                 .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
                                 .on_action(cx.listener(|this, _: &OfferClose, _, cx| this.offer_close(cx)))
+                                // The keys that bring back what was sent, and the paste of a picture, are asked before the
+                                // field is: it would move its caret, or take the paste for words, once they got to it.
+                                .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                                    if this.recall_step(true, window, cx) {
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                                    if this.recall_step(false, window, cx) {
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                                    if this.recall_leave(cx) {
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .capture_action(cx.listener(|this, _: &Paste, _, cx| {
+                                    if this.paste_picture(cx) {
+                                        cx.stop_propagation();
+                                    }
+                                }))
                                 .child(
                                     Textarea::new(&self.composer)
                                         .appearance(false)
@@ -1069,6 +1291,39 @@ fn signature(item: &Item) -> u64 {
     hasher.finish()
 }
 
+/// What tells each row of the conversation apart from what it was. The end of the turn that can be tried again has a button
+/// that no other has, and is measured again when it has not.
+fn signatures(log: &chat::ChatLog) -> Vec<u64> {
+    let again = log.retry().map(|retry| retry.row);
+    log.items.iter().enumerate().map(|(at, item)| if again == Some(at) { signature(item).wrapping_add(1) } else { signature(item) }).collect()
+}
+
+/// How many of the last rows are messages that wait for their turn: only those can be taken back.
+fn waiting_at_end(log: &chat::ChatLog) -> usize {
+    log.items.iter().rev().take_while(|item| matches!(item, Item::User { queued: true, .. })).count()
+}
+
+/// What is done about a turn that did not end well: the same message is said again.
+fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let view = view.clone();
+    named(
+        Button::new("chat-retry")
+            .label("Retry")
+            .ghost()
+            .compact()
+            .with_size(Size::XSmall)
+            .text_size(px(11.5))
+            .text_color(theme.text_dim)
+            .tab_stop(false)
+            .tooltip("Say it to the agent again")
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.retry(cx)).ok();
+            }),
+        || "chat-retry".to_string(),
+    )
+    .into_any_element()
+}
+
 /// What is written of how a conversation ended is a mark and some words.
 fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
     match how {
@@ -1081,7 +1336,10 @@ fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
 /// One thing of the conversation, as a row of the list.
 fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
     match item {
-        Item::User { text, queued, files } => user_row(text, files, *queued, ix, theme),
+        Item::User { text, queued, files } => {
+            let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
+            user_row(text, files, place, ix, theme, view)
+        }
         Item::Said(text) => said_row(text, ix, theme),
         Item::Thought(text) => thought_row(text, ix, theme, view, cx),
         Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
@@ -1089,6 +1347,10 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
         Item::Footer { how, words, secs } => {
             let (icon, color) = ended(*how, theme);
+            // Only the end of the last turn can be tried again, and only when it did not end well.
+            let again = view
+                .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix))
+                .unwrap_or(false);
             div()
                 .w_full()
                 .flex()
@@ -1098,6 +1360,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .text_color(if *how == How::Failed { theme.danger } else { theme.text_faint })
                 .child(glyph(icon, 11.0, color))
                 .child(SharedString::from(format!("{words} \u{b7} {}", seconds(*secs))))
+                .when(again, |this| this.child(retry_button(theme, view)))
                 .into_any_element()
         }
         Item::Note { text, bad } => div()
@@ -1192,7 +1455,9 @@ fn bytes_shown(bytes: u64) -> String {
     }
 }
 
-fn user_row(text: &str, files: &[String], queued: bool, ix: usize, theme: Theme) -> AnyElement {
+/// What the user said. `queued` is the place of a message that waits for its turn among those that wait: it has a way to be
+/// taken back.
+fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let bubble = Bubble::new()
         .alignment(MessageAlignment::End)
         .with_variant(BubbleVariant::Tinted)
@@ -1201,13 +1466,27 @@ fn user_row(text: &str, files: &[String], queued: bool, ix: usize, theme: Theme)
         .id(("user", ix))
         .alignment(MessageAlignment::End)
         .content(MessageContent::new().bubble(bubble))
-        .when(queued, |message| {
+        .when_some(queued, |message, place| {
+            let (view, said) = (view.clone(), text.to_string());
             message.footer(
-                gpui_kit::component::message::MessageFooter::new()
-                    .content_inset(false)
-                    .child("Waits until the agent is free"),
+                gpui_kit::component::message::MessageFooter::new().content_inset(false).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child("Waits until the agent is free")
+                        .child(named(
+                            round_button(("chat-unqueue", ix), assets::CLOSE, theme, 18.0)
+                                .tooltip(widgets::tip("Take it back", Some("It is not said to the agent"), None, theme))
+                                .on_click(move |_: &ClickEvent, _, cx| {
+                                    view.update(cx, |this, cx| this.unqueue(place, said.clone(), cx)).ok();
+                                }),
+                            move || format!("chat-unqueue-{ix}"),
+                        )),
+                ),
             )
         });
+    let queued = queued.is_some();
     // What went along is above the words, at the same edge.
     let cards = files.iter().enumerate().map(|(at, path)| div().flex_none().child(file_card(path, None, ("user-file", ix * 100 + at), theme)));
     div()
@@ -1910,6 +2189,145 @@ mod tests {
         assert_eq!(seconds(61), "1 min 1 s");
         assert_eq!(seconds(3600), "1 h 0 min");
         assert_eq!(seconds(3 * 3600 + 25 * 60 + 9), "3 h 25 min");
+    }
+
+    #[test]
+    fn the_arrow_up_brings_back_what_was_sent_and_the_arrow_down_goes_forward_again() {
+        let mut recall = Recall::default();
+        assert_eq!(recall.older("", 0), None, "nothing was sent: the arrow is the editor's");
+        recall.push("first");
+        recall.push("second");
+        recall.push("second");
+        assert_eq!(recall.said, ["first", "second"], "the same twice in a row is kept once");
+        // In an empty field the last message comes back, and from there the one before it; at the oldest it stays.
+        assert_eq!(recall.older("", 0).as_deref(), Some("second"));
+        assert_eq!(recall.older("second", 6).as_deref(), Some("first"));
+        assert_eq!(recall.older("first", 5).as_deref(), Some("first"));
+        // Down goes forward again, and past the last the field is empty as it was.
+        assert_eq!(recall.newer("first", 5).as_deref(), Some("second"));
+        assert_eq!(recall.newer("second", 6).as_deref(), Some(""));
+        assert_eq!(recall.newer("", 0), None, "it is the editor's again");
+        // A field with words in it is not replaced, and what was brought back and then changed is written, not brought back.
+        assert_eq!(recall.older("typing", 6), None);
+        assert_eq!(recall.older("   ", 3).as_deref(), Some("second"), "blank is empty");
+        assert_eq!(recall.older("second and more", 15), None);
+        assert_eq!(recall.newer("second and more", 15), None);
+        // What was sent after goes first again.
+        recall.push("third");
+        assert_eq!(recall.older("", 0).as_deref(), Some("third"));
+    }
+
+    #[test]
+    fn escape_leaves_what_was_brought_back_as_it_is() {
+        let mut recall = Recall::default();
+        recall.push("one");
+        recall.push("two");
+        assert!(!recall.leave(""), "nothing was brought back: Escape is not the history's");
+        assert_eq!(recall.older("", 0).as_deref(), Some("two"));
+        assert!(recall.leave("two"));
+        assert_eq!(recall.newer("two", 3), None, "it is written now, and the arrows are the editor's");
+        assert_eq!(recall.older("two", 0), None);
+        assert!(!recall.leave("two"), "it was left once");
+    }
+
+    #[test]
+    fn a_message_of_several_lines_is_moved_in_by_the_arrows_until_the_caret_is_at_its_edge() {
+        let mut recall = Recall::default();
+        recall.push("old");
+        recall.push("two\nlines");
+        assert_eq!(recall.older("", 0).as_deref(), Some("two\nlines"));
+        // The caret is at the end, on the second line: up moves it up a line, which is the editor's.
+        assert_eq!(recall.older("two\nlines", 9), None);
+        // On the first line it goes on to the message before; and down from the last line goes forward.
+        assert_eq!(recall.older("two\nlines", 3).as_deref(), Some("old"));
+        assert_eq!(recall.newer("old", 3).as_deref(), Some("two\nlines"));
+        assert_eq!(recall.newer("two\nlines", 1), None, "down from the first line moves down a line");
+        assert_eq!(recall.newer("two\nlines", 9).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn only_a_few_dozen_messages_are_kept() {
+        let mut recall = Recall::default();
+        for n in 0..MOST_RECALLED + 10 {
+            recall.push(&format!("message {n}"));
+        }
+        recall.push("  \n ");
+        assert_eq!(recall.said.len(), MOST_RECALLED);
+        let last = format!("message {}", MOST_RECALLED + 9);
+        assert_eq!(recall.said.last(), Some(&last));
+        assert_eq!(recall.said.first().map(String::as_str), Some("message 10"));
+        assert_eq!(recall.older("", 0), Some(last));
+    }
+
+    #[test]
+    fn the_caret_goes_to_the_end_of_what_was_brought_back() {
+        assert_eq!(end_of(""), Position::new(0, 0));
+        assert_eq!(end_of("ab"), Position::new(0, 2));
+        assert_eq!(end_of("ab\ncd \u{e9}\u{1f600}"), Position::new(1, 5), "characters, not bytes");
+        assert_eq!(end_of("a\n"), Position::new(1, 0));
+    }
+
+    #[test]
+    fn a_picture_on_the_clipboard_is_found_and_words_are_left_to_the_field() {
+        let bytes = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+        let png = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.clone());
+        assert_eq!(picture_on(&ClipboardItem::new_image(&png)), Some(Picture { bytes, extension: "png" }));
+        assert_eq!(picture_on(&ClipboardItem::new_string("words".to_string())), None, "words are pasted as words");
+        // What a page copies has the words and a picture of them: the words are what was meant.
+        let both = ClipboardItem { entries: vec![ClipboardEntry::from("a caption".to_string()), ClipboardEntry::Image(png.clone())] };
+        assert_eq!(picture_on(&both), None);
+        let empty = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, Vec::new());
+        assert_eq!(picture_on(&ClipboardItem::new_image(&empty)), None, "a picture of no bytes is nothing");
+        let jpeg = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Jpeg, vec![1]);
+        assert_eq!(picture_on(&ClipboardItem::new_image(&jpeg)).map(|picture| picture.extension), Some("jpg"));
+        assert_eq!(picture_on(&ClipboardItem { entries: vec![] }), None);
+    }
+
+    #[test]
+    fn a_pasted_picture_is_kept_as_a_file_that_goes_along_like_a_dropped_one() {
+        let dir = std::env::temp_dir().join(format!("cursio-pasted-test-{}", std::process::id()));
+        let picture = Picture { bytes: vec![0x89, b'P', b'N', b'G', 9], extension: "png" };
+        let path = keep_picture(&picture, &dir).unwrap();
+        assert!(path.starts_with(&dir) && path.extension().is_some_and(|extension| extension == "png"), "{path:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), picture.bytes);
+        // The same picture is the one file, and another picture is another.
+        assert_eq!(keep_picture(&picture, &dir).unwrap(), path);
+        let other = Picture { bytes: vec![1, 2, 3], extension: "png" };
+        assert_ne!(keep_picture(&other, &dir).unwrap(), path);
+        // A file that a write that was cut short left is written again.
+        std::fs::write(&path, [0x89]).unwrap();
+        keep_picture(&picture, &dir).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), picture.bytes);
+        // The folder and the file are the user's alone.
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_end_of_a_turn_that_can_be_tried_again_is_measured_again_when_it_cannot_any_more() {
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
+        log.apply(chat::Event::User { text: "go".into(), queued: false, files: vec![] });
+        log.apply(chat::Event::Started);
+        log.apply(chat::Event::Done { how: How::Failed, words: "failed".into(), secs: 1 });
+        let row = log.retry().expect("it failed").row;
+        let failed = signatures(&log);
+        assert_eq!(failed[row], signature(&log.items[row]).wrapping_add(1), "the button is on it");
+        // Said again, it is the turn that is at work, and what failed has no button: it is not the same row.
+        log.apply(chat::Event::User { text: "go".into(), queued: false, files: vec![] });
+        log.apply(chat::Event::Started);
+        let after = signatures(&log);
+        assert_eq!(after[row], signature(&log.items[row]));
+        assert_ne!(after[row], failed[row]);
+        // Only the rows at the end that wait can be taken back.
+        assert_eq!(waiting_at_end(&log), 0);
+        log.apply(chat::Event::User { text: "one".into(), queued: true, files: vec![] });
+        log.apply(chat::Event::User { text: "two".into(), queued: true, files: vec![] });
+        assert_eq!(waiting_at_end(&log), 2);
+        log.apply(chat::Event::Unqueued { at: 0 });
+        assert_eq!(waiting_at_end(&log), 1);
     }
 
     #[test]

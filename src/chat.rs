@@ -243,6 +243,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cost: Option<Cost>,
     },
+    /// What waited for its turn was taken back, by the user or by Stop: the message that waits at this place of those that
+    /// wait (the oldest is 0) is not in the conversation any more.
+    Unqueued { at: usize },
 }
 
 /// What a session cost so far, as the agent says.
@@ -374,6 +377,10 @@ pub enum Input {
     Cancel,
     /// Tell all of it again.
     Resend,
+    /// Take back what waits for its turn: the message that waits at this place of those that wait (the oldest is 0), if it
+    /// still has these words. It may have been taken up while the hand was on its way: then the first that waits with these
+    /// words is taken back, and when there is none, nothing is.
+    Unqueue { at: usize, text: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -545,6 +552,16 @@ pub enum Item {
     Note { text: String, bad: bool },
 }
 
+/// What a turn that did not end well is said again with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Retry {
+    /// The row of the turn's footer, which is where the way to do it is.
+    pub row: usize,
+    /// What the user said that began the turn, and what went along with it.
+    pub text: String,
+    pub files: Vec<String>,
+}
+
 /// What the agent is busy with.
 #[derive(Clone, Debug)]
 pub struct Working {
@@ -697,6 +714,38 @@ impl ChatLog {
                 self.working = None;
             }
             Event::Beat => {}
+            Event::Unqueued { at } => {
+                let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
+                if let Some(row) = row {
+                    self.items.remove(row);
+                }
+            }
+        }
+    }
+
+    /// Which of the messages that wait the row at `row` is, the oldest being 0: what `Input::Unqueue` is told it by.
+    pub fn queue_place(&self, row: usize) -> usize {
+        self.items.iter().take(row).filter(|item| matches!(item, Item::User { queued: true, .. })).count()
+    }
+
+    /// The turn that can be tried again: the last one, when it did not end well (it failed, or was stopped), and the
+    /// agent has nothing to do, nothing is asked of the user and nothing waits. Only the last: a message sent after it is
+    /// what the conversation is about now, and the one before is not said again out of its place.
+    pub fn retry(&self) -> Option<Retry> {
+        if !self.ready || self.over || self.working.is_some() || self.asked().is_some() {
+            return None;
+        }
+        if self.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })) {
+            return None;
+        }
+        let turn = self.turn_start();
+        let Item::User { text, files, .. } = self.items[..turn].last()? else {
+            return None;
+        };
+        let row = turn + self.items[turn..].iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
+        match &self.items[row] {
+            Item::Footer { how: How::Failed | How::Stopped, .. } => Some(Retry { row, text: text.clone(), files: files.clone() }),
+            _ => None,
         }
     }
 
@@ -1347,5 +1396,64 @@ mod tests {
         let hello: Event = serde_json::from_str(r#"{"t":"hello","who":"A","cwd":"/"}"#).unwrap();
         assert_eq!(hello, Event::Hello { who: "A".into(), cwd: "/".into(), ready: true, session: None });
         assert!(serde_json::from_str::<Event>(r#"{"t":"something_new"}"#).is_err());
+    }
+
+    #[test]
+    fn what_waits_can_be_taken_back_by_its_place() {
+        let queued = |text: &str| Event::User { text: text.into(), queued: true, files: vec![] };
+        let mut chat = log(vec![Event::User { text: "one".into(), queued: false, files: vec![] }, queued("two"), queued("three"), queued("four")]);
+        assert_eq!((chat.queue_place(1), chat.queue_place(2), chat.queue_place(3)), (0, 1, 2));
+        chat.apply(Event::Unqueued { at: 1 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two", "user (queued): four"]);
+        assert_eq!(chat.queue_place(2), 1, "what was behind it moves up");
+        // A place where nothing waits is nothing, and what the agent took up is not what waits.
+        chat.apply(Event::Unqueued { at: 5 });
+        assert_eq!(chat.items.len(), 3);
+        chat.apply(Event::Unqueued { at: 0 });
+        chat.apply(Event::Unqueued { at: 0 });
+        chat.apply(Event::Unqueued { at: 0 });
+        assert_eq!(chat.describe(), vec!["user: one"]);
+        assert_eq!(chat.told, 9, "each of them is something that was told");
+    }
+
+    #[test]
+    fn only_the_last_turn_that_did_not_end_well_can_be_tried_again() {
+        let ready = Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None };
+        let user = |text: &str| Event::User { text: text.into(), queued: false, files: vec!["/a/b.png".into()] };
+        let done = |how| Event::Done { how, words: "x".into(), secs: 1 };
+        let mut chat = log(vec![ready.clone(), user("fix it"), Event::Started, said("working", true), done(How::Failed)]);
+        assert_eq!(chat.retry(), Some(Retry { row: 2, text: "fix it".into(), files: vec!["/a/b.png".into()] }));
+        // It is tried again by saying it again, which is a turn of its own: the one that failed is not the last now.
+        chat.apply(user("fix it"));
+        chat.apply(Event::Started);
+        assert_eq!(chat.retry(), None, "it is at work");
+        chat.apply(done(How::Fine));
+        assert_eq!(chat.retry(), None, "it went well");
+        chat.apply(user("and more"));
+        chat.apply(Event::Started);
+        chat.apply(done(How::Stopped));
+        assert_eq!(chat.retry().map(|retry| (retry.row, retry.text)), Some((6, "and more".to_string())), "{:?}", chat.describe());
+        // A message that waits for its turn means it was not the end of it.
+        chat.apply(Event::User { text: "next".into(), queued: true, files: vec![] });
+        assert_eq!(chat.retry(), None, "something waits");
+        chat.apply(Event::Unqueued { at: 0 });
+        assert!(chat.retry().is_some());
+        chat.apply(Event::Over);
+        assert_eq!(chat.retry(), None, "nothing can be said to it now");
+        // A footer with no message of the user before it (a conversation that was gone back to) has nothing to say again.
+        assert_eq!(log(vec![ready, done(How::Failed)]).retry(), None);
+    }
+
+    #[test]
+    fn taking_back_what_waits_goes_through_the_command_and_back() {
+        let event = Event::Unqueued { at: 2 };
+        let written = event_command(&event);
+        let json = written.strip_prefix("\x1b]7700;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
+        let input = Input::Unqueue { at: 1, text: "mine\nand more".into() };
+        let written = input_command(&input);
+        let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
+        assert!(!json.contains('\n') && !json.contains('\x1b') && !json.contains('\x07'), "{json:?}");
+        assert_eq!(serde_json::from_str::<Input>(json).unwrap(), input);
     }
 }
