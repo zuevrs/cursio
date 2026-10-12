@@ -448,6 +448,8 @@ struct FilesPanel {
     /// What goes with what was typed, as places in the index, the best first,
     /// and which of them the keys are on.
     found: Vec<usize>,
+    /// How many files went with it in all, which is more than `found` has when it keeps only the best.
+    found_all: usize,
     pick: usize,
     results: ScrollHandle,
     /// On another computer: the project of the folder of the pane is being asked of it.
@@ -481,6 +483,8 @@ struct FilesIndex {
     root: PathBuf,
     files: Arc<Vec<String>>,
     at: Instant,
+    /// Only the files of the folders that have been read so far: what is looked through while the rest is on its way.
+    partial: bool,
 }
 
 /// The menu of a file or a folder of the files, open where it was asked for.

@@ -121,7 +121,8 @@ impl Workspace {
         let tree = self.files.tree.as_ref();
         let view = self.files.card.view;
         let branch = tree.and_then(|tree| tree.branch()).map(str::to_string);
-        let searching = !self.files_query(cx).is_empty();
+        let query = self.files_query(cx);
+        let searching = !query.is_empty();
         // What has changed in the project: a count that is clicked to see only those.
         let changed = tree.map_or(0, |tree| tree.changed());
         let only = self.files.changed_only && changed > 0;
@@ -301,30 +302,54 @@ impl Workspace {
                 (None, _) => said("There is no folder to show.".to_string()),
             },
             Some(tree) if searching => {
-                let list = match &self.files.index {
-                    Some(index) if index.root == tree.root() => {
-                        if self.files.found.is_empty() {
-                            said("No file goes with that.".to_string())
+                // The files of the project are read out of the way of the window, and what is found while they are is of what has
+                // been read so far: the panel says so.
+                let reading = !matches!(&self.files.index, Some(index) if index.root == tree.root() && !index.partial);
+                let list = if self.files.found.is_empty() {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(said(if reading {
+                            "Reading the files\u{2026}".to_string()
                         } else {
-                            let mut list = div()
-                                .id("files-found")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.files.results)
-                                .px(px(6.0))
-                                .pb(px(8.0))
-                                .flex()
-                                .flex_col();
-                            for (ix, at) in self.files.found.iter().enumerate() {
-                                if let Some(relative) = index.files.get(*at) {
-                                    list = list.child(self.found_row(ix, relative, tree.root(), cx));
-                                }
-                            }
-                            widgets::scrolling(list, &self.files.results).into_any_element()
+                            format!("No file goes with \u{201c}{query}\u{201d}.")
+                        }))
+                        .into_any_element()
+                } else {
+                    let index = self.files.index.as_ref();
+                    let mut list = div()
+                        .id("files-found")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.files.results)
+                        .px(px(6.0))
+                        .pb(px(8.0))
+                        .flex()
+                        .flex_col();
+                    for (ix, at) in self.files.found.iter().enumerate() {
+                        if let Some(relative) = index.and_then(|index| index.files.get(*at)) {
+                            list = list.child(self.found_row(ix, relative, tree.root(), &query, cx));
                         }
                     }
-                    _ => said("Reading the files\u{2026}".to_string()),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(probe::named(
+                            div()
+                                .id("files-count")
+                                .flex_none()
+                                .px(px(14.0))
+                                .pb(px(4.0))
+                                .text_size(px(11.0))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(found_said(self.files.found.len(), self.files.found_all, reading))),
+                            || "files-count".to_string(),
+                        ))
+                        .child(widgets::scrolling(list, &self.files.results))
+                        .into_any_element()
                 };
                 div()
                     .flex_1()
@@ -332,7 +357,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .child(list)
-                    .child(footer("\u{21b5} puts it in the prompt \u{b7} esc back"))
+                    .child(footer("\u{2191}\u{2193} pick \u{b7} \u{21b5} names it \u{b7} esc back"))
                     .into_any_element()
             }
             Some(tree) => match self.files.list.clone() {
@@ -440,9 +465,20 @@ impl Workspace {
 
     /// One line of what was found for what was typed: the name of the file,
     /// and the folders it is in.
-    fn found_row(&self, index: usize, relative: &str, root: &Path, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn found_row(&self, index: usize, relative: &str, root: &Path, query: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (folders, name) = relative.rsplit_once('/').unwrap_or(("", relative));
+        // The letters of the query in the name are the strong ones; in the folders, which are quiet, a little less so.
+        let marked = files::marks(relative, query);
+        let name_first = if folders.is_empty() { 0 } else { folders.chars().count() + 1 };
+        let strong = gpui_kit::HighlightStyle {
+            color: Some(theme.accent),
+            font_weight: Some(gpui_kit::FontWeight::BOLD),
+            ..Default::default()
+        };
+        let kept = gpui_kit::HighlightStyle { color: Some(theme.text_dim), ..Default::default() };
+        let in_name: Vec<_> = files::marked_ranges(name, name_first, &marked).into_iter().map(|range| (range, strong)).collect();
+        let in_folders: Vec<_> = files::marked_ranges(folders, 0, &marked).into_iter().map(|range| (range, kept)).collect();
         let (clicked, menu) = (root.join(relative), root.join(relative));
         let line = div()
             .id(("found", index))
@@ -466,7 +502,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(12.5))
                     .text_color(theme.text)
-                    .child(SharedString::from(name.to_string())),
+                    .child(gpui_kit::StyledText::new(SharedString::from(name.to_string())).with_highlights(in_name)),
             )
             .child(
                 div()
@@ -475,7 +511,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(folders.to_string())),
+                    .child(gpui_kit::StyledText::new(SharedString::from(folders.to_string())).with_highlights(in_folders)),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.found_clicked(&clicked, window, cx)))
             .on_mouse_down(
@@ -485,5 +521,32 @@ impl Workspace {
                 }),
             );
         probe::named(line, || format!("files-found-{}", probe::slug(relative, || index.to_string()))).into_any_element()
+    }
+}
+
+/// What the line above the rows of what was found says: how many files go with what was typed, that the rows are the best of
+/// more, and that the rest of the project is still being read.
+fn found_said(shown: usize, all: usize, reading: bool) -> String {
+    let files = |count: usize| if count == 1 { "1 file".to_string() } else { format!("{count} files") };
+    match (shown < all, reading) {
+        (false, false) => files(all),
+        (true, false) => format!("The best {shown} of {all} files"),
+        (false, true) => format!("{} so far \u{b7} reading the rest\u{2026}", files(all)),
+        (true, true) => format!("The best {shown} of {all} so far \u{b7} reading the rest\u{2026}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_over_what_was_found_counts_them_and_says_when_they_are_the_best_of_more_or_not_all_there_is() {
+        assert_eq!(found_said(1, 1, false), "1 file");
+        assert_eq!(found_said(12, 12, false), "12 files");
+        assert_eq!(found_said(200, 1432, false), "The best 200 of 1432 files");
+        assert_eq!(found_said(3, 3, true), "3 files so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(1, 1, true), "1 file so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
     }
 }

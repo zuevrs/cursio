@@ -71,6 +71,21 @@ impl Tree {
         self.branch.as_deref()
     }
 
+    /// The files in the folders that have been read so far, by their paths from the root, in order: what there is to look
+    /// through for a file before the whole of the project has been read (or, on another computer, has come).
+    pub fn known_files(&self) -> Vec<String> {
+        let mut known: Vec<String> = self
+            .listings
+            .values()
+            .flat_map(|listing| listing.entries.iter())
+            .filter(|entry| !entry.dir)
+            .filter_map(|entry| entry.path.strip_prefix(&self.root).ok())
+            .map(|relative| relative.to_string_lossy().into_owned())
+            .collect();
+        known.sort();
+        known
+    }
+
     /// Which line of the tree a path is on, when it is shown.
     pub fn line_of(&self, path: &Path) -> Option<usize> {
         self.rows().iter().position(|row| matches!(row, Row::Item { entry, .. } if entry.path == path))
@@ -259,17 +274,88 @@ impl Tree {
 /// file counts for more than one that is in the folders only, and of two files
 /// that go as well the one with the shorter path comes first.
 pub fn find(files: &[String], query: &str, most: usize) -> Vec<usize> {
+    find_counted(files, query, most).0
+}
+
+/// What `find` finds, and how many files went with the query in all, when there are more than `most`: the panel says how
+/// many it leaves out.
+pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let mut scored: Vec<(i64, usize)> =
         files.iter().enumerate().filter_map(|(at, path)| score(path, &words).map(|score| (score, at))).collect();
+    let total = scored.len();
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0).then_with(|| files[a.1].len().cmp(&files[b.1].len())).then_with(|| files[a.1].cmp(&files[b.1]))
     });
     scored.truncate(most);
-    scored.into_iter().map(|(_, at)| at).collect()
+    (scored.into_iter().map(|(_, at)| at).collect(), total)
+}
+
+/// A letter as it is compared, one letter for one, so that a place in a text is a place in the other.
+fn plain(letter: char) -> char {
+    letter.to_lowercase().next().unwrap_or(letter)
+}
+
+/// Where in a path the words of a query are, as the places of its characters, in order: the letters a row of what was
+/// found shows stronger. Each word is taken where `word_score` first finds it, so that what is marked is what put the file
+/// where it is: a piece of the name, a piece of the folders, its letters in that order in the name, and in the whole path.
+pub fn marks(path: &str, query: &str) -> Vec<usize> {
+    let chars: Vec<char> = path.chars().map(plain).collect();
+    let name_at = chars.iter().rposition(|letter| *letter == '/').map_or(0, |at| at + 1);
+    let mut places = Vec::new();
+    for word in query.split_whitespace() {
+        let word: Vec<char> = word.chars().map(plain).collect();
+        places.extend(word_marks(&chars, name_at, &word));
+    }
+    places.sort_unstable();
+    places.dedup();
+    places
+}
+
+/// Where one word is in a path, by the first of the ways of `word_score` that has it.
+fn word_marks(chars: &[char], name_at: usize, word: &[char]) -> Vec<usize> {
+    if word.is_empty() {
+        return Vec::new();
+    }
+    let piece_in = |from: usize, to: usize| -> Option<Vec<usize>> {
+        chars[from..to].windows(word.len()).position(|piece| piece == word).map(|at| (from + at..from + at + word.len()).collect())
+    };
+    piece_in(name_at, chars.len())
+        .or_else(|| piece_in(0, name_at))
+        .or_else(|| letters_in(&chars[name_at..], word).map(|places| places.into_iter().map(|at| name_at + at).collect()))
+        .or_else(|| letters_in(chars, word))
+        .unwrap_or_default()
+}
+
+/// The places of a word's letters in a text, in that order, the earliest ones (as `spread_of` takes them).
+fn letters_in(text: &[char], word: &[char]) -> Option<Vec<usize>> {
+    let mut places = Vec::with_capacity(word.len());
+    for (at, letter) in text.iter().enumerate() {
+        if places.len() < word.len() && *letter == word[places.len()] {
+            places.push(at);
+        }
+    }
+    (places.len() == word.len()).then_some(places)
+}
+
+/// The stretches of a part of a path (its folders, or its name) that are marked, as byte ranges of that part, where the part
+/// begins at character `first` of the whole path and `marks` are the sorted places `marks` gave. Marked letters that touch
+/// are one stretch.
+pub fn marked_ranges(part: &str, first: usize, marks: &[usize]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for (index, (at, letter)) in part.char_indices().enumerate() {
+        if marks.binary_search(&(first + index)).is_ok() {
+            let end = at + letter.len_utf8();
+            match ranges.last_mut() {
+                Some(last) if last.end == at => last.end = end,
+                _ => ranges.push(at..end),
+            }
+        }
+    }
+    ranges
 }
 
 /// How well a path goes with the words, or not at all.
@@ -510,6 +596,25 @@ mod tests {
     }
 
     #[test]
+    fn the_files_known_so_far_are_those_of_the_folders_that_were_read_and_not_the_folders() {
+        let dir = folder("known");
+        fs::create_dir_all(dir.join("a/b")).unwrap();
+        fs::write(dir.join("top.txt"), "").unwrap();
+        fs::write(dir.join("a/one.txt"), "").unwrap();
+        fs::write(dir.join("a/b/two.txt"), "").unwrap();
+        let mut tree = Tree::new(dir.clone());
+        // Only the root has been read.
+        assert_eq!(tree.known_files(), ["top.txt"]);
+        tree.toggle(&dir.join("a"));
+        assert_eq!(tree.known_files(), ["a/one.txt", "top.txt"]);
+        tree.toggle(&dir.join("a/b"));
+        assert_eq!(tree.known_files(), ["a/b/two.txt", "a/one.txt", "top.txt"]);
+        // A project on another computer has nothing until a folder comes.
+        assert!(Tree::far(dir.clone()).known_files().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_path_is_revealed_by_opening_the_folders_down_to_it() {
         let dir = folder("reveal");
         fs::create_dir_all(dir.join("x/y/z")).unwrap();
@@ -693,6 +798,106 @@ mod tests {
         assert_eq!(find(&files, "part", 1000).len(), 300);
         // Of equal worth, the order of the names.
         assert_eq!(files[find(&files, "part", 1)[0]], "src/part000.rs");
+    }
+
+    #[test]
+    fn the_count_is_of_all_that_go_with_the_query_and_not_of_the_few_that_are_shown() {
+        let files: Vec<String> = (0..300).map(|number| format!("src/part{number:03}.rs")).collect();
+        let (shown, all) = find_counted(&files, "part", 40);
+        assert_eq!((shown.len(), all), (40, 300));
+        // What is shown is what `find` shows.
+        assert_eq!(shown, find(&files, "part", 40));
+        // Room for all of them: all are shown, and counted.
+        let (shown, all) = find_counted(&files, "part", 1000);
+        assert_eq!((shown.len(), all), (300, 300));
+        // One goes with it: that one, and one.
+        let (shown, all) = find_counted(&files, "part299", 40);
+        assert_eq!((shown.iter().map(|at| files[*at].as_str()).collect::<Vec<_>>(), all), (vec!["src/part299.rs"], 1));
+        // Nothing typed, and nothing that goes with it: no count.
+        assert_eq!(find_counted(&files, "  ", 40), (Vec::new(), 0));
+        assert_eq!(find_counted(&files, "zzz", 40), (Vec::new(), 0));
+    }
+
+    /// The characters of `path` that `marks` says, as the text they make: the letters a row would show stronger.
+    fn marked(path: &str, query: &str) -> String {
+        let places = marks(path, query);
+        path.chars().enumerate().filter(|(at, _)| places.contains(at)).map(|(_, letter)| letter).collect()
+    }
+
+    /// Stretches as pairs, so that a list of one is not an array of one range, which clippy takes for a mistake.
+    fn spans(ranges: Vec<std::ops::Range<usize>>) -> Vec<(usize, usize)> {
+        ranges.into_iter().map(|range| (range.start, range.end)).collect()
+    }
+
+    #[test]
+    fn the_letters_marked_are_the_ones_that_put_the_file_where_it_is() {
+        // All of the name, the start of it, a piece of it: that piece, and the first one of it.
+        assert_eq!(marks("src/main.rs", "main.rs"), (4..11).collect::<Vec<_>>());
+        assert_eq!(marked("src/main.rs", "ma"), "ma");
+        assert_eq!(marks("src/main.rs", "ma"), [4, 5]);
+        assert_eq!(marks("src/domain.rs", "ma"), [6, 7]);
+        // Capitals do not matter, and the letters are those of the path as it is written.
+        assert_eq!(marked("README.md", "readme"), "README");
+        assert_eq!(marked("src/Workspace.rs", "WORK"), "Work");
+        // A piece of the folders when the name has none of it.
+        assert_eq!(marks("src/main.rs", "src"), [0, 1, 2]);
+        assert_eq!(marks("docs/guide/intro.md", "guide"), [5, 6, 7, 8, 9]);
+        // Its letters in that order in the name, the earliest ones, not next to one another.
+        assert_eq!(marks("src/workspace.rs", "wsp"), [4, 8, 9]);
+        assert_eq!(marked("src/workspace.rs", "wsp"), "wsp");
+        // And, when the name has not all of them, in the whole path.
+        assert_eq!(marks("src/main.rs", "smr"), [0, 4, 9]);
+        // Words: what each of them marks, together, once and in order.
+        assert_eq!(marks("src/workspace.rs", "src work"), [0, 1, 2, 4, 5, 6, 7]);
+        assert_eq!(marks("src/workspace.rs", "work wor"), [4, 5, 6, 7]);
+        // What does not go with the query marks nothing, and nor does nothing.
+        assert!(marks("src/main.rs", "zzz").is_empty());
+        assert!(marks("src/main.rs", "").is_empty());
+        assert!(marks("", "a").is_empty());
+        // A word that is longer than the path has no place in it.
+        assert!(marks("a", "abcdef").is_empty());
+        // Letters that are not one byte are places of letters, and the ranges are those of their bytes.
+        assert_eq!(marks("src/größe.rs", "ö"), [6]);
+        assert_eq!(spans(marked_ranges("größe.rs", 4, &marks("src/größe.rs", "ö"))), [(2, 4)]);
+    }
+
+    #[test]
+    fn a_file_goes_with_a_query_when_each_word_of_it_has_a_place_in_the_file_and_not_otherwise() {
+        let files = [
+            "docs/workspace-notes.md",
+            "src/workspace.rs",
+            "src/complete.rs",
+            "src/rail_ui.rs",
+            "README.md",
+            "Cargo.toml",
+            "workspace/other/thing.rs",
+            "src/größe.rs",
+        ];
+        let all: Vec<String> = files.iter().map(|file| file.to_string()).collect();
+        for query in ["workspace", "wsp", "readme", "CARGO", "src comp", "ui rail", "src/work", "zzzz", "rs", "o", "größe", "t m", "ö"] {
+            let found: Vec<&str> = find(&all, query, 50).into_iter().map(|at| files[at]).collect();
+            for file in files {
+                // It goes with the query when each of the words has a place in it.
+                let goes = query.split_whitespace().all(|word| !marks(file, word).is_empty());
+                assert_eq!(goes, found.contains(&file), "{query:?} and {file}");
+            }
+        }
+    }
+
+    #[test]
+    fn marked_letters_that_touch_are_one_stretch_in_the_part_of_the_path_a_row_shows() {
+        let path = "src/workspace.rs";
+        let places = marks(path, "wsp");
+        // The name starts at the fifth character: its stretches are of the name's own bytes.
+        assert_eq!(spans(marked_ranges("workspace.rs", 4, &places)), [(0, 1), (4, 6)]);
+        // The folders are before it, and have none of them.
+        assert!(marked_ranges("src", 0, &places).is_empty());
+        let places = marks(path, "src work");
+        assert_eq!(spans(marked_ranges("src", 0, &places)), [(0, 3)]);
+        assert_eq!(spans(marked_ranges("workspace.rs", 4, &places)), [(0, 4)]);
+        // Nothing is marked, and nothing is shown.
+        assert!(marked_ranges("workspace.rs", 4, &[]).is_empty());
+        assert!(marked_ranges("", 0, &[0, 1]).is_empty());
     }
 
     #[test]
