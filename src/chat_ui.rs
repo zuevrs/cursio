@@ -997,8 +997,9 @@ impl ChatView {
         let mut right = Vec::new();
         if let Some(at) = model {
             let setting = &settings[at];
+            let whose = model_mark(&who, setting);
             let parts = vec![
-                widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
+                widgets::disc(14.0, crate::mark::auto_rgb(whose), agent_face(whose), None, theme).into_any_element(),
                 div().text_color(theme.text).child(SharedString::from(short(setting.current_name(), 34))).into_any_element(),
             ];
             right.push(self.setting_chip(cx, at, setting, parts, effort.is_none(), bare, theme.pill_hover));
@@ -1642,6 +1643,13 @@ fn hint_words(commands: bool, files: bool) -> String {
         words.push_str(", / for commands");
     }
     words
+}
+
+/// Whose mark the chip of the model wears: the model's own, when it is a model that has a mark (`deepseek-official` is DeepSeek's, whatever
+/// agent runs it), else the agent's, which is right for the models that have none (`Opus` of Claude Code, `Default`). The words that tell
+/// are the name that the person reads and the value that the agent says.
+fn model_mark<'a>(who: &'a str, model: &'a chat::Setting) -> &'a str {
+    [model.current_name(), model.current.as_str()].into_iter().find(|words| crate::mark::auto_logo(words).is_some()).unwrap_or(who)
 }
 
 /// The face of an agent: its logo when it is a program that is known, else its letters.
@@ -4157,6 +4165,33 @@ mod tests {
         }
         // Words that merely contain the letters of one are not it.
         assert_eq!(risk_of("author", "Author"), Risk::Careful);
+    }
+
+    fn model_setting(current: &str, name: &str) -> chat::Setting {
+        let choice = |value: &str, name: &str| chat::Choose { value: value.to_string(), name: name.to_string(), note: String::new() };
+        chat::Setting {
+            id: "model".to_string(),
+            name: "Model".to_string(),
+            category: "model".to_string(),
+            current: current.to_string(),
+            choices: vec![choice("other", "Another one"), choice(current, name)],
+        }
+    }
+
+    #[test]
+    fn the_chip_of_the_model_wears_the_mark_of_the_model_and_the_agents_where_the_model_has_none() {
+        // The model has a mark of its own, whichever agent runs it, whether it is its name or its value that says so.
+        assert_eq!(model_mark("Claude Code", &model_setting("deepseek-official", "deepseek-official")), "deepseek-official");
+        assert_eq!(model_mark("OpenCode", &model_setting("anthropic/claude-sonnet-4", "Claude Sonnet 4")), "Claude Sonnet 4");
+        assert_eq!(model_mark("omp", &model_setting("deepseek-chat", "Chat")), "deepseek-chat");
+        assert_eq!(model_mark("Claude Code", &model_setting("m1", "Gemini 2.5 Pro")), "Gemini 2.5 Pro");
+        // A model that has none is the agent's: the name that Claude Code gives its own, or one that nothing knows.
+        for (value, name) in [("default", "Default (recommended)"), ("opus", "Opus"), ("m1", "Model One"), ("", "")] {
+            assert_eq!(model_mark("Claude Code", &model_setting(value, name)), "Claude Code", "{value} / {name}");
+        }
+        // So the face of the chip is the model's logo for a model that has one, and for the others the agent's.
+        assert_eq!(crate::mark::auto_logo(model_mark("Claude Code", &model_setting("deepseek-official", "deepseek-official"))), Some("cursio/logo-deepseek.svg"));
+        assert_eq!(crate::mark::auto_logo(model_mark("Claude Code", &model_setting("opus", "Opus"))), Some("cursio/logo-claude.svg"));
     }
 
     #[test]
