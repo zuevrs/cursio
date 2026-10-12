@@ -18,10 +18,24 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     ttyio::restore_now();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
-        // SAFETY: kill and _exit are async-signal-safe. The agent has a
+        // SAFETY: kill, nanosleep and _exit are async-signal-safe. The agent has a
         // group of its own, which is all of what it started.
         unsafe {
             libc::kill(-agent, libc::SIGTERM);
+            // What does not end by it is killed a moment later, as the end of a chat does: the group is the agent's, and
+            // nothing else is going to end it when this is gone (a lister that a window gave up on is ended by this alone).
+            let tick = libc::timespec { tv_sec: 0, tv_nsec: 10_000_000 };
+            let mut left = true;
+            for _ in 0..100 {
+                left = libc::kill(-agent, 0) == 0;
+                if !left {
+                    break;
+                }
+                libc::nanosleep(&tick, std::ptr::null_mut());
+            }
+            if left {
+                libc::kill(-agent, libc::SIGKILL);
+            }
         }
     }
     let login = LOGIN.load(Ordering::Relaxed);
