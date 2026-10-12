@@ -87,6 +87,9 @@ const FILES_MOST: f32 = 0.5;
 const FILES_EVERY: Duration = Duration::from_secs(2);
 /// How often what has not come yet from another computer is looked for, until it has.
 const FILES_QUICKLY: Duration = Duration::from_millis(150);
+/// How often the files are looked at again by the timer while the folder is listened to (see `watch`): it is the net
+/// under what the listening misses, and not what shows a change.
+const FILES_SLOW: Duration = Duration::from_secs(30);
 /// How often git is asked what has changed in the project that is shown (and
 /// not before three times as long as the last asking took).
 const CHANGES_EVERY: Duration = Duration::from_secs(4);
@@ -449,6 +452,12 @@ struct FilesPanel {
     changing: Option<Task<()>>,
     changes_at: Option<Instant>,
     changes_took: Duration,
+    /// Something changed while git was being asked, or before the time was up that a big project is given: it is
+    /// asked again when it can be (the task is the wait).
+    changes_again: bool,
+    changes_retry: Option<Task<()>>,
+    /// What listens to the folder while the card is open, and what an agent's word wakes.
+    live: files_panel::Live,
     /// Only the files that have changed are listed.
     changed_only: bool,
     /// What else the card shows: the sessions and the changes.

@@ -1,4 +1,52 @@
 use super::*;
+use crate::watch;
+
+/// What follows the files of the project while the card is open, so that what the card shows is not left to a timer
+/// alone: the folder is listened to (see `watch`), and what an agent says is taken for a sign that it wrote something.
+pub(super) struct Live {
+    /// The project on this computer that is listened to, and what listens.
+    heard: Option<Heard>,
+    /// The project that was last tried, whether or not it could be listened to: not tried again at every frame.
+    tried: Option<PathBuf>,
+    /// What agents said, as the wakes they may make: at once for the first, and no more than one a second.
+    nudge: watch::Debounce,
+    nudging: Option<Task<()>>,
+}
+
+/// The listening to a folder, and the task that carries what is heard to the window.
+struct Heard {
+    _watch: watch::Watch,
+    _task: Task<()>,
+}
+
+impl Default for Live {
+    fn default() -> Live {
+        Live { heard: None, tried: None, nudge: watch::Debounce::new(Duration::ZERO, NUDGE_EVERY), nudging: None }
+    }
+}
+
+impl Live {
+    /// Whether the folder is listened to: the timer is then only the net under what the listening misses.
+    pub(super) fn listening(&self) -> bool {
+        self.heard.is_some()
+    }
+}
+
+/// The most often what an agent says wakes the card.
+const NUDGE_EVERY: Duration = Duration::from_secs(1);
+
+/// How long the timer of the files waits before it looks again: the files of another computer that have not come yet
+/// are looked for quickly, a folder that is listened to is looked at now and then as a net, and any other is looked at
+/// every little while, as it always was.
+fn tick_every(listening: bool, waiting: bool) -> Duration {
+    if waiting {
+        FILES_QUICKLY
+    } else if listening {
+        FILES_SLOW
+    } else {
+        FILES_EVERY
+    }
+}
 
 impl Workspace {
     // ---- the files ---------------------------------------------------------
@@ -8,6 +56,8 @@ impl Workspace {
         self.files.open = !self.files.open;
         if !self.files.open {
             self.files.watch = None;
+            // Nothing is listened to where nothing is looked at.
+            self.files.live = Live::default();
             self.files_menu = None;
             self.files.card.put_away();
             // The keyboard does not stay in a place that is not there.
@@ -37,6 +87,7 @@ impl Workspace {
     /// something only when something is different.
     pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
         self.follow_files_tree(cx);
+        self.follow_live(cx);
         self.sync_files_list(cx);
         if self.files.open {
             self.card_follow(cx);
@@ -52,16 +103,16 @@ impl Workspace {
                 let mut wait = FILES_EVERY;
                 loop {
                     cx.background_executor().timer(wait).await;
-                    let Ok((shown, quickly)) = this.update(cx, |this, cx| {
+                    let Ok((shown, next)) = this.update(cx, |this, cx| {
                         this.files_tick(cx);
-                        (this.files.open, this.files_waiting())
+                        (this.files.open, tick_every(this.files.live.listening(), this.files_waiting()))
                     }) else {
                         break;
                     };
                     if !shown {
                         break;
                     }
-                    wait = if quickly { FILES_QUICKLY } else { FILES_EVERY };
+                    wait = next;
                 }
             }));
         }
@@ -207,6 +258,102 @@ impl Workspace {
             && (self.files.finding.is_some()
                 || self.files.reading_far.is_some()
                 || self.files.tree.as_ref().is_some_and(|tree| tree.is_waiting()))
+    }
+
+    // ---- as they change ----------------------------------------------------
+
+    /// Has the folder of the project that is shown listened to while the card is open, and lets go of it when the card
+    /// is put away or the project is another: one at a time. Called with every frame; it does something only when
+    /// the project is different. A project on another computer is not heard from here (it is asked of, on the timer
+    /// and when its agent speaks), nor is a folder that is no clone, or one that the system will not be listened to
+    /// in: they are looked at on the timer, as they were.
+    fn follow_live(&mut self, cx: &mut Context<Self>) {
+        let wanted = if self.files.open && self.machine.is_none() { self.files.tree.as_ref().map(|tree| tree.root()) } else { None };
+        if self.files.live.tried.as_deref() == wanted {
+            return;
+        }
+        let wanted = wanted.map(Path::to_path_buf);
+        self.files.live.heard = None;
+        self.files.live.tried = wanted.clone();
+        let Some(root) = wanted else { return };
+        match watch::start(&root) {
+            Ok((watch, mut woken)) => {
+                let task = cx.spawn(async move |this, cx| {
+                    use futures::StreamExt as _;
+                    while woken.next().await.is_some() {
+                        if this.update(cx, |this, cx| this.card_woken(cx)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                self.files.live.heard = Some(Heard { _watch: watch, _task: task });
+            }
+            Err(why) => log::info!("the files of {} are not listened to: {why}", root.display()),
+        }
+    }
+
+    /// How long a thing that is looked at again by itself is believed, when it is looked at because of a wake as well:
+    /// what the timer would do, as often, until the folder is listened to, and then only as a net.
+    pub(super) fn safety_net(&self, polled: Duration) -> Duration {
+        if self.files.live.listening() { FILES_SLOW } else { polled }
+    }
+
+    /// Something changed in the project, as the folder was heard to, or as an agent in it said: what the card shows
+    /// of it is looked at again now, and not when the timer comes round. The folders that are open are read, and git is
+    /// asked what has changed; when it has said, the change that is looked at and the counts of the list follow it
+    /// (see `changes_came`).
+    pub(super) fn card_woken(&mut self, cx: &mut Context<Self>) {
+        if !self.files.open {
+            return;
+        }
+        self.files.card.woke();
+        if self.machine.is_some() {
+            self.read_far(cx);
+        } else if let Some(tree) = self.files.tree.as_mut()
+            && tree.refresh()
+        {
+            cx.notify();
+        }
+        self.ask_changes_now(cx);
+    }
+
+    /// An agent said how it is, or began or ended a conversation, in a pane: when it is in the project that is shown
+    /// it may have written to it, and where the files are not heard (a computer over ssh) that is all there is to
+    /// tell. The first word wakes the card at once, and a burst of them is a wake a second.
+    pub(super) fn nudge_card(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if !self.files.open {
+            return;
+        }
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root()) else { return };
+        let in_front = self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
+        let in_project = self
+            .panes
+            .get(&pane)
+            .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)));
+        if !in_front && !in_project {
+            return;
+        }
+        self.files.live.nudge.event(Instant::now());
+        self.nudge_due(cx);
+    }
+
+    /// Wakes the card when what agents said has waited long enough, and has the next wake that is due made when the
+    /// time comes.
+    fn nudge_due(&mut self, cx: &mut Context<Self>) {
+        if self.files.live.nudge.take(Instant::now()) {
+            self.card_woken(cx);
+        }
+        if self.files.live.nudging.is_some() {
+            return;
+        }
+        let Some(due) = self.files.live.nudge.due() else { return };
+        self.files.live.nudging = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.live.nudging = None;
+                this.nudge_due(cx);
+            });
+        }));
     }
 
     /// The files of a machine over there: the project of the folder of the
@@ -554,5 +701,41 @@ impl Workspace {
         if let Some(field) = self.files.search.clone() {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timer_is_a_net_under_a_folder_that_is_listened_to_and_as_it_was_for_any_other() {
+        // Without a listening (another computer, a folder that is no clone, the system refusing) the look is as often as ever.
+        assert_eq!(tick_every(false, false), FILES_EVERY);
+        assert_eq!(FILES_EVERY, Duration::from_secs(2));
+        // With one it is a net: every half minute.
+        assert_eq!(tick_every(true, false), FILES_SLOW);
+        assert_eq!(FILES_SLOW, Duration::from_secs(30));
+        // What has not come yet from another computer is looked for quickly, whatever else is so.
+        assert_eq!(tick_every(false, true), FILES_QUICKLY);
+        assert_eq!(tick_every(true, true), FILES_QUICKLY);
+    }
+
+    #[test]
+    fn what_agents_say_wakes_the_card_at_once_and_then_once_a_second() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut nudge = Live::default().nudge;
+        nudge.event(at(0));
+        assert!(nudge.take(at(0)), "the first word wakes at once");
+        // A burst: a word every 50 ms for a second and a half, in the card's own debounce.
+        let mut wakes = Vec::new();
+        for ms in (50..1_500).step_by(50) {
+            nudge.event(at(ms));
+            if nudge.take(at(ms)) {
+                wakes.push(ms);
+            }
+        }
+        assert_eq!(wakes, [1_000]);
     }
 }

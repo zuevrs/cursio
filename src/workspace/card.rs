@@ -100,6 +100,11 @@ pub(super) struct Card {
     /// How many lines each changed file has put in and taken out.
     counted: Option<Counted>,
     counting: Option<Task<()>>,
+    /// The files were seen to change (see `card_woken`): the change that is looked at is read again, and the lines are
+    /// counted again, as soon as git has said which files they are. And that the counting is wanted again when
+    /// the one that is going on is over: what it counts may be from before.
+    woken: bool,
+    recount: bool,
     /// The change that is looked at over the panes.
     peek: Option<Peek>,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.
@@ -155,6 +160,11 @@ impl Card {
         self.peek = None;
     }
 
+    /// The files were seen to change.
+    pub(super) fn woke(&mut self) {
+        self.woken = true;
+    }
+
     fn peeking(&self) -> bool {
         self.peek.is_some()
     }
@@ -190,8 +200,27 @@ struct Counted {
     root: PathBuf,
     /// The changes that were counted: when the list is another, they are counted again.
     of: Vec<crate::disk::Change>,
+    /// How each of them stood, by its path.
+    marks: HashMap<String, files::Mark>,
     counts: HashMap<String, diff::Count>,
     at: Instant,
+}
+
+impl Counted {
+    fn new(root: PathBuf, of: Vec<crate::disk::Change>, counts: HashMap<String, diff::Count>) -> Counted {
+        let marks = of.iter().map(|change| (change.path.clone(), change.mark)).collect();
+        Counted { root, of, marks, counts, at: Instant::now() }
+    }
+
+    /// The count of a change, when what was counted was this file as it stands now: the same path, in the same state.
+    /// A change that is new, or that git says another thing of, has none until it has been counted, and the others keep
+    /// theirs meanwhile: the list does not go blank each time it moves.
+    fn count_of(&self, change: &crate::disk::Change) -> Option<&diff::Count> {
+        if self.marks.get(&change.path) != Some(&change.mark) {
+            return None;
+        }
+        self.counts.get(&change.path)
+    }
 }
 
 /// What was written about the lines of the changes of a project.
@@ -212,6 +241,8 @@ struct Peek {
     /// When what is shown was read, and the next reading when it is on its way.
     read_at: Instant,
     again: Option<Task<()>>,
+    /// The file was seen to change while it was being read: it is read once more when that is over.
+    stale: bool,
     /// When what is shown last became other than it was: for a moment it says so.
     updated: Option<Instant>,
     _flash: Option<Task<()>>,
@@ -601,7 +632,7 @@ impl Workspace {
             self.files.card.peek = None;
         }
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
-        self.card_refresh_peek(cx);
+        self.card_refresh_peek(false, cx);
         let Some(root) = root else { return };
         // What is on another computer is asked of it, when it can be.
         if self.machine.is_some() && self.far.is_none() {
@@ -612,8 +643,25 @@ impl Workspace {
                 self.card_read_earlier(&root, cx);
                 self.card_read_spend(&root, cx);
             }
-            View::Changes => self.card_count_changes(&root, cx),
+            View::Changes => self.card_count_changes(&root, false, cx),
             View::Files => {}
+        }
+    }
+
+    /// Git has said what has changed, after the files were seen to change (see `card_woken`): the change that is looked
+    /// at is read again, whatever the time since it was, and so are the lines of the list when it is what is shown. A
+    /// file that was written in does not change the list, only its lines.
+    pub(super) fn card_catch_up(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.files.card.woken) {
+            return;
+        }
+        self.card_refresh_peek(true, cx);
+        let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+        if let Some(root) = root
+            && self.files.card.view == View::Changes
+            && !(self.machine.is_some() && self.far.is_none())
+        {
+            self.card_count_changes(&root, true, cx);
         }
     }
 
@@ -1328,25 +1376,35 @@ impl Workspace {
 
     // ---- changes -----------------------------------------------------------
 
-    fn card_count_changes(&mut self, root: &Path, cx: &mut Context<Self>) {
+    /// Counts the lines of the changes, out of the way of the window, when they are not counted for the list there is
+    /// or the count is old. `seen`: the files were seen to change, so the count is not believed whatever its age.
+    fn card_count_changes(&mut self, root: &Path, seen: bool, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let changes = tree.changes();
         if changes.is_empty() {
             self.files.card.counted = None;
             return;
         }
-        let fresh = self
-            .files
-            .card
-            .counted
-            .as_ref()
-            .is_some_and(|counted| counted.root == root && counted.of == changes && counted.at.elapsed() < COUNTED_FOR);
-        if fresh || self.files.card.counting.is_some() {
+        if self.files.card.counting.is_some() {
+            // What is being counted may be from before: counted again when it is over.
+            self.files.card.recount |= seen;
+            return;
+        }
+        let believed = self.safety_net(COUNTED_FOR);
+        let fresh = !seen
+            && self
+                .files
+                .card
+                .counted
+                .as_ref()
+                .is_some_and(|counted| counted.root == root && counted.of == changes && counted.at.elapsed() < believed);
+        if fresh {
             return;
         }
         let list = changes.to_vec();
         let root = root.to_path_buf();
         let far = self.far.clone();
+        self.files.card.recount = false;
         self.files.card.counting = Some(cx.spawn(async move |this, cx| {
             let (asked, of) = (root.clone(), list.clone());
             let counts = cx.background_executor().spawn(async move { count_in(far.as_ref(), &asked, &of) }).await;
@@ -1355,19 +1413,28 @@ impl Workspace {
                 let same = this.files.card.counted.as_ref().is_some_and(|counted| {
                     counted.root == root && counted.of == list && counted.counts == counts
                 });
-                this.files.card.counted = Some(Counted { root, of: list, counts, at: Instant::now() });
+                this.files.card.counted = Some(Counted::new(root, list, counts));
                 if !same {
                     cx.notify();
+                }
+                // The list moved, or the files were seen to change, while they were being counted: counted once more,
+                // without waiting for something to look at the card.
+                let again = std::mem::take(&mut this.files.card.recount);
+                let shown = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+                if let Some(shown) = shown
+                    && this.files.card.view == View::Changes
+                {
+                    this.card_count_changes(&shown, again, cx);
                 }
             });
         }));
     }
 
-    /// What was counted for the project that is shown, when it is for the changes that there are.
-    fn counted_now(&self) -> Option<&HashMap<String, diff::Count>> {
+    /// What was counted for the project that is shown. A count is told of a change that is as it was when it was
+    /// counted (see `Counted::count_of`), so that the list keeps its counts while it is counted again.
+    fn counted_now(&self) -> Option<&Counted> {
         let tree = self.files.tree.as_ref()?;
-        let counted = self.files.card.counted.as_ref()?;
-        (counted.root == tree.root() && counted.of == tree.changes()).then_some(&counted.counts)
+        self.files.card.counted.as_ref().filter(|counted| counted.root == tree.root())
     }
 
     pub(super) fn card_changes(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1380,8 +1447,8 @@ impl Workspace {
             return said("Nothing has changed since the last commit.", theme).into_any_element();
         }
         let counts = self.counted_now();
-        let total = counts.map(|counts| {
-            changes.iter().filter_map(|change| counts.get(change.path.as_str())).fold((0, 0), |(added, removed), count| {
+        let total = counts.map(|counted| {
+            changes.iter().filter_map(|change| counted.count_of(change)).fold((0, 0), |(added, removed), count| {
                 (added + count.added, removed + count.removed)
             })
         });
@@ -1420,7 +1487,7 @@ impl Workspace {
         &self,
         ix: usize,
         change: &crate::disk::Change,
-        counts: Option<&HashMap<String, diff::Count>>,
+        counts: Option<&Counted>,
         notes: usize,
         picked: bool,
         cx: &mut Context<Self>,
@@ -1438,7 +1505,7 @@ impl Workspace {
             Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
             None => (String::new(), format!("{plain}{slash}")),
         };
-        let count = counts.and_then(|counts| counts.get(change.path.as_str()));
+        let count = counts.and_then(|counted| counted.count_of(change));
         let clicked = change.clone();
         probe::named(
             row(("change", ix), theme)
@@ -1550,6 +1617,7 @@ impl Workspace {
                         peek.state = looked;
                         cx.notify();
                     }
+                    this.card_peek_catch_up(cx);
                 });
             });
             (Looked::Reading, Some(task))
@@ -1563,6 +1631,7 @@ impl Workspace {
             _reading: reading,
             read_at: Instant::now(),
             again: None,
+            stale: false,
             updated: None,
             _flash: None,
             writing: None,
@@ -1580,18 +1649,21 @@ impl Workspace {
     }
 
     /// A change that is looked at is read again now and then: what an agent writes while it is looked at is
-    /// in it. Called with every frame; it does something only when it is time.
-    fn card_refresh_peek(&mut self, cx: &mut Context<Self>) {
+    /// in it. Called with every frame; it does something only when it is time. `seen`: the file was seen to change,
+    /// so it is time whenever it was last read.
+    fn card_refresh_peek(&mut self, seen: bool, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
         let far = self.far.clone();
-        let Some(peek) = self.files.card.peek.as_ref() else { return };
-        if peek.again.is_some()
-            || matches!(peek.state, Looked::Reading)
-            || peek.path.ends_with('/')
-            || peek.read_at.elapsed() < PEEK_EVERY
-        {
+        let every = self.safety_net(PEEK_EVERY);
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
+        if peek.again.is_some() || matches!(peek.state, Looked::Reading) {
+            // What it is being read from may be from before the change: it is read once more when it has been.
+            peek.stale |= seen;
+            return;
+        }
+        if peek.path.ends_with('/') || (!seen && peek.read_at.elapsed() < every) {
             return;
         }
         // It may have been put in the index, or taken out of it, since: git says how it is now.
@@ -1605,10 +1677,26 @@ impl Workspace {
         let (kept_root, kept_path) = (root.clone(), path.clone());
         let task = cx.spawn(async move |this, cx| {
             let looked = cx.background_executor().spawn(async move { look_in(far.as_ref(), &root, &path, mark) }).await;
-            let _ = this.update(cx, |this, cx| this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx);
+                this.card_peek_catch_up(cx);
+            });
         });
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.again = Some(task);
+        }
+    }
+
+    /// The file that is looked at was seen to change while it was being read: it is read once more, now that it is not.
+    fn card_peek_catch_up(&mut self, cx: &mut Context<Self>) {
+        let stale = self
+            .files
+            .card
+            .peek
+            .as_mut()
+            .is_some_and(|peek| peek.again.is_none() && !matches!(peek.state, Looked::Reading) && std::mem::take(&mut peek.stale));
+        if stale {
+            self.card_refresh_peek(true, cx);
         }
     }
 
@@ -2426,6 +2514,7 @@ impl Workspace {
     /// What the card shows, in words, for the harness.
     pub(super) fn card_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         out.push_str(&format!("card: {}\n", self.files.card.view.slug()));
+        out.push_str(if self.files.live.listening() { "card live: listening\n" } else { "card live: on the timer\n" });
         match self.files.card.view {
             View::Sessions => {
                 if let Some(tree) = &self.files.tree {
@@ -2502,7 +2591,7 @@ impl Workspace {
                         .changes()
                         .iter()
                         .map(|change| {
-                            let how = match counts.and_then(|counts| counts.get(change.path.as_str())) {
+                            let how = match counts.and_then(|counted| counted.count_of(change)) {
                                 Some(count) if count.binary => " binary".to_string(),
                                 Some(count) => format!(" +{} -{}", count.added, count.removed),
                                 None => String::new(),
@@ -2600,6 +2689,31 @@ mod tests {
         assert_eq!(Target::Agent.label(), "Send to agent");
         assert_eq!(Target::Line.label(), "Put on the line");
         assert_eq!(Target::Nowhere.label(), "Not here");
+    }
+
+    #[test]
+    fn a_list_that_moves_keeps_the_counts_of_the_files_that_are_as_they_were() {
+        use crate::disk::Change;
+        let change = |path: &str, mark| Change { path: path.to_string(), mark };
+        let count = |added, removed| diff::Count { added, removed, binary: false };
+        let counted = Counted::new(
+            PathBuf::from("/project"),
+            vec![change("a.rs", files::Mark::Modified), change("b.rs", files::Mark::Untracked)],
+            HashMap::from([("a.rs".to_string(), count(3, 1)), ("b.rs".to_string(), count(10, 0))]),
+        );
+        // As they were counted: their counts.
+        assert_eq!(counted.count_of(&change("a.rs", files::Mark::Modified)), Some(&count(3, 1)));
+        assert_eq!(counted.count_of(&change("b.rs", files::Mark::Untracked)), Some(&count(10, 0)));
+        // A file that is new to the list has none yet, and the rest keep theirs: no blank list while it is counted.
+        assert_eq!(counted.count_of(&change("c.rs", files::Mark::Modified)), None);
+        assert_eq!(counted.count_of(&change("a.rs", files::Mark::Modified)), Some(&count(3, 1)));
+        // A file that git says another thing of (put in the index: it was new and is added) is counted again, and not
+        // shown with what it had as another thing.
+        assert_eq!(counted.count_of(&change("b.rs", files::Mark::Added)), None);
+        // A file that git says nothing of any more has no row to show a count on, so it is not asked for; and one
+        // that was listed and had no count (a folder that is new) has none.
+        let folder = Counted::new(PathBuf::from("/project"), vec![change("new/", files::Mark::Untracked)], HashMap::new());
+        assert_eq!(folder.count_of(&change("new/", files::Mark::Untracked)), None);
     }
 
     #[test]
