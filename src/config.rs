@@ -683,6 +683,212 @@ fn rig_word(name: &str) -> String {
         .collect()
 }
 
+// ---- schedules -------------------------------------------------------------------
+
+/// What is done when a run is due while the one before it is still going.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Overlap {
+    /// The new run is not made; the history says it was not.
+    #[default]
+    Skip,
+    /// It waits for the one before it to end, and then starts; one at most waits.
+    Queue,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn an_hour() -> u32 {
+    60
+}
+
+/// How long a schedule's name may be: it is the front of the name of every pane of its runs.
+const MOST_SCHEDULE_NAME: usize = 20;
+
+/// A run that starts by itself, on a time or an event: a rig, or one program in a folder.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+// A word that is not known is a mistake that must not start an agent that was meant not to (`enable = false`).
+#[serde(deny_unknown_fields)]
+pub struct ScheduleConfig {
+    /// What the history and the panes of its runs call it.
+    pub name: String,
+    /// When: `every 30m`, `daily 09:00`, `weekly mon 10:00`, a cron line, `on file_changed "glob"`, `on agent_done "rig/seat"`.
+    pub when: String,
+    /// The time zone of `when`, by its name (`Europe/Moscow`); by default this computer's.
+    #[serde(default)]
+    pub tz: Option<String>,
+    /// The rig that is started, as `cursio rig up` starts it.
+    #[serde(default)]
+    pub rig: Option<String>,
+    /// What is typed in a pane, instead of a rig: it runs where `project` is, and the pane ends with it.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Where a `command` or an `agent` starts; `~` is the home folder.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// An agent that is started instead of a rig, and given `prompt`; it is done when it says so.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// What the first seat of the rig, or the agent, is asked once it has come up.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub on_overlap: Overlap,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// How long a run may take before it is called timed out; its panes are ended at twice that.
+    #[serde(default = "an_hour")]
+    pub max_minutes: u32,
+    /// The computer it runs on: the name of a `[[machine]]`. By default the rig's, and then this one.
+    #[serde(default)]
+    pub machine: Option<String>,
+}
+
+/// Whether an optional word says something.
+fn said(text: &Option<String>) -> Option<&str> {
+    text.as_deref().map(str::trim).filter(|text| !text.is_empty())
+}
+
+impl ScheduleConfig {
+    pub fn spec(&self) -> Result<crate::schedule::Spec, crate::schedule::SpecError> {
+        crate::schedule::Spec::parse(&self.when)
+    }
+
+    /// The zone its times are on: the one it names, or this computer's.
+    pub fn zone(&self) -> Result<crate::zone::Zone, String> {
+        match said(&self.tz) {
+            Some(name) => crate::zone::Zone::named(name),
+            None => Ok(crate::zone::Zone::local()),
+        }
+    }
+
+    pub fn rig_name(&self) -> Option<&str> {
+        said(&self.rig)
+    }
+
+    pub fn machine_name(&self) -> Option<&str> {
+        said(&self.machine)
+    }
+
+    /// The program that is typed in a pane and ends with it.
+    pub fn command_text(&self) -> Option<&str> {
+        said(&self.command)
+    }
+
+    /// The agent that is started and asked `prompt`.
+    pub fn agent_name(&self) -> Option<&str> {
+        said(&self.agent)
+    }
+
+    /// Where a program or an agent starts.
+    pub fn project_dir(&self) -> Option<&str> {
+        said(&self.project)
+    }
+
+    pub fn prompt_text(&self) -> Option<&str> {
+        said(&self.prompt)
+    }
+
+    /// What is wrong with it, against the rigs and machines there are.
+    fn mistake(&self, rigs: &[RigConfig], machines: &[MachineConfig]) -> Option<String> {
+        if let Err(error) = self.spec() {
+            return Some(format!("when = \"{}\": {error}", self.when));
+        }
+        if let Err(error) = self.zone() {
+            return Some(format!("tz: {error}"));
+        }
+        if said(&self.command).is_some() && said(&self.agent).is_some() {
+            return Some("says a command and an agent: it starts the one or the other".to_string());
+        }
+        match (said(&self.rig), said(&self.command).or(said(&self.agent))) {
+            (Some(_), Some(_)) => return Some("says a rig and a program: it starts the one or the other".to_string()),
+            (None, None) => return Some("starts nothing: say `rig = \"NAME\"`, or `agent = \"claude\"`, or `command = \"...\"`".to_string()),
+            (Some(rig), None) => {
+                if !rigs.iter().any(|one| one.name.eq_ignore_ascii_case(rig)) {
+                    let names: Vec<&str> = rigs.iter().map(|rig| rig.name.as_str()).collect();
+                    return Some(format!("no rig is called {rig} (there are: {})", names.join(", ")));
+                }
+                if said(&self.project).is_some() {
+                    return Some("has a project and a rig: the rig says where its seats start".to_string());
+                }
+            }
+            (None, Some(_)) => {}
+        }
+        if let Some(machine) = said(&self.machine)
+            && !machines.iter().any(|one| one.name.trim().eq_ignore_ascii_case(machine))
+        {
+            return Some(format!("no machine is called {machine}"));
+        }
+        None
+    }
+}
+
+/// The `[[schedule]]` entries: each is read, and kept or not, by itself, so that one that is wrong is told and the
+/// others still run (the rest of the file is read as a whole, and a wrong word in it is the whole file's).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Schedules {
+    /// The entries that can run, in the order they are written.
+    pub list: Vec<ScheduleConfig>,
+    /// What is wrong with the ones that were left out, a line each.
+    pub problems: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for Schedules {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut schedules = Schedules::default();
+        let toml::Value::Array(entries) = toml::Value::deserialize(deserializer)? else {
+            schedules.problems.push("`schedule` is not a list of [[schedule]] tables".to_string());
+            return Ok(schedules);
+        };
+        for (n, entry) in entries.into_iter().enumerate() {
+            let name = entry.get("name").and_then(toml::Value::as_str).map(str::to_string);
+            match entry.try_into::<ScheduleConfig>() {
+                Ok(schedule) => schedules.list.push(schedule),
+                Err(error) => schedules.problems.push(format!("{}: {}", Schedules::label(n, name.as_deref()), error.message())),
+            }
+        }
+        Ok(schedules)
+    }
+}
+
+impl Schedules {
+    fn label(n: usize, name: Option<&str>) -> String {
+        match name.map(str::trim) {
+            Some(name) if !name.is_empty() => format!("schedule \"{name}\""),
+            _ => format!("schedule number {}", n + 1),
+        }
+    }
+
+    /// Keeps what can run, against the rigs and machines the file has: a name that is one word and not another's, a
+    /// `when` that is a schedule, a rig that is there.
+    fn settle(&mut self, rigs: &[RigConfig], machines: &[MachineConfig]) {
+        let mut names = std::collections::HashSet::new();
+        let mut kept = Vec::new();
+        for (n, mut entry) in std::mem::take(&mut self.list).into_iter().enumerate() {
+            let label = Schedules::label(n, Some(&entry.name));
+            entry.name = rig_word(&entry.name);
+            let wrong = if entry.name.is_empty() {
+                Some("has no name".to_string())
+            } else if entry.name.chars().count() > MOST_SCHEDULE_NAME {
+                Some(format!("has a name of more than {MOST_SCHEDULE_NAME} characters, which is the front of its panes' names"))
+            } else {
+                entry.mistake(rigs, machines)
+            };
+            let wrong = wrong.or_else(|| (!names.insert(entry.name.to_lowercase())).then(|| "is a second schedule of that name".to_string()));
+            match wrong {
+                Some(why) => self.problems.push(format!("{label}: {why}")),
+                None => {
+                    entry.max_minutes = entry.max_minutes.clamp(1, 10_080);
+                    kept.push(entry);
+                }
+            }
+        }
+        self.list = kept;
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -757,6 +963,9 @@ pub struct Config {
     /// `<project>-worktrees/<task>`, so that a project that lives in a synced or watched folder is not made to watch
     /// the work of its tasks as its own.
     pub worktree_dir: Option<String>,
+    /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
+    #[serde(rename = "schedule")]
+    pub schedules: Schedules,
 }
 
 impl Config {
@@ -876,6 +1085,7 @@ impl Config {
             });
             !rig.name.is_empty() && rigs.insert(rig.name.to_lowercase())
         });
+        config.schedules.settle(&config.rigs, &config.machines);
         Ok(config)
     }
 }
@@ -1189,6 +1399,29 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # name = "reviewer"
 # run = "codex"
 # prompt = "Review the changes the builder makes, and say what is wrong."
+
+# Schedules: a rig that starts by itself, on a time or on an event. The session
+# server keeps them, so they go on when the window is shut (and run only while it
+# is running). `cursio schedule list` says when each is next, `cursio schedule
+# history` what they did, `cursio schedule check "daily 09:00"` what a time says.
+# The times: every 30m (also 2h, 1d), daily 09:00, weekdays 18:30, weekly mon
+# 10:00, a cron line of five fields, on file_changed "src/**/*.rs" debounce 30s,
+# on agent_done "review/builder". The time zone is this computer's unless tz
+# says one (Europe/Moscow). What a schedule starts is a rig, or an agent in a
+# project. A run that is due while the one before it goes on is skipped, or
+# with on_overlap set to queue, waits for it. A run is called timed out after
+# max_minutes, and its panes, which stay open to be looked at, are ended at
+# twice that. A schedule with a mistake is told by `cursio doctor` and does not
+# run; the others do.
+#
+# [[schedule]]
+# name = "nightly-review"
+# when = "weekdays 02:00"
+# rig = "review"
+# prompt = "Review what changed yesterday."
+# on_overlap = "skip"
+# max_minutes = 90
+# enabled = true
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
@@ -1525,6 +1758,11 @@ mod tests {
         assert_eq!(config.rigs[0].name, "review");
         assert_eq!(config.rigs[0].seats.len(), 2);
         assert!(config.rigs[0].seats[0].worktree);
+        // And the example schedule starts that rig.
+        assert!(config.schedules.problems.is_empty(), "{:?}", config.schedules.problems);
+        assert_eq!(config.schedules.list.len(), 1);
+        assert_eq!(config.schedules.list[0].rig_name(), Some("review"));
+        assert_eq!(config.schedules.list[0].max_minutes, 90);
     }
 
     #[test]
@@ -1639,6 +1877,119 @@ mod tests {
         assert_eq!(Config::parse("").unwrap().worktree_dir, None);
         assert_eq!(Config::parse("worktree_dir = \"  ~/tasks \"").unwrap().worktree_dir.as_deref(), Some("~/tasks"));
         assert_eq!(Config::parse("worktree_dir = \"   \"").unwrap().worktree_dir, None);
+    }
+
+    #[test]
+    fn schedules_are_read_one_at_a_time_and_a_wrong_one_is_told_and_the_others_kept() {
+        let config = Config::parse(
+            r#"
+            [[machine]]
+            name = "devbox"
+            host = "me@devbox"
+            [[rig]]
+            name = "review"
+            [[schedule]]
+            name = "nightly"
+            when = "weekdays 02:00"
+            tz = "Europe/Moscow"
+            rig = "review"
+            prompt = "Look at yesterday."
+            on_overlap = "queue"
+            max_minutes = 90
+            machine = "devbox"
+            [[schedule]]
+            name = "tests"
+            when = "every 30m"
+            command = "cargo test"
+            project = "~/app"
+            max_minutes = 99999
+            [[schedule]]
+            name = "agent"
+            when = "daily 09:00"
+            agent = "claude"
+            prompt = "Hello."
+            enabled = false
+            [[schedule]]
+            name = "bad when"
+            when = "sometimes"
+            rig = "review"
+            [[schedule]]
+            name = "no rig"
+            when = "daily 09:00"
+            rig = "nobody"
+            [[schedule]]
+            name = "typo"
+            when = "daily 09:00"
+            rig = "review"
+            enable = false
+            [[schedule]]
+            name = "nightly"
+            when = "daily 10:00"
+            rig = "review"
+            [[schedule]]
+            when = "daily 09:00"
+            [[schedule]]
+            name = "wrong type"
+            when = "daily 09:00"
+            rig = "review"
+            max_minutes = "ten"
+            [[schedule]]
+            name = "both"
+            when = "daily 09:00"
+            rig = "review"
+            command = "claude"
+            [[schedule]]
+            name = "nothing"
+            when = "daily 09:00"
+            [[schedule]]
+            name = "far"
+            when = "daily 09:00"
+            rig = "review"
+            machine = "elsewhere"
+            [[schedule]]
+            name = "a-name-that-is-much-too-long-for-a-pane"
+            when = "daily 09:00"
+            rig = "review"
+            [[schedule]]
+            name = "the rig's folder"
+            when = "daily 09:00"
+            rig = "review"
+            project = "~/app"
+            "#,
+        )
+        .unwrap();
+        let names: Vec<&str> = config.schedules.list.iter().map(|schedule| schedule.name.as_str()).collect();
+        assert_eq!(names, ["nightly", "tests", "agent"]);
+        let nightly = &config.schedules.list[0];
+        assert_eq!(nightly.on_overlap, Overlap::Queue);
+        assert_eq!((nightly.max_minutes, nightly.rig_name(), nightly.machine_name()), (90, Some("review"), Some("devbox")));
+        assert_eq!(config.schedules.list[1].max_minutes, 10_080, "a week at most");
+        assert_eq!(config.schedules.list[1].on_overlap, Overlap::Skip, "skipped unless it says queue");
+        assert!(config.schedules.list[0].enabled && !config.schedules.list[2].enabled);
+        // The rest of the file is read as it was written.
+        assert_eq!(config.rigs.len(), 1);
+        let problems = config.schedules.problems.join("\n");
+        for says in [
+            "\"bad when\": when = \"sometimes\": column 1",
+            "\"no rig\": no rig is called nobody (there are: review)",
+            "\"typo\": unknown field `enable`",
+            "schedule \"nightly\": is a second schedule",
+            "schedule number 8: missing field `name`",
+            "\"wrong type\"",
+            "\"both\": says a rig and a program",
+            "\"nothing\": starts nothing",
+            "\"far\": no machine is called elsewhere",
+            "more than 20 characters",
+            "\"the rig's folder\": has a project and a rig",
+        ] {
+            assert!(problems.contains(says), "{says}\n{problems}");
+        }
+        assert_eq!(config.schedules.problems.len(), 11, "{problems}");
+        // Not a list of tables: said, and the file is still read.
+        let config = Config::parse("schedule = 5\n[font]\nsize = 20").unwrap();
+        assert!(config.schedules.list.is_empty() && config.schedules.problems.len() == 1);
+        assert_eq!(config.font.size, 20.0);
+        assert!(Config::parse("").unwrap().schedules.problems.is_empty());
     }
 
     #[test]

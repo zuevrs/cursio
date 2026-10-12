@@ -87,6 +87,16 @@ pub struct Facts {
     /// mouse and keyboard. None where it is not asked.
     pub screen: Option<(bool, bool)>,
     pub machines: Vec<MachineFacts>,
+    pub schedules: ScheduleFacts,
+}
+
+/// The `[[schedule]]` entries of the config.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScheduleFacts {
+    pub count: usize,
+    pub enabled: usize,
+    /// What is wrong with entries that were left out, and with time zones that are not known, a line each.
+    pub problems: Vec<String>,
 }
 
 fn plural(count: usize, one: &str, many: &str) -> String {
@@ -139,6 +149,22 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ),
     });
+    if facts.schedules.count > 0 {
+        let schedules = &facts.schedules;
+        let keeper = match facts.server {
+            Probe::Running(_) => "the session server is running",
+            _ => "they run while the session server does, and it is not running now",
+        };
+        lines.push(line(
+            if matches!(facts.server, Probe::Running(_)) { Mark::Ok } else { Mark::Off },
+            "schedules",
+            format!("{}, {} on; {keeper} (`cursio schedule list`)", plural(schedules.count, "schedule", "schedules"), schedules.enabled),
+            None,
+        ));
+    }
+    for problem in &facts.schedules.problems {
+        lines.push(line(Mark::Fix, "schedule", format!("{problem}; it does not run"), None));
+    }
     lines.push(if facts.found.is_empty() {
         line(
             Mark::Off,
@@ -440,6 +466,22 @@ pub fn gather(try_machines: bool) -> Facts {
         },
         screen: crate::screen::permissions(),
         machines,
+        schedules: schedule_facts(&config),
+    }
+}
+
+/// What the config says of schedules, and the time zones that it names and this computer does not know.
+fn schedule_facts(config: &Config) -> ScheduleFacts {
+    let mut problems = config.schedules.problems.clone();
+    for schedule in &config.schedules.list {
+        if let Err(problem) = schedule.zone() {
+            problems.push(format!("schedule \"{}\": tz: {problem}", schedule.name));
+        }
+    }
+    ScheduleFacts {
+        count: config.schedules.list.len(),
+        enabled: config.schedules.list.iter().filter(|schedule| schedule.enabled).count(),
+        problems,
     }
 }
 
@@ -488,7 +530,24 @@ mod tests {
             tools: vec![(Agent::Claude, Standing::Current(Vec::new())), (Agent::Codex, Standing::Current(Vec::new()))],
             screen: Some((true, true)),
             machines: vec![MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: None }],
+            schedules: ScheduleFacts::default(),
         }
+    }
+
+    #[test]
+    fn schedules_are_counted_and_a_wrong_one_is_something_to_put_right() {
+        let mut facts = facts();
+        // None, and no word about them.
+        assert!(!says(&facts).0.contains("schedule"), "{}", says(&facts).0);
+        facts.schedules = ScheduleFacts { count: 3, enabled: 2, problems: Vec::new() };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("3 schedules, 2 on; the session server is running"), "{text}");
+        facts.server = Probe::NotRunning;
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("while the session server does"), "{text}");
+        facts.schedules.problems = vec!["schedule \"x\": no rig is called y".to_string()];
+        let (text, fine) = says(&facts);
+        assert!(!fine && text.contains("!!  schedule") && text.contains("no rig is called y; it does not run"), "{text}");
     }
 
     fn says(facts: &Facts) -> (String, bool) {
