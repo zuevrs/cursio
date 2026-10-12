@@ -1,0 +1,807 @@
+//! The search behind the palette: what a query is (a prefix that narrows it to one kind of thing, and the words), how
+//! candidates are scored and put in order, how many rows each kind gets, and what was picked lately. Nothing here draws
+//! or knows a window: it works on text, so that it can be tried on fifty thousand files.
+
+use super::{firm, fuzzy, loose, lower};
+
+// ---- the kinds of thing, and the prefixes that narrow to them ----------------------------------------------------
+
+/// What a row is. The order is the one the groups stand in when nothing says which is better: the order the palette always
+/// had, with the new kinds after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    Agent,
+    Command,
+    Computer,
+    Setup,
+    Tab,
+    Project,
+    Session,
+    File,
+    History,
+}
+
+impl Kind {
+    /// The heading of the group its rows come under.
+    pub fn heading(self) -> &'static str {
+        match self {
+            Kind::Agent => "Agents",
+            Kind::Command => "Commands",
+            Kind::Computer => "Computers",
+            Kind::Setup => "Setup and rigs",
+            Kind::Tab => "Tabs",
+            Kind::Project => "Projects",
+            Kind::Session => "Sessions",
+            Kind::File => "Files",
+            Kind::History => "History",
+        }
+    }
+
+    /// What the rows of the kind are called by in scripts (`palette-tab-0`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Kind::Agent => "agent",
+            Kind::Command => "command",
+            Kind::Computer => "computer",
+            Kind::Setup => "setup",
+            Kind::Tab => "tab",
+            Kind::Project => "project",
+            Kind::Session => "session",
+            Kind::File => "file",
+            Kind::History => "history",
+        }
+    }
+
+    fn noun(self, count: usize) -> &'static str {
+        let one = count == 1;
+        match self {
+            Kind::Agent => if one { "agent" } else { "agents" },
+            Kind::Command => if one { "command" } else { "commands" },
+            Kind::Computer => if one { "computer" } else { "computers" },
+            Kind::Setup => if one { "setup item" } else { "setup items" },
+            Kind::Tab => if one { "tab" } else { "tabs" },
+            Kind::Project => if one { "project" } else { "projects" },
+            Kind::Session => if one { "session" } else { "sessions" },
+            Kind::File => if one { "file" } else { "files" },
+            Kind::History => if one { "history line" } else { "history lines" },
+        }
+    }
+
+    /// The prefix that narrows to the kind.
+    pub fn narrow(self) -> Narrow {
+        match self {
+            Kind::Command | Kind::Computer | Kind::Setup => Narrow::Commands,
+            Kind::Agent | Kind::Session => Narrow::Agents,
+            Kind::Tab | Kind::Project => Narrow::Tabs,
+            Kind::File => Narrow::Files,
+            Kind::History => Narrow::History,
+        }
+    }
+}
+
+/// The groups of the list when nothing is typed, after what was picked lately: what is at hand first, then the groups as they
+/// always were. Files and the history are not listed: they are too many, and are looked for.
+pub const EMPTY_ORDER: [Kind; 7] =
+    [Kind::Tab, Kind::Session, Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Project];
+
+/// How many rows a group gets, by what is asked of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Words are typed and the groups share the room: the best three, and how many more there are.
+    Typed,
+    /// Nothing is typed: what suits it.
+    Empty,
+}
+
+/// The most rows of a narrowed list.
+pub const NARROWED_MOST: usize = 200;
+
+pub fn most_rows(kind: Kind, how: How) -> usize {
+    match how {
+        How::Typed => 3,
+        How::Empty => match kind {
+            Kind::Tab => 4,
+            Kind::Session => 3,
+            _ => usize::MAX,
+        },
+    }
+}
+
+/// What the row that stands for the rest of a group says: `5 more files`.
+pub fn more_title(kind: Kind, count: usize) -> String {
+    format!("{count} more {}", kind.noun(count))
+}
+
+/// The groups of a typed query in the order they are shown: the one that has the best match first; of two that are as good, the
+/// one that is first among the kinds.
+pub fn order_groups(tops: &mut [(Kind, i32)]) {
+    tops.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+}
+
+/// What a query is narrowed to by its first character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Narrow {
+    All,
+    /// `>`: what can be done: commands, setup, computers.
+    Commands,
+    /// `@`: agents to start and sessions to go back to.
+    Agents,
+    /// `#`: tabs, and the projects they are in.
+    Tabs,
+    /// `/`: the files of the project.
+    Files,
+    /// `!`: the commands that were run in the shell.
+    History,
+    /// `?`: what the prefixes are.
+    Help,
+}
+
+impl Narrow {
+    /// The ones that are typed before words, in the order the help lists them.
+    pub const PREFIXED: [Narrow; 5] = [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History];
+
+    pub fn prefix(self) -> Option<char> {
+        match self {
+            Narrow::Commands => Some('>'),
+            Narrow::Agents => Some('@'),
+            Narrow::Tabs => Some('#'),
+            Narrow::Files => Some('/'),
+            Narrow::History => Some('!'),
+            Narrow::All | Narrow::Help => None,
+        }
+    }
+
+    /// Whether a row of this kind is looked in.
+    pub fn wants(self, kind: Kind) -> bool {
+        match self {
+            Narrow::All => true,
+            Narrow::Help => false,
+            other => kind.narrow() == other,
+        }
+    }
+
+    /// The word on the chip in the field.
+    pub fn name(self) -> &'static str {
+        match self {
+            Narrow::All => "",
+            Narrow::Commands => "Commands",
+            Narrow::Agents => "Agents and sessions",
+            Narrow::Tabs => "Tabs",
+            Narrow::Files => "Files",
+            Narrow::History => "History",
+            Narrow::Help => "Prefixes",
+        }
+    }
+
+    /// What the rows and the chip are called by in scripts (`palette-more-files`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Narrow::All => "all",
+            Narrow::Commands => "commands",
+            Narrow::Agents => "agents",
+            Narrow::Tabs => "tabs",
+            Narrow::Files => "files",
+            Narrow::History => "history",
+            Narrow::Help => "help",
+        }
+    }
+
+    /// What the help says it is for.
+    pub fn about(self) -> &'static str {
+        match self {
+            Narrow::Commands => "everything that can be done: commands, setup, other computers",
+            Narrow::Agents => "agents to start, and sessions to go back to",
+            Narrow::Tabs => "the tabs, and the projects they are in",
+            Narrow::Files => "the files of the project of this pane",
+            Narrow::History => "the commands you ran in the shell",
+            Narrow::All | Narrow::Help => "",
+        }
+    }
+}
+
+/// A query cut into what narrows it and what is looked for: `/card` is the files, for `card`. Only the first character can narrow,
+/// and only when it is one of the prefixes; `?` alone asks what they are.
+pub fn split(query: &str) -> (Narrow, &str) {
+    let query = query.trim_start();
+    let mut chars = query.chars();
+    let narrow = match chars.next() {
+        Some('>') => Narrow::Commands,
+        Some('@') => Narrow::Agents,
+        Some('#') => Narrow::Tabs,
+        Some('/') => Narrow::Files,
+        Some('!') => Narrow::History,
+        Some('?') if chars.as_str().trim().is_empty() => return (Narrow::Help, ""),
+        _ => return (Narrow::All, query),
+    };
+    (narrow, chars.as_str().trim_start())
+}
+
+// ---- scoring -----------------------------------------------------------------------------------------------------
+
+/// A query made ready to be held up against many texts: its letters, lower-cased, without the spaces. The texts that are plain ASCII
+/// (nearly every path and command) are scored without allocating; any other goes by the old `fuzzy`.
+pub struct Wanted {
+    query: String,
+    letters: Vec<char>,
+    ascii: Option<Vec<u8>>,
+}
+
+impl Wanted {
+    pub fn new(query: &str) -> Wanted {
+        let letters: Vec<char> = query.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect();
+        let ascii = letters.iter().all(char::is_ascii).then(|| letters.iter().map(|ch| *ch as u8).collect());
+        Wanted { query: query.to_string(), letters, ascii }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.letters.is_empty()
+    }
+
+    /// How well the letters fit the text, as `fuzzy` scores it, and whether the match reads as intended (see `firm`); none when they
+    /// are not in the text in order.
+    pub fn score(&self, text: &str) -> Option<(i32, bool)> {
+        if self.letters.is_empty() {
+            return Some((0, true));
+        }
+        if let Some(want) = &self.ascii
+            && text.is_ascii()
+        {
+            return score_ascii(want, text.as_bytes());
+        }
+        let (score, positions) = fuzzy(&self.query, text)?;
+        Some((score, firm(text, &positions)))
+    }
+
+    /// The text is the letters, and nothing else (but spaces, and capitals).
+    fn is_exactly(&self, text: &str) -> bool {
+        text.chars().filter(|ch| !ch.is_whitespace()).map(lower).eq(self.letters.iter().copied())
+    }
+
+    /// The text begins with the letters (not counting spaces).
+    fn is_begun_by(&self, text: &str) -> bool {
+        let mut letters = self.letters.iter();
+        let mut chars = text.chars().filter(|ch| !ch.is_whitespace()).map(lower);
+        letters.all(|letter| chars.next() == Some(*letter))
+    }
+}
+
+/// `fuzzy` and `firm` for a query and a text that are both ASCII, in one pass that keeps no list of places: for each place the first
+/// letter could be, each next letter at its earliest; the best of them by score.
+fn score_ascii(want: &[u8], text: &[u8]) -> Option<(i32, bool)> {
+    let (n, m) = (text.len(), want.len());
+    if n < m {
+        return None;
+    }
+    let boundary = |byte: u8| !byte.is_ascii_alphanumeric();
+    let mut best: Option<(i32, bool)> = None;
+    for start in 0..n {
+        if text[start].to_ascii_lowercase() != want[0] {
+            continue;
+        }
+        let mut score = 2;
+        let starts_word = start == 0 || boundary(text[start - 1]);
+        score += if start == 0 {
+            9
+        } else if starts_word {
+            7
+        } else {
+            0
+        };
+        let (mut intended, mut run, mut at, mut complete) = (starts_word, true, start, true);
+        for &letter in &want[1..] {
+            let from = at + 1;
+            let Some(offset) = text.get(from..).and_then(|rest| rest.iter().position(|byte| byte.to_ascii_lowercase() == letter)) else {
+                complete = false;
+                break;
+            };
+            let place = from + offset;
+            score += 2;
+            let after_boundary = boundary(text[place - 1]);
+            if after_boundary {
+                score += 7;
+            }
+            if place == at + 1 {
+                score += 6;
+            } else {
+                score -= ((place - at - 1) as i32).min(4);
+                run = false;
+            }
+            if !after_boundary && place != at + 1 {
+                intended = false;
+            }
+            at = place;
+        }
+        if !complete {
+            // Later starts only have less text left.
+            break;
+        }
+        if start == 0 {
+            score += 4;
+        }
+        // A shorter text that matches is the more likely meaning.
+        score -= (n as i32) / 10;
+        let firm = (run && m >= 3) || intended;
+        if best.is_none_or(|(top, _)| score > top) {
+            best = Some((score, firm));
+        }
+    }
+    best
+}
+
+/// What a title that is matched as intended is worth over any other kind of match, and the little that is added to a title that is
+/// all the query, or begins with it.
+const FIRM: i32 = 200;
+const EXACT: i32 = 50;
+const BEGUN: i32 = 25;
+
+/// How a title scores: as intended (a name, a word, a run of letters), well above any other; letters strewn through it, never above
+/// a better kind of match (the words of the second line, the keywords).
+fn title_score(wanted: &Wanted, title: &str) -> Option<i32> {
+    let (score, intended) = wanted.score(title)?;
+    Some(if intended {
+        FIRM + score + if wanted.is_exactly(title) { EXACT } else if wanted.is_begun_by(title) { BEGUN } else { 0 }
+    } else {
+        score.clamp(1, 80)
+    })
+}
+
+// ---- ranking -----------------------------------------------------------------------------------------------------
+
+/// What the ranker is given of one candidate: its title, a quieter second line, and other words it can be found by.
+#[derive(Clone, Copy)]
+pub struct Cand<'a> {
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub keywords: &'a str,
+}
+
+/// A candidate that matched: its place in the list it was given in, how well, and whether it was the title that matched (and so
+/// whose letters are shown).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Match {
+    pub at: usize,
+    pub score: i32,
+    pub in_title: bool,
+}
+
+/// The best of what matched, in order, and how many matched in all.
+#[derive(Debug, Default)]
+pub struct Ranked {
+    pub total: usize,
+    pub best: Vec<Match>,
+}
+
+/// The candidates that match the query, the best `most` of them first. A title that the query follows closely comes first (all of
+/// it, then the beginning of it, then the beginnings of its words), then a word of the keywords or of the second line that the query
+/// begins, and last a title in which the letters are only scattered. Of two that are as good the one that comes first in the list
+/// comes first: the lists are newest first, which makes it a tie by recency. With nothing to look for all of them match, in the
+/// order given.
+pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
+    let wanted = Wanted::new(query);
+    let mut scored = Vec::new();
+    for (at, cand) in cands.enumerate() {
+        if wanted.is_empty() {
+            scored.push(Match { at, score: 0, in_title: false });
+            continue;
+        }
+        let mut best = title_score(&wanted, cand.title).map(|score| (score, true));
+        let mut consider = |score: i32| {
+            if best.is_none_or(|(top, _)| score > top) {
+                best = Some((score, false));
+            }
+        };
+        if !cand.keywords.is_empty()
+            && let Some(score) = loose(query, cand.keywords)
+        {
+            consider(100 + score);
+        }
+        if !cand.detail.is_empty()
+            && let Some(score) = loose(query, cand.detail)
+        {
+            consider(90 + score);
+        }
+        if let Some((score, in_title)) = best {
+            scored.push(Match { at, score, in_title });
+        }
+    }
+    top(scored, most)
+}
+
+/// Files, by their paths from the root of the project. The name is what is looked in first: letters that run through the name are
+/// what is meant, above letters that are only found along the folders and the name together (`wsc` is `src/workspace/card.rs`).
+pub fn rank_paths(query: &str, paths: &[String], most: usize) -> Ranked {
+    let wanted = Wanted::new(query);
+    let mut scored = Vec::new();
+    for (at, path) in paths.iter().enumerate() {
+        if wanted.is_empty() {
+            scored.push(Match { at, score: 0, in_title: true });
+            continue;
+        }
+        // What cannot be found in the whole path cannot be found in its end.
+        let Some((whole, intended)) = wanted.score(path) else { continue };
+        let name = &path[path.rfind('/').map_or(0, |slash| slash + 1)..];
+        let by_name = if name.len() == path.len() { Some(whole) } else { title_score(&wanted, name) };
+        let by_path = if intended { FIRM - 50 + whole } else { whole.clamp(1, 60) };
+        let by_name_score = by_name.unwrap_or(i32::MIN);
+        scored.push(Match { at, score: by_name_score.max(by_path), in_title: by_name_score >= by_path });
+    }
+    top(scored, most)
+}
+
+/// The commands that were run, newest first: the line is the title.
+pub fn rank_lines(query: &str, lines: &[String], most: usize) -> Ranked {
+    let wanted = Wanted::new(query);
+    let mut scored = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if wanted.is_empty() {
+            scored.push(Match { at, score: 0, in_title: true });
+        } else if let Some(score) = title_score(&wanted, line) {
+            scored.push(Match { at, score, in_title: true });
+        }
+    }
+    top(scored, most)
+}
+
+/// The best `most` of what matched, in order: better first, and of two as good the earlier.
+fn top(mut scored: Vec<Match>, most: usize) -> Ranked {
+    let total = scored.len();
+    let order = |a: &Match, b: &Match| b.score.cmp(&a.score).then(a.at.cmp(&b.at));
+    if most < total {
+        if most == 0 {
+            scored.clear();
+        } else {
+            scored.select_nth_unstable_by(most - 1, order);
+            scored.truncate(most);
+        }
+    }
+    scored.sort_by(order);
+    Ranked { total, best: scored }
+}
+
+// ---- what was picked lately --------------------------------------------------------------------------------------
+
+/// What was picked in the palette lately, by key (see `Choice::key`): the latest first, each once, and not many.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Recent {
+    keys: Vec<String>,
+}
+
+impl Recent {
+    /// The most that are kept.
+    pub const MOST: usize = 24;
+
+    /// What the layout that was kept had: cleaned, as it may have been edited by hand.
+    pub fn new(saved: &[String]) -> Recent {
+        let mut recent = Recent::default();
+        for key in saved.iter().rev() {
+            recent.touch(key);
+        }
+        recent
+    }
+
+    /// The latest first.
+    pub fn list(&self) -> &[String] {
+        &self.keys
+    }
+
+    /// This was picked now: it is the first, wherever it was. Whether anything changed.
+    pub fn touch(&mut self, key: &str) -> bool {
+        if key.trim().is_empty() || self.keys.first().is_some_and(|first| first == key) {
+            return false;
+        }
+        self.keys.retain(|kept| kept != key);
+        self.keys.insert(0, key.to_string());
+        self.keys.truncate(Self::MOST);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn titles(query: &str, all: &[&str]) -> Vec<String> {
+        let ranked = rank(query, all.iter().map(|title| Cand { title, detail: "", keywords: "" }), usize::MAX);
+        ranked.best.iter().map(|found| all[found.at].to_string()).collect()
+    }
+
+    #[test]
+    fn a_prefix_narrows_and_the_rest_is_what_is_looked_for() {
+        assert_eq!(split("card"), (Narrow::All, "card"));
+        assert_eq!(split("> new tab"), (Narrow::Commands, "new tab"));
+        assert_eq!(split(">new"), (Narrow::Commands, "new"));
+        assert_eq!(split("@ claude"), (Narrow::Agents, "claude"));
+        assert_eq!(split("#build"), (Narrow::Tabs, "build"));
+        assert_eq!(split("/card.rs"), (Narrow::Files, "card.rs"));
+        assert_eq!(split("!git st"), (Narrow::History, "git st"));
+        // Nothing after it is the whole list of its kind.
+        assert_eq!(split("/"), (Narrow::Files, ""));
+        assert_eq!(split("  !"), (Narrow::History, ""));
+        // Spaces before it do not matter; only the first character counts.
+        assert_eq!(split("  >x"), (Narrow::Commands, "x"));
+        assert_eq!(split("a>b"), (Narrow::All, "a>b"));
+        assert_eq!(split(""), (Narrow::All, ""));
+        // `?` alone is the help; `?` before words is only a question mark.
+        assert_eq!(split("?"), (Narrow::Help, ""));
+        assert_eq!(split(" ? "), (Narrow::Help, ""));
+        assert_eq!(split("?why"), (Narrow::All, "?why"));
+        // Every prefix that is typed is the one that the kind says.
+        for narrow in Narrow::PREFIXED {
+            let typed = format!("{}x", narrow.prefix().unwrap());
+            assert_eq!(split(&typed), (narrow, "x"));
+        }
+    }
+
+    #[test]
+    fn each_prefix_is_a_set_of_kinds_and_every_kind_has_one() {
+        let kinds = [
+            Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History,
+        ];
+        for kind in kinds {
+            // A kind is in the prefix it names, and in no other.
+            let owners: Vec<Narrow> = Narrow::PREFIXED.into_iter().filter(|narrow| narrow.wants(kind)).collect();
+            assert_eq!(owners, [kind.narrow()], "{kind:?}");
+            assert!(Narrow::All.wants(kind) && !Narrow::Help.wants(kind));
+        }
+        assert!(Narrow::Agents.wants(Kind::Session) && Narrow::Tabs.wants(Kind::Project) && Narrow::Commands.wants(Kind::Setup));
+    }
+
+    #[test]
+    fn exact_prefix_word_run_and_scatter_each_stand_above_the_next() {
+        let all = ["Reopen", "Open Quickly", "Open", "Go Open", "Compose Nicely", "Opening"];
+        let found = titles("open", &all);
+        assert_eq!(found[0], "Open", "{found:?}");
+        // The beginning of a title: the shorter first (a shorter text is the likelier meaning), then the word that begins.
+        assert_eq!(&found[1..3], ["Opening", "Open Quickly"]);
+        assert_eq!(found[3], "Go Open");
+        // A run in the middle of a word is still a run, below the words and above letters strewn.
+        assert_eq!(found[4], "Reopen");
+        // The letters o, p, e, n in order are in "Compose Nicely" too: found, and after all the others.
+        assert_eq!(found.len(), 6, "{found:?}");
+        assert_eq!(found[5], "Compose Nicely");
+        // Letters strewn only: found, but last.
+        let strewn = titles("opn", &["Compose Nicely", "Open"]);
+        assert_eq!(strewn, ["Open", "Compose Nicely"]);
+    }
+
+    #[test]
+    fn case_does_not_matter_and_letters_of_other_alphabets_are_letters() {
+        assert_eq!(titles("CLAUDE", &["claude code", "Cursor"]), ["claude code"]);
+        assert_eq!(titles("claude", &["CLAUDE CODE"]), ["CLAUDE CODE"]);
+        // Cyrillic: the same rules, and the same score as the old function gave.
+        assert_eq!(titles("клод", &["Код", "Клод Код", "клод"]), ["клод", "Клод Код"]);
+        assert_eq!(titles("КОД", &["Клод Код", "код"]), ["код", "Клод Код"]);
+        // Accents are letters of their own: `e` does not find `é`, as before.
+        assert!(titles("cafe", &["Café"]).is_empty());
+        assert_eq!(titles("café", &["Cafe", "Café au lait"]), ["Café au lait"]);
+        // A letter that lower-cases to ASCII (the Kelvin sign) is scored as the old function scored it.
+        assert_eq!(titles("kelvin", &["\u{212a}elvin"]), ["\u{212a}elvin"]);
+    }
+
+    #[test]
+    fn the_words_of_the_second_line_and_the_keywords_find_what_the_title_does_not() {
+        let cands = [
+            Cand { title: "Rename Tab", detail: "", keywords: "name title label" },
+            Cand { title: "cursio", detail: "my-project", keywords: "go to switch tab 1" },
+            Cand { title: "billing", detail: "", keywords: "" },
+        ];
+        let by = |query: &str| -> Vec<usize> { rank(query, cands.iter().copied(), usize::MAX).best.iter().map(|found| found.at).collect() };
+        assert_eq!(by("label"), [0]);
+        assert_eq!(by("project"), [1]);
+        // A title beats the keywords: "tab" is in the title of the first and in the words of the second.
+        assert_eq!(by("tab"), [0, 1]);
+        assert!(by("zzz").is_empty());
+        // Two letters scattered across a long second line do not find it.
+        assert!(by("mj").is_empty());
+        // Whether it was the title that matched is told, for the letters that are drawn.
+        let ranked = rank("tab", cands.iter().copied(), usize::MAX);
+        assert_eq!(ranked.best.iter().map(|found| found.in_title).collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn of_two_that_are_as_good_the_one_that_comes_first_in_the_list_comes_first() {
+        // The lists are newest first: this is a tie by recency.
+        let all = ["git status", "git status", "git stash", "git status"];
+        let ranked = rank("gst", all.iter().map(|title| Cand { title, detail: "", keywords: "" }), usize::MAX);
+        let ats: Vec<usize> = ranked.best.iter().map(|found| found.at).collect();
+        assert_eq!(ats, [2, 0, 1, 3], "a shorter text is the likelier meaning; equal ones keep the order given");
+        // The same text, equal in every way, keeps the order given.
+        let same = ["alpha", "alpha", "alpha"];
+        let ranked = rank("alp", same.iter().map(|title| Cand { title, detail: "", keywords: "" }), 2);
+        assert_eq!(ranked.best.iter().map(|found| found.at).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(ranked.total, 3);
+    }
+
+    #[test]
+    fn nothing_to_look_for_is_all_of_them_in_the_order_given() {
+        let all = ["b", "a", "c"];
+        let ranked = rank("  ", all.iter().map(|title| Cand { title, detail: "", keywords: "" }), 2);
+        assert_eq!((ranked.total, ranked.best.iter().map(|found| found.at).collect::<Vec<_>>()), (3, vec![0, 1]));
+        assert_eq!(rank("x", std::iter::empty(), 5).total, 0);
+        assert!(rank("a", all.iter().map(|title| Cand { title, detail: "", keywords: "" }), 0).best.is_empty());
+    }
+
+    #[test]
+    fn the_quick_score_is_the_score_of_the_old_function() {
+        // Texts and queries made of what paths, titles and commands are made of; and a few that are not ASCII.
+        let alphabet: Vec<char> = "abcdeAB_-. /xyz09".chars().collect();
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move |most: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % most
+        };
+        let mut checked = 0;
+        for _ in 0..4000 {
+            let text: String = (0..1 + next(40)).map(|_| alphabet[next(alphabet.len())]).collect();
+            let query: String = (0..1 + next(5)).map(|_| alphabet[next(alphabet.len())]).collect();
+            let old = fuzzy(&query, &text).map(|(score, positions)| (score, firm(&text, &positions)));
+            assert_eq!(Wanted::new(&query).score(&text), old, "query {query:?} in {text:?}");
+            checked += old.is_some() as usize;
+        }
+        assert!(checked > 300, "the generator must find things to compare: {checked}");
+        for (query, text) in [("клод", "Клод Код"), ("kel", "\u{212a}elvin"), ("é", "Café"), ("a b", "a-b"), ("", "x"), ("long query here", "x")] {
+            let old = fuzzy(query, text).map(|(score, positions)| (score, firm(text, &positions)));
+            assert_eq!(Wanted::new(query).score(text), old, "query {query:?} in {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_found_by_its_name_above_its_folders_and_by_letters_along_both() {
+        let paths: Vec<String> = [
+            "docs/card-design.md",
+            "src/workspace/card.rs",
+            "src/card/mod.rs",
+            "src/cards.rs",
+            "README.md",
+            "src/workspace/files_panel.rs",
+            "tests/cardinal.rs",
+        ]
+        .map(String::from)
+        .to_vec();
+        let found = |query: &str| -> Vec<&str> { rank_paths(query, &paths, usize::MAX).best.iter().map(|m| paths[m.at].as_str()).collect() };
+        // The name, whole, is first; then the names that begin with it, the shorter path first.
+        let by_card = found("card");
+        assert_eq!(&by_card[..2], ["src/workspace/card.rs", "src/cards.rs"], "{by_card:?}");
+        assert!(by_card.contains(&"src/card/mod.rs") && by_card.contains(&"docs/card-design.md"), "{by_card:?}");
+        // A file name with its dot is the name.
+        assert_eq!(found("card.rs")[0], "src/workspace/card.rs");
+        // Letters along the folders and the name: `wsc` is src/workspace/card.rs, and nothing in the names only.
+        assert_eq!(found("wsc")[0], "src/workspace/card.rs");
+        assert!(!found("wsc").contains(&"README.md"));
+        // A path as it is typed, with its slash.
+        assert_eq!(found("workspace/card")[0], "src/workspace/card.rs");
+        assert_eq!(found("readme"), ["README.md"]);
+        assert!(found("zzzz").is_empty());
+        // Whether it was the name that matched, for the letters that are shown in it.
+        let ranked = rank_paths("card", &paths, 3);
+        assert!(ranked.best[0].in_title);
+        let folders = rank_paths("workspace/card", &paths, 1);
+        assert!(!folders.best[0].in_title);
+    }
+
+    #[test]
+    fn commands_that_were_run_are_found_newest_first_among_equals() {
+        let lines: Vec<String> = ["cargo test", "git status", "cargo build --release", "git stash", "cargo test"].map(String::from).to_vec();
+        let ats = |query: &str| -> Vec<usize> { rank_lines(query, &lines, usize::MAX).best.iter().map(|m| m.at).collect() };
+        assert_eq!(ats("cargo test"), [0, 4]);
+        // "git stash" is shorter than "git status", and a shorter text is the likelier meaning.
+        assert_eq!(ats("gs")[..2], [3, 1]);
+        assert_eq!(ats("cbr"), [2]);
+        assert_eq!(ats("").len(), 5);
+        // Three of the five have a c in them; only the best two are kept, and the count says how many there were.
+        let few = rank_lines("c", &lines, 2);
+        assert_eq!((few.total, few.best.len()), (3, 2));
+    }
+
+    #[test]
+    fn a_group_gets_what_the_state_of_the_list_gives_it_and_says_how_many_more_there_are() {
+        assert_eq!(most_rows(Kind::File, How::Typed), 3);
+        assert_eq!(most_rows(Kind::Tab, How::Typed), 3);
+        // Nothing typed: the tabs and sessions at hand are a few; the other lists were always whole.
+        assert_eq!((most_rows(Kind::Tab, How::Empty), most_rows(Kind::Session, How::Empty)), (4, 3));
+        assert_eq!(most_rows(Kind::Command, How::Empty), usize::MAX);
+        assert_eq!(more_title(Kind::File, 124), "124 more files");
+        assert_eq!(more_title(Kind::Session, 1), "1 more session");
+        assert_eq!(more_title(Kind::History, 2), "2 more history lines");
+        // The groups of a typed query: the best match first; of two as good, the kind that comes first.
+        let mut tops = [(Kind::File, 230), (Kind::Tab, 260), (Kind::Agent, 230), (Kind::History, 40)];
+        order_groups(&mut tops);
+        assert_eq!(tops.map(|(kind, _)| kind), [Kind::Tab, Kind::Agent, Kind::File, Kind::History]);
+        // Nothing typed lists what is at hand first, and not the files, which are looked for.
+        assert_eq!(EMPTY_ORDER[..2], [Kind::Tab, Kind::Session]);
+        assert!(!EMPTY_ORDER.contains(&Kind::File) && !EMPTY_ORDER.contains(&Kind::History));
+        // Every kind that goes in a narrowed list comes back to its prefix by the row that stands for the rest.
+        assert_eq!(Kind::File.narrow().prefix(), Some('/'));
+        assert_eq!(Kind::Session.narrow().prefix(), Some('@'));
+    }
+
+    #[test]
+    fn what_was_picked_is_kept_newest_first_once_and_not_many() {
+        let mut recent = Recent::default();
+        assert!(recent.touch("cmd:New Tab"));
+        assert!(recent.touch("file:/p/a.rs"));
+        assert!(recent.touch("history:ls"));
+        assert_eq!(recent.list(), ["history:ls", "file:/p/a.rs", "cmd:New Tab"]);
+        // Picked again, it moves to the front and is not there twice; the one in front changes nothing.
+        assert!(recent.touch("cmd:New Tab"));
+        assert!(!recent.touch("cmd:New Tab"));
+        assert_eq!(recent.list(), ["cmd:New Tab", "history:ls", "file:/p/a.rs"]);
+        // Nothing, and spaces, are not kept.
+        assert!(!recent.touch("") && !recent.touch("  "));
+        // Not many: the oldest go.
+        for n in 0..100 {
+            recent.touch(&format!("file:/p/{n}"));
+        }
+        assert_eq!(recent.list().len(), Recent::MOST);
+        assert_eq!(recent.list()[0], "file:/p/99");
+        assert!(!recent.list().iter().any(|key| key == "cmd:New Tab"));
+        // What a layout that was kept (or edited by hand) says is taken as it is, cleaned: the order stays, once each, not many.
+        let saved: Vec<String> = ["a", "b", "", "a", "c"].iter().map(|key| key.to_string()).collect();
+        assert_eq!(Recent::new(&saved).list(), ["a", "b", "c"].map(String::from));
+        let many: Vec<String> = (0..60).map(|n| format!("k{n}")).collect();
+        let kept = Recent::new(&many);
+        assert_eq!(kept.list().len(), Recent::MOST);
+        assert_eq!(kept.list()[0], "k0");
+        // Saved and read again it is the same.
+        assert_eq!(Recent::new(kept.list()), kept);
+    }
+
+    /// Paths as a project has them: crates, folders, files of a few words each.
+    fn many_paths(count: usize) -> Vec<String> {
+        let words = ["workspace", "card", "files", "panel", "session", "palette", "theme", "chat", "rail", "tabs", "sidebar", "thumb", "far"];
+        let mut seed: u64 = 7;
+        let mut next = move |most: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % most
+        };
+        let mut paths: Vec<String> = (0..count)
+            .map(|n| {
+                format!(
+                    "crates/{}_{}/src/{}/{}_{}.rs",
+                    words[next(words.len())],
+                    next(40),
+                    words[next(words.len())],
+                    words[next(words.len())],
+                    n
+                )
+            })
+            .collect();
+        paths.sort_unstable();
+        paths
+    }
+
+    #[test]
+    fn fifty_thousand_files_and_five_thousand_commands_are_searched_in_a_few_milliseconds() {
+        let paths = many_paths(50_000);
+        let lines: Vec<String> = (0..5_000).map(|n| format!("cargo test --release --features offscreen palette_{n} && git status")).collect();
+        let slowest = |work: &dyn Fn() -> usize| -> (std::time::Duration, usize) {
+            let mut slowest = std::time::Duration::ZERO;
+            let mut total = 0;
+            for _ in 0..5 {
+                let start = Instant::now();
+                total = work();
+                slowest = slowest.max(start.elapsed());
+            }
+            (slowest, total)
+        };
+        // A letter, a few letters, a name, and a path; the worst of five runs of each.
+        let mut report = String::new();
+        for query in ["c", "wsc", "palette", "workspace/card_1", "zzzq"] {
+            let (took, total) = slowest(&|| rank_paths(query, &paths, 3).total);
+            report.push_str(&format!("{query:?}: {total} files in {:.1} ms; ", took.as_secs_f64() * 1000.0));
+            // A loose bound that a busy machine does not break: the budget is a few ms, and this is a hundred times that.
+            assert!(took.as_millis() < 400, "{query:?} took {took:?} over 50,000 files");
+        }
+        for query in ["c", "git st", "cargo palette_49", "zzzq"] {
+            let (took, total) = slowest(&|| rank_lines(query, &lines, 3).total);
+            report.push_str(&format!("{query:?}: {total} commands in {:.1} ms; ", took.as_secs_f64() * 1000.0));
+            assert!(took.as_millis() < 200, "{query:?} took {took:?} over 5,000 commands");
+        }
+        eprintln!("goto search: {report}");
+        // And it finds the right ones among them.
+        let found = rank_paths("workspace_3/files", &paths, 3);
+        assert!(found.total > 0 && found.best.len() <= 3);
+        assert!(found.best.iter().all(|m| paths[m.at].contains("workspace_3")));
+    }
+}

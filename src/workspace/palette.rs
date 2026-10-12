@@ -1,4 +1,5 @@
 use super::*;
+use crate::palette::goto::Narrow;
 
 impl Workspace {
     // ---- the palette -------------------------------------------------------
@@ -12,11 +13,44 @@ impl Workspace {
             self.close_palette(window, cx);
             return;
         }
-        let entries = self.palette_entries(cx);
+        self.open_one("", window, cx);
+    }
+
+    /// Opens the one search (tabs, sessions, files, commands, history and what the palette always had), with `query` typed in it.
+    fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let sources = self.goto_sources(cx);
+        let go = Go {
+            entries: self.palette_entries(cx),
+            sources,
+            recent: self.goto.recent.list().to_vec(),
+            query: query.to_string(),
+            mono: SharedString::from(self.config.font.family.clone()),
+        };
         let theme = self.theme;
-        let palette = cx.new(|cx| Palette::new(entries, theme, window, cx));
+        let palette = cx.new(|cx| Palette::new(go, theme, window, cx));
         self.show_palette(palette, window, cx);
         self.look_for_agents(cx);
+    }
+
+    /// The one search, narrowed to what a prefix says: what the keys for the sessions do. The key that opened it narrowed closes
+    /// it, and while it is open on another narrowing the key changes it.
+    pub(super) fn open_narrowed(&mut self, narrow: Narrow, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            let (one, narrowed) = {
+                let palette = palette.read(cx);
+                (palette.is_one(), palette.narrowed())
+            };
+            if one && narrowed != narrow {
+                palette.update(cx, |palette, cx| palette.narrow_to(narrow, window, cx));
+                return;
+            }
+            self.close_palette(window, cx);
+            if one {
+                return;
+            }
+        }
+        let prefix = narrow.prefix().map(String::from).unwrap_or_default();
+        self.open_one(&prefix, window, cx);
     }
 
     /// Puts a palette in front, and hears what is picked in it.
@@ -24,10 +58,17 @@ impl Workspace {
         self.palette_events = Some(cx.subscribe_in(
             &palette,
             window,
-            |this, _, event: &PaletteEvent, window, cx| match event {
+            |this, palette, event: &PaletteEvent, window, cx| match event {
                 PaletteEvent::Dismiss => this.close_palette(window, cx),
                 PaletteEvent::Run { choice, alternate, other } => {
                     let (choice, alternate, other) = (choice.clone(), *alternate, *other);
+                    // What is picked in the one search is remembered, so that it is at hand the next time.
+                    if palette.read(cx).is_one()
+                        && let Some(key) = choice.key()
+                        && this.goto.recent.touch(&key)
+                    {
+                        this.touch(cx);
+                    }
                     // A scheme that is chosen stays: the palette going away must not put the old one back.
                     if let Choice::Scheme(id) = choice {
                         this.keep_scheme(id, window, cx);
@@ -218,6 +259,17 @@ impl Workspace {
                 (None, None) => folder,
             };
             let mut entry = Entry::tab(index, &heading, detail.as_deref());
+            // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
+            let mut words: Vec<String> = badges.iter().map(|badge| badge.said.clone()).collect();
+            if let Some(cwd) = terminal.cwd.as_deref() {
+                words.push(cwd.to_string_lossy().into_owned());
+                entry = entry.copying(&cwd.to_string_lossy());
+            }
+            if let Some(root) = roots[index] {
+                words.push(projects::name_of(root));
+            }
+            words.push(goto::last_lines(&terminal.screen_text(), 2));
+            entry = entry.knowing(&words.join(" "));
             if wants.is_some() {
                 entry = entry.asking();
             } else if let Some(tint) = tint {
@@ -319,7 +371,7 @@ impl Workspace {
             }
         }
         if self.tabs.len() > 1 {
-            entries.extend(self.tab_entries(cx));
+            entries.extend(self.tabs_by_visit(self.tab_entries(cx)));
         }
         // The projects, to be found by name; they are below the rest while
         // nothing is typed. One that a tab of the same name is in is that tab.
@@ -334,6 +386,7 @@ impl Workspace {
                 .filter(|(entry, open)| !(*open && named.contains(&entry.title.to_lowercase())))
                 .map(|(entry, _)| entry),
         );
+        entries.extend(self.session_entries());
         entries
     }
 
@@ -365,11 +418,17 @@ impl Workspace {
         }));
     }
 
-    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
-        if let Some(palette) = self.palette.clone() {
-            let entries = self.palette_entries(cx);
-            palette.update(cx, |palette, cx| palette.set_entries(entries, cx));
-        }
+    /// More is known of what the one search looks through: it is given what came, and what was typed stays.
+    pub(super) fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        let Some(palette) = self.palette.clone().filter(|palette| palette.read(cx).is_one()) else {
+            return;
+        };
+        let entries = self.palette_entries(cx);
+        let sources = self.goto_sources(cx);
+        palette.update(cx, |palette, cx| {
+            palette.set_entries(entries, cx);
+            palette.set_sources(sources, cx);
+        });
     }
 
     fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -404,6 +463,12 @@ impl Workspace {
                 let cwd = self.current_directory(cx);
                 self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
             }
+            // As the card's row of it: in a tab of its own, beside this pane with the first key, as a chat with the second.
+            Choice::Session(past) => self.resume_found(&past, other, alternate, window, cx),
+            // What the quick find of the Files card does.
+            Choice::File(path) => self.mention_path(&path, window, cx),
+            // These narrow the search and are not run: the palette did it already.
+            Choice::More { .. } | Choice::Prefix(_) => {}
         }
     }
 

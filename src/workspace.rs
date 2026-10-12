@@ -9,6 +9,7 @@ pub mod elsewhere;
 mod files_panel;
 mod files_view;
 mod forms;
+mod goto;
 mod harness;
 mod look;
 mod menus;
@@ -43,7 +44,7 @@ use crate::machines::{self, Machines};
 use crate::mark::{self, Mark};
 use crate::menu::Press;
 use crate::notify::{self, Kind, Note};
-use crate::palette::{Choice, Command, Entry, Palette, PaletteEvent, Setup, Show};
+use crate::palette::{Choice, Command, Entry, Go, Palette, PaletteEvent, Setup, Show, Sources};
 use crate::probe;
 use crate::procinfo::is_shell;
 use crate::projects::{self, Found, Recents};
@@ -730,6 +731,8 @@ pub struct Workspace {
 
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
+    /// What the one search remembers: what was picked, which tabs were in front, what it read.
+    goto: goto::Goto,
     /// Every agent that could be offered, and which programs were found, so
     /// that the palette shows the ones that can actually be started.
     candidates: Vec<Agent>,

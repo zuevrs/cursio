@@ -26,6 +26,7 @@ impl Workspace {
             Command::PinTab => self.pin_front_tab(cx),
             Command::UnpinTab => self.unpin_front_tab(cx),
             Command::GoToTab => self.open_tabs(window, cx),
+            Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
             Command::MarkAgent => {
                 if let Some(tab) = self.tabs.get(self.active) {

@@ -56,6 +56,7 @@ impl Workspace {
             files_width: self.files.width.filter(|width| (width - FILES_WIDTH).abs() > 0.5),
             files_view: self.files.card.view.saved(),
             projects: self.projects.recents.list().to_vec(),
+            goto_recent: self.goto.recent.list().to_vec(),
             session_names: self.files.card.names.clone(),
             screen_first: self.screen_first,
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
