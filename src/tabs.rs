@@ -138,8 +138,6 @@ pub const GAP: f32 = 4.0;
 /// How high a tab is, and so is what else stands in the strip's row (the chip of folded tabs, the list of all
 /// tabs, the project's chip): a thing to click is never lower than this.
 pub const HEIGHT: f32 = 24.0;
-/// How wide and high the round buttons of the bar are.
-pub const BUTTON: f32 = 24.0;
 /// The disc of a pane in a tab, and how much of it shows from behind the disc in front of it.
 pub const DISC: f32 = 16.0;
 pub const PEEK: f32 = 6.0;
@@ -466,9 +464,9 @@ mod tests {
     #[test]
     fn what_is_clicked_in_the_bar_is_at_least_24_px_and_fits_in_it() {
         // The floor of a thing to click; a tab is far wider than that, even at its least.
-        const { assert!(HEIGHT >= 24.0 && BUTTON >= 24.0 && MIN_WIDTH >= 24.0) };
+        const { assert!(HEIGHT >= 24.0 && crate::controls::ICON_BUTTON >= 24.0 && MIN_WIDTH >= 24.0) };
         // The bar has air above and below them, and a tab (with its 1 px border) has some round its disc.
-        assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(BUTTON) + 12.0);
+        assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0);
         const { assert!(HEIGHT - 2.0 - DISC >= 4.0, "a disc has no air in its tab") };
         // The disc behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
         const { assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "the part of a disc that shows is too little or too much") };

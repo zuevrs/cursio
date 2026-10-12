@@ -7,7 +7,7 @@ use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::{self, Appearance};
-use crate::{assets, harness, rail_ui, summon, widgets};
+use crate::{assets, controls, harness, rail_ui, summon, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, TitlebarOptions,
@@ -123,6 +123,7 @@ pub fn run() {
         let glass = config.glass && theme::glass_supported();
         let look = theme::Theme::from_scheme(scheme);
         theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
+        controls::tune(cx);
 
         let window_size = (config.window.width, config.window.height);
         let bounds = match env_pair("CURSIO_POS") {

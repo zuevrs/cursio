@@ -32,6 +32,7 @@ use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
 use crate::config::{Config, RailShow, RailSide, State, SummonStyle, TabState, ThemeChoice, WindowState};
 use crate::config_edit::{self, Change, Pick};
+use crate::controls;
 use crate::far::{self, Far, Question};
 use crate::field::{Field, FieldEvent};
 use crate::files;
@@ -1142,7 +1143,7 @@ impl Render for Workspace {
             });
         // The bar, the files and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
-        let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, cx).into_any_element()];
+        let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];
         if self.files.open {
             let rect = Rect::new(
                 left + INSET,

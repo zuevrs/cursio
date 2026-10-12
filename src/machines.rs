@@ -204,7 +204,7 @@ fn dot(color: Hsla) -> gpui_kit::Div {
 /// The machines as chips. With only this Mac there is one, which says whose
 /// shells these are; with more, they are what to click to go from one to
 /// another.
-pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement {
+pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
     let model = machines.read(cx);
     let single = model.chips.len() == 1;
     // Whether there is somewhere else to go to.
@@ -227,12 +227,12 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 .id(("machine", ix))
                 .group(group.clone())
                 .h(px(crate::tabs::HEIGHT))
-                .px(px(11.0))
+                .px(px(crate::controls::SM))
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(7.0))
-                .rounded(px(crate::widgets::RADIUS))
+                .gap(px(crate::controls::XS))
+                .rounded(px(crate::controls::RADIUS))
                 .when(active, |this| this.bg(theme.chip))
                 .child(glyph(
                     if remote { assets::SERVER } else { assets::LAPTOP },
@@ -255,7 +255,10 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 let machines = machines.clone();
                 row = row
                     .cursor_pointer()
-                    .when(!active, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
+                    .when(!active, |this| {
+                        this.hover(|style| style.bg(crate::controls::hover_fill(&theme)))
+                            .active(|style| style.bg(crate::controls::pressed_fill(&theme)))
+                    })
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.select(ix, cx));
                     });
@@ -265,34 +268,23 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 let machines = machines.clone();
                 row = row
                     .cursor_pointer()
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .active(|style| style.bg(theme.pill_active))
+                    .hover(|style| style.bg(crate::controls::hover_fill(&theme)))
+                    .active(|style| style.bg(crate::controls::pressed_fill(&theme)))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.browse(cx));
                     })
-                    .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint));
+                    .child(glyph(assets::CHEVRON_DOWN, 10.0, theme.text_faint));
             }
             if remote {
                 let machines = machines.clone();
                 row = row.child(
-                    div()
-                        .id(("machine-close", ix))
-                        .size(px(16.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .opacity(0.0)
-                        .when(active, |this| this.opacity(0.6))
-                        .group_hover(group, |style| style.opacity(0.9))
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(theme.pill_active))
+                    crate::controls::small_button(("machine-close", ix), assets::CLOSE, theme)
+                        .opacity(if active { 0.7 } else { 0.0 })
+                        .group_hover(group, |style| style.opacity(1.0))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             machines.update(cx, |machines, cx| machines.close(ix, cx));
-                        })
-                        .child(glyph(assets::CLOSE, 9.0, theme.text_dim)),
+                        }),
                 );
             }
             row
@@ -303,21 +295,9 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
     if !single && browsable {
         let machines = machines.clone();
         strip = strip.child(
-            div()
-                .id("machine-add")
-                .size(px(22.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .active(|style| style.bg(theme.pill_active))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    machines.update(cx, |machines, cx| machines.browse(cx));
-                })
-                .child(glyph(assets::PLUS, 11.0, theme.text_faint)),
+            crate::controls::icon_button("machine-add", assets::PLUS, theme).on_click(move |_: &ClickEvent, _, cx| {
+                machines.update(cx, |machines, cx| machines.browse(cx));
+            }),
         );
     }
     strip

@@ -66,7 +66,7 @@ impl Workspace {
             .opacity(0.0)
             .group_hover(group.clone(), |style| style.opacity(1.0))
             .child(probe::named(
-                round_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme, 22.0)
+                controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                     .tooltip(widgets::tip("Split right", None, Some("\u{2318}D".to_string()), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -76,7 +76,7 @@ impl Workspace {
                 move || format!("pane-split-right-{id}"),
             ))
             .child(probe::named(
-                round_button(("pane-split-down", id), assets::SPLIT_DOWN, theme, 22.0)
+                controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                     .tooltip(widgets::tip("Split down", None, Some("\u{21e7}\u{2318}D".to_string()), theme))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -86,7 +86,7 @@ impl Workspace {
                 move || format!("pane-split-down-{id}"),
             ))
             .child(
-                round_button(("pane-close", id), assets::CLOSE, theme, 22.0).on_click(cx.listener(
+                controls::icon_button(("pane-close", id), assets::CLOSE, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_pane_by_id(id, window, cx);
@@ -148,14 +148,13 @@ impl Workspace {
                     })
                 };
                 this.child(
-                    widgets::segments()
-                        .bg(theme.chip)
+                    controls::segmented(theme)
                         .child(probe::named(
-                            widgets::segment(("pane-view-chat", id), "Chat", shows_chat, theme).h(px(22.0)).on_click(choose(Form::Chat)),
+                            controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme).on_click(choose(Form::Chat)),
                             move || format!("pane-chat-{id}"),
                         ))
                         .child(probe::named(
-                            widgets::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme).h(px(22.0)).on_click(choose(Form::Terminal)),
+                            controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme).on_click(choose(Form::Terminal)),
                             move || format!("pane-screen-{id}"),
                         )),
                 )
