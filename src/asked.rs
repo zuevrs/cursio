@@ -195,8 +195,8 @@ fn words_of(line: &str) -> Option<Vec<String>> {
 }
 
 /// The agents of the chat list that can be asked, given the programs that were found. An agent is one that has a form
-/// that is a chat, whose program is there. Those whose sessions are in files that Cursio reads (`Product`) are not asked,
-/// unless their program is fetched by a package runner: the adapters of Claude Code and Codex are, and it is a click that
+/// that is a chat, whose program is there. Those whose sessions are in files that Cursio reads (`Product::keeps_files`) are
+/// not asked, unless their program is fetched by a package runner: the adapters of Claude Code and Codex are, and it is a click that
 /// starts them. Everything else is asked by itself, when it is time to.
 pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
     let mut askers: Vec<Asker> = Vec::new();
@@ -214,7 +214,9 @@ pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
             continue;
         }
         let on_click = fetches(program);
-        if !on_click && Product::named(&agent.name).is_some() {
+        // Cursor Agent and OpenCode are a `Product` too (for going back to a session in their own screen), but keep no
+        // files that Cursio reads: asking is the only way to know their sessions.
+        if !on_click && Product::named(&agent.name).is_some_and(Product::keeps_files) {
             continue;
         }
         if askers.iter().any(|known| known.name == agent.name) {

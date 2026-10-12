@@ -280,6 +280,13 @@ pub fn both_ways() -> Vec<&'static str> {
     KNOWN.iter().filter_map(|(name, _)| own_screen_of(name)).collect()
 }
 
+/// What follows the `--` of the chat form of a known agent, by the name of the agent (`cursor-agent acp` for `Cursor Agent`):
+/// the one place that says what `cursio acp` runs for it. A session of the agent is gone back to as a chat by this too (see
+/// `sessions::Product::chat`).
+pub fn chat_command_of(name: &str) -> Option<&'static str> {
+    KNOWN.iter().find(|(known, _)| known.strip_suffix(" (ACP)") == Some(name)).and_then(|(_, command)| acp_command_of(command))
+}
+
 /// The agents whose chat is only an adapter that runs the agent's own program (`pi-acp` runs the `pi` that is
 /// installed, where the adapters of Claude Code and Codex bring theirs): without that program there is nothing for it
 /// to talk to, and `npx`, which is on most computers, is no sign that the agent is. They are offered where their own
@@ -824,7 +831,14 @@ mod tests {
         assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp"));
         assert_eq!((by("Claude Code").programs(), by("Codex").programs()), (vec!["claude", "npx"], vec!["codex", "npx"]));
         // The chat is the same as the one that a session is gone back to as, but for the session.
-        for (product, name) in [(Product::Claude, "Claude Code"), (Product::Codex, "Codex"), (Product::Omp, "omp"), (Product::Pi, "pi")] {
+        for (product, name) in [
+            (Product::Claude, "Claude Code"),
+            (Product::Codex, "Codex"),
+            (Product::Omp, "omp"),
+            (Product::Pi, "pi"),
+            (Product::Cursor, "Cursor Agent"),
+            (Product::OpenCode, "OpenCode"),
+        ] {
             let chat = product.chat(None).expect("a chat");
             let own_chat = [Some(by(name).command.as_str()), by(name).twin.as_deref()]
                 .into_iter()
@@ -900,6 +914,39 @@ mod tests {
         let chat = offered(&["pi", "npx"], &asked).unwrap();
         assert_eq!((form_of(&chat.command), chat.twin.as_deref()), (Form::Chat, Some("pi")));
         assert_eq!(offered(&["npx"], &asked), None);
+    }
+
+    #[test]
+    fn cursor_agent_and_opencode_are_one_entry_with_both_forms_and_their_chat_is_the_same_agent_not_another() {
+        let agents = candidates(&Config::default());
+        for (name, program, chat) in [("Cursor Agent", "cursor-agent", "cursor-agent acp"), ("OpenCode", "opencode", "opencode acp")] {
+            let entries: Vec<&Agent> = agents.iter().filter(|agent| plain(&agent.name) == name).collect();
+            assert_eq!(entries.len(), 1, "{name}: `{name} (ACP)` is its other form, and not a second agent");
+            let entry = entries[0];
+            // Its own screen is what is started (the config's `acp_agents` and `own_screen_agents` say otherwise): the chat
+            // is its twin, which Alt-Enter in the palette starts and which the agent in a pane is switched to.
+            assert_eq!((entry.command.as_str(), entry.shown()), (program, format!("Terminal  \u{b7}  {program}")));
+            assert_eq!(entry.twin.as_deref().and_then(acp_command_of), Some(chat), "{name}");
+            assert_eq!(entry.twin.as_deref().map(form_of), Some(Form::Chat), "{name}");
+            assert_eq!(entry.other_form().map(|other| other.shown()), Some(format!("Chat  \u{b7}  {chat}")));
+            assert_eq!((entry.programs(), entry.binaries()), (vec![program, program], vec![program]), "{name}");
+            // Both forms need the one program: where it is both are offered, and where it is not, neither.
+            let here: HashSet<String> = [program.to_string()].into();
+            let offered = available(&agents, &here).into_iter().find(|agent| agent.name == name).expect(name);
+            assert!(offered.twin.is_some(), "{name}");
+            assert!(available(&agents, &HashSet::new()).iter().all(|agent| agent.name != name), "{name}");
+            // Asked for as a chat by the config: the chat first, the screen as the twin.
+            let asked = candidates(&Config::parse(&format!("acp_agents = [\"{name}\"]")).unwrap());
+            let first = asked.iter().find(|agent| agent.name == name).unwrap();
+            assert_eq!((form_of(&first.command), first.twin.as_deref()), (Form::Chat, Some(program)), "{name}");
+            // What a session is gone back to as is what that chat runs, and its own screen is the program that is in front.
+            let product = Product::named(name).unwrap();
+            assert_eq!(product.chat(None).as_deref(), Some(first.command.as_str()), "{name}");
+            assert_eq!((product.terminal(None).as_deref(), Product::named(program)), (Some(program), Some(product)));
+            assert_eq!(chat_command_of(name), Some(chat));
+        }
+        assert_eq!(chat_command_of("Aider"), None, "an agent that has no chat has none");
+        assert_eq!(chat_command_of("Cursor Agent (ACP)"), None, "it is asked for by the agent's name");
     }
 
     #[test]
