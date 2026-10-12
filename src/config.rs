@@ -449,6 +449,61 @@ pub struct ToolsConfig {
     pub set: ToolsSet,
 }
 
+/// What the agent of one of Cursio's chats is given of Cursio's tools, through the session itself (`cursio acp --tools`):
+/// none, which is what a chat is unless it is asked; what only looks; the panes and the browser; or those and the screen.
+/// The settings' Tools page switches it on at the level that is chosen there for the agents that are given the tools.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatTools {
+    #[default]
+    None,
+    Read,
+    Panes,
+    All,
+}
+
+impl ChatTools {
+    /// The level that a word names (`--tools` and the config say it with the same four).
+    pub fn parse(word: &str) -> Option<ChatTools> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "none" => Some(ChatTools::None),
+            "read" => Some(ChatTools::Read),
+            "panes" => Some(ChatTools::Panes),
+            "all" => Some(ChatTools::All),
+            _ => None,
+        }
+    }
+
+    /// The word for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ChatTools::None => "none",
+            ChatTools::Read => "read",
+            ChatTools::Panes => "panes",
+            ChatTools::All => "all",
+        }
+    }
+
+    /// The level that goes with what the Tools page has chosen for the agents that are given the tools.
+    pub fn of(set: ToolsSet) -> ChatTools {
+        match set {
+            ToolsSet::Panes => ChatTools::Panes,
+            ToolsSet::Look => ChatTools::Read,
+            ToolsSet::Screen => ChatTools::All,
+        }
+    }
+
+    /// What follows `mcp` when the agent of the chat starts `cursio mcp`; none where the level gives no tools.
+    pub fn serve(self) -> Option<&'static [&'static str]> {
+        match self {
+            ChatTools::None => None,
+            ChatTools::Read => Some(&["--read-only"]),
+            ChatTools::Panes => Some(&[]),
+            ChatTools::All => Some(&["--all"]),
+        }
+    }
+}
+
 /// Another computer whose shells Cursio shows, over ssh.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct MachineConfig {
@@ -557,6 +612,9 @@ pub struct Config {
     /// The agents that are started in their own screen though Cursio would
     /// start them over ACP, as it does omp, which speaks it itself.
     pub own_screen_agents: Vec<String>,
+    /// What the agent of a chat is given of Cursio's tools when the chat begins: `none` (the default), `read`, `panes` or
+    /// `all`. A chat that is running keeps what it began with. The settings, Tools, switch it on at the chosen level.
+    pub chat_tools: ChatTools,
     /// The agents that are started as a terminal that speaks the Tern Surface Protocol (see `tsp`): omp then describes its
     /// screen and Cursio draws its Ask dialog itself. Off unless an agent is named here.
     pub tsp_agents: Vec<String>,
@@ -882,6 +940,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # acp_agents = ["Cursor Agent", "Gemini CLI"]
 # own_screen_agents = ["omp"]
 
+# Whether the agent of a chat is given Cursio's tools (the panes, the browser: the
+# Tools settings, above, say which) when the chat begins, through the chat itself
+# and for that chat alone. "none" (the default): no tools. "read": the panes and
+# the browser, to look at only. "panes": the panes and the browser. "all": those and
+# the screen. A chat that is running keeps what it began with. (The settings, Tools,
+# switch it on.)
+# chat_tools = "none"
+
 # Agents that are started as a terminal that speaks the Tern Surface Protocol: omp
 # then sends a description of its screen and not the characters, and Cursio draws
 # its Ask dialog itself (the rest of the screen is shown as plain text). Not on by
@@ -1186,6 +1252,25 @@ mod tests {
     }
 
     #[test]
+    fn the_tools_of_a_chat_are_none_until_a_level_is_said_and_each_level_is_a_way_to_start_the_server() {
+        assert_eq!(Config::default().chat_tools, ChatTools::None);
+        for (word, level) in [("none", ChatTools::None), ("read", ChatTools::Read), ("panes", ChatTools::Panes), ("all", ChatTools::All)] {
+            assert_eq!(Config::parse(&format!("chat_tools = \"{word}\"")).unwrap().chat_tools, level, "{word}");
+            assert_eq!((ChatTools::parse(word), level.word()), (Some(level), word));
+        }
+        assert_eq!(ChatTools::parse(" ALL "), Some(ChatTools::All));
+        assert_eq!(ChatTools::parse("everything"), None);
+        assert!(Config::parse("chat_tools = \"everything\"").is_err());
+        // The level that goes with what the page has chosen starts `cursio mcp` as an agent that is given the tools there has it.
+        for set in [ToolsSet::Panes, ToolsSet::Look, ToolsSet::Screen] {
+            let words: Vec<String> = ChatTools::of(set).serve().unwrap().iter().map(|word| word.to_string()).collect();
+            assert_eq!(crate::mcp::Options::parse(&words).unwrap(), set.options(), "{set:?}");
+        }
+        // No tools is no server.
+        assert_eq!(ChatTools::None.serve(), None);
+    }
+
+    #[test]
     fn the_template_is_a_valid_config_that_changes_nothing() {
         let config = Config::parse(TEMPLATE).unwrap();
         let defaults = Config::default();
@@ -1228,6 +1313,7 @@ mod tests {
         assert_eq!(config.region, defaults.region);
         // And the tools of Cursio that an agent is given.
         assert_eq!(config.tools, defaults.tools);
+        assert_eq!(config.chat_tools, defaults.chat_tools);
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
