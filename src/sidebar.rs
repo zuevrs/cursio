@@ -209,7 +209,10 @@ mod tests {
         }
     }
 
-    fn names(sections: &[Section]) -> Vec<(String, Vec<(String, Vec<usize>)>)> {
+    /// Each machine's name with its groups: the name of the project and the places of its rows.
+    type Named = Vec<(String, Vec<(String, Vec<usize>)>)>;
+
+    fn names(sections: &[Section]) -> Named {
         sections
             .iter()
             .map(|s| (s.name.clone(), s.groups.iter().map(|g| (g.name.clone(), g.rows.clone())).collect()))
