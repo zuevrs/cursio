@@ -387,12 +387,14 @@ impl States {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(S2))
                     .child(self.button("chat-state-terminal", "Open in the terminal", true, Way::Terminal, cx))
                     .child(self.button("chat-state-new", "New chat here", false, Way::NewChat, cx)),
             );
-        named(Self::centred().child(card), || "chat-state-failed".to_string()).into_any_element()
+        // The card is known by name too, so that a script can see that its buttons are in it (the lint of the layout reads it).
+        named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
     /// The line under an empty conversation that is new for want of the old one's id: at the foot of the room above the field, where
