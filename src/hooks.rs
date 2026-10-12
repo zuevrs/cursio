@@ -1199,6 +1199,11 @@ pub fn hooks_command(args: &[String]) -> i32 {
     // to read (it changes nothing). The agents that are named after it are
     // running there, so that their programs are known to be here.
     if args.first().map(String::as_str) == Some("look") {
+        // (How Claude Code's limits stand is a line of its own: `look claude --usage`.)
+        if args.iter().any(|arg| arg == "--usage") {
+            print!("{}", crate::install::usage_look());
+            return 0;
+        }
         let running: Vec<&str> = args[1..].iter().map(String::as_str).collect();
         print!("{}", crate::welcome::look_lines(&crate::welcome::look_with(&running)));
         return 0;

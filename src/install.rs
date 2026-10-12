@@ -12,6 +12,7 @@ use crate::codex_hooks;
 use crate::hooks::{
     CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, GEMINI_EVENTS, GROK_EVENTS, cursor_hook, gemini_hook, grok_hook,
 };
+use crate::limits;
 use crate::plugins;
 use crate::procinfo;
 use serde_json::{Map, Value, json};
@@ -547,6 +548,10 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     // Cursor is also called by the name of its program.
     let which = which.map(|word| if word == "cursor-agent" { "cursor" } else { word });
     let flag = |name: &str| args.iter().any(|arg| arg == name);
+    // The limits of Claude Code are a setting of their own, not one of the hooks: `--usage` is never implied.
+    if flag("--usage") {
+        return usage_flag(verb, args, which);
+    }
     let (dry, trust) = (flag("--dry-run"), !flag("--no-trust"));
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
     // omp is not in the usage: it has nothing to be given, which is said if it is named.
@@ -1164,6 +1169,265 @@ fn dsh_unpatch(patch: &Path, dry: bool) -> Result<String, String> {
         plugins::dsh::remove(text).map(|after| after.map(|after| if after.trim().is_empty() { "[]\n".to_string() } else { after }))
     })?;
     Ok(done.says(patch, "took Cursio's plugin out of", "has none of Cursio's plugin"))
+}
+
+// ---- Claude Code's limits ------------------------------------------------------------------
+//
+// Claude Code tells how much of its 5-hour and weekly limits is used to one program only: the status line, on its
+// standard input. So that Cursio can show them, `cursio hooks install claude --usage` has Claude Code run `cursio
+// statusline` there, which keeps what it is told and runs the status line that the user had inside it, printing what
+// that prints. The status line as it was is set aside in a file of Cursio's, and `uninstall` puts it back.
+
+/// How the settings of Claude Code have its status line.
+#[derive(Debug, PartialEq)]
+enum Line {
+    /// There is none.
+    Nothing,
+    /// Cursio's (`cursio statusline`).
+    Cursio,
+    /// The user's own: the `statusLine` as it is.
+    Own(Value),
+}
+
+fn line_of(settings: &Map<String, Value>) -> Line {
+    match settings.get("statusLine") {
+        None => Line::Nothing,
+        Some(line) if line.get("command").and_then(Value::as_str).is_some_and(limits::is_ours) => Line::Cursio,
+        Some(line) => Line::Own(line.clone()),
+    }
+}
+
+fn usage_line(text: Option<&str>) -> Result<Line, String> {
+    Ok(line_of(&parse_json(text)?))
+}
+
+/// The command of a status line, for a line that says it.
+fn command_of(line: &Value) -> String {
+    line.get("command").and_then(Value::as_str).map_or_else(|| "which is not a command".to_string(), |command| format!("`{command}`"))
+}
+
+/// The command that has Claude Code run Cursio's status line, for the program of Cursio at `program`: quoted for the
+/// shell when it has to be.
+fn statusline_for(program: &str) -> String {
+    let plain = !program.is_empty() && program.chars().all(|ch| ch.is_ascii_alphanumeric() || "/._-+@%:=,".contains(ch));
+    if plain { format!("{program} statusline") } else { format!("'{}' statusline", program.replace('\'', r"'\''")) }
+}
+
+/// The settings with Cursio's status line in them, and the status line of the user's that it takes the place of (to be
+/// set aside: it is run inside Cursio's, and put back by `usage_remove`). `None` when Cursio's is there already. What
+/// else the user set for their status line (its `padding`) stays, so that it looks as it did.
+pub(crate) fn usage_add(text: Option<&str>, program: &str) -> Result<Option<(String, Option<Value>)>, String> {
+    let mut settings = parse_json(text)?;
+    let ours = statusline_for(program);
+    // A status line that Cursio does not know for its own would be run inside itself.
+    if !limits::is_ours(&ours) {
+        return Err(format!("cannot be given Cursio's status line, which is known by the program being called cursio ({program} is not)"));
+    }
+    let kept = match line_of(&settings) {
+        Line::Cursio => return Ok(None),
+        Line::Nothing => None,
+        Line::Own(line) => {
+            let command = line.get("command").and_then(Value::as_str).is_some_and(|command| !command.trim().is_empty());
+            if !command || line.get("type").and_then(Value::as_str).is_some_and(|kind| kind != "command") {
+                return Err("has a status line that is not a command, which Cursio could not run inside its own: it is left as it is".to_string());
+            }
+            Some(line)
+        }
+    };
+    let mut line = kept.clone().unwrap_or_else(|| json!({}));
+    line["type"] = json!("command");
+    line["command"] = json!(ours);
+    settings.insert("statusLine".to_string(), line);
+    Ok(Some((pretty(settings), kept)))
+}
+
+/// The settings with the status line of the user's where Cursio's is (given by `kept`, which is asked only then), or with
+/// none if they had none, and what was put back. `None` when Cursio's is not what they have.
+pub(crate) fn usage_remove(
+    text: Option<&str>,
+    kept: impl FnOnce() -> Result<Option<Value>, String>,
+) -> Result<Option<(String, Option<Value>)>, String> {
+    let mut settings = parse_json(text)?;
+    if line_of(&settings) != Line::Cursio {
+        return Ok(None);
+    }
+    let line = kept()?;
+    match &line {
+        Some(line) => {
+            settings.insert("statusLine".to_string(), line.clone());
+        }
+        None => {
+            settings.shift_remove("statusLine");
+        }
+    }
+    Ok(Some((pretty(settings), line)))
+}
+
+/// The status line of the user's that was set aside, if one was.
+fn kept_line(original: &Path) -> Result<Option<Value>, String> {
+    match std::fs::read_to_string(original) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|error| format!("cannot put your status line back: what was set aside in {} is not valid JSON ({error})", shown(original))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot read {}: {error}", shown(original))),
+    }
+}
+
+/// Sets the status line of the user's aside (and no file at all when there is none, so that one from before is not run).
+fn keep_line(original: &Path, line: Option<&Value>) -> Result<(), String> {
+    let io = |error: std::io::Error| format!("cannot write {}: {error}", shown(original));
+    match line {
+        Some(line) => limits::write_private(original, &format!("{}\n", serde_json::to_string_pretty(line).unwrap_or_default())).map_err(io),
+        None => match std::fs::remove_file(original) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(io(error)),
+            _ => Ok(()),
+        },
+    }
+}
+
+fn usage_status(path: &Path, original: &Path) -> Result<String, String> {
+    let text = read_for_status(path)?;
+    let line = usage_line(text.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))?;
+    Ok(match line {
+        Line::Cursio => {
+            let inside = match kept_line(original) {
+                Ok(Some(line)) => format!("; yours runs inside it: {}", command_of(&line)),
+                Ok(None) => "; you had no status line of your own".to_string(),
+                Err(problem) => format!("; {problem}"),
+            };
+            format!("Cursio's status line is in {}, and Cursio shows Claude Code's limits{inside}", shown(path))
+        }
+        Line::Own(line) => format!(
+            "the status line in {} is your own ({}): Cursio does not show Claude Code's limits; \
+             `cursio hooks install claude --usage` has Cursio's run it, and yours inside it",
+            shown(path),
+            command_of(&line)
+        ),
+        Line::Nothing => format!(
+            "no status line in {}: Cursio does not show Claude Code's limits; `cursio hooks install claude --usage` sets one",
+            shown(path)
+        ),
+    })
+}
+
+/// What the verb comes to for the status line of Claude Code's settings in `path`, with the status line of the user's set
+/// aside in `original`, and `program` for Cursio's.
+fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry: bool) -> Told {
+    let problem = |problem: String| (Vec::new(), Some(problem));
+    match verb {
+        "status" => usage_status(path, original).map_or_else(problem, |line| (vec![line], None)),
+        "install" => {
+            let mut set_aside = None;
+            let done = change(path, dry, |text| {
+                let Some((after, kept)) = usage_add(text, program)? else { return Ok(None) };
+                // Set aside before the settings change: if that fails, they are as they were.
+                if !dry {
+                    keep_line(original, kept.as_ref())?;
+                }
+                set_aside = Some(kept);
+                Ok(Some(after))
+            });
+            match done {
+                Err(wrong) => problem(wrong),
+                Ok(done) => {
+                    let nothing = "already has Cursio's status line, which shows Claude Code's limits";
+                    let mut lines = vec![done.says(path, "set Cursio's status line, which shows Claude Code's limits, in", nothing)];
+                    if let Some(kept) = set_aside {
+                        lines.push(match kept {
+                            Some(line) => format!(
+                                "yours, {}, runs inside it and shows what it showed; `cursio hooks uninstall claude --usage` puts it back",
+                                command_of(&line)
+                            ),
+                            None => "it shows one short line of the limits (5h 24% \u{b7} 7d 41%); `cursio hooks uninstall claude --usage` takes it out"
+                                .to_string(),
+                        });
+                    }
+                    (lines, None)
+                }
+            }
+        }
+        _ => {
+            let mut put_back = None;
+            let done = change(path, dry, |text| {
+                Ok(usage_remove(text, || kept_line(original))?.map(|(after, line)| {
+                    put_back = Some(line);
+                    after
+                }))
+            });
+            // What was set aside is of no use once the settings no longer have Cursio's status line.
+            if done.is_ok() && !dry {
+                let _ = std::fs::remove_file(original);
+            }
+            match done {
+                Err(wrong) => problem(wrong),
+                Ok(done) => {
+                    let mut lines = vec![done.says(path, "took Cursio's status line out of", "has no status line of Cursio's")];
+                    if let Some(line) = put_back {
+                        lines.push(match line {
+                            Some(line) => format!("yours, {}, is back as it was", command_of(&line)),
+                            None => "you had none before it, and have none now".to_string(),
+                        });
+                    }
+                    (lines, None)
+                }
+            }
+        }
+    }
+}
+
+/// The same for the settings of Claude Code on this computer, with the program that is running as Cursio's.
+fn usage_command(verb: &str, dry: bool) -> Told {
+    let program = match std::env::current_exe() {
+        Ok(program) => program.display().to_string(),
+        Err(error) if verb == "install" => return (Vec::new(), Some(format!("cannot tell where Cursio is: {error}"))),
+        Err(_) => String::new(),
+    };
+    usage_command_at(&claude_path(), &limits::usage_dir().join(limits::ORIGINAL_FILE), &program, verb, dry)
+}
+
+/// `cursio hooks install|uninstall|status claude --usage [--dry-run]`.
+fn usage_flag(verb: &str, args: &[String], which: Option<&str>) -> i32 {
+    let fine = args.iter().all(|arg| matches!(arg.as_str(), "claude" | "--usage" | "--dry-run"));
+    if which != Some("claude") || !fine {
+        let flags = if verb == "status" { "" } else { " [--dry-run]" };
+        eprintln!("usage: cursio hooks {verb} claude --usage{flags}");
+        return 2;
+    }
+    let (lines, problem) = usage_command(verb, args.iter().any(|arg| arg == "--dry-run"));
+    i32::from(tell("Claude Code", lines, problem))
+}
+
+/// Whether Claude Code's status line is Cursio's, which is what tells Cursio its limits. Changes nothing.
+pub fn usage_on() -> bool {
+    usage_on_at(&claude_path())
+}
+
+fn usage_on_at(path: &Path) -> bool {
+    matches!(read_for_status(path).and_then(|text| usage_line(text.as_deref())), Ok(Line::Cursio))
+}
+
+/// What `cursio hooks install claude --usage` (or `uninstall`) comes to, for the window to do on a click: what was said
+/// of it, line by line, and what went wrong if something did.
+pub fn usage_change(verb: &str) -> (Vec<String>, Option<String>) {
+    usage_command(verb, false)
+}
+
+/// How the limits of Claude Code stand here, as the line `cursio hooks look claude --usage` prints for a window on another
+/// computer to read: `claude-limits`, `on` (Cursio's status line is in the settings), `off`, `own` (the user's is) or
+/// `trouble` and what it is, and the file, with a tab between. Changes nothing.
+pub fn usage_look() -> String {
+    usage_look_at(&claude_path())
+}
+
+fn usage_look_at(path: &Path) -> String {
+    let state = match read_for_status(path).and_then(|text| usage_line(text.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))) {
+        Ok(Line::Cursio) => "on".to_string(),
+        Ok(Line::Own(_)) => "own".to_string(),
+        Ok(Line::Nothing) => "off".to_string(),
+        Err(problem) => format!("trouble {}", problem.replace(['\t', '\n'], " ")),
+    };
+    format!("claude-limits\t{state}\t{}\n", shown(path))
 }
 
 #[cfg(test)]
@@ -1796,6 +2060,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- Claude Code's limits ---------------------------------------------------------------
+    //
+    // (All of these are about copies of a settings file in a folder of their own: not the settings of anybody.)
+
+    const CURSIO: &str = "/Applications/Cursio.app/Contents/MacOS/cursio";
+    const OURS: &str = "/Applications/Cursio.app/Contents/MacOS/cursio statusline";
+
+    /// A copy of a settings file for Claude Code (none, if no text), and where the status line of the user's is set aside.
+    fn claude_copy(name: &str, text: Option<&str>) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = folder(name);
+        let settings = dir.join("claude/settings.json");
+        if let Some(text) = text {
+            std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+            std::fs::write(&settings, text).unwrap();
+        }
+        let original = dir.join("cursio/usage").join(limits::ORIGINAL_FILE);
+        (dir, settings, original)
+    }
+
+    fn put(settings: &Path, original: &Path, verb: &str) -> Told {
+        usage_command_at(settings, original, CURSIO, verb, false)
+    }
+
+    fn keys(value: &Value) -> Vec<&str> {
+        value.as_object().unwrap().keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn the_status_line_of_the_user_is_set_aside_and_put_back_byte_for_byte() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let before = "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\",\n    \"padding\": 0\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ]\n  }\n}\n";
+        let (dir, settings, original) = claude_copy("usage-own", Some(before));
+        let told = put(&settings, &original, "install");
+        assert!(told.1.is_none(), "{told:?}");
+        assert!(told.0[0].starts_with("set Cursio's status line") && told.0[1].contains("`~/.claude/statusline.sh`"), "{told:?}");
+        let value: Value = serde_json::from_str(&read(&settings)).unwrap();
+        // What else he set for it stays, and so does everything else, in its place.
+        assert_eq!(value["statusLine"], json!({"type": "command", "command": OURS, "padding": 0}));
+        assert_eq!(value["permissions"]["allow"][0], "Bash(ls:*)");
+        assert_eq!(keys(&value), ["model", "statusLine", "permissions"]);
+        // His is set aside as the value it was, for him alone to read.
+        let kept: Value = serde_json::from_str(&read(&original)).unwrap();
+        assert_eq!(kept, json!({"type": "command", "command": "~/.claude/statusline.sh", "padding": 0}));
+        assert_eq!(std::fs::metadata(&original).unwrap().permissions().mode() & 0o777, 0o600);
+        // The file as it was is kept beside the new one.
+        assert_eq!(read(&backup_path(&settings)), before);
+        // Back: the same bytes, and nothing of Cursio's left of it.
+        let told = put(&settings, &original, "uninstall");
+        assert!(told.1.is_none(), "{told:?}");
+        assert!(told.0[0].starts_with("took Cursio's status line out of") && told.0[1].contains("is back as it was"), "{told:?}");
+        assert_eq!(read(&settings), before);
+        assert!(!original.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn dsh_with_no_patch_file_is_given_one_and_it_goes_again_when_nothing_else_is_in_it() {
         let dir = folder("dsh-fresh");
@@ -1828,6 +2147,51 @@ mod tests {
     }
 
     #[test]
+    fn with_no_status_line_of_his_there_is_none_to_set_aside_and_none_is_left_after() {
+        let before = "{\n  \"model\": \"opus\"\n}\n";
+        let (dir, settings, original) = claude_copy("usage-none", Some(before));
+        // One that an earlier install set aside is not run for a status line that is not there.
+        std::fs::create_dir_all(original.parent().unwrap()).unwrap();
+        std::fs::write(&original, r#"{"type":"command","command":"./old.sh"}"#).unwrap();
+        let told = put(&settings, &original, "install");
+        assert!(told.1.is_none() && told.0[1].contains("one short line"), "{told:?}");
+        assert!(!original.exists());
+        let value: Value = serde_json::from_str(&read(&settings)).unwrap();
+        assert_eq!(value["statusLine"], json!({"type": "command", "command": OURS}));
+        assert_eq!(keys(&value), ["model", "statusLine"]);
+        let told = put(&settings, &original, "uninstall");
+        assert!(told.1.is_none() && told.0[1].contains("none before it"), "{told:?}");
+        assert_eq!(read(&settings), before);
+        // No file at all: one is made, and what is in it goes again.
+        let (dir2, fresh, original2) = claude_copy("usage-new", None);
+        let told = put(&fresh, &original2, "install");
+        assert!(told.1.is_none() && told.0[0].ends_with("(a new file)"), "{told:?}");
+        assert!(read(&fresh).contains(OURS));
+        assert!(put(&fresh, &original2, "uninstall").1.is_none());
+        assert_eq!(read(&fresh), "{}\n");
+        let _ = (std::fs::remove_dir_all(&dir), std::fs::remove_dir_all(&dir2));
+    }
+
+    #[test]
+    fn a_file_in_a_format_of_its_own_comes_back_the_same_in_every_value_and_in_its_order() {
+        // Tabs, a CRLF, an odd comma, a key that is a comment of sorts, an escape, a float and a big number.
+        let before = "{\t\"//\": \"a note to myself\",\n\"model\":   \"opus\" ,\n\n \"env\": {\"A\": \"caf\\u00e9\", \"N\": 1.50, \"BIG\": 12345678901},\r\n\"statusLine\":{\"type\":\"command\",\"command\":\"bash -c 'echo hi'\"}   }";
+        let (dir, settings, original) = claude_copy("usage-odd", Some(before));
+        assert!(put(&settings, &original, "install").1.is_none());
+        assert!(read(&original).contains("bash -c 'echo hi'"));
+        let between: Value = serde_json::from_str(&read(&settings)).unwrap();
+        assert_eq!(between["statusLine"]["command"], OURS);
+        assert_eq!(keys(&between), ["//", "model", "env", "statusLine"]);
+        assert!(put(&settings, &original, "uninstall").1.is_none());
+        let after: Value = serde_json::from_str(&read(&settings)).unwrap();
+        assert_eq!(after, serde_json::from_str::<Value>(before).unwrap());
+        assert_eq!(keys(&after), ["//", "model", "env", "statusLine"]);
+        // (What is kept beside it is the file as it was before the last change: the one with Cursio's in it.)
+        assert!(read(&backup_path(&settings)).contains(OURS));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn dsh_leaves_a_patch_file_it_cannot_add_to_and_a_plugin_that_is_not_cursios_alone() {
         let dir = folder("dsh-odd");
         let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
@@ -1850,6 +2214,58 @@ mod tests {
         let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
         assert!(problem.is_none() && lines[1].contains("somebody else's file"), "{lines:?}");
         assert_eq!(read(&plugin), "export const name = 'mine'\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_understood_are_not_touched_by_any_verb() {
+        for before in ["// my settings\n{\n  \"model\": \"opus\"\n}\n", "/* c */ {}", "{ \"model\": \"opus\", }", "[1, 2]"] {
+            let (dir, settings, original) = claude_copy("usage-broken", Some(before));
+            for verb in ["install", "uninstall", "status"] {
+                let told = put(&settings, &original, verb);
+                let said = told.1.unwrap_or_default();
+                assert!(told.0.is_empty() && said.contains("settings.json") && (said.contains("not valid JSON") || said.contains("not a JSON object")), "{verb}: {said}");
+                assert_eq!(read(&settings), before);
+            }
+            assert!(!original.exists() && !backup_path(&settings).exists(), "{before}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_status_line_that_is_not_a_command_is_left_as_it_is() {
+        for before in [
+            r#"{"statusLine": "echo hi"}"#,
+            r#"{"statusLine": {"type": "static", "text": "hi"}}"#,
+            r#"{"statusLine": {"type": "command"}}"#,
+            r#"{"statusLine": {"type": "command", "command": "  "}}"#,
+            r#"{"statusLine": null}"#,
+        ] {
+            let (dir, settings, original) = claude_copy("usage-static", Some(before));
+            let told = put(&settings, &original, "install");
+            let said = told.1.clone().unwrap_or_default();
+            assert!(told.0.is_empty() && said.contains("not a command") && said.contains("left as it is"), "{before}: {told:?}");
+            assert_eq!(read(&settings), before);
+            assert!(!original.exists() && !backup_path(&settings).exists(), "{before}");
+            assert!(put(&settings, &original, "status").0[0].contains("is your own"), "{before}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn installing_twice_changes_nothing_and_what_was_set_aside_stays_the_users() {
+        let before = r#"{"statusLine": {"type": "command", "command": "./mine.sh"}}"#;
+        let (dir, settings, original) = claude_copy("usage-twice", Some(before));
+        assert!(put(&settings, &original, "install").1.is_none());
+        let (once, kept) = (read(&settings), read(&original));
+        let again = put(&settings, &original, "install");
+        assert!(again.1.is_none() && again.0.len() == 1 && again.0[0].contains("already has Cursio's status line"), "{again:?}");
+        assert_eq!(read(&settings), once);
+        assert_eq!(read(&original), kept);
+        assert!(kept.contains("./mine.sh") && !kept.contains("statusline"), "{kept}");
+        // And one uninstall brings his back, however many installs there were.
+        assert!(put(&settings, &original, "uninstall").1.is_none());
+        assert_eq!(serde_json::from_str::<Value>(&read(&settings)).unwrap(), serde_json::from_str::<Value>(before).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1878,5 +2294,133 @@ mod tests {
         assert_eq!(dsh_hooked_in(&nowhere).0, Hooked::NotHere);
         assert!(!nowhere.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn status_says_which_status_line_is_in_place() {
+        let (dir, settings, original) = claude_copy("usage-status", None);
+        let told = put(&settings, &original, "status");
+        assert!(told.1.is_none() && told.0[0].starts_with("no status line in"), "{told:?}");
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, r#"{"statusLine": {"type": "command", "command": "~/s.sh"}}"#).unwrap();
+        let told = put(&settings, &original, "status");
+        assert!(told.0[0].contains("is your own (`~/s.sh`)") && told.0[0].contains("does not show"), "{told:?}");
+        assert!(!original.exists(), "asking changes nothing");
+        assert!(put(&settings, &original, "install").1.is_none());
+        let told = put(&settings, &original, "status");
+        assert!(
+            told.0[0].contains("Cursio's status line is in") && told.0[0].contains("shows Claude Code's limits") && told.0[0].contains("yours runs inside it: `~/s.sh`"),
+            "{told:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dry_run_changes_nothing_and_sets_nothing_aside() {
+        let before = r#"{"statusLine": {"type": "command", "command": "./mine.sh"}}"#;
+        let (dir, settings, original) = claude_copy("usage-dry", Some(before));
+        let told = usage_command_at(&settings, &original, CURSIO, "install", true);
+        assert!(told.1.is_none() && told.0[0].starts_with("would change"), "{told:?}");
+        assert_eq!(read(&settings), before);
+        assert!(!original.exists() && !backup_path(&settings).exists());
+        assert!(put(&settings, &original, "install").1.is_none());
+        let (after, kept) = (read(&settings), read(&original));
+        let told = usage_command_at(&settings, &original, CURSIO, "uninstall", true);
+        assert!(told.1.is_none() && told.0[0].starts_with("would change"), "{told:?}");
+        assert_eq!(read(&settings), after);
+        assert_eq!(read(&original), kept, "what was set aside is still there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cursios_status_line_with_nothing_set_aside_is_taken_out_and_the_rest_stays() {
+        let before = format!("{{\n  \"model\": \"opus\",\n  \"statusLine\": {{\n    \"type\": \"command\",\n    \"command\": \"{OURS}\"\n  }},\n  \"env\": {{}}\n}}\n");
+        let (dir, settings, original) = claude_copy("usage-bare", Some(&before));
+        let told = put(&settings, &original, "uninstall");
+        assert!(told.1.is_none() && told.0[1].contains("none before it"), "{told:?}");
+        assert_eq!(read(&settings), "{\n  \"model\": \"opus\",\n  \"env\": {}\n}\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_status_line_he_has_put_there_since_is_left_and_what_was_set_aside_goes() {
+        let (dir, settings, original) = claude_copy("usage-since", Some(r#"{"statusLine": {"type": "command", "command": "./mine.sh"}}"#));
+        assert!(put(&settings, &original, "install").1.is_none());
+        let newer = r#"{"statusLine": {"type": "command", "command": "./newer.sh"}}"#;
+        std::fs::write(&settings, newer).unwrap();
+        let told = put(&settings, &original, "uninstall");
+        assert!(told.1.is_none() && told.0.len() == 1 && told.0[0].ends_with("has no status line of Cursio's"), "{told:?}");
+        assert_eq!(read(&settings), newer);
+        assert!(!original.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_status_line_that_was_set_aside_and_cannot_be_read_is_not_thrown_away() {
+        let (dir, settings, original) = claude_copy("usage-lost", Some(r#"{"statusLine": {"type": "command", "command": "./mine.sh"}}"#));
+        assert!(put(&settings, &original, "install").1.is_none());
+        std::fs::write(&original, "{ not json").unwrap();
+        let installed = read(&settings);
+        let told = put(&settings, &original, "uninstall");
+        assert!(told.1.is_some_and(|problem| problem.contains("cannot put your status line back")));
+        assert_eq!(read(&settings), installed);
+        assert_eq!(read(&original), "{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_that_is_not_called_cursio_is_not_made_a_status_line() {
+        let (dir, settings, original) = claude_copy("usage-name", Some("{}"));
+        let told = usage_command_at(&settings, &original, "/work/target/release/deps/cursio-585a734bdabb9712", "install", false);
+        assert!(told.1.is_some_and(|problem| problem.contains("called cursio")));
+        assert_eq!(read(&settings), "{}");
+        assert!(!original.exists());
+        // A path that has to be quoted is, and is still known for Cursio's.
+        assert_eq!(statusline_for(CURSIO), OURS);
+        let spaced = statusline_for("/Users/me/My Apps/cursio");
+        assert_eq!(spaced, "'/Users/me/My Apps/cursio' statusline");
+        assert!(limits::is_ours(&spaced));
+        let apostrophe = statusline_for("/Users/o'neil/cursio");
+        assert_eq!(apostrophe, r"'/Users/o'\''neil/cursio' statusline");
+        assert!(limits::is_ours(&apostrophe));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn how_the_limits_stand_is_told_in_a_line_and_changes_nothing() {
+        let (dir, settings, original) = claude_copy("usage-look", None);
+        let line = usage_look_at;
+        assert!(line(&settings).starts_with("claude-limits\toff\t"), "no file is no status line");
+        assert!(!usage_on_at(&settings));
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, r#"{"statusLine": {"type": "command", "command": "~/s.sh"}}"#).unwrap();
+        assert!(line(&settings).starts_with("claude-limits\town\t"));
+        assert!(!usage_on_at(&settings));
+        assert!(put(&settings, &original, "install").1.is_none());
+        assert!(line(&settings).starts_with("claude-limits\ton\t"));
+        assert!(usage_on_at(&settings));
+        std::fs::write(&settings, "{ not json\n\t").unwrap();
+        let trouble = line(&settings);
+        assert!(trouble.starts_with("claude-limits\ttrouble ") && trouble.ends_with('\n'), "{trouble:?}");
+        assert_eq!(trouble.trim_end().split('\t').count(), 3, "a line of three, whatever the trouble: {trouble:?}");
+        assert!(!usage_on_at(&settings));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_limits_are_asked_for_by_name_and_only_for_claude() {
+        let words = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        // Each of these is refused before anything is read.
+        for args in [
+            words(&["--usage"]),
+            words(&["codex", "--usage"]),
+            words(&["claude", "--usage", "--no-trust"]),
+            words(&["claude", "grok", "--usage"]),
+            words(&["--usage", "--bogus", "claude"]),
+        ] {
+            for verb in ["install", "uninstall", "status"] {
+                assert_eq!(command(verb, &args), 2, "{verb} {args:?}");
+            }
+        }
     }
 }
