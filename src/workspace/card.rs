@@ -239,11 +239,30 @@ struct There {
 }
 
 impl There {
-    /// Whether it is time to ask again: a computer that said it is asked again in ten minutes, one that could not be
-    /// reached in one, and an older Cursio in ten (it may be updated by then).
-    fn stale(&self) -> bool {
+    /// What is known of a computer once it has answered the question of which agents it can be asked about, or has not
+    /// (`told`): `known` is what was known before, which stays when it could not be asked again. A Cursio that does not
+    /// know the question says so, once, for all its agents (`older`), and has none to ask.
+    fn of(told: Result<Vec<asked::AskerTold>, String>, known: Vec<asked::Asker>, host: &str, at: Instant) -> There {
+        match told {
+            Ok(told) => There { askers: asked::askers_told(&told), said: None, older: false, at },
+            Err(why) if far::is_older(&why) => {
+                let said = format!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.");
+                There { askers: Vec::new(), said: Some(said), older: true, at }
+            }
+            Err(why) => There { askers: known, said: Some(far::explained(&why, host)), older: false, at },
+        }
+    }
+
+    /// Whether it is time to ask again, `elapsed` after it said: a computer that said is asked again in ten minutes, one
+    /// that could not be reached in one (a wait, and not a try every second), and an older Cursio in ten (it may be
+    /// updated by then).
+    fn stale_after(&self, elapsed: Duration) -> bool {
         let believed = if self.said.is_some() && !self.older { THERE_RETRY } else { THERE_FOR };
-        self.at.elapsed() >= believed
+        elapsed >= believed
+    }
+
+    fn stale(&self) -> bool {
+        self.stale_after(self.at.elapsed())
     }
 }
 
@@ -862,16 +881,7 @@ impl Workspace {
                 this.files.card.rostering = None;
                 // What was known stays when it could not be asked again.
                 let known = this.files.card.there.take().map(|there| there.askers).unwrap_or_default();
-                let at = Instant::now();
-                let there = match told {
-                    Ok(told) => There { askers: asked::askers_told(&told.askers), said: None, older: false, at },
-                    Err(why) if far::is_older(&why) => {
-                        let said = format!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.");
-                        There { askers: Vec::new(), said: Some(said), older: true, at }
-                    }
-                    Err(why) => There { askers: known, said: Some(far::explained(&why, &host)), older: false, at },
-                };
-                this.files.card.there = Some(there);
+                this.files.card.there = Some(There::of(told.map(|told| told.askers), known, &host, Instant::now()));
                 cx.notify();
                 // Only what is shown is looked at: nothing is asked for a card that is closed.
                 if this.files.open && this.files.card.view == View::Sessions {
@@ -3219,5 +3229,33 @@ mod tests {
         assert!(matches!(look(&dir, "picture.bin", files::Mark::Untracked), Looked::Said(_)));
         assert!(matches!(look(&dir, "gone.txt", files::Mark::Untracked), Looked::Said(_)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_computer_is_asked_for_its_agents_again_in_ten_minutes_and_one_that_was_not_reached_in_one_with_what_was_known_kept() {
+        let at = Instant::now();
+        let secs = Duration::from_secs;
+        let cursor = asked::AskerTold {
+            name: "Cursor Agent".into(),
+            chat: "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp".into(),
+            on_click: false,
+        };
+        // It said which agents it can be asked about: that is believed for ten minutes, to the second.
+        let known = There::of(Ok(vec![cursor]), Vec::new(), "macmini", at);
+        assert_eq!((known.askers.len(), known.said.is_none(), known.older), (1, true, false));
+        assert!(!known.stale_after(secs(0)) && !known.stale_after(secs(599)) && known.stale_after(secs(600)));
+        // It could not be reached: what was known stays, the card says why, and it is not tried again every second but in a minute.
+        let lost = There::of(Err("macmini did not answer".into()), known.askers.clone(), "macmini", at);
+        assert_eq!((lost.askers.len(), lost.older), (1, false));
+        assert_eq!(lost.said.as_deref(), Some("macmini did not answer"));
+        assert!(!lost.stale_after(secs(1)) && !lost.stale_after(secs(59)) && lost.stale_after(secs(60)));
+        // Nothing was known before, and nothing is now: no agent is asked about.
+        assert!(There::of(Err("the connection was lost".into()), Vec::new(), "macmini", at).askers.is_empty());
+        // A Cursio that does not know the question is an older one: one line for all its agents, none of them to ask, and
+        // it is asked again in ten minutes (not sooner, for it will not know any better; not never, for it may be updated).
+        let older = There::of(Err("this program does not know that question".into()), known.askers.clone(), "macmini", at);
+        assert!(older.older && older.askers.is_empty());
+        assert!(older.said.as_deref().is_some_and(|line| line.starts_with("Cursio on macmini is older than this one")));
+        assert!(!older.stale_after(secs(599)) && older.stale_after(secs(600)));
     }
 }
