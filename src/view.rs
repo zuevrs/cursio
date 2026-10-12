@@ -1,7 +1,9 @@
 //! The view of one terminal: keyboard, mouse, clipboard and input-method
 //! handling around the element that paints the screen.
 
-use crate::actions::{ClearScreen, CopySelection, PasteClipboard, SelectAllText};
+use crate::actions::{
+    ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectLastOutput,
+};
 use crate::complete::{self, Candidate, Choices};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
@@ -1304,6 +1306,40 @@ impl TerminalView {
         self.terminal.read(cx).clear_screen();
         cx.notify();
     }
+
+    fn previous_prompt(&mut self, _: &PreviousPrompt, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_to_prompt(true, cx);
+    }
+
+    fn next_prompt(&mut self, _: &NextPrompt, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_to_prompt(false, cx);
+    }
+
+    /// Scrolls to the prompt before or after the view. Where the shell has said of none that way, the key was not for the
+    /// view, and goes on to the program (a full-screen one has no prompts to find).
+    fn step_to_prompt(&mut self, previous: bool, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).jump_to_prompt(previous) {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn select_last_output(&mut self, _: &SelectLastOutput, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).select_last_output() {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn copy_last_output(&mut self, _: &CopyLastOutput, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.read(cx).select_last_output() && self.copy_selection(cx) {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
 }
 
 impl Render for TerminalView {
@@ -1321,6 +1357,10 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::clear))
+            .on_action(cx.listener(Self::previous_prompt))
+            .on_action(cx.listener(Self::next_prompt))
+            .on_action(cx.listener(Self::select_last_output))
+            .on_action(cx.listener(Self::copy_last_output))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))

@@ -135,6 +135,8 @@ pub struct Sink {
     parser: Mutex<Processor<StdSyncHandler>>,
     /// Picks the requests for notifications out of the output.
     scanner: Mutex<Scanner>,
+    /// Finds where the prompts end, to mark them (see `osc::advance`).
+    taps: Mutex<osc::Taps>,
 }
 
 impl Sink {
@@ -144,6 +146,7 @@ impl Sink {
             proxy,
             parser: Mutex::new(Processor::new()),
             scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
+            taps: Mutex::new(osc::Taps::default()),
         })
     }
 
@@ -152,7 +155,8 @@ impl Sink {
         let mut parser = lock(&self.parser);
         {
             let mut term = self.term.lock();
-            parser.advance(&mut *term, bytes);
+            // What a program asks is answered by the server, which is always there.
+            osc::advance(&mut parser, &mut term, &mut lock(&self.taps), None, bytes);
         }
         let held = parser.sync_bytes_count();
         if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
@@ -174,6 +178,7 @@ impl Sink {
     fn restore(&self, cols: u16, rows: u16, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
+        *lock(&self.taps) = osc::Taps::default();
         {
             let mut term = self.term.lock();
             let (cols, rows) = (cols as usize, rows as usize);

@@ -251,6 +251,12 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
         KeyBinding::new("cmd-a", SelectAllText, Some("Terminal")),
         KeyBinding::new("cmd-k", ClearScreen, Some("Terminal")),
+        // Between the prompts of a shell that says where they are (iTerm2's keys for its marks). Where there are none
+        // the keys go on to the program.
+        KeyBinding::new("cmd-up", PreviousPrompt, Some("Terminal")),
+        KeyBinding::new("cmd-down", NextPrompt, Some("Terminal")),
+        KeyBinding::new("cmd-shift-up", SelectLastOutput, Some("Terminal")),
+        KeyBinding::new("cmd-shift-c", CopyLastOutput, Some("Terminal")),
         // The window root binds Tab/Shift-Tab to focus navigation; a terminal
         // needs them as plain keys.
         KeyBinding::new("tab", gpui_kit::NoAction, Some("Terminal")),

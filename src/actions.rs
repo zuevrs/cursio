@@ -57,6 +57,11 @@ actions!(
         Zoom,
         Quit,
         QuitAndEndSessions,
+        // Inside one terminal, for a shell that says where its prompts are.
+        PreviousPrompt,
+        NextPrompt,
+        SelectLastOutput,
+        CopyLastOutput,
     ]
 );
 

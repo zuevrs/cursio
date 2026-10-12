@@ -4,6 +4,7 @@
 
 use crate::chat::{self, ChatLog};
 use crate::config::ClipboardOsc52;
+use crate::marks;
 use crate::notify::{self, Activity};
 use crate::osc::Notice;
 use crate::procinfo::{home, is_shell};
@@ -833,6 +834,35 @@ impl Terminal {
         let mut selection = Selection::new(SelectionType::Simple, Point::new(top, Column(0)), Side::Left);
         selection.update(Point::new(bottom, last), Side::Right);
         term.selection = Some(selection);
+    }
+
+    /// Scrolls to the prompt before the one at the top of the view, or after it, and says whether there was one to go to.
+    /// Past the last prompt the way on is to the end, where the shell is typed at (for a shell that has marked any).
+    pub fn jump_to_prompt(&self, previous: bool) -> bool {
+        let mut term = self.term.lock();
+        let top = Line(-(term.grid().display_offset() as i32));
+        let found = marks::marks(&term);
+        match marks::jump(&found, top, previous) {
+            Some(line) => marks::show_at_top(&mut term, line),
+            None if !previous && !found.is_empty() && term.grid().display_offset() > 0 => {
+                term.scroll_display(Scroll::Bottom);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Selects what the last command that printed anything printed, and says whether the shell has told enough to find it.
+    pub fn select_last_output(&self) -> bool {
+        let mut term = self.term.lock();
+        let Some((first, last)) = marks::last_output(&term) else {
+            return false;
+        };
+        let end = term.grid().last_column();
+        let mut selection = Selection::new(SelectionType::Lines, Point::new(first, Column(0)), Side::Left);
+        selection.update(Point::new(last, end), Side::Right);
+        term.selection = Some(selection);
+        true
     }
 
     /// The visible screen as plain text, for tests and for "copy screen".
