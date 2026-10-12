@@ -139,7 +139,9 @@ pub fn run() {
             titlebar: Some(TitlebarOptions {
                 title: Some("Cursio".into()),
                 appears_transparent: true,
-                traffic_light_position: Some(point(px(18.0), px(18.0))),
+                // The lights keep their place in the bar: their top is 5 px above its middle (18 in the 46 px bar it
+                // was), so it follows the bar's height.
+                traffic_light_position: Some(point(px(18.0), px(crate::workspace::BAR_HEIGHT / 2.0 - 5.0))),
             }),
             focus: !scripted,
             show: true,
