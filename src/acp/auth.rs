@@ -116,7 +116,7 @@ pub(super) fn how_to_sign_in(ways: &[AuthMethod], command: &[String]) -> String 
 /// minutes where it is whole ones.
 pub(super) fn no_sign_of_it(within: Duration) -> String {
     let secs = within.as_secs();
-    let (count, unit) = if secs >= 60 && secs % 60 == 0 { (secs / 60, "minute") } else { (secs, "second") };
+    let (count, unit) = if secs >= 60 && secs.is_multiple_of(60) { (secs / 60, "minute") } else { (secs, "second") };
     format!("no sign of the sign-in for {count} {unit}{}; run it again", if count == 1 { "" } else { "s" })
 }
 
