@@ -123,6 +123,9 @@ pub struct Terminal {
     /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
     /// hooks speak with the first thing that is asked). Gone with the program.
     resumed_from: Option<String>,
+    /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
+    /// program.
+    began_anew: bool,
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
@@ -276,6 +279,7 @@ impl Terminal {
             settled: 0,
             agent_session: None,
             resumed_from: None,
+            began_anew: false,
             running_since: None,
             activity: Activity::default(),
             born: Instant::now(),
@@ -421,6 +425,24 @@ impl Terminal {
         self.resumed_from = Some(session);
     }
 
+    /// The conversation that is about to be told here is a new one where an earlier was meant: the pane was switched to a chat, and
+    /// the session it came from could not be found. The chat says so.
+    pub fn begins_anew(&mut self) {
+        self.began_anew = true;
+    }
+
+    /// Whether it says so (see `begins_anew`).
+    pub fn began_anew(&self) -> bool {
+        self.began_anew
+    }
+
+    /// When the program that is in front began, as a time of the clock (the pane's own beginning, for a shell): what an
+    /// agent that never says which session it is in is looked for by, among the files it wrote since.
+    pub fn program_began(&self) -> std::time::SystemTime {
+        let ago = self.running_since.unwrap_or(self.born).elapsed();
+        std::time::SystemTime::now().checked_sub(ago).unwrap_or(std::time::UNIX_EPOCH)
+    }
+
     /// Says something to the program that tells the conversation: a message
     /// for the agent, the answer to what it asked, that it is to stop.
     pub fn send_chat(&self, input: &chat::Input) {
@@ -553,6 +575,7 @@ impl Terminal {
             if finished.is_some() {
                 self.title = None;
                 self.resumed_from = None;
+                self.began_anew = false;
                 self.chat_hearing = chat::Hearing::default();
                 if self.chat.take().is_some() {
                     cx.emit(TerminalEvent::Chat);
