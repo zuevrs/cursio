@@ -46,7 +46,6 @@ pub const CHEVRON_UP: &str = "cursio/chevron-up.svg";
 pub const CHEVRON_DOWN: &str = "cursio/chevron-down.svg";
 pub const SERVER: &str = "cursio/server.svg";
 pub const ALERT: &str = "cursio/alert.svg";
-pub const CURSIO: &str = "cursio/cursio.svg";
 pub const ARC: &str = "cursio/arc.svg";
 pub const SWAP: &str = "cursio/swap.svg";
 pub const CHECK: &str = "cursio/check.svg";
@@ -212,12 +211,6 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "undo",
         r#"<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>"#
-    ),
-    // The mark of the app, as the menu bar draws it: a C, and the cursor of a
-    // prompt where it opens, on a canvas of 18 points.
-    (
-        "cursio/cursio.svg",
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M11.82 5.18A5.4 5.4 0 1 0 11.82 12.82"/><rect x="10" y="7.1" width="2" height="3.8" rx="0.5" fill="currentColor" stroke="none"/></svg>"#,
     ),
     // A third of a ring, which turns round a circle of 36 points: an agent
     // at work.

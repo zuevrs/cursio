@@ -412,11 +412,8 @@ pub const APART: f64 = 8.0;
 /// The transparent margin round each window, for a shadow to fall in.
 pub const PAD: f64 = 10.0;
 
-/// The width of the pill, and of the round button above it.
+/// The width of the pill.
 pub const PILL_WIDTH: f64 = 48.0;
-pub const BUTTON: f64 = 44.0;
-/// The space between the button and the pill.
-pub const GAP: f64 = 8.0;
 /// A circle for an agent, and the space between circles.
 pub const DOT: f64 = 36.0;
 pub const DOT_GAP: f64 = 8.0;
@@ -451,12 +448,9 @@ pub fn pill_height(agents: usize) -> f64 {
     height
 }
 
-/// How tall the rail's window is: the button, the pill, and the margins.
+/// How tall the rail's window is: the pill, and the margins.
 pub fn rail_size(agents: usize) -> (f64, f64) {
-    (
-        PILL_WIDTH + PAD * 2.0,
-        PAD * 2.0 + BUTTON + GAP + pill_height(agents),
-    )
+    (PILL_WIDTH + PAD * 2.0, PAD * 2.0 + pill_height(agents))
 }
 
 /// The card's width, and the margins its window has.
@@ -823,9 +817,9 @@ impl Pointer {
 /// Where the circle of the agent at `at` (counting from the top) is, in the
 /// system's coordinates, given the rail's frame and the number of agents.
 pub fn dot_level(rail: Frame, at: usize) -> f64 {
-    // From the top of the window: the margin, the button, the gap, the
-    // padding of the pill, and the circles above.
-    let from_top = PAD + BUTTON + GAP + PILL_PAD + at as f64 * (DOT + DOT_GAP) + DOT / 2.0;
+    // From the top of the window: the margin, the padding of the pill, and
+    // the circles above.
+    let from_top = PAD + PILL_PAD + at as f64 * (DOT + DOT_GAP) + DOT / 2.0;
     rail.y + rail.h - from_top
 }
 
@@ -1315,10 +1309,56 @@ mod tests {
     #[test]
     fn circles_are_where_the_layout_puts_them() {
         let rail = Frame { x: 0.0, y: 100.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(3).1 };
-        // The first is a button, a gap and some padding below the top margin.
+        // The first is some padding below the top margin: nothing is above the pill.
         let first = dot_level(rail, 0);
-        assert_eq!(rail.y + rail.h - first, PAD + BUTTON + GAP + PILL_PAD + DOT / 2.0);
+        assert_eq!(rail.y + rail.h - first, PAD + PILL_PAD + DOT / 2.0);
         assert_eq!(first - dot_level(rail, 1), DOT + DOT_GAP);
+    }
+
+    #[test]
+    fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
+        // The tools and the padding alone; one circle and the gap that follows it; five; and more than there are seats for.
+        assert_eq!(pill_height(0), 78.0);
+        assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
+        assert_eq!(pill_height(1), 122.0);
+        assert_eq!(pill_height(5), 298.0);
+        assert_eq!(pill_height(SEATS), 386.0);
+        // A chip that says how many more takes the place of the last circle and a gap.
+        assert_eq!(pill_height(SEATS + 1), 386.0);
+        assert_eq!(pill_height(100), 386.0);
+    }
+
+    #[test]
+    fn the_window_is_the_pill_and_its_margins_and_nothing_else() {
+        for agents in [0, 1, 5, SEATS, SEATS + 1, 100] {
+            let (w, h) = rail_size(agents);
+            assert_eq!((w, h), (PILL_WIDTH + 2.0 * PAD, pill_height(agents) + 2.0 * PAD), "{agents}");
+            // The pill is `PAD` in from every side of it: no button above, no room left for one.
+            let rail = Frame { x: 40.0, y: 300.0, w, h };
+            let top = rail.y + rail.h - PAD;
+            let bottom = rail.y + PAD;
+            assert_eq!(top - bottom, pill_height(agents), "{agents}");
+            // The circles are between the pill's top and its tools, whatever there are of them.
+            let (shown, _) = seats(agents);
+            if shown > 0 {
+                let highest = dot_level(rail, 0) + DOT / 2.0;
+                let lowest = dot_level(rail, shown - 1) - DOT / 2.0;
+                assert_eq!(top - highest, PILL_PAD, "{agents}");
+                // What is under the last circle: the gap, the rule, the tools and the padding.
+                assert_eq!(lowest - bottom, DOT_GAP + TOOLS + PILL_PAD + if agents > SEATS { DOT + DOT_GAP } else { 0.0 }, "{agents}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_circle_is_counted_from_the_top_of_the_window_however_tall_it_is() {
+        let from_top = |agents: usize, at: usize| {
+            let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
+            rail.y + rail.h - dot_level(rail, at)
+        };
+        // The margin, the padding of the pill and half a circle; then a circle and a gap for each one on.
+        assert_eq!((from_top(3, 0), from_top(3, 1), from_top(3, 2)), (36.0, 80.0, 124.0));
+        assert_eq!(from_top(1, 0), from_top(SEATS, 0));
     }
 
     #[test]

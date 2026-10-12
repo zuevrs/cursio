@@ -67,7 +67,7 @@
 //! raildo grab         the button went down on the rail: it follows the pointer
 //! raildo stop         what a click in the card does, without the click: pick N,
 //!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
-//!                     dismiss, cursio
+//!                     dismiss
 //! rail on|off         the menu bar menu's Agent Rail item
 //! point open          the key for pointing at the screen: the frame comes up, or goes
 //! point access yes    pretend macOS lets Cursio see the screen (`no`: it does not;
@@ -576,8 +576,6 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let at = point(
                         px((crate::rail::PAD + crate::rail::PILL_WIDTH / 2.0) as f32),
                         px((crate::rail::PAD
-                            + crate::rail::BUTTON
-                            + crate::rail::GAP
                             + crate::rail::PILL_PAD
                             + (n - 1) as f64 * (crate::rail::DOT + crate::rail::DOT_GAP)
                             + crate::rail::DOT / 2.0) as f32),
