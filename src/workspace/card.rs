@@ -350,6 +350,33 @@ enum Looked {
     Said(String),
 }
 
+/// What is said of a file that git no longer finds different, and of a new file with nothing in it: no line of
+/// either is in a change.
+const NO_CHANGE: &str = "It does not differ from the last commit any more.";
+const EMPTY_FILE: &str = "The file is empty.";
+
+impl Card {
+    /// The comments of the file that is looked at, and the one that is being written, go with their lines (see
+    /// `diff::follow`). Called whenever its change was read: the first time too, as a comment may be from an
+    /// earlier look at the file, and its lines may have moved since.
+    fn follow_comments(&mut self) {
+        let Some(peek) = self.peek.as_mut() else { return };
+        let nothing = diff::Diff::default();
+        let shown = match &peek.state {
+            Looked::Shown(shown) => shown,
+            Looked::Said(said) if said == NO_CHANGE || said == EMPTY_FILE => &nothing,
+            // Not read yet, or not readable: nothing is known of the lines, and no comment is told otherwise.
+            _ => return,
+        };
+        if let Some(review) = self.review.as_mut().filter(|review| review.root == peek.root) {
+            diff::follow(&mut review.comments, &peek.path, shown);
+        }
+        if let Some(anchor) = peek.writing.as_mut() {
+            diff::follow(std::slice::from_mut(anchor), &peek.path, shown);
+        }
+    }
+}
+
 /// Where a piece of a change would go, as the pane in front takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
@@ -384,14 +411,14 @@ fn looked_of(seen: crate::disk::Seen) -> Looked {
     match seen {
         Seen::New { text } => {
             let all = diff::all_added(&text, diff::MOST_NEW);
-            if all.is_empty() { Looked::Said("The file is empty.".to_string()) } else { Looked::Shown(all) }
+            if all.is_empty() { Looked::Said(EMPTY_FILE.to_string()) } else { Looked::Shown(all) }
         }
         Seen::Diff { text } => {
             let parsed = diff::parse(&text);
             if parsed.binary {
                 Looked::Said("It is not text: git says only that it differs.".to_string())
             } else if parsed.is_empty() {
-                Looked::Said("It does not differ from the last commit any more.".to_string())
+                Looked::Said(NO_CHANGE.to_string())
             } else {
                 Looked::Shown(parsed)
             }
@@ -2104,6 +2131,7 @@ impl Workspace {
                         && peek.path == kept_path
                     {
                         peek.state = looked;
+                        this.files.card.follow_comments();
                         cx.notify();
                     }
                     this.card_peek_catch_up(cx);
@@ -2203,14 +2231,8 @@ impl Workspace {
         peek.state = looked;
         peek.updated = Some(Instant::now());
         // The comments, and the one that is being written, go with their lines when the lines moved.
-        if let Looked::Shown(shown) = &peek.state {
-            if let Some(review) = self.files.card.review.as_mut().filter(|review| review.root == peek.root) {
-                diff::follow(&mut review.comments, &peek.path, shown);
-            }
-            if let Some(anchor) = peek.writing.as_mut() {
-                diff::follow(std::slice::from_mut(anchor), &peek.path, shown);
-            }
-        }
+        self.files.card.follow_comments();
+        let Some(peek) = self.files.card.peek.as_mut() else { return };
         // A comment that is being written about a line that is not there any more is not about anything.
         let still_there = match (&peek.writing, &peek.state) {
             (Some(anchor), Looked::Shown(shown)) => {
