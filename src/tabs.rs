@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// The longest name a tab is given; a tab shows far less, but the name is
 /// the user's.
-pub const MAX_NAME: usize = 48;
+pub const MAX_NAME: usize = 60;
 
 /// Moves the item at `from` to the place `to`, the others making room.
 /// Whether anything changed.
@@ -249,11 +249,28 @@ pub fn clean_name(typed: &str) -> Option<String> {
         .split(|ch: char| ch.is_whitespace() || ch.is_control())
         .filter(|word| !word.is_empty())
         .collect();
-    let name = line.join(" ");
+    // What is not for the eye (a zero-width mark, one that turns the text round) is no part of a name that is read.
+    let name: String = line.join(" ").chars().filter(|ch| !is_unseen(*ch)).collect();
+    let name = name.trim();
     if name.is_empty() {
         return None;
     }
-    Some(name.chars().take(MAX_NAME).collect())
+    Some(name.chars().take(MAX_NAME).collect::<String>().trim_end().to_string())
+}
+
+/// A character that takes no room and says nothing, or that makes text run the other way round: pasted into a name
+/// it would pass for nothing and change what the rest looks like.
+fn is_unseen(ch: char) -> bool {
+    matches!(ch, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+/// What a tab says of itself, as its name and, after it, where it is: the name a person gave it, which is all it says, or,
+/// with none (or one that has nothing in it), what runs in it and the folder it is in, as they are.
+pub fn title_of(given: Option<&str>, running: (String, Option<String>)) -> (String, Option<String>) {
+    match given.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => (name.to_string(), None),
+        None => running,
+    }
 }
 
 /// A tab being carried to another place in the row.
@@ -544,13 +561,49 @@ mod tests {
         assert_eq!(clean_name("a   b\tc"), Some("a b c".to_string()));
         assert_eq!(clean_name("one\ntwo"), Some("one two".to_string()));
         assert_eq!(clean_name("bell\u{7}ring"), Some("bell ring".to_string()));
-        // Nothing typed means no name.
+        // Nothing typed means no name, and nor does what cannot be seen.
         assert_eq!(clean_name(""), None);
         assert_eq!(clean_name("   \t "), None);
+        assert_eq!(clean_name("\u{200b}\u{202e}\u{feff}"), None);
+        assert_eq!(clean_name("ab\u{202e}cd\u{200b}"), Some("abcd".to_string()));
         // Cut by characters, not bytes: this must not split a letter.
         let long = "ж".repeat(MAX_NAME + 10);
         let cut = clean_name(&long).unwrap();
         assert_eq!(cut.chars().count(), MAX_NAME);
         assert!(cut.chars().all(|ch| ch == 'ж'));
+    }
+
+    #[test]
+    fn a_name_is_one_trimmed_line_of_sixty_characters_at_most_with_nothing_in_it_that_is_not_text() {
+        assert_eq!(MAX_NAME, 60);
+        // A name of exactly the most stays whole; one more is cut, and a blank that ends the cut does not stay.
+        let most = "n".repeat(MAX_NAME);
+        assert_eq!(clean_name(&most).as_deref(), Some(most.as_str()));
+        assert_eq!(clean_name(&format!("{most}n")).unwrap().chars().count(), MAX_NAME);
+        let cut = clean_name(&format!("{} tail", "w".repeat(MAX_NAME - 1))).unwrap();
+        assert_eq!(cut, "w".repeat(MAX_NAME - 1), "the space at the cut is not part of the name");
+        // Lines, tabs, bells and escapes are blanks; what stays has no control character, and is one line.
+        let name = clean_name("  first\r\nsecond\t\u{1b}[31mthird\u{7} ").unwrap();
+        assert_eq!(name, "first second [31mthird");
+        assert!(!name.chars().any(|ch| ch.is_control()) && !name.contains("  "));
+        // Letters of any script are text, and a name is kept as it was typed (its case, its punctuation).
+        assert_eq!(clean_name("Сборка: v2.1 (тест) \u{65e5}\u{672c}").as_deref(), Some("Сборка: v2.1 (тест) \u{65e5}\u{672c}"));
+    }
+
+    #[test]
+    fn a_tab_says_the_name_it_was_given_over_what_runs_in_it_and_gives_it_back_when_the_name_is_empty() {
+        let running = || ("claude".to_string(), Some("cursio".to_string()));
+        // No name: what runs in it, and where.
+        assert_eq!(title_of(None, running()), running());
+        // A name: only the name, over both.
+        assert_eq!(title_of(Some("release"), running()), ("release".to_string(), None));
+        // A name with nothing in it is no name (what `clean_name` leaves of an empty field is `None`, and a file may say "").
+        assert_eq!(title_of(Some(""), running()), running());
+        assert_eq!(title_of(Some("  \t "), running()), running());
+        assert_eq!(title_of(clean_name("   ").as_deref(), running()), running());
+        // And typing, then clearing, comes back to where it began.
+        let named = clean_name(" my tab ");
+        assert_eq!(title_of(named.as_deref(), running()).0, "my tab");
+        assert_eq!(title_of(clean_name("").as_deref(), running()), running());
     }
 }

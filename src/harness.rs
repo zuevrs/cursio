@@ -15,6 +15,7 @@
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! ctl theme-1         click the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are)
+//! ctld tab-1          the same pressed twice, as a double click is
 //! ctlr tab-disc-0-0   the same with the right button
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
@@ -28,6 +29,7 @@
 //!                     picture there, as a screenshot is (an offscreen build
 //!                     only: the real clipboard is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
+//! tabnames /tmp/s.txt    what each tab says of itself, as the strip, the sidebar and the lists draw it
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
 //! resize 900 600      resize the window (points)
@@ -329,6 +331,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 #[cfg(feature = "offscreen")]
+                "ctld" => {
+                    let name = rest.split_whitespace().next().unwrap_or("");
+                    match crate::probe::centre(name) {
+                        Some((x, y)) => {
+                            let at = point(px(x), px(y));
+                            mouse_press_release(&window, cx, at, 1, Modifiers::none()).await;
+                            mouse_press_release(&window, cx, at, 2, Modifiers::none()).await;
+                        }
+                        None => eprintln!("cursio: there is no control called {name:?}"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
                 "ctlr" => {
                     let name = rest.split_whitespace().next().unwrap_or("");
                     match crate::probe::centre(name) {
@@ -396,6 +410,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "describe" => {
                     if let Ok(text) = shell.read_with(cx, |shell, cx| shell.describe(cx)) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                // What each tab says of itself.
+                "tabnames" => {
+                    if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
+                        shell.workspace().map(|workspace| workspace.read(cx).tab_names_report(cx))
+                    }) {
                         let _ = std::fs::write(rest.trim(), text);
                     }
                 }

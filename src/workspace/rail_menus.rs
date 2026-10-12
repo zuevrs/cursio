@@ -17,6 +17,9 @@ impl Workspace {
         // What it is told by without a picture of its own choosing.
         let own = own_face(agent, false);
         let tint = widgets::Tint { rgb: mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind)), chosen: !mark.is_empty() };
+        // The name of its tab, as it stands in the field: the field is the menu's own, so it is the same each frame.
+        let name_field = menu.name.clone();
+        let tab_named = self.tabs.iter().any(|tab| tab.root.contains(id) && tab.name.is_some());
         let preview = widgets::disc(
             34.0,
             tint,
@@ -129,7 +132,8 @@ impl Workspace {
                 .occlude()
                 .track_focus(&self.mark_focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "escape" {
+                    // Esc and Enter both end it: what was chosen, and what was typed in the name, is kept as it is.
+                    if event.keystroke.key == "escape" || event.keystroke.key == "enter" {
                         cx.stop_propagation();
                         this.close_mark_menu(window, cx);
                     }
@@ -176,6 +180,26 @@ impl Workspace {
                                                 .child("How it is told apart in the tabs and the rail."),
                                         ),
                                 ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .child(label("Name", if tab_named { "its own".to_string() } else { "its title".to_string() }))
+                                .child(probe::named(
+                                    div()
+                                        .h(px(30.0))
+                                        .px(px(10.0))
+                                        .flex()
+                                        .items_center()
+                                        .rounded(px(widgets::RADIUS - 1.0))
+                                        .border_1()
+                                        .border_color(theme.card_border)
+                                        .bg(theme.chip)
+                                        .child(name_field),
+                                    || "mark-name".to_string(),
+                                )),
                         )
                         .child(
                             div()

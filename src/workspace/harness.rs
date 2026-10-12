@@ -13,6 +13,13 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The name in the mark menu, when the keyboard is there.
+        if let Some(field) = self.mark_menu.as_ref().map(|menu| menu.name.clone())
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
         // The place a file is looked for in, when the keyboard is there.
         if let Some(field) = self.files.search.clone()
             && field.read(cx).focus.is_focused(window)
@@ -133,6 +140,16 @@ impl Workspace {
             }
         }
         out
+    }
+
+    /// What each tab says of itself, one line each, for tests: the words that the strip, the sidebar and the lists draw.
+    pub fn tab_names_report(&self, cx: &gpui_kit::App) -> String {
+        (0..self.tabs.len())
+            .map(|ix| {
+                let (title, folder) = self.tab_label(ix, cx);
+                format!("tab {ix}: {title}{}\n", folder.map(|folder| format!(" | {folder}")).unwrap_or_default())
+            })
+            .collect()
     }
 
     /// One line per tab and pane, for tests.
@@ -308,8 +325,13 @@ impl Workspace {
             }
             self.card_describe(&mut out, cx);
         }
+        if let Some(renaming) = &self.renaming {
+            let at = self.tabs.iter().position(|tab| tab.id == renaming.tab).unwrap_or(0);
+            out.push_str(&format!("naming: tab {at} \"{}\"\n", renaming.field.read(cx).text()));
+        }
         if let Some(menu) = &self.mark_menu {
             out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
+            out.push_str(&format!("mark name: \"{}\"\n", menu.name.read(cx).text()));
         }
         if let Some(menu) = &self.pane_menu {
             let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
