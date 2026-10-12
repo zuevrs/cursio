@@ -69,6 +69,15 @@ pub const CLIP: &str = "cursio/clip.svg";
 pub const EYE: &str = "cursio/eye.svg";
 pub const MORE: &str = "cursio/more.svg";
 
+/// What a tool call is, by its kind in the conversation (see `chat_ui::kind_icon`): the page of a fetch, a thought, any other
+/// tool, and a stack for several of them folded into one line.
+pub const GLOBE: &str = "cursio/globe.svg";
+pub const THINK: &str = "cursio/think.svg";
+pub const WRENCH: &str = "cursio/wrench.svg";
+pub const STACK: &str = "cursio/stack.svg";
+/// A filled square: what the send button becomes while the agent is at work, to stop it.
+pub const SQUARE: &str = "cursio/square.svg";
+
 const ICONS: &[(&str, &str)] = &[
     // An eye: to look only at what is going on.
     icon!(
@@ -79,6 +88,27 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "more",
         r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
+    ),
+    icon!("square", r#"<rect width="12" height="12" x="6" y="6" rx="2.5" fill="currentColor"/>"#),
+    // A globe: a page that was fetched.
+    icon!(
+        "globe",
+        r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
+    ),
+    // A bulb: a thought.
+    icon!(
+        "think",
+        r#"<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>"#
+    ),
+    // A wrench: a tool of no kind in particular.
+    icon!(
+        "wrench",
+        r#"<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>"#
+    ),
+    // Layers: several calls that are told as one.
+    icon!(
+        "stack",
+        r#"<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>"#
     ),
     // A speech bubble: the conversation, as against the screen.
     icon!("chat", r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#),
@@ -275,11 +305,35 @@ const LOGOS: &[(&str, &str)] = &[
     ),
 ];
 
+/// A ring of 24 points that is `percent` full, clockwise from the top, as a plan is that has come so far: the track is faint, the
+/// arc is in the colour of the text it stands by. It is made when it is asked for (`cursio/ring-50.svg`), so that no more than
+/// the fractions that are used are ever made.
+fn ring(percent: u32) -> String {
+    let whole = 2.0 * std::f32::consts::PI * 9.0;
+    let arc = whole * percent.min(100) as f32 / 100.0;
+    let filled = if percent == 0 {
+        String::new()
+    } else {
+        format!(r#"<circle cx="12" cy="12" r="9" stroke-dasharray="{arc:.2} {whole:.2}" transform="rotate(-90 12 12)"/>"#)
+    };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-opacity="0.28"/>{filled}</svg>"#
+    )
+}
+
+/// The fraction of a ring that a path asks for, when it is the path of one.
+fn ring_of(path: &str) -> Option<u32> {
+    path.strip_prefix("cursio/ring-")?.strip_suffix(".svg")?.parse().ok()
+}
+
 /// Our icons first, the component library's defaults for anything else.
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(percent) = ring_of(path) {
+            return Ok(Some(Cow::Owned(ring(percent).into_bytes())));
+        }
         if let Some((_, svg)) = ICONS.iter().chain(LOGOS).find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(svg.as_bytes())));
         }
@@ -295,5 +349,32 @@ impl AssetSource for Assets {
             .collect();
         names.extend(gpui_kit::assets::Assets.list(path)?);
         Ok(names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ring_is_made_as_full_as_its_path_says() {
+        assert_eq!(ring_of("cursio/ring-45.svg"), Some(45));
+        assert_eq!(ring_of("cursio/ring-.svg"), None);
+        assert_eq!(ring_of("cursio/arc.svg"), None);
+        let empty = ring(0);
+        assert!(empty.contains("stroke-opacity") && !empty.contains("stroke-dasharray"), "nothing is drawn over the track");
+        let half = ring(50);
+        assert!(half.contains("stroke-dasharray=\"28.27 56.55\""), "{half}");
+        // Past the end it is all there, not more.
+        assert_eq!(ring(100), ring(400));
+        let loaded = Assets.load("cursio/ring-100.svg").unwrap().expect("a ring is loaded by its path");
+        assert!(std::str::from_utf8(&loaded).unwrap().starts_with("<svg"));
+    }
+
+    #[test]
+    fn the_icons_that_say_what_a_tool_is_are_there() {
+        for path in [GLOBE, THINK, WRENCH, STACK, PROMPT, FILE, PENCIL, SEARCH] {
+            assert!(Assets.load(path).unwrap().is_some(), "{path}");
+        }
     }
 }
