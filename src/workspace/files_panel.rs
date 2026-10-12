@@ -757,13 +757,18 @@ impl Workspace {
         let query = self.files_query(cx);
         if query.is_empty() {
             self.files.found.clear();
+            self.files.found_all = 0;
             cx.notify();
             return;
         }
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
             return;
         };
-        let stale = self.files.index.as_ref().is_none_or(|index| index.root != root || index.at.elapsed() > INDEX_FRESH);
+        let stale = self
+            .files
+            .index
+            .as_ref()
+            .is_none_or(|index| index.root != root || index.partial || index.at.elapsed() > INDEX_FRESH);
         if stale && self.files.reading.is_none() {
             self.read_index(root, cx);
         }
@@ -790,7 +795,7 @@ impl Workspace {
             };
             let _ = this.update(cx, |this, cx| {
                 this.files.reading = None;
-                this.files.index = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now() });
+                this.files.index = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
                 let query = this.files_query(cx);
                 this.search_now(&query);
                 cx.notify();
@@ -798,13 +803,23 @@ impl Workspace {
         }));
     }
 
-    /// Looks, in the files that were read, for what goes with the query.
+    /// Looks, in the files that were read, for what goes with the query. Before the files of the project have been read, or
+    /// have come from another computer, what the folders that the tree has read hold is looked through instead, so that what
+    /// is typed is answered at once (the panel says that the rest is on its way).
     fn search_now(&mut self, query: &str) {
-        let root = self.files.tree.as_ref().map(|tree| tree.root());
-        self.files.found = match &self.files.index {
-            Some(index) if root == Some(index.root.as_path()) => files::find(&index.files, query, FOUND_MOST),
-            _ => Vec::new(),
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+            return;
         };
+        if self.files.index.as_ref().is_none_or(|index| index.root != root || index.partial) {
+            let known = self.files.tree.as_ref().map(|tree| tree.known_files()).unwrap_or_default();
+            self.files.index = Some(FilesIndex { root, files: Arc::new(known), at: Instant::now(), partial: true });
+        }
+        let (found, all) = match &self.files.index {
+            Some(index) => files::find_counted(&index.files, query, FOUND_MOST),
+            None => (Vec::new(), 0),
+        };
+        self.files.found = found;
+        self.files.found_all = all;
         self.files.pick = self.files.pick.min(self.files.found.len().saturating_sub(1));
     }
 
