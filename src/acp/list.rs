@@ -1,0 +1,783 @@
+use super::*;
+
+// ---- asking an agent which sessions it has --------------------------------------------------
+//
+// `cursio acp --list -- AGENT` starts the agent as a chat would, says `initialize`, and, when the agent says it lists
+// its sessions (`sessionCapabilities.list`), asks `session/list` for the folder, page after page, and prints what it
+// said as one JSON array on its standard output. Where there is nothing to print for a reason, the array is empty and
+// the reason is on the error output. Everything that decides is in `Lister`, which has no process and no clock.
+
+/// How many sessions are kept, at the most.
+const MOST: usize = 100;
+/// How many pages are asked for, at the most: an agent that does not keep to the folder it is asked about may have far
+/// more sessions than the project has.
+const MOST_PAGES: usize = 30;
+/// How long the agent has, all in all. Whoever asks from outside ends it sooner (a few seconds for a program that is
+/// there to be asked in the background, two minutes for one that a click asked for), and this is what is left of an
+/// agent that nobody ends.
+const WITHIN: Duration = Duration::from_secs(150);
+/// The longest title that is kept.
+const TITLE: usize = 160;
+
+/// A session as the agent lists it (`SessionInfo`), and how it is gone back to: what the agent said, as it said it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    pub session_id: String,
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// As the agent wrote it: a time in ISO 8601.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    /// The method that goes back to it: `session/load` where the agent can (it tells what was said), else `session/resume`.
+    pub resume: String,
+}
+
+/// Whether the words are what an agent has for an id of a session: what `--resume` takes, and no more.
+pub fn usable_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+}
+
+/// A title in one line of at most so many characters; none where it has no words.
+fn title_of(words: &str) -> Option<String> {
+    let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= TITLE {
+        return Some(line);
+    }
+    let mut cut: String = line.chars().take(TITLE - 1).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push('\u{2026}');
+    Some(cut)
+}
+
+/// One page of what an agent answered to `session/list`: the sessions that can be gone back to (an id of the kind
+/// `--resume` takes, and a folder that is a full path), each with `resume` as the way back, and the cursor of the next
+/// page when there is one. A session with no title or no time is one all the same.
+pub(super) fn page_of(result: &Value, resume: &str) -> (Vec<Listed>, Option<String>) {
+    let sessions = result
+        .get("sessions")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|session| {
+                    let id = text(session, "sessionId")?;
+                    let cwd = text(session, "cwd")?;
+                    if !usable_id(id) || !cwd.starts_with('/') {
+                        return None;
+                    }
+                    Some(Listed {
+                        session_id: id.to_string(),
+                        cwd: cwd.to_string(),
+                        title: text(session, "title").and_then(title_of),
+                        updated_at: text(session, "updatedAt").map(str::trim).filter(|time| !time.is_empty()).map(str::to_string),
+                        resume: resume.to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let next = text(result, "nextCursor").filter(|cursor| !cursor.is_empty()).map(str::to_string);
+    (sessions, next)
+}
+
+/// Whether a folder that a session says it was in is the project's, or in it. An agent may keep to the folder it is
+/// asked about or not, so this is asked of what it says either way.
+pub(super) fn in_project(roots: &[PathBuf], cwd: &str) -> bool {
+    let cwd = Path::new(cwd);
+    roots.iter().any(|root| cwd.starts_with(root))
+}
+
+/// The days between 1970-01-01 and a day of the calendar that is the one we use (the Gregorian), for a month from 1 to 12.
+fn days_since_1970(year: i64, month: i64, day: i64) -> i64 {
+    // The year starts in March, so that the day that is added to a leap year is the last of it.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let in_era = year - era * 400;
+    let in_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let days = in_era * 365 + in_era / 4 - in_era / 100 + in_year;
+    era * 146_097 + days - 719_468
+}
+
+/// Seconds since 1970 of a time in ISO 8601 (`2025-10-29T14:22:15Z`, with a fraction of a second, with a zone as
+/// `+02:00`, or a day alone, which is its midnight); none for words that are not one.
+pub fn seconds_of(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (date, clock) = match text.split_once(['T', 't', ' ']) {
+        Some((date, clock)) => (date, Some(clock)),
+        None => (text, None),
+    };
+    let mut parts = date.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let mut seconds = days_since_1970(year, month, day) * 86_400;
+    if let Some(clock) = clock {
+        let (hours, zone) = match clock.find(['Z', 'z', '+', '-']) {
+            Some(at) => (&clock[..at], &clock[at..]),
+            None => (clock, ""),
+        };
+        let mut parts = hours.split(':');
+        let hour: i64 = parts.next()?.parse().ok()?;
+        let minute: i64 = parts.next()?.parse().ok()?;
+        let second: i64 = parts.next().unwrap_or("0").split('.').next()?.parse().ok()?;
+        if parts.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+            return None;
+        }
+        seconds += hour * 3600 + minute * 60 + second;
+        if let Some(sign) = zone.chars().next().filter(|sign| matches!(sign, '+' | '-')) {
+            let zone = &zone[1..];
+            let (hours, minutes) = match zone.split_once(':') {
+                Some(both) => both,
+                None if zone.len() == 4 => zone.split_at(2),
+                None => (zone, "0"),
+            };
+            let offset = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
+            seconds -= if sign == '-' { -offset } else { offset };
+        } else if !matches!(zone, "" | "Z" | "z") {
+            return None;
+        }
+    }
+    Some(seconds)
+}
+
+/// The newest first. A session with no time (or one that is not read as a time) comes after those that have one, and
+/// those that tie are in the order of their ids, so that the order is the same every time it is asked for.
+pub(super) fn newest_first(list: &mut [Listed]) {
+    let at = |session: &Listed| session.updated_at.as_deref().and_then(seconds_of);
+    list.sort_by(|a, b| at(b).cmp(&at(a)).then_with(|| a.session_id.cmp(&b.session_id)));
+}
+
+// ---- what is said and answered ---------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// `initialize` was sent, and is waited for.
+    Init(u64),
+    /// A page was asked for.
+    Page(u64),
+    Over,
+}
+
+/// The conversation of `--list`, as messages come: what is to be sent in answer, and in the end what is to be printed.
+pub(super) struct Lister {
+    cwd: String,
+    roots: Vec<PathBuf>,
+    ids: u64,
+    step: Step,
+    resume: &'static str,
+    kept: Vec<Listed>,
+    pages: usize,
+    /// The cursor of the page that was asked for last.
+    cursor: Option<String>,
+    /// Why there is nothing, or less than there may be.
+    why: Option<String>,
+}
+
+impl Lister {
+    pub(super) fn new(cwd: &Path) -> Lister {
+        let mut roots = vec![cwd.to_path_buf()];
+        // The agents say where they were as the system tells them: through a link or not, it is the project.
+        if let Ok(real) = cwd.canonicalize()
+            && real != cwd
+        {
+            roots.push(real);
+        }
+        Lister {
+            cwd: cwd.to_string_lossy().into_owned(),
+            roots,
+            ids: 0,
+            step: Step::Over,
+            resume: "session/load",
+            kept: Vec::new(),
+            pages: 0,
+            cursor: None,
+            why: None,
+        }
+    }
+
+    /// The first thing to say: `initialize`, as a chat says it, with nothing that the agent could ask of this.
+    pub(super) fn begin(&mut self) -> String {
+        self.ids += 1;
+        self.step = Step::Init(self.ids);
+        request(
+            self.ids,
+            "initialize",
+            json!({
+                "protocolVersion": PROTOCOL,
+                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                "clientInfo": {"name": "cursio", "title": "Cursio", "version": env!("CARGO_PKG_VERSION")},
+            }),
+        )
+    }
+
+    pub(super) fn over(&self) -> bool {
+        self.step == Step::Over
+    }
+
+    /// What the agent said, and the lines that are to be said to it in answer.
+    pub(super) fn hear(&mut self, message: Message) -> Vec<String> {
+        match message {
+            // Nothing is there to be asked: an agent that asks for a permission or a file waits for ever otherwise.
+            Message::Request { id, .. } => vec![refuse(&id, NO_SUCH_METHOD, "cursio is only asking which sessions there are")],
+            Message::Notice { .. } => Vec::new(),
+            Message::Response { id, result } => match (self.step, id.as_u64()) {
+                (Step::Init(want), Some(got)) if want == got => self.initialized(result),
+                (Step::Page(want), Some(got)) if want == got => self.page(result),
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    fn stop(&mut self, why: String) -> Vec<String> {
+        self.why = Some(why);
+        self.step = Step::Over;
+        Vec::new()
+    }
+
+    fn initialized(&mut self, result: Result<Value, Failure>) -> Vec<String> {
+        let result = match result {
+            Ok(result) => result,
+            Err(failure) => return self.stop(format!("it would not start: {}", failure.said())),
+        };
+        let version = result.get("protocolVersion").and_then(Value::as_u64);
+        if version != Some(PROTOCOL) {
+            return self.stop(match version {
+                Some(other) => format!("the agent speaks version {other} of the protocol; this speaks {PROTOCOL}"),
+                None => "the agent did not say which version of the protocol it speaks".to_string(),
+            });
+        }
+        let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
+        let sessions = can.get("sessionCapabilities");
+        let has = |name: &str| sessions.and_then(|sessions| sessions.get(name)).is_some_and(|one| !one.is_null());
+        if !has("list") {
+            return self.stop("this agent does not list its sessions (it has no sessionCapabilities.list)".to_string());
+        }
+        self.resume = if can.get("loadSession").and_then(Value::as_bool).unwrap_or(false) {
+            "session/load"
+        } else if has("resume") {
+            "session/resume"
+        } else {
+            return self.stop("this agent lists its sessions, and cannot go back to one (no loadSession, no session/resume)".to_string());
+        };
+        self.ask_page(None)
+    }
+
+    fn ask_page(&mut self, cursor: Option<String>) -> Vec<String> {
+        self.ids += 1;
+        self.step = Step::Page(self.ids);
+        self.pages += 1;
+        let mut params = json!({"cwd": self.cwd});
+        if let Some(cursor) = &cursor {
+            params["cursor"] = json!(cursor);
+        }
+        self.cursor = cursor;
+        vec![request(self.ids, "session/list", params)]
+    }
+
+    fn page(&mut self, result: Result<Value, Failure>) -> Vec<String> {
+        let result = match result {
+            Ok(result) => result,
+            Err(failure) => {
+                let said = failure.said();
+                let wants_signing_in = failure.code == AUTH_REQUIRED || failure.message.to_lowercase().contains("auth");
+                return self.stop(if wants_signing_in { format!("it wants you signed in: {said}") } else { format!("it would not list its sessions: {said}") });
+            }
+        };
+        let (sessions, next) = page_of(&result, self.resume);
+        for session in sessions {
+            let seen = self.kept.iter().any(|kept| kept.session_id == session.session_id);
+            if !seen && self.kept.len() < MOST && in_project(&self.roots, &session.cwd) {
+                self.kept.push(session);
+            }
+        }
+        match next {
+            // A cursor that is the one that was just used would ask for the same page for ever.
+            Some(next) if self.kept.len() < MOST && self.pages < MOST_PAGES && self.cursor.as_deref() != Some(next.as_str()) => {
+                self.ask_page(Some(next))
+            }
+            _ => {
+                self.step = Step::Over;
+                Vec::new()
+            }
+        }
+    }
+
+    /// The agent ended before it was done, with this code if it had one, and what it said on its error output.
+    pub(super) fn gone(&mut self, code: Option<i32>, log: &[String]) {
+        if self.over() {
+            return;
+        }
+        let mut why = match code {
+            Some(code) => format!("the agent ended (exit code {code}) before it said which sessions it has"),
+            None => "the agent ended before it said which sessions it has".to_string(),
+        };
+        if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {
+            why.push_str(&format!(": {}", last.trim().chars().take(200).collect::<String>()));
+        }
+        self.stop(why);
+    }
+
+    /// No answer in the time there is.
+    pub(super) fn timed_out(&mut self, within: Duration) {
+        if !self.over() {
+            self.stop(format!("the agent did not answer in {} seconds", within.as_secs()));
+        }
+    }
+
+    /// What is printed: the sessions of the project, the newest first, and why there are none or fewer.
+    pub(super) fn finish(mut self) -> (Vec<Listed>, Option<String>) {
+        newest_first(&mut self.kept);
+        (self.kept, self.why)
+    }
+}
+
+// ---- the world -------------------------------------------------------------------------------
+
+fn say(to_agent: &mut std::process::ChildStdin, line: &str) {
+    let _ = to_agent.write_all(line.as_bytes());
+    let _ = to_agent.write_all(b"\n");
+    let _ = to_agent.flush();
+}
+
+/// `cursio acp --list`.
+pub(super) fn run(options: Options) -> i32 {
+    let program = options.command[0].clone();
+    let mut child = match Command::new(&program)
+        .args(&options.command[1..])
+        .current_dir(&options.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("cursio: acp: cannot run {program}: {error}");
+            return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+        }
+    };
+    let agent = child.id() as i32;
+    super::cli::AGENT.store(agent, Ordering::Relaxed);
+    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+        // SAFETY: the handler only calls what is safe in one.
+        unsafe {
+            libc::signal(signal, super::cli::ended_by as *const () as libc::sighandler_t);
+        }
+    }
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let mut to_agent = child.stdin.take().expect("piped");
+    let from_agent = child.stdout.take().expect("piped");
+    let errors = child.stderr.take().expect("piped");
+    let log_tx = tx.clone();
+    let log = std::thread::spawn(move || {
+        for line in BufReader::new(errors).lines() {
+            let Ok(line) = line else { break };
+            if log_tx.send(Ev::Log(line)).is_err() {
+                break;
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        for line in BufReader::new(from_agent).lines() {
+            let Ok(line) = line else { break };
+            let ev = match parse(&line) {
+                Some(message) => Ev::Agent(message),
+                None => Ev::Noise(line),
+            };
+            if tx.send(ev).is_err() {
+                return;
+            }
+        }
+        // What it said on its error output comes before that it ended.
+        let until = Instant::now() + Duration::from_millis(300);
+        while !log.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let code = child.wait().ok().and_then(|status| status.code());
+        let _ = tx.send(Ev::Gone(code));
+    });
+
+    let mut lister = Lister::new(&options.cwd);
+    say(&mut to_agent, &lister.begin());
+    let until = Instant::now() + WITHIN;
+    let mut said_last: Vec<String> = Vec::new();
+    let mut gone = false;
+    while !lister.over() {
+        let Some(wait) = until.checked_duration_since(Instant::now()) else {
+            lister.timed_out(WITHIN);
+            break;
+        };
+        match rx.recv_timeout(wait) {
+            Ok(Ev::Agent(message)) => {
+                for line in lister.hear(message) {
+                    say(&mut to_agent, &line);
+                }
+            }
+            Ok(Ev::Log(line)) => {
+                said_last.push(line);
+                if said_last.len() > 6 {
+                    said_last.remove(0);
+                }
+            }
+            Ok(Ev::Gone(code)) => {
+                gone = true;
+                lister.gone(code, &said_last);
+            }
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => lister.gone(None, &said_last),
+        }
+    }
+
+    // It has said what it had: it is ended, and that is waited for a moment.
+    drop(to_agent);
+    if !gone {
+        // SAFETY: signals the agent's group, which is ours to end.
+        unsafe {
+            libc::kill(-agent, libc::SIGTERM);
+        }
+        let until = Instant::now() + Duration::from_secs(1);
+        while let Some(wait) = until.checked_duration_since(Instant::now()) {
+            match rx.recv_timeout(wait) {
+                Ok(Ev::Gone(_)) => {
+                    gone = true;
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        if !gone {
+            // SAFETY: as above.
+            unsafe {
+                libc::kill(-agent, libc::SIGKILL);
+            }
+        }
+    }
+    let (sessions, why) = lister.finish();
+    let json = serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_string());
+    let _ = writeln!(std::io::stdout(), "{json}");
+    if let Some(why) = why {
+        eprintln!("cursio: acp --list: {why}");
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(value: Value) -> Message {
+        parse(&value.to_string()).expect("a message")
+    }
+
+    fn session(id: &str, cwd: &str, title: Option<&str>, time: Option<&str>) -> Value {
+        let mut value = json!({"sessionId": id, "cwd": cwd});
+        if let Some(title) = title {
+            value["title"] = json!(title);
+        }
+        if let Some(time) = time {
+            value["updatedAt"] = json!(time);
+        }
+        value
+    }
+
+    fn listed(id: &str, time: Option<&str>) -> Listed {
+        Listed {
+            session_id: id.into(),
+            cwd: "/work/app".into(),
+            title: None,
+            updated_at: time.map(str::to_string),
+            resume: "session/load".into(),
+        }
+    }
+
+    #[test]
+    fn a_time_in_iso_8601_is_the_seconds_since_1970() {
+        assert_eq!(seconds_of("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(seconds_of("2000-01-01T00:00:00Z"), Some(946_684_800));
+        // A leap day, and the day after it.
+        assert_eq!(seconds_of("2024-02-29T12:00:00Z"), Some(1_709_208_000));
+        assert_eq!(seconds_of("2024-03-01T00:00:00Z"), Some(1_709_251_200));
+        assert_eq!(seconds_of("2025-10-29T14:22:15Z"), Some(1_761_747_735));
+        // A fraction of a second is let go; the zone moves the time to UTC, in either way of writing it.
+        assert_eq!(seconds_of("2025-10-29T14:22:15.987Z"), Some(1_761_747_735));
+        assert_eq!(seconds_of("2025-10-29T16:22:15+02:00"), Some(1_761_747_735));
+        assert_eq!(seconds_of("2025-10-29T09:22:15-0500"), Some(1_761_747_735));
+        assert_eq!(seconds_of("2025-10-29T14:22:15"), Some(1_761_747_735));
+        assert_eq!(seconds_of("2025-10-29 14:22:15Z"), Some(1_761_747_735));
+        // A day alone is its midnight.
+        assert_eq!(seconds_of("2025-10-29"), Some(1_761_696_000));
+        // Before 1970 is below nought.
+        assert_eq!(seconds_of("1969-12-31T23:59:59Z"), Some(-1));
+    }
+
+    #[test]
+    fn words_that_are_no_time_are_none() {
+        for words in ["", "yesterday", "2025-13-01T00:00:00Z", "2025-10-32", "2025-10-29T25:00:00Z", "2025-10-29T14:22:15Q", "1761747735", "2025-10"] {
+            assert_eq!(seconds_of(words), None, "{words}");
+        }
+    }
+
+    #[test]
+    fn a_page_has_the_sessions_that_can_be_gone_back_to_and_where_the_next_page_is() {
+        let result = json!({
+            "sessions": [
+                session("s1", "/work/app", Some("Implement the list"), Some("2025-10-29T14:22:15Z")),
+                // No title and no time: a session all the same.
+                session("s2", "/work/app/src", None, None),
+                // Not told of: no id, an id that cannot be typed, a folder that is no full path, no folder.
+                {"cwd": "/work/app"},
+                session("a b", "/work/app", None, None),
+                session("s3", "app", None, None),
+                {"sessionId": "s4"},
+                // A title that is many lines, and long, is one line of at most so many characters.
+                session("s5", "/work/app", Some("\n  First   line \nsecond line"), Some("  ")),
+            ],
+            "nextCursor": "page-2",
+        });
+        let (sessions, next) = page_of(&result, "session/resume");
+        assert_eq!(next.as_deref(), Some("page-2"));
+        let ids: Vec<&str> = sessions.iter().map(|session| session.session_id.as_str()).collect();
+        assert_eq!(ids, ["s1", "s2", "s5"]);
+        assert_eq!(sessions[0].title.as_deref(), Some("Implement the list"));
+        assert_eq!(sessions[0].updated_at.as_deref(), Some("2025-10-29T14:22:15Z"));
+        assert_eq!(sessions[0].resume, "session/resume");
+        assert_eq!((sessions[1].title.clone(), sessions[1].updated_at.clone()), (None, None));
+        assert_eq!(sessions[2].title.as_deref(), Some("First line"));
+        assert_eq!(sessions[2].updated_at, None, "a time of blanks is no time");
+
+        let long = "word ".repeat(100);
+        let (sessions, _) = page_of(&json!({"sessions": [session("s6", "/work/app", Some(&long), None)]}), "session/load");
+        let title = sessions[0].title.clone().expect("a title");
+        assert_eq!(title.chars().count(), TITLE);
+        assert!(title.ends_with('\u{2026}'));
+
+        // No cursor, or one that is empty, is the last page; so is an answer that has no sessions at all.
+        assert_eq!(page_of(&json!({"sessions": [], "nextCursor": ""}), "session/load"), (Vec::new(), None));
+        assert_eq!(page_of(&json!({}), "session/load"), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_session_is_the_projects_when_it_was_in_the_project_or_in_a_folder_of_it() {
+        let roots = vec![PathBuf::from("/work/app")];
+        assert!(in_project(&roots, "/work/app"));
+        assert!(in_project(&roots, "/work/app/"));
+        assert!(in_project(&roots, "/work/app/src/deep"));
+        // Another project that begins with the same letters is another project.
+        assert!(!in_project(&roots, "/work/app2"));
+        assert!(!in_project(&roots, "/work"));
+        assert!(!in_project(&roots, "/elsewhere/app"));
+        assert!(!in_project(&roots, "app"));
+        let both = vec![PathBuf::from("/tmp/app"), PathBuf::from("/private/tmp/app")];
+        assert!(in_project(&both, "/private/tmp/app/src"));
+    }
+
+    #[test]
+    fn the_newest_is_first_and_what_has_no_time_is_last() {
+        let mut list = vec![
+            listed("d", None),
+            listed("b", Some("2025-10-29T14:22:15Z")),
+            listed("a", Some("2025-10-29T14:22:15Z")),
+            listed("e", Some("not a time")),
+            listed("c", Some("2025-10-30T08:00:00+03:00")),
+            listed("f", Some("2024-01-01")),
+        ];
+        newest_first(&mut list);
+        let ids: Vec<&str> = list.iter().map(|session| session.session_id.as_str()).collect();
+        // c is the 30th, 5 a.m. UTC; a and b tie, by id; f is a year before; and what has no time, d and e, by id.
+        assert_eq!(ids, ["c", "a", "b", "f", "d", "e"]);
+    }
+
+    /// What `Lister` says to the agent, as the lines of JSON that they are.
+    fn said_to_agent(lines: Vec<String>) -> Vec<Value> {
+        lines.iter().map(|line| serde_json::from_str(line).expect("a line of JSON")).collect()
+    }
+
+    fn up(lister: &mut Lister, capabilities: Value) -> Vec<Value> {
+        let hello = said_to_agent(vec![lister.begin()]);
+        assert_eq!(hello[0]["method"], "initialize");
+        assert!(hello[0]["params"]["clientCapabilities"].get("elicitation").is_none(), "nothing is there to be asked");
+        said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentCapabilities": capabilities,
+        }}))))
+    }
+
+    #[test]
+    fn two_pages_are_asked_for_one_after_the_other_and_what_is_not_the_projects_is_left_out() {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["method"], "session/list");
+        assert_eq!(asked[0]["params"], json!({"cwd": "/work/app"}), "the first page has no cursor");
+        let id = asked[0]["id"].as_u64().unwrap();
+        let more = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {
+            "sessions": [
+                session("old", "/work/app", Some("Old"), Some("2025-10-01T10:00:00Z")),
+                // An agent that does not keep to the folder it was asked about.
+                session("other", "/work/another", Some("Another project"), Some("2025-10-29T10:00:00Z")),
+            ],
+            "nextCursor": "p2",
+        }}))));
+        assert!(!lister.over());
+        assert_eq!(more[0]["method"], "session/list");
+        assert_eq!(more[0]["params"], json!({"cwd": "/work/app", "cursor": "p2"}), "the cursor is the one it gave");
+        let id = more[0]["id"].as_u64().unwrap();
+        let end = lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {
+            "sessions": [
+                session("new", "/work/app/src", Some("New"), Some("2025-10-20T10:00:00Z")),
+                session("old", "/work/app", Some("Old, said again"), Some("2025-10-01T10:00:00Z")),
+                session("bare", "/work/app", None, None),
+            ],
+        }})));
+        assert!(end.is_empty());
+        assert!(lister.over(), "no cursor is the end");
+        let (sessions, why) = lister.finish();
+        assert_eq!(why, None);
+        let ids: Vec<&str> = sessions.iter().map(|session| session.session_id.as_str()).collect();
+        assert_eq!(ids, ["new", "old", "bare"], "the newest first, what has no time last, no one twice, nothing of the other project");
+        assert_eq!(sessions[1].title.as_deref(), Some("Old"), "what was said first stays");
+        assert!(sessions.iter().all(|session| session.resume == "session/load"));
+    }
+
+    #[test]
+    fn an_agent_that_can_only_resume_is_told_so_in_each_session() {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let asked = up(&mut lister, json!({"sessionCapabilities": {"list": {}, "resume": {}}}));
+        let id = asked[0]["id"].as_u64().unwrap();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": [session("s", "/work/app", None, None)]}})));
+        let (sessions, _) = lister.finish();
+        assert_eq!(sessions[0].resume, "session/resume");
+        let printed = serde_json::to_value(&sessions).unwrap();
+        assert_eq!(printed, json!([{"sessionId": "s", "cwd": "/work/app", "resume": "session/resume"}]), "a missing title and time are not printed");
+    }
+
+    #[test]
+    fn at_most_a_hundred_sessions_are_kept_and_a_cursor_that_does_not_move_is_not_followed_for_ever() {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let mut asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        let mut pages = 0;
+        while !lister.over() {
+            pages += 1;
+            let id = asked[0]["id"].as_u64().unwrap();
+            let sessions: Vec<Value> = (0..40).map(|n| session(&format!("s{pages}-{n}"), "/work/app", None, None)).collect();
+            asked = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": sessions, "nextCursor": format!("p{}", pages + 1)}}))));
+        }
+        assert_eq!(pages, 3, "two pages of 40 and a third that fills it up");
+        assert_eq!(lister.finish().0.len(), MOST);
+
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let mut asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        let mut pages = 0;
+        while !lister.over() {
+            pages += 1;
+            let id = asked[0]["id"].as_u64().unwrap();
+            asked = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": [], "nextCursor": "same"}}))));
+            assert!(pages < 10, "it asked and asked");
+        }
+        assert_eq!(pages, 2, "the second time the cursor is the one that was used, and it is the end");
+    }
+
+    #[test]
+    fn an_agent_that_does_not_list_or_cannot_go_back_is_not_asked_and_says_why() {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        assert!(up(&mut lister, json!({"loadSession": true})).is_empty());
+        assert!(lister.over());
+        let (sessions, why) = lister.finish();
+        assert!(sessions.is_empty());
+        assert!(why.expect("a reason").contains("does not list"));
+
+        let mut lister = Lister::new(Path::new("/work/app"));
+        assert!(up(&mut lister, json!({"sessionCapabilities": {"list": {}}})).is_empty());
+        assert!(lister.finish().1.expect("a reason").contains("cannot go back"));
+
+        // `null` is not a capability.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        assert!(up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": null}})).is_empty());
+        assert!(lister.finish().1.expect("a reason").contains("does not list"));
+    }
+
+    #[test]
+    fn what_goes_wrong_is_said_in_words_and_what_was_found_before_it_stays() {
+        // Another version of the protocol.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 2}})));
+        assert!(lister.finish().1.expect("a reason").contains("version 2"));
+
+        // `initialize` refused.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "no model"}})));
+        assert!(lister.finish().1.expect("a reason").contains("no model"));
+
+        // Signing in is wanted, in either way of saying it.
+        for failure in [json!({"code": -32000, "message": "Authentication required"}), json!({"code": -32603, "message": "please authenticate"})] {
+            let mut lister = Lister::new(Path::new("/work/app"));
+            let asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+            let id = asked[0]["id"].as_u64().unwrap();
+            lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": failure})));
+            let (sessions, why) = lister.finish();
+            assert!(sessions.is_empty());
+            assert!(why.expect("a reason").contains("signed in"));
+        }
+
+        // A second page that fails: the first page's sessions are kept, and the reason is said.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        let id = asked[0]["id"].as_u64().unwrap();
+        let more = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": [session("s", "/work/app", None, None)], "nextCursor": "p2"}}))));
+        let id = more[0]["id"].as_u64().unwrap();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "invalid cursor"}})));
+        let (sessions, why) = lister.finish();
+        assert_eq!(sessions.len(), 1);
+        assert!(why.expect("a reason").contains("invalid cursor"));
+
+        // The agent ends before it says, with what it said on its error output; or it is not answered in time.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.gone(Some(3), &["boom: out of memory".to_string(), String::new()]);
+        let why = lister.finish().1.expect("a reason");
+        assert!(why.contains("exit code 3") && why.contains("boom: out of memory"), "{why}");
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        lister.timed_out(Duration::from_secs(30));
+        assert!(lister.finish().1.expect("a reason").contains("30 seconds"));
+    }
+
+    #[test]
+    fn what_the_agent_asks_meanwhile_is_refused_and_what_it_says_in_passing_is_let_go() {
+        let mut lister = Lister::new(Path::new("/work/app"));
+        lister.begin();
+        let answered = said_to_agent(lister.hear(heard(json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission", "params": {}}))));
+        assert_eq!(answered[0]["id"], 7);
+        assert_eq!(answered[0]["error"]["code"], NO_SUCH_METHOD);
+        assert!(lister.hear(heard(json!({"jsonrpc": "2.0", "method": "session/update", "params": {}}))).is_empty());
+        // An answer to something that was not asked is not what it is waited for.
+        assert!(lister.hear(heard(json!({"jsonrpc": "2.0", "id": 99, "result": {}}))).is_empty());
+        assert!(!lister.over());
+    }
+
+    #[test]
+    fn the_flag_is_taken_with_the_agent_after_it_and_not_with_what_it_would_make_no_sense_for() {
+        let args = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        let options = parse_args(&args(&["--list", "--cwd", "/tmp", "--", "agent", "acp"]), false, false, 80).expect("options");
+        assert!(options.list);
+        assert_eq!(options.command, ["agent", "acp"]);
+        assert!(!parse_args(&args(&["--cwd", "/tmp", "--", "agent"]), false, false, 80).expect("options").list);
+        for other in [&["--prompt", "hi"][..], &["--once"][..], &["--resume", "abc"][..]] {
+            let mut words = vec!["--list"];
+            words.extend_from_slice(other);
+            words.extend(["--", "agent"]);
+            let error = parse_args(&args(&words), false, false, 80).err().expect("an error");
+            assert!(error.contains("--list"), "{error}");
+        }
+    }
+}

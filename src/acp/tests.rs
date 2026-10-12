@@ -16,6 +16,7 @@ fn options(interactive: bool) -> Options {
         width: 80,
         chat: false,
         resume: None,
+        list: false,
     }
 }
 
