@@ -3131,7 +3131,9 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                 .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
                 .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
                 .when_some(time, |this, time| this.child(div().flex_none().text_size(px(META)).text_color(dim).child(SharedString::from(time))))
-                .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))),
+                .when(more, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint)))
+                // A row with nothing to open keeps the room of the chevron, so that the times of the rows are in one column.
+                .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
         .when_some(preview, |this, line| {
             this.child(
