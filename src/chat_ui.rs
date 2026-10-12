@@ -1413,7 +1413,7 @@ impl Render for ChatView {
             .pt(px(S2))
             .pb(px(S2))
             .rounded(px(ROUND))
-            .bg(theme.chip)
+            .bg(field_fill(theme))
             .border_1()
             .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
@@ -2072,9 +2072,18 @@ fn green(theme: Theme) -> gpui_kit::Hsla {
     legible_on(theme.ok, pane(theme), theme)
 }
 
+/// What the field is filled with: the chip fill, except on the grey pane of the light scheme, where a field that is lighter than the
+/// pane stands off it as a card does, and one that is darker sinks into it.
+fn field_fill(theme: Theme) -> gpui_kit::Hsla {
+    match theme.appearance {
+        Appearance::Light => gpui_kit::white().opacity(0.62),
+        _ => theme.chip,
+    }
+}
+
 /// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it.
 fn field_ground(theme: Theme) -> gpui_kit::Hsla {
-    over(theme.chip, pane(theme))
+    over(field_fill(theme), pane(theme))
 }
 
 /// What the card that asks something is, as one colour, and what the tag of a choice in it is.
