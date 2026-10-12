@@ -64,7 +64,7 @@ fn unfenced(words: &str) -> Option<String> {
     let closes = |line: &&str| fence_of(line).is_some_and(|(other, many, word)| other == mark && many >= count && word.is_empty());
     match rest.last() {
         Some(last) if closes(last) => Some(rest[..rest.len() - 1].join("\n")),
-        _ if rest.iter().any(|line| closes(line)) => None,
+        _ if rest.iter().any(closes) => None,
         _ => Some(rest.join("\n")),
     }
 }
