@@ -252,7 +252,7 @@ mod tests {
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"asked"}}"#.to_string(),
             ]
         };
-        write(&homes.codex.join(format!("sessions/2026/10/11/rollout-2026-10-11T10-00-00-before.jsonl")), &rollout("before", cwd), 90_000, now);
+        write(&homes.codex.join("sessions/2026/10/11/rollout-2026-10-11T10-00-00-before.jsonl"), &rollout("before", cwd), 90_000, now);
         write(&homes.codex.join("sessions/2026/10/12/rollout-2026-10-12T10-00-00-here.jsonl"), &rollout("here", cwd), 30, now);
         write(&homes.codex.join("sessions/2026/10/12/rollout-2026-10-12T11-00-00-there.jsonl"), &rollout("there", "/not/here"), 1, now);
         let since = now - Duration::from_secs(600);
