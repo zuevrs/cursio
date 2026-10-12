@@ -144,6 +144,8 @@ pub enum Pick {
     Glass(bool),
     /// The tabs along the top of the window, or down its left side.
     Tabs(config::TabsLayout),
+    /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
+    RailOutside(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -204,6 +206,7 @@ impl Pick {
                 ),
             ),
             Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
+            Pick::RailOutside(on) => one("rail", "outside", Setting::Bool(*on)),
             Pick::Tools(set) => vec![
                 Change::Set {
                     table: "tools",
