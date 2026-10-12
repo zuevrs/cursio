@@ -233,6 +233,21 @@ impl Workspace {
         rows.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
+    /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
+    fn command_entry(&self, command: Command) -> Entry {
+        let entry = Entry::command(command);
+        match command {
+            Command::Files if self.files.open => entry.showing(Show::On),
+            Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
+            Command::ToggleAppearance => entry.showing(Show::Value(self.theme.appearance.name().to_string())),
+            Command::ChangeTheme => {
+                let name = crate::theme::schemes::find(self.theme.scheme).map_or("", |scheme| scheme.name);
+                entry.showing(Show::Value(name.to_string()))
+            }
+            _ => entry,
+        }
+    }
+
     /// The list of all the tabs, for when the bar has no room to show them all.
     pub(super) fn open_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let was_tabs = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_tabs());
@@ -270,7 +285,7 @@ impl Workspace {
                     Command::HorizontalTabs => self.vertical(),
                     _ => true,
                 })
-                .map(|command| Entry::command(*command)),
+                .map(|command| self.command_entry(*command)),
         );
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.

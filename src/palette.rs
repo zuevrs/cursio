@@ -3,23 +3,30 @@
 
 use crate::agents::{Agent, Form};
 use crate::assets;
+use crate::controls;
 use crate::field::{Field, FieldEvent};
+use crate::probe;
 use crate::theme::{Scheme, Theme, schemes};
-use crate::widgets;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, BoxShadow, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
+    App, AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    ScrollStrategy, SharedString, Styled, StyledText, Subscription, WeakEntity, Window, div, point, px, svg,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
+    div, point, px, svg,
 };
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
-const ROW_HEIGHT: f32 = 48.0;
+const ROW_HEIGHT: f32 = controls::ROW;
+/// The line a group of rows is named on.
+const HEAD_HEIGHT: f32 = 28.0;
+/// The narrowest the card is, and the widest it grows to for long titles.
+const MIN_WIDTH: f32 = 600.0;
+const MAX_WIDTH: f32 = 760.0;
 
 /// Things the window can do by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +263,14 @@ impl Command {
         })
     }
 
+    /// Running it shows a list to choose from, and not the thing itself: its row ends in a chevron.
+    pub fn opens_a_list(self) -> bool {
+        matches!(
+            self,
+            Command::ChangeTheme | Command::GoToTab | Command::History | Command::FindFile | Command::Projects
+        )
+    }
+
     /// Other words someone might look for it by.
     pub fn keywords(self) -> &'static str {
         match self {
@@ -387,6 +402,17 @@ pub enum Choice {
     Scheme(&'static str),
 }
 
+/// What a row says at its right edge besides its keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Show {
+    #[default]
+    Nothing,
+    /// A mode that is on: a check mark.
+    On,
+    /// What a setting is now, muted.
+    Value(String),
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub choice: Choice,
@@ -398,6 +424,8 @@ pub struct Entry {
     pub urgent: bool,
     /// A colour it has (a project's), as `0xRRGGBB`.
     pub tint: Option<u32>,
+    /// A mode it switches that is on, or the value it changes.
+    pub show: Show,
 }
 
 impl Entry {
@@ -409,6 +437,7 @@ impl Entry {
             keywords: command.keywords().to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -420,6 +449,7 @@ impl Entry {
             keywords: format!("agent ai coding {}", agent.command),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -433,6 +463,7 @@ impl Entry {
             keywords: "machine computer remote ssh server host".to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -452,6 +483,7 @@ impl Entry {
             keywords: "switch view chat terminal tui screen conversation form agent resume".to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -464,6 +496,7 @@ impl Entry {
             keywords: "agent track follow teach add rail unknown program treat".to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -475,6 +508,7 @@ impl Entry {
             keywords: setup.keywords().to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -488,6 +522,7 @@ impl Entry {
             keywords: format!("theme colour color scheme {} {}", scheme.family.name(), scheme.id),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -500,6 +535,7 @@ impl Entry {
             keywords: "rig team agents group orchestra start stop".to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -512,6 +548,7 @@ impl Entry {
             keywords: String::new(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -533,6 +570,7 @@ impl Entry {
             keywords: "project folder repo repository git switch go to open recent".to_string(),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 
@@ -548,6 +586,12 @@ impl Entry {
         self
     }
 
+    /// Its row tells what its mode is now, or what it is set to.
+    pub fn showing(mut self, show: Show) -> Entry {
+        self.show = show;
+        self
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -556,6 +600,7 @@ impl Entry {
             keywords: format!("go to switch tab {}", index + 1),
             urgent: false,
             tint: None,
+            show: Show::Nothing,
         }
     }
 }
@@ -600,6 +645,10 @@ pub struct Palette {
     tabs: bool,
     /// Set when the entries are the schemes of colour: which one the window is in, to be ticked.
     themes: Option<&'static str>,
+    /// Something is typed: the rows are the matches, best first, and not the groups they come in.
+    typed: bool,
+    /// How many headings the rows have under them.
+    groups: usize,
     _subscription: Subscription,
 }
 
@@ -669,8 +718,11 @@ impl Palette {
         });
         let rows = Rows {
             lines: Vec::new(),
+            starts: vec![0],
+            heads: vec![""],
             selected: 0,
             theme,
+            width: MIN_WIDTH,
             mono: past.as_ref().map(|past| past.mono.clone()),
             palette: cx.weak_entity(),
         };
@@ -688,6 +740,8 @@ impl Palette {
             note,
             tabs: false,
             themes: None,
+            typed: false,
+            groups: 0,
             _subscription: subscription,
         };
         palette.rank();
@@ -819,7 +873,19 @@ impl Palette {
 
     fn rank_with(&mut self, query: &str) {
         self.hits = rank(&self.entries, query);
+        self.typed = !query.trim().is_empty();
         self.remake = true;
+    }
+
+    /// The rows come under headings: nothing is typed, and the palette lists everything, not one kind of thing.
+    fn grouped(&self) -> bool {
+        !self.typed && self.past.is_none() && self.note.is_none() && !self.tabs && self.themes.is_none()
+    }
+
+    /// How wide the card is: for the longest title of any row, and so the same whatever is typed.
+    fn width(&self) -> f32 {
+        let longest = self.entries.iter().map(|entry| entry.title.chars().count()).max().unwrap_or(0);
+        fit_width(longest, self.past.is_some())
     }
 
     /// The chosen row is one of the rows, and the list is taken to it when it is next drawn.
@@ -832,12 +898,17 @@ impl Palette {
 
     /// The rows as the list is given them: everything that is drawn of a row, ready.
     fn lines(&self) -> Vec<Line> {
+        let grouped = self.grouped();
+        let mut last = "";
         self.hits
             .iter()
             .map(|hit| {
                 let entry = &self.entries[hit.entry];
+                let name = group_of(&entry.choice);
+                let group = (grouped && !name.is_empty() && name != last).then_some(name);
+                last = name;
                 let trailing = match &entry.choice {
-                    Choice::Command(command) => command.shortcut().map_or(Trailing::None, |keys| Trailing::Keys(keys.to_string())),
+                    Choice::Command(command) => command_trailing(*command, &entry.show),
                     Choice::Agent(agent) => Trailing::Agent(agent.twin.as_deref().map(crate::agents::form_of)),
                     Choice::History(_) => Trailing::History,
                     Choice::Project(_) => Trailing::Project,
@@ -849,6 +920,7 @@ impl Palette {
                     _ => Trailing::None,
                 };
                 Line {
+                    group,
                     title: SharedString::from(entry.title.clone()),
                     ranges: highlight_ranges(&entry.title, &hit.matched),
                     detail: entry.detail.clone().map(SharedString::from),
@@ -1078,19 +1150,57 @@ pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
 
 // ---- drawing ---------------------------------------------------------------
 
-fn keycap(text: impl Into<SharedString>, theme: Theme) -> impl IntoElement {
-    div()
-        .h(px(20.0))
-        .min_w(px(20.0))
-        .px(px(6.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .bg(theme.chip)
-        .text_size(px(11.5))
-        .text_color(theme.text_dim)
-        .child(text.into())
+/// How wide the card is for a title of `longest` characters: the icon, the padding and the longest thing a row ends in, around the
+/// words; never under `MIN_WIDTH`, never over `MAX_WIDTH`.
+fn fit_width(longest: usize, mono: bool) -> f32 {
+    let letter = if mono { 7.8 } else { 7.4 };
+    (longest as f32 * letter + 236.0).clamp(MIN_WIDTH, MAX_WIDTH)
+}
+
+/// The heading of the group a row stands in while the rows come as they are listed. Nothing for those that are not listed in
+/// groups (the commands that were run, the schemes).
+fn group_of(choice: &Choice) -> &'static str {
+    match choice {
+        Choice::Agent(_) | Choice::Switch { .. } => "Agents",
+        Choice::Command(_) | Choice::Teach(_) => "Commands",
+        Choice::Tab(_) => "Tabs",
+        Choice::Machine(_) => "Computers",
+        Choice::Setup(_) | Choice::Rig { .. } => "Setup and rigs",
+        Choice::Project(_) => "Projects",
+        Choice::History(_) | Choice::Scheme(_) => "",
+    }
+}
+
+/// What stands at the right of a command's row: a check when its mode is on, what it is set to, its keys, a chevron when it
+/// opens a list. Nothing when it has none of these.
+fn command_trailing(command: Command, show: &Show) -> Trailing {
+    let keys = command.shortcut().map(str::to_string);
+    let chevron = command.opens_a_list();
+    if keys.is_none() && !chevron && *show == Show::Nothing {
+        return Trailing::None;
+    }
+    Trailing::Command { show: show.clone(), keys, chevron }
+}
+
+/// Where each group of rows begins and what it is called: a group begins at a row that has a heading. There is always a first
+/// group, which has no heading when nothing is grouped.
+fn sections(lines: &[Line]) -> (Vec<usize>, Vec<&'static str>) {
+    let mut starts = vec![0];
+    let mut heads = vec![lines.first().and_then(|line| line.group).unwrap_or("")];
+    for (at, line) in lines.iter().enumerate().skip(1) {
+        if let Some(head) = line.group {
+            starts.push(at);
+            heads.push(head);
+        }
+    }
+    (starts, heads)
+}
+
+/// How tall the list is for `rows` rows under `heads` headings: all of it, up to `ROWS` rows and two headings, and the padding.
+fn list_height(rows: usize, heads: usize) -> f32 {
+    let content = rows as f32 * ROW_HEIGHT + heads as f32 * HEAD_HEIGHT;
+    let most = ROWS as f32 * ROW_HEIGHT + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
+    content.min(most) + 2.0 * controls::SM
 }
 
 fn icon_for(choice: &Choice) -> &'static str {
@@ -1134,6 +1244,8 @@ fn highlight_ranges(text: &str, matched: &[usize]) -> Vec<Range<usize>> {
 
 /// What a row of the palette is, ready to be drawn.
 struct Line {
+    /// The heading this row begins a group under.
+    group: Option<&'static str>,
     title: SharedString,
     /// Which pieces of the title are what was typed, as byte ranges.
     ranges: Vec<Range<usize>>,
@@ -1160,7 +1272,7 @@ impl Swatch {
     /// The tile that stands where an icon would: the ground of the scheme, and its colours as four dots.
     fn tile(self, theme: Theme) -> gpui_kit::Div {
         div()
-            .size(px(28.0))
+            .size(px(24.0))
             .flex_none()
             .flex()
             .flex_wrap()
@@ -1168,8 +1280,8 @@ impl Swatch {
             .justify_center()
             .content_center()
             .gap(px(2.0))
-            .p(px(7.0))
-            .rounded(px(8.0))
+            .p(px(5.0))
+            .rounded(px(controls::RADIUS))
             .bg(self.ground)
             .border_1()
             .border_color(theme.text.opacity(0.16))
@@ -1189,7 +1301,8 @@ impl Swatch {
 /// What stands at the end of a row: the keys of a command, or, for the row that is chosen, what the keys do with it.
 enum Trailing {
     None,
-    Keys(String),
+    /// A command: a check for a mode that is on or the value it sets, its keys, and a chevron when it opens a list.
+    Command { show: Show, keys: Option<String>, chevron: bool },
     /// An agent: the form it has besides the one it starts in, when it has two.
     Agent(Option<Form>),
     History,
@@ -1203,24 +1316,76 @@ enum Trailing {
 /// others, scrolls, and has the scrollbar; which row is chosen, and what the rows are, the palette says.
 struct Rows {
     lines: Vec<Line>,
+    /// Where each group begins in `lines`, and its heading; one group, with none, when nothing is grouped.
+    starts: Vec<usize>,
+    heads: Vec<&'static str>,
     selected: usize,
     theme: Theme,
+    /// How wide the card is, to tell how much of it a title may have.
+    width: f32,
     /// The font the commands are written in, when the commands that were run before are listed.
     mono: Option<SharedString>,
     palette: WeakEntity<Palette>,
 }
 
+/// Which group and place in it the row at `flat` of the whole list has, when the groups begin at `starts`.
+fn locate(starts: &[usize], flat: usize) -> (usize, usize) {
+    let section = starts.partition_point(|start| *start <= flat).saturating_sub(1);
+    (section, flat - starts.get(section).copied().unwrap_or(0))
+}
+
+/// The place in the whole list of the `row`th row of a group.
+fn flat_of(starts: &[usize], section: usize, row: usize) -> usize {
+    starts.get(section).copied().unwrap_or(0) + row
+}
+
+impl Rows {
+    fn at(&self, flat: usize) -> IndexPath {
+        let (section, row) = locate(&self.starts, flat);
+        IndexPath::new(row).section(section)
+    }
+}
+
 impl ListDelegate for Rows {
     type Item = ListItem;
 
-    fn items_count(&self, _: usize, _: &App) -> usize {
-        self.lines.len()
+    fn sections_count(&self, _: &App) -> usize {
+        self.starts.len()
+    }
+
+    fn items_count(&self, section: usize, _: &App) -> usize {
+        let start = self.starts.get(section).copied().unwrap_or(0);
+        let end = self.starts.get(section + 1).copied().unwrap_or(self.lines.len());
+        end.saturating_sub(start)
+    }
+
+    fn render_section_header(&mut self, section: usize, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<impl IntoElement> {
+        let head = self.heads.get(section).copied().filter(|head| !head.is_empty())?;
+        Some(
+            div()
+                .h(px(HEAD_HEIGHT))
+                .px(px(controls::SM + controls::MD))
+                .pb(px(controls::XS))
+                .flex()
+                .items_end()
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(self.theme.text_faint)
+                .child(head),
+        )
     }
 
     fn render_item(&mut self, ix: IndexPath, _: &mut Window, _: &mut Context<ListState<Self>>) -> Option<ListItem> {
-        let line = self.lines.get(ix.row)?;
-        let (theme, row) = (self.theme, ix.row);
+        let row = flat_of(&self.starts, ix.section, ix.row);
+        let line = self.lines.get(row)?;
+        let theme = self.theme;
         let chosen = row == self.selected;
+        // The chosen row is filled with the accent, and what stands on it is in the colours made for that.
+        let (ink, quiet, cap_ink, cap_fill) = if chosen {
+            (theme.on_fill, theme.on_fill.opacity(0.78), theme.on_fill, theme.on_fill.opacity(0.2))
+        } else {
+            (theme.text, theme.text_faint, theme.text_dim, theme.chip)
+        };
         let highlights = line
             .ranges
             .iter()
@@ -1229,7 +1394,7 @@ impl ListDelegate for Rows {
                 (
                     range,
                     HighlightStyle {
-                        color: Some(theme.accent),
+                        color: Some(if chosen { theme.on_fill } else { theme.accent }),
                         font_weight: Some(gpui_kit::FontWeight::BOLD),
                         ..Default::default()
                     },
@@ -1237,15 +1402,34 @@ impl ListDelegate for Rows {
             })
             .collect::<Vec<_>>();
         let hints = |hints: Vec<(&'static str, &'static str)>| {
-            let mut row = div().flex().items_center().gap(px(5.0)).text_size(px(11.5)).text_color(theme.text_faint);
+            let mut row = div().flex().items_center().gap(px(controls::XS)).text_size(px(11.5)).text_color(quiet);
             for (keys, what) in hints {
-                row = row.child(keycap(keys, theme)).child(what);
+                row = row.child(controls::key_cap_over(keys, cap_ink, cap_fill)).child(what);
             }
             row.into_any_element()
         };
+        let check = |theme: &Theme| if chosen { theme.on_fill } else { theme.accent };
         let trailing = match &line.trailing {
-            Trailing::Keys(keys) => Some(
-                div().flex().gap(px(3.0)).children(keys.chars().map(|key| keycap(key.to_string(), theme))).into_any_element(),
+            Trailing::Command { show, keys, chevron } => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .when(*show == Show::On, |cell| {
+                        cell.child(svg().path(assets::CHECK).size(px(controls::ICON)).flex_none().text_color(check(&theme)))
+                    })
+                    .when_some(
+                        match show {
+                            Show::Value(value) => Some(SharedString::from(value.clone())),
+                            _ => None,
+                        },
+                        |cell, value| cell.child(div().text_size(px(12.0)).text_color(quiet).child(value)),
+                    )
+                    .when_some(keys.clone(), |cell, keys| cell.child(controls::keys_over(&keys, cap_ink, cap_fill)))
+                    .when(*chevron, |cell| {
+                        cell.child(svg().path(assets::CHEVRON_RIGHT).size(px(12.0)).flex_none().text_color(quiet))
+                    })
+                    .into_any_element(),
             ),
             Trailing::Agent(other) if chosen => {
                 let mut keys = vec![("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split")];
@@ -1258,20 +1442,18 @@ impl ListDelegate for Rows {
             }
             Trailing::History if chosen => Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run")])),
             Trailing::Project if chosen => Some(hints(vec![("\u{21b5}", "go there"), ("\u{2318}\u{21b5}", "new tab")])),
-            Trailing::Tab(index) => Some(
-                div().flex().gap(px(3.0)).child(keycap("\u{2318}", theme)).child(keycap((index + 1).to_string(), theme)).into_any_element(),
-            ),
+            Trailing::Tab(index) => Some(controls::keys_over(&format!("\u{2318}{}", index + 1), cap_ink, cap_fill).into_any_element()),
             Trailing::Scheme { family, current } => Some(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(px(controls::MD))
                     .text_size(px(12.0))
-                    .text_color(theme.text_faint)
+                    .text_color(quiet)
                     .child(*family)
                     // The tick has its place whether it is shown or not, so that the family words line up.
-                    .child(div().size(px(14.0)).flex().items_center().justify_center().when(*current, |tick| {
-                        tick.child(svg().path(assets::CHECK).size(px(14.0)).text_color(theme.accent))
+                    .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
+                        tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(check(&theme)))
                     }))
                     .into_any_element(),
             ),
@@ -1280,27 +1462,37 @@ impl ListDelegate for Rows {
         // What it asks of the user, or the colour of its project, tints its icon.
         let hue: Option<Hsla> = if line.urgent { Some(theme.waiting) } else { line.tint };
         let palette = self.palette.clone();
+        // A title keeps its room before the second line gets any.
+        let title_most = (self.width * 0.62).max(160.0);
         let content = div()
             .w_full()
+            .h(px(ROW_HEIGHT))
+            .px(px(controls::MD))
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(px(controls::MD))
+            .rounded(px(controls::RADIUS))
+            .when(chosen, |content| content.bg(theme.accent))
             .child(match line.swatch {
                 Some(swatch) => swatch.tile(theme),
                 None => div()
-                    .size(px(28.0))
+                    .size(px(24.0))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(8.0))
-                    .bg(hue.map_or(theme.chip, |hue| hue.opacity(0.16)))
+                    .rounded(px(controls::RADIUS))
+                    .bg(if chosen { theme.on_fill.opacity(0.18) } else { hue.map_or(theme.chip, |hue| hue.opacity(0.16)) })
                     .child(
                         svg()
                             .path(line.icon)
-                            .size(px(15.0))
+                            .size(px(controls::ICON))
                             .flex_none()
-                            .text_color(hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })),
+                            .text_color(if chosen {
+                                theme.on_fill
+                            } else {
+                                hue.unwrap_or(if line.agent { theme.accent } else { theme.text_dim })
+                            }),
                     ),
             })
             .child(
@@ -1308,27 +1500,31 @@ impl ListDelegate for Rows {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .justify_center()
+                    .items_center()
+                    .gap(px(controls::SM))
                     .overflow_hidden()
                     .child(
                         div()
+                            .flex_none()
+                            .max_w(px(title_most))
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
                             .when_some(self.mono.clone(), |title, mono| title.font_family(mono).text_size(px(13.0)))
-                            .when(self.mono.is_none(), |title| title.text_size(px(14.0)).font_weight(gpui_kit::FontWeight::MEDIUM))
-                            .text_color(theme.text)
+                            .when(self.mono.is_none(), |title| title.text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM))
+                            .text_color(ink)
                             .child(StyledText::new(line.title.clone()).with_highlights(highlights)),
                     )
-                    .when_some(line.detail.clone(), |column, detail| {
-                        column.child(
+                    .when_some(line.detail.clone(), |words, detail| {
+                        words.child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .text_size(px(11.5))
-                                .text_color(theme.text_faint)
+                                .text_size(px(12.0))
+                                .text_color(quiet)
                                 .child(detail),
                         )
                     }),
@@ -1337,10 +1533,10 @@ impl ListDelegate for Rows {
         Some(
             ListItem::new(("palette-row", row))
                 .h(px(ROW_HEIGHT))
-                .mx(px(8.0))
-                .px(px(10.0))
+                .mx(px(controls::SM))
+                .px(px(0.0))
                 .py(px(0.0))
-                .rounded(px(11.0))
+                .rounded(px(controls::RADIUS))
                 .cursor_pointer()
                 // Pointing at a row chooses it, as the keys do.
                 .on_mouse_enter(move |_, _, cx| {
@@ -1360,7 +1556,7 @@ impl ListDelegate for Rows {
 
     fn set_selected_index(&mut self, ix: Option<IndexPath>, _: &mut Window, _: &mut Context<ListState<Self>>) {
         if let Some(ix) = ix {
-            self.selected = ix.row;
+            self.selected = flat_of(&self.starts, ix.section, ix.row);
         }
     }
 
@@ -1371,16 +1567,26 @@ impl ListDelegate for Rows {
     }
 }
 
+impl Palette {
+    /// The field is emptied, and the rows are all of them again.
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.clear(window, cx));
+    }
+}
+
 impl Render for Palette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let viewport = window.viewport_size();
-        let shown = self.hits.len().min(ROWS);
+        let width = self.width();
         // The list of the library is given the rows when they are not the ones it has, and told which is chosen.
         if std::mem::take(&mut self.remake) {
             let lines = self.lines();
+            self.groups = lines.iter().filter(|line| line.group.is_some()).count();
             self.list.update(cx, |list, cx| {
-                list.delegate_mut().lines = lines;
+                let rows = list.delegate_mut();
+                (rows.starts, rows.heads) = sections(&lines);
+                rows.lines = lines;
                 cx.notify();
             });
         }
@@ -1389,12 +1595,17 @@ impl Render for Palette {
             let rows = list.delegate_mut();
             rows.theme = theme;
             rows.selected = selected;
-            if any && list.selected_index().map(|ix| ix.row) != Some(selected) {
-                list.set_selected_index(Some(IndexPath::new(selected)), window, cx);
+            rows.width = width;
+            let at = rows.at(selected);
+            if any && list.selected_index().is_none_or(|ix| !ix.eq_row(at)) {
+                list.set_selected_index(Some(at), window, cx);
             }
         });
         if std::mem::take(&mut self.reveal) && any {
-            self.list.update(cx, |list, cx| list.scroll_to_item(IndexPath::new(selected), ScrollStrategy::Nearest, window, cx));
+            self.list.update(cx, |list, cx| {
+                let at = list.delegate_mut().at(selected);
+                list.scroll_to_item(at, ScrollStrategy::Nearest, window, cx)
+            });
         }
         let empty = self.hits.is_empty();
         // Why there is nothing: no commands at all, or none like the query.
@@ -1405,10 +1616,11 @@ impl Render for Palette {
         };
         let past = self.past.is_some();
         let themes = self.themes.is_some();
+        let typed = !self.query(cx).is_empty();
         let list = div()
             .id("palette-list")
-            .h(px(shown as f32 * ROW_HEIGHT + 12.0))
-            .child(List::new(&self.list).py(px(6.0)));
+            .h(px(list_height(self.hits.len(), self.groups)))
+            .child(List::new(&self.list).py(px(controls::SM)));
 
         div()
             .id("palette")
@@ -1428,14 +1640,14 @@ impl Render for Palette {
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(PaletteEvent::Dismiss)),
             )
-            .child(widgets::arrive(
+            .child(controls::arrive(
                 div()
-                    .w(px(640.0))
+                    .w(px(width))
                     .max_w(gpui_kit::relative(0.94))
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(px(18.0))
+                    .rounded(px(controls::RADIUS_SHEET))
                     .bg(theme.overlay)
                     .border_1()
                     .border_color(theme.overlay_border)
@@ -1452,15 +1664,15 @@ impl Render for Palette {
                     })
                     .child(
                         div()
-                            .h(px(56.0))
-                            .px(px(18.0))
+                            .h(px(48.0))
+                            .px(px(controls::LG))
                             .flex()
                             .items_center()
-                            .gap(px(12.0))
+                            .gap(px(controls::MD))
                             .child(
                                 svg()
                                     .path(assets::SEARCH)
-                                    .size(px(18.0))
+                                    .size(px(controls::LG))
                                     .flex_none()
                                     .text_color(theme.text_faint),
                             )
@@ -1468,11 +1680,11 @@ impl Render for Palette {
                                 row.child(
                                     div()
                                         .h(px(24.0))
-                                        .px(px(9.0))
+                                        .px(px(controls::SM))
                                         .flex()
                                         .flex_none()
                                         .items_center()
-                                        .rounded(px(7.0))
+                                        .rounded(px(controls::RADIUS))
                                         .bg(theme.chip)
                                         .text_size(px(12.5))
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -1480,34 +1692,42 @@ impl Render for Palette {
                                         .child("Theme"),
                                 )
                             })
-                            .child(div().flex_1().min_w_0().child(self.field.clone())),
+                            .child(div().flex_1().min_w_0().child(self.field.clone()))
+                            .when(typed, |row| {
+                                row.child(probe::named(
+                                    controls::small_button("palette-clear", assets::CLOSE, theme)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear(window, cx))),
+                                    || "palette-clear".to_string(),
+                                ))
+                            }),
                     )
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
                     .when(!empty, |card| card.child(list))
                     .when(empty, |card| {
                         card.child(
                             div()
-                                .min_h(px(86.0))
-                                .px(px(24.0))
-                                .py(px(14.0))
+                                .min_h(px(96.0))
+                                .px(px(controls::XL))
+                                .py(px(controls::LG))
                                 .flex()
+                                .flex_col()
                                 .items_center()
                                 .justify_center()
+                                .gap(px(controls::SM))
                                 .text_center()
-                                .text_size(px(13.0))
-                                .text_color(theme.text_faint)
-                                .child(SharedString::from(nothing)),
+                                .child(svg().path(assets::SEARCH).size(px(controls::LG)).flex_none().text_color(theme.text_faint))
+                                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(nothing))),
                         )
                     })
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
                     .child(
                         div()
-                            .h(px(34.0))
-                            .px(px(16.0))
+                            .h(px(32.0))
+                            .px(px(controls::LG))
                             .flex()
                             .items_center()
-                            .gap(px(14.0))
-                            .text_size(px(11.5))
+                            .gap(px(controls::MD))
+                            .text_size(px(11.0))
                             .text_color(theme.text_faint)
                             .child(hint("↑↓", "select", theme))
                             .child(hint("↵", if themes { "keep" } else if past { "on the line" } else { "run" }, theme))
@@ -1528,8 +1748,8 @@ fn hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElemen
     div()
         .flex()
         .items_center()
-        .gap(px(6.0))
-        .child(keycap(keys, theme))
+        .gap(px(controls::SM))
+        .child(controls::key_cap(keys, &theme))
         .child(what)
 }
 
@@ -1802,5 +2022,135 @@ mod tests {
         // Two bytes per letter.
         assert_eq!(highlight_ranges("привет", &[0, 1, 5]), vec![0..4, 10..12]);
         assert!(highlight_ranges("ab", &[7]).is_empty());
+    }
+
+    #[test]
+    fn the_letters_typed_are_the_spans_that_are_drawn_bold() {
+        // "sr" finds the S of Split and the R of Right: two spans, and what is between is left plain.
+        let (_, matched) = fuzzy("sr", "Split Right").expect("it matches");
+        assert_eq!(highlight_ranges("Split Right", &matched), vec![0..1, 6..7]);
+        // Letters that follow each other are one span.
+        let (_, matched) = fuzzy("spl", "Split Right").expect("it matches");
+        assert_eq!(highlight_ranges("Split Right", &matched), vec![0..3]);
+    }
+
+    /// A row with nothing but the heading it begins a group under.
+    fn heading(group: Option<&'static str>) -> Line {
+        Line {
+            group,
+            title: SharedString::from("row"),
+            ranges: Vec::new(),
+            detail: None,
+            icon: assets::ZAP,
+            urgent: false,
+            tint: None,
+            agent: false,
+            swatch: None,
+            trailing: Trailing::None,
+        }
+    }
+
+    #[test]
+    fn a_command_row_ends_in_what_it_has_to_say() {
+        // A mode that is on is a check, and its keys stay with it.
+        assert!(matches!(
+            command_trailing(Command::Files, &Show::On),
+            Trailing::Command { show: Show::On, keys: Some(keys), chevron: false } if keys == "⌘B"
+        ));
+        // What a setting is now stands before the keys.
+        assert!(matches!(
+            command_trailing(Command::ToggleAppearance, &Show::Value("Dark".into())),
+            Trailing::Command { show: Show::Value(value), keys: Some(_), chevron: false } if value == "Dark"
+        ));
+        // A command that opens a list has a chevron, with the value it changes before it.
+        assert!(matches!(
+            command_trailing(Command::ChangeTheme, &Show::Value("Cursio Dark".into())),
+            Trailing::Command { show: Show::Value(_), keys: None, chevron: true }
+        ));
+        // Keys alone, and nothing at all for a command that has none of the three.
+        assert!(matches!(
+            command_trailing(Command::NewTab, &Show::Nothing),
+            Trailing::Command { show: Show::Nothing, keys: Some(_), chevron: false }
+        ));
+        assert!(matches!(command_trailing(Command::RenameTab, &Show::Nothing), Trailing::None));
+        // A mode that is off says nothing: no check, and no keys when it has none.
+        assert!(matches!(command_trailing(Command::ToggleGlass, &Show::Nothing), Trailing::None));
+    }
+
+    #[test]
+    fn only_the_commands_that_show_a_list_have_a_chevron() {
+        let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
+        assert_eq!(lists.len(), 5);
+        for command in [Command::GoToTab, Command::History, Command::FindFile, Command::Projects, Command::ChangeTheme] {
+            assert!(lists.contains(&command), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn rows_come_under_headings_where_the_kind_changes() {
+        let kinds = [
+            Choice::Agent(Agent { twin: None, name: "A".into(), command: "a".into(), listed: false }),
+            Choice::Switch { chat: true },
+            Choice::Command(Command::NewTab),
+            Choice::Teach("x".into()),
+            Choice::Tab(0),
+            Choice::Machine("m".into()),
+            Choice::Setup(Setup::Doctor),
+            Choice::Rig { name: "r".into(), down: false },
+            Choice::Project(PathBuf::from("/p")),
+        ];
+        let names: Vec<&str> = kinds.iter().map(group_of).collect();
+        assert_eq!(
+            names,
+            ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects"]
+        );
+        // What is not listed in groups has no heading.
+        assert_eq!(group_of(&Choice::History("ls".into())), "");
+        assert_eq!(group_of(&Choice::Scheme("cursio-dark")), "");
+    }
+
+    #[test]
+    fn the_groups_of_rows_are_found_and_their_rows_located() {
+        let lines: Vec<Line> = [Some("Agents"), None, None, Some("Commands"), None, Some("Tabs")].into_iter().map(heading).collect();
+        let (starts, heads) = sections(&lines);
+        assert_eq!(starts, [0, 3, 5]);
+        assert_eq!(heads, ["Agents", "Commands", "Tabs"]);
+        // Every place in the list is a group and a row in it, and back.
+        for flat in 0..lines.len() {
+            let (section, row) = locate(&starts, flat);
+            assert_eq!(flat_of(&starts, section, row), flat);
+        }
+        assert_eq!(locate(&starts, 4), (1, 1));
+        assert_eq!(locate(&starts, 5), (2, 0));
+        // Nothing grouped is one group without a name.
+        let plain: Vec<Line> = [None, None].into_iter().map(heading).collect();
+        assert_eq!(sections(&plain), (vec![0], vec![""]));
+        assert_eq!(sections(&[]), (vec![0], vec![""]));
+    }
+
+    #[test]
+    fn the_card_fits_its_longest_title_and_stays_between_its_limits() {
+        assert_eq!(fit_width(0, false), MIN_WIDTH);
+        assert_eq!(fit_width(32, false), MIN_WIDTH, "the longest command title fits in the least");
+        assert!(fit_width(60, false) > MIN_WIDTH);
+        assert_eq!(fit_width(500, false), MAX_WIDTH);
+        // A longer title never makes it narrower; the commands that were run are in a wider face.
+        assert!((0..120).all(|n| fit_width(n + 1, false) >= fit_width(n, false)));
+        assert!(fit_width(70, true) >= fit_width(70, false));
+        // Every command is read in full by the card at the least.
+        let longest = Command::ALL.iter().map(|command| command.title().chars().count()).max().unwrap_or(0);
+        assert!(fit_width(longest, false) >= MIN_WIDTH);
+    }
+
+    #[test]
+    fn the_list_is_as_tall_as_its_rows_up_to_a_few_and_all_rows_are_the_height_of_a_row() {
+        assert_eq!(ROW_HEIGHT, controls::ROW);
+        // Three rows, no headings: the rows and the padding round them.
+        assert_eq!(list_height(3, 0), 3.0 * ROW_HEIGHT + 2.0 * controls::SM);
+        // Never taller than eight rows, and two headings when there are headings.
+        assert_eq!(list_height(100, 0), ROWS as f32 * ROW_HEIGHT + 2.0 * controls::SM);
+        assert_eq!(list_height(100, 6), ROWS as f32 * ROW_HEIGHT + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
+        // Headings add to a short list.
+        assert!(list_height(3, 2) > list_height(3, 0));
     }
 }
