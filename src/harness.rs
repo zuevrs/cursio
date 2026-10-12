@@ -77,6 +77,8 @@
 //! point allow         the button that has macOS be asked (`notnow` is the other)
 //! point report /tmp/p.txt   what there is of the frame and the picture
 //! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build)
+//! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
+//!                     asks, a key is not to answer blind: `if Update available => key esc`)
 //! quit
 //! ```
 
@@ -112,6 +114,31 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
+            // `if TEXT => STEP`: a step for what is on the screen, and not for what is not.
+            let line = match line.strip_prefix("if ") {
+                Some(conditional) => match conditional.split_once(" => ") {
+                    Some((wanted, step)) => {
+                        draw_now(&window, cx);
+                        let screen = shell
+                            .read_with(cx, |shell, cx| {
+                                shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))
+                            })
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default();
+                        if screen.contains(wanted.trim()) {
+                            step.trim()
+                        } else {
+                            continue;
+                        }
+                    }
+                    None => {
+                        eprintln!("cursio: an `if` wants `if TEXT => STEP`: {line:?}");
+                        continue;
+                    }
+                },
+                None => line,
+            };
             let (command, rest) = line.split_once(' ').unwrap_or((line, ""));
             // A window that nobody can see (the display is asleep, the screen
             // is locked) is not asked for frames, and without one nothing is

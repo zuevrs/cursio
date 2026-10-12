@@ -112,6 +112,12 @@ pub struct Terminal {
     status_since: Option<Instant>,
     /// The last word the user has moved on from, by answering in the pane.
     settled: u64,
+    /// The session the agent in the pane says it is in (see `PaneStatus`). It is kept when the user moves on from
+    /// what the agent said, and gone when the agent says it has no session, or is not there.
+    agent_session: Option<String>,
+    /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
+    /// hooks speak with the first thing that is asked). Gone with the program.
+    resumed_from: Option<String>,
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
@@ -179,6 +185,7 @@ impl Terminal {
         );
         this.process = Some(info.process.clone());
         this.status = info.status.clone();
+        this.agent_session = info.status.as_ref().and_then(|status| status.session.clone());
         this.status_since = info.status.is_some().then(Instant::now);
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
         this.cwd = info.cwd.clone().map(PathBuf::from);
@@ -260,6 +267,8 @@ impl Terminal {
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             settled: 0,
+            agent_session: None,
+            resumed_from: None,
             running_since: None,
             activity: Activity::default(),
             born: Instant::now(),
@@ -372,6 +381,24 @@ impl Terminal {
         self.chat.as_ref()
     }
 
+    /// The session of the agent in the pane, as the agent knows it by: told by its hooks (the agent in the pane's
+    /// own screen), or by the program that tells the conversation. What it can be gone back to by, in either
+    /// form (see `sessions::Product`). None until the agent has said so: a session begins with the first thing
+    /// the user asks.
+    pub fn session(&self) -> Option<&str> {
+        self.chat
+            .as_ref()
+            .and_then(|chat| chat.session.as_deref())
+            .or(self.agent_session.as_deref())
+            .or(self.resumed_from.as_deref())
+    }
+
+    /// The agent that is about to run in the pane goes back to a session: it is the pane's until the agent says
+    /// another, or the program ends.
+    pub fn resumes(&mut self, session: String) {
+        self.resumed_from = Some(session);
+    }
+
     /// Says something to the program that tells the conversation: a message
     /// for the agent, the answer to what it asked, that it is to stop.
     pub fn send_chat(&self, input: &chat::Input) {
@@ -405,6 +432,8 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) {
         self.apply_process(process, cwd, cx);
+        // What the agent says of the session it is in is so, whatever the user has moved on from.
+        self.agent_session = status.as_ref().and_then(|status| status.session.clone());
         // What the user has already moved on from is not news again.
         let status = status.filter(|status| status.serial > self.settled);
         if self.status != status {
@@ -497,6 +526,7 @@ impl Terminal {
             // conversation that was shown for it.
             if finished.is_some() {
                 self.title = None;
+                self.resumed_from = None;
                 self.chat_hearing = chat::Hearing::default();
                 if self.chat.take().is_some() {
                     cx.emit(TerminalEvent::Chat);
@@ -753,11 +783,15 @@ impl Terminal {
         crate::snapshot::text_marked(&self.term.lock(), 0)
     }
 
-    /// What to call this terminal: what the program says its title is, else
-    /// the program when it is not just a shell, else the folder it is in.
+    /// What to call this terminal: what the program says its title is, else the agent that talks over ACP in
+    /// it, else the program when it is not just a shell, else the folder it is in.
     pub fn heading(&self) -> String {
         if let Some(title) = self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             return title.to_string();
+        }
+        // An agent that is talked to over ACP is called by its own name: the program in the pane is Cursio's.
+        if let Some(chat) = self.chat().filter(|chat| !chat.who.is_empty()) {
+            return chat.who.clone();
         }
         match self.process.as_deref() {
             Some(name) if !is_shell(name) => name.to_string(),

@@ -44,6 +44,15 @@ pub enum Kind {
     YesNo,
     /// Buttons side by side, moved between by the left and right arrows.
     Row,
+    /// Boxes to tick, as omp draws them for a question that may have many answers: the space bar ticks the one the
+    /// cursor is on, and Enter says that is all. The last option is not a box: it is the one that says that.
+    Boxes,
+    /// A dialog that is accepted with Enter and given up with Escape: the first option is the one, and the second is the other.
+    Confirm,
+    /// A prompt for words of the user's own, which omp's Ask dialog opens when `Other (type your own)` is picked: there is
+    /// nothing to choose from, only text to type, which the reply of the card says. The one option is the way back to the
+    /// choices.
+    Text,
 }
 
 /// What a terminal's text has around the button on a row that is painted as
@@ -69,6 +78,9 @@ pub struct Menu {
     pub options: Vec<String>,
     /// The option the cursor is on, when the screen shows where it is.
     pub cursor: Option<usize>,
+    /// Whether the dialog goes on after this is answered, with the next of its questions (or the page that sums them
+    /// up): the card that shows it is to stay.
+    pub more: bool,
 }
 
 /// How many lines may follow the list: its hints and the border of its box.
@@ -139,8 +151,8 @@ fn question_above(lines: &[&str], before: usize) -> Option<String> {
         .collect();
     let begins = |at: usize| at == 0 || inside(lines[at - 1]).is_empty() || is_rule(inside(lines[at - 1]));
     near.iter()
-        .find(|(at, line)| line.ends_with('?') && begins(*at))
-        .or_else(|| near.iter().find(|(_, line)| line.ends_with('?')))
+        .find(|(at, line)| asks(line) && begins(*at))
+        .or_else(|| near.iter().find(|(_, line)| asks(line)))
         .copied()
         .or_else(|| {
             let (mut top, mut line) = *near.first()?;
@@ -165,10 +177,247 @@ pub fn find(screen: &str) -> Option<Menu> {
         screen
     };
     let lines: Vec<&str> = text.lines().collect();
-    list(&lines)
+    // omp's own dialog first: what it draws would otherwise be taken for a list without numbers (or, on its page of
+    // answers, for a list with them).
+    custom_answer(&lines)
+        .or_else(|| ask(screen, &lines))
+        .or_else(|| list(&lines))
         .or_else(|| unnumbered(&lines))
         .or_else(|| row(screen, &lines))
         .or_else(|| yes_no(&lines))
+}
+
+/// A row that ticks something, as a list draws it (`[ ] Tests`, `[x] Tests`): whether it is ticked, and what it says
+/// without its box.
+pub fn tick(label: &str) -> Option<(bool, &str)> {
+    let (mark, rest) = label.strip_prefix('[')?.split_once(']')?;
+    let on = match mark {
+        "" | " " => false,
+        "x" | "X" | "*" | "\u{2713}" | "\u{2714}" => true,
+        _ => return None,
+    };
+    Some((on, rest.trim_start()))
+}
+
+/// A question that counts itself at its end ("Which parts? (2/3)"): its words, and which of how many it is.
+fn counted(question: &str) -> Option<(&str, u32, u32)> {
+    let (head, inner) = question.trim_end().strip_suffix(')').and_then(|rest| rest.rsplit_once('('))?;
+    let (at, of) = inner.split_once('/')?;
+    Some((head.trim_end(), at.trim().parse().ok()?, of.trim().parse().ok()?))
+}
+
+/// Whether a question that says "(2/3)" at its end has more after it.
+fn more_follow(question: &str) -> bool {
+    counted(question).is_some_and(|(_, at, of)| at < of)
+}
+
+/// Whether a line asks a question: it ends with a question mark, which may be followed by the count of the questions.
+fn asks(line: &str) -> bool {
+    let line = line.trim_end();
+    counted(line).map_or(line, |(words, ..)| words).ends_with('?')
+}
+
+/// Whether what an agent said of its question is that question as the screen has it, which may count it after its words
+/// ("(2/3)"): a card that shows the question says it once.
+pub fn says_the_question(said: &str, question: &str) -> bool {
+    let bare = |text: &str| -> String {
+        let words = counted(text).map_or(text.trim(), |(words, ..)| words).trim().to_lowercase();
+        // What cursio tells of a question an agent asks over ACP is put as one ("Question: Which?").
+        words.strip_prefix("question:").map_or(words.clone(), |rest| rest.trim_start().to_string())
+    };
+    let (said, question) = (bare(said), bare(question));
+    !said.is_empty() && !question.is_empty() && (question.starts_with(&said) || said.starts_with(&question))
+}
+
+/// Whether the question is still there after this choice is made, and the card that shows it is to stay: a row that ticks
+/// something leaves the question open (a later choice sends what was ticked), and so does a question that is one of
+/// several, since the next of them comes.
+pub fn leaves_it_open(menu: &Menu, option: usize) -> bool {
+    menu.more || menu.options.get(option).is_some_and(|label| tick(label).is_some() || opens_a_box_to_type_in(label))
+}
+
+/// The row of omp's Ask dialog that is not an answer but a way to give one's own: it opens a box of its own to type in
+/// (which the card then shows, as a place to type), and what is typed there is the answer.
+fn opens_a_box_to_type_in(label: &str) -> bool {
+    label.trim().eq_ignore_ascii_case("Other (type your own)")
+}
+
+/// What a row of omp's Ask dialog says of itself: whether the cursor is on it, whether it is a box to tick (and not one of
+/// buttons of which one is picked), whether it is ticked, and its words.
+struct AskRow<'a> {
+    cursor: bool,
+    boxed: bool,
+    ticked: bool,
+    label: &'a str,
+}
+
+/// A row of the Ask dialog: the cursor, if it is on it, a radio button or a box (ticked or not), and the words. The
+/// glyphs are the ones omp has in its unicode set and in its icon-font set.
+fn ask_row(line: &str) -> Option<AskRow<'_>> {
+    let line = inside(line);
+    let (cursor, rest) = match line.chars().next() {
+        Some(first @ ('\u{276f}' | '\u{f054}')) => (true, line[first.len_utf8()..].trim_start()),
+        _ => (false, line),
+    };
+    let marker = rest.chars().next()?;
+    let (boxed, ticked) = match marker {
+        '\u{25cb}' | '\u{f10c}' => (false, false),
+        '\u{25c9}' | '\u{f192}' => (false, true),
+        '\u{2610}' | '\u{f096}' => (true, false),
+        '\u{2611}' | '\u{f14a}' => (true, true),
+        _ => return None,
+    };
+    let label = rest[marker.len_utf8()..].strip_prefix(' ')?.trim();
+    (!label.is_empty()).then_some(AskRow { cursor, boxed, ticked, label })
+}
+
+/// The keys that the Ask dialog says at its foot: how to move, what Enter does, and how to give up.
+fn says_dialog_keys(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("cancel")
+        && (text.contains("\u{2191}/\u{2193}") || text.contains("\u{2191}\u{2193}"))
+        && ["select", "toggle", "submit", "next"].iter().any(|word| text.contains(word))
+}
+
+/// The tabs at the top of the Ask dialog when it has more than one page: a tab to each question, and `Submit` after them.
+struct Tabs {
+    /// How many questions there are.
+    questions: usize,
+    /// Which of them is open, when the painting of the tabs says it.
+    open: Option<usize>,
+}
+
+/// The tabs on a line of the marked text, if it is a line of them.
+fn tabs(marked: &str) -> Option<Tabs> {
+    if let Some(found) = buttons(marked).filter(|found| found.labels.last().is_some_and(|label| label == "Submit")) {
+        return Some(Tabs { questions: found.labels.len() - 1, open: Some(found.picked) });
+    }
+    // Without the painting: words that stand two spaces apart, the last of them `Submit`.
+    let unmarked = plain(marked);
+    let labels: Vec<&str> = inside(&unmarked).split("  ").map(str::trim).filter(|label| !label.is_empty()).collect();
+    (labels.len() > 1 && labels.last() == Some(&"Submit")).then(|| Tabs { questions: labels.len() - 1, open: None })
+}
+
+/// omp's own dialog for what its agent asks (its Ask tool), drawn in a box: the tabs if it has more than one page, then
+/// the question, a rule, the options (a button or a box to each, and what it is for under it), a rule, and the keys at the
+/// foot. Its last page, which sums up the answers, has `Submit` where the options were.
+fn ask(screen: &str, lines: &[&str]) -> Option<Menu> {
+    let hint = lines.iter().rposition(|line| says_dialog_keys(inside(line)))?;
+    // Only what is still being asked: under the keys there is the box's own foot.
+    let below = lines[hint + 1..].iter().map(|line| inside(line)).filter(|line| !line.is_empty() && !is_rule(line));
+    if below.count() > 2 {
+        return None;
+    }
+    let rule = |from: usize| (0..from).rev().find(|&at| is_rule(inside(lines[at])));
+    let foot = rule(hint)?;
+    if !lines[foot + 1..hint].iter().all(|line| inside(line).is_empty()) {
+        return None;
+    }
+    let head = rule(foot)?;
+    // The top of the box, and between it and the rule: the tabs, and the question.
+    let top = (head.saturating_sub(ABOVE)..head).rev().find(|&at| inside(lines[at]).starts_with(['\u{256d}', '\u{250c}']))?;
+    let marked: Vec<&str> = screen.lines().collect();
+    let mut found: Option<Tabs> = None;
+    let mut words: Vec<&str> = Vec::new();
+    for at in (top + 1..head).filter(|&at| !inside(lines[at]).is_empty()) {
+        match found.is_none().then(|| tabs(marked.get(at).copied().unwrap_or(lines[at]))).flatten() {
+            Some(tabs) => found = Some(tabs),
+            None => words.push(inside(lines[at])),
+        }
+    }
+    let question = words.join(" ");
+    let body = &lines[head + 1..foot];
+
+    let rows: Vec<AskRow> = body.iter().filter_map(|line| ask_row(line)).collect();
+    if rows.len() >= 2 {
+        let boxed = rows[0].boxed;
+        if rows.iter().any(|row| row.boxed != boxed) {
+            return None;
+        }
+        // The cursor is on one of them, and on only one.
+        let mut on = rows.iter().enumerate().filter(|(_, row)| row.cursor).map(|(at, _)| at);
+        let (cursor, None) = (on.next()?, on.next()) else {
+            return None;
+        };
+        // With several questions the next comes when this is answered, and which of them this is is known by the tabs.
+        let questions = found.as_ref().map_or(1, |tabs| tabs.questions);
+        let more = questions > 1;
+        let question = match found.as_ref().and_then(|tabs| tabs.open) {
+            Some(open) if more && open < questions => format!("{question} ({}/{questions})", open + 1),
+            _ => question,
+        };
+        let question = (!question.is_empty()).then_some(question);
+        return Some(if boxed {
+            let mut options: Vec<String> =
+                rows.iter().map(|row| format!("[{}] {}", if row.ticked { "x" } else { " " }, row.label)).collect();
+            options.push(if more { "Next" } else { "Send" }.to_string());
+            Menu { kind: Kind::Boxes, question, options, cursor: Some(cursor), more }
+        } else {
+            Menu { kind: Kind::List, question, options: rows.iter().map(|row| row.label.to_string()).collect(), cursor: Some(cursor), more }
+        });
+    }
+
+    // The page that sums up the answers: what was answered, and `Submit` with the cursor on it.
+    if !body.iter().any(|line| inside(line).strip_prefix(['\u{276f}', '\u{f054}']).is_some_and(|rest| rest.trim() == "Submit")) {
+        return None;
+    }
+    let answers: Vec<&str> = body
+        .iter()
+        .map(|line| inside(line))
+        .filter_map(|line| {
+            let digits = line.chars().take_while(char::is_ascii_digit).count();
+            line[digits..].strip_prefix(". ").filter(|_| digits > 0)
+        })
+        .collect();
+    let question = if answers.is_empty() { question } else { format!("{question}: {}", answers.join("; ")) };
+    Some(Menu {
+        kind: Kind::Confirm,
+        question: Some(question),
+        options: vec!["Submit".to_string(), "Cancel".to_string()],
+        cursor: None,
+        more: false,
+    })
+}
+
+/// The words in the top edge of a box: `╭─ Custom answer: How? ──────╮` says `Custom answer: How?`.
+fn box_title(line: &str) -> Option<&str> {
+    let rules = ['\u{2500}', '\u{2501}', '\u{2550}'];
+    let line = line.trim().strip_prefix(['\u{256d}', '\u{250c}', '\u{2554}'])?;
+    let line = line.trim_start_matches(rules).trim_start();
+    let line = line.trim_end_matches(['\u{256e}', '\u{2510}', '\u{2557}']).trim_end_matches(rules).trim_end();
+    (!line.is_empty()).then_some(line)
+}
+
+/// omp's prompt for an answer of the user's own, which its Ask dialog opens for `Other (type your own)`: a box that says
+/// what it is for in its top edge (`Custom answer: <the question>`), with the words typed so far after a `>`, and the
+/// keys at its foot (`⏎ or ⌃Q submit  ⎋ cancel`). What is typed is the user's, and it is not read: the card has a field
+/// to type it in, and the one thing that is chosen here is the way back to the list.
+fn custom_answer(lines: &[&str]) -> Option<Menu> {
+    let at = lines.iter().rposition(|line| box_title(line).is_some_and(|title| title.starts_with("Custom answer:")))?;
+    let question = box_title(lines[at])?.strip_prefix("Custom answer:")?.trim();
+    // The box closes within a few lines, and holds a field and the keys.
+    let foot = at + 1 + lines[at + 1..].iter().take(8).position(|line| inside(line).starts_with(['\u{2570}', '\u{2514}', '\u{255a}']))?;
+    let inner = &lines[at + 1..foot];
+    let keys = inner.iter().any(|line| {
+        let line = line.to_lowercase();
+        line.contains("submit") && line.contains("cancel")
+    });
+    let field = inner.iter().any(|line| inside(line).starts_with(['>', '\u{f054}']));
+    if !keys || !field {
+        return None;
+    }
+    // Only what is still being asked: under the box there is nothing, or a line or two that omp says there.
+    if lines[foot + 1..].iter().map(|line| inside(line)).filter(|line| !line.is_empty() && !is_rule(line)).count() > 2 {
+        return None;
+    }
+    Some(Menu {
+        kind: Kind::Text,
+        question: (!question.is_empty()).then(|| question.to_string()),
+        options: vec!["Back to the choices".to_string()],
+        cursor: None,
+        // The list is there again when this is given up, and the card that shows it is to stay.
+        more: true,
+    })
 }
 
 fn list(lines: &[&str]) -> Option<Menu> {
@@ -217,12 +466,9 @@ fn list(lines: &[&str]) -> Option<Menu> {
     if cursor.is_none() && !hinted {
         return None;
     }
-    Some(Menu {
-        kind: Kind::List,
-        question: question_above(lines, first_line),
-        options: run.iter().map(|option| option.2.clone()).collect(),
-        cursor,
-    })
+    let question = question_above(lines, first_line);
+    let more = question.as_deref().is_some_and(more_follow);
+    Some(Menu { kind: Kind::List, question, options: run.iter().map(|option| option.2.clone()).collect(), cursor, more })
 }
 
 /// The most options that an unnumbered list is taken to have.
@@ -265,6 +511,11 @@ fn unnumbered(lines: &[&str]) -> Option<Menu> {
         }
     }
     options.reverse();
+    // What omp's Ask dialog draws is read by `ask`, and is not a list of lines with one that is marked: all of its
+    // options are, by a button or a box.
+    if options.iter().any(|(_, line)| ask_row(line).is_some()) {
+        return None;
+    }
     let marked = |line: &str| line.chars().next().is_some_and(|ch| CURSORS.contains(&ch) || is_icon(ch));
     // A question right above the options (no line between) is not one of them.
     while options.first().is_some_and(|(_, line)| !marked(line) && line.ends_with(['?', ':'])) {
@@ -286,7 +537,7 @@ fn unnumbered(lines: &[&str]) -> Option<Menu> {
     if labels.iter().any(|label| label.is_empty() || label.chars().count() > 80) {
         return None;
     }
-    Some(Menu { kind: Kind::List, question: question_above(lines, options[0].0), options: labels, cursor: Some(cursor) })
+    Some(Menu { kind: Kind::List, question: question_above(lines, options[0].0), options: labels, cursor: Some(cursor), more: false })
 }
 
 /// The most buttons that a row of them is taken to have.
@@ -413,6 +664,7 @@ fn row(screen: &str, lines: &[&str]) -> Option<Menu> {
         question: question_of_row(lines, at),
         options: found.labels,
         cursor: Some(found.picked),
+        more: false,
     })
 }
 
@@ -454,6 +706,7 @@ fn yes_no(lines: &[&str]) -> Option<Menu> {
         question: Some((*question).to_string()),
         options: vec!["Yes".to_string(), "No".to_string()],
         cursor: None,
+        more: false,
     })
 }
 
@@ -486,6 +739,24 @@ pub fn answer(menu: &Menu, option: usize) -> Vec<Press> {
             // Where the cursor is is not said: the number is.
             None => vec![Press::Text((option + 1).to_string())],
         },
+        // The last option is what says that is all; the others are boxes, and are ticked from where the cursor is.
+        Kind::Boxes if option + 1 >= menu.options.len() => vec![Press::Enter],
+        Kind::Boxes => match menu.cursor {
+            Some(cursor) => {
+                let mut keys: Vec<Press> = if option >= cursor {
+                    vec![Press::Down; option - cursor]
+                } else {
+                    vec![Press::Up; cursor - option]
+                };
+                keys.push(Press::Text(" ".to_string()));
+                keys
+            }
+            // Where the cursor is is not known, and a guess would tick what was not meant: no keys.
+            None => Vec::new(),
+        },
+        Kind::Confirm => vec![if option == 0 { Press::Enter } else { Press::Escape }],
+        // Giving it up is the way back to the list; the words are not an option, they are typed in the reply.
+        Kind::Text => vec![Press::Escape],
         // The way is by the arrows from the picked button, the shortest way
         // that does not go round the end: not every program wraps.
         Kind::Row => match menu.cursor {
@@ -1046,4 +1317,284 @@ Here is what I would do:
         assert!(menu.options.iter().all(|option| !option.contains(PICKED.0)));
         assert_eq!(plain(&marked).matches(PICKED.0).count(), 0);
     }
+
+    /// What omp 18.6.1 drew when its agent asked two questions (captured from a run of it, in a terminal 100 columns
+    /// wide, and cut to 62): the tabs, the question, the options with what each is for under it, and the keys at the foot.
+    const OMP_ASK_FIRST: &str = "\
+╭─ Ask ──────────────────────────────────────────────────────╮
+│  Mode    Parts    Submit                                     │
+│ How should the work be done?                                 │
+├──────────────────────────────────────────────────────────────┤
+│ ❯ ○ Review (Recommended)                                     │
+│       Look at the last commits and say what is wrong         │
+│   ○ Ship                                                     │
+│       Cut a release, with the tests run first                │
+│   ○ Wait                                                     │
+│       Do nothing, until told                                 │
+│   ○ Other (type your own)                                    │
+├──────────────────────────────────────────────────────────────┤
+│ ⏎ select · n note · ↑/↓ move · ⇥/←/→ · ⎋ cancel              │
+╰──────────────────────────────────────────────────────────────╯
+";
+
+    /// The second of them, which may have many answers: boxes, with one ticked and the cursor on another.
+    const OMP_ASK_BOXES: &str = "\
+╭─ Ask ──────────────────────────────────────────────────────╮
+│  Mode    Parts    Submit                                     │
+│ Which parts should be checked?                               │
+├──────────────────────────────────────────────────────────────┤
+│   ☑ Tests                                                    │
+│       cargo test, all of it                                  │
+│ ❯ ☐ Lints                                                    │
+│       clippy with warnings denied                            │
+│   ☐ Docs                                                     │
+│   ☐ Other (type your own)                                    │
+│                                                              │
+├──────────────────────────────────────────────────────────────┤
+│ ␣ toggle · ⏎ next · ↑/↓ move · ⇥/←/→ · ⎋ cancel              │
+╰──────────────────────────────────────────────────────────────╯
+";
+
+    /// The page after them, which sums up the answers.
+    const OMP_ASK_REVIEW: &str = "\
+╭─ Ask ──────────────────────────────────────────────────────╮
+│  Mode    Parts    Submit                                     │
+│ Review answers                                               │
+├──────────────────────────────────────────────────────────────┤
+│ 1. Mode: Ship                                                │
+│ 2. Parts: Tests, Lints                                       │
+│                                                              │
+│ ❯ Submit                                                     │
+│                                                              │
+├──────────────────────────────────────────────────────────────┤
+│ ⏎ submit · ↑/↓ scroll · ⎋ cancel                             │
+╰──────────────────────────────────────────────────────────────╯
+";
+
+    /// A question that is the only one: no tabs, and Enter sends it.
+    const OMP_ASK_ONE: &str = "\
+╭─ Ask ──────────────────────────────────────────────────────╮
+│ Which database?                                              │
+├──────────────────────────────────────────────────────────────┤
+│   ○ Postgres                                                 │
+│ ❯ ○ SQLite                                                   │
+│   ○ Other (type your own)                                    │
+├──────────────────────────────────────────────────────────────┤
+│ ⏎ select · n note · ↑/↓ move · ⎋ cancel                      │
+╰──────────────────────────────────────────────────────────────╯
+";
+
+    /// `screen` as `snapshot::text_marked` gives it when `label` is the tab that is painted as the open one: the first
+    /// place that says it is the tab, and not what is said further down.
+    fn tab(screen: &str, label: &str) -> String {
+        let at = screen.find(label).expect("a tab");
+        format!("{}{}{label}{}{}", &screen[..at], PICKED.0, PICKED.1, &screen[at + label.len()..])
+    }
+
+    /// The same, as the set of icons of a font draws its marks (as it does in Cursio, which has the font).
+    fn nerd(screen: &str) -> String {
+        screen.replace('❯', "\u{f054}").replace('○', "\u{f10c}").replace('☑', "\u{f14a}").replace('☐', "\u{f096}")
+    }
+
+    #[test]
+    fn the_question_omp_asks_in_its_own_dialog_is_read_off_its_screen() {
+        for screen in [OMP_ASK_FIRST.to_string(), nerd(OMP_ASK_FIRST)] {
+            // With the way the open tab is painted, which says that it is the first of two.
+            let menu = find(&tab(&screen, "Mode")).expect("the dialog");
+            assert_eq!(menu.kind, Kind::List);
+            assert_eq!(menu.question.as_deref(), Some("How should the work be done? (1/2)"));
+            assert_eq!(menu.options, ["Review (Recommended)", "Ship", "Wait", "Other (type your own)"]);
+            assert_eq!(menu.cursor, Some(0));
+            assert!(menu.more);
+            // Without it, the same, but for how far it has come.
+            let plainly = find(&screen).expect("the dialog");
+            assert_eq!(plainly.question.as_deref(), Some("How should the work be done?"));
+            assert_eq!(plainly.options, menu.options);
+            assert!(plainly.more);
+            // Enter takes the option the cursor is on, and the arrows move it.
+            assert_eq!(answer(&menu, 0), [Press::Enter]);
+            assert_eq!(answer(&menu, 2), [Press::Down, Press::Down, Press::Enter]);
+        }
+    }
+
+    #[test]
+    fn the_cursor_that_has_moved_in_omps_dialog_is_followed() {
+        let moved = OMP_ASK_FIRST.replace("│ ❯ ○ Review", "│   ○ Review").replace("│   ○ Wait", "│ ❯ ○ Wait");
+        let menu = find(&tab(&moved, "Mode")).expect("the dialog");
+        assert_eq!(menu.cursor, Some(2));
+        assert_eq!(answer(&menu, 0), [Press::Up, Press::Up, Press::Enter]);
+        assert_eq!(answer(&menu, 3), [Press::Down, Press::Enter]);
+        // Two cursors, or none, is not a dialog that can be answered.
+        assert_eq!(find(&OMP_ASK_FIRST.replace("│   ○ Ship", "│ ❯ ○ Ship")), None);
+        assert_eq!(find(&OMP_ASK_FIRST.replace("│ ❯ ○ Review", "│   ○ Review")), None);
+    }
+
+    #[test]
+    fn omps_boxes_are_ticked_with_the_space_bar_and_ended_with_enter() {
+        for screen in [OMP_ASK_BOXES.to_string(), nerd(OMP_ASK_BOXES)] {
+            let menu = find(&tab(&screen, "Parts")).expect("the dialog");
+            assert_eq!(menu.kind, Kind::Boxes);
+            assert_eq!(menu.question.as_deref(), Some("Which parts should be checked? (2/2)"));
+            assert_eq!(menu.options, ["[x] Tests", "[ ] Lints", "[ ] Docs", "[ ] Other (type your own)", "Next"]);
+            assert_eq!(menu.cursor, Some(1));
+            assert!(menu.more);
+            // The cursor is on Lints: Space ticks it where it is, and from there Docs is a step down, and Tests a step up.
+            assert_eq!(answer(&menu, 1), [Press::Text(" ".into())]);
+            assert_eq!(answer(&menu, 2), [Press::Down, Press::Text(" ".into())]);
+            assert_eq!(answer(&menu, 0), [Press::Up, Press::Text(" ".into())]);
+            // What says that is all is not a box: Enter, wherever the cursor is.
+            assert_eq!(answer(&menu, 4), [Press::Enter]);
+            // Not knowing where the cursor is, nothing is ticked by a guess; ending it is still Enter.
+            let lost = Menu { cursor: None, ..menu };
+            assert_eq!(answer(&lost, 2), []);
+            assert_eq!(answer(&lost, 4), [Press::Enter]);
+        }
+        // Of one question that is the only one there is nothing after it: it is sent.
+        let alone = OMP_ASK_BOXES
+            .replace("│  Mode    Parts    Submit    ", "│  Parts    Submit                  ")
+            .replace("⏎ next", "⏎ submit");
+        let menu = find(&alone).expect("the dialog");
+        assert_eq!((menu.kind, menu.options.last().map(String::as_str), menu.more), (Kind::Boxes, Some("Send"), false));
+    }
+
+    #[test]
+    fn the_page_that_sums_up_omps_answers_is_submitted_or_given_up() {
+        for screen in [OMP_ASK_REVIEW.to_string(), nerd(OMP_ASK_REVIEW)] {
+            let menu = find(&tab(&screen, "Submit")).expect("the dialog");
+            assert_eq!(menu.kind, Kind::Confirm);
+            assert_eq!(menu.question.as_deref(), Some("Review answers: Mode: Ship; Parts: Tests, Lints"));
+            assert_eq!(menu.options, ["Submit", "Cancel"]);
+            assert!(!menu.more);
+            assert_eq!(answer(&menu, 0), [Press::Enter]);
+            assert_eq!(answer(&menu, 1), [Press::Escape]);
+        }
+        // Its numbered lines are not a list that is answered by number.
+        assert_eq!(find(OMP_ASK_REVIEW).map(|menu| menu.kind), Some(Kind::Confirm));
+    }
+
+    #[test]
+    fn a_question_omp_asks_alone_has_nothing_after_it() {
+        let menu = find(OMP_ASK_ONE).expect("the dialog");
+        assert_eq!((menu.kind, menu.cursor, menu.more), (Kind::List, Some(1), false));
+        assert_eq!(menu.question.as_deref(), Some("Which database?"));
+        assert_eq!(menu.options, ["Postgres", "SQLite", "Other (type your own)"]);
+        assert_eq!(answer(&menu, 0), [Press::Up, Press::Enter]);
+    }
+
+    #[test]
+    fn omps_dialog_that_has_been_answered_is_gone() {
+        let more = "\n done\n line\n line\n line\n line\n";
+        assert_eq!(find(&format!("{OMP_ASK_FIRST}{more}")), None);
+        // Its hint and its box, with nothing to choose from, are not a question either.
+        assert_eq!(find("╭─ Ask ─────╮\n│ Which?       │\n├──────────────┤\n│ ⏎ select · ↑/↓ move · ⎋ cancel │\n╰──────────────╯\n"), None);
+    }
+
+    #[test]
+    fn the_boxes_of_a_list_and_the_questions_that_go_on_leave_it_open() {
+        let boxes = find(&tab(OMP_ASK_BOXES, "Parts")).expect("the dialog");
+        // A box that is ticked, and the one that goes on to the next question: the card stays.
+        assert!(leaves_it_open(&boxes, 1));
+        assert!(leaves_it_open(&boxes, 4));
+        let first = find(&tab(OMP_ASK_FIRST, "Mode")).expect("the dialog");
+        assert!(leaves_it_open(&first, 2));
+        // The last page, and a question that is alone: answering ends it.
+        let review = find(OMP_ASK_REVIEW).expect("the dialog");
+        assert!(!leaves_it_open(&review, 0));
+        assert!(!leaves_it_open(&find(OMP_ASK_ONE).expect("the dialog"), 0));
+        // Unless the answer is the row that opens a box to type one's own in: the card goes on to show that box.
+        assert!(leaves_it_open(&find(OMP_ASK_ONE).expect("the dialog"), 2));
+        // A form that another program prints says how far it has come at the end of its question.
+        let form = |at: &str| format!(" Which parts? {at}\n ❯ 1. [ ] Tests\n   2. [ ] Lints\n   3. Send\n\n ↑/↓ to move · enter to select\n");
+        let (one, two) = (find(&form("(1/2)")).expect("a list"), find(&form("(2/2)")).expect("a list"));
+        assert!(leaves_it_open(&one, 2) && !leaves_it_open(&two, 2));
+        // A row that ticks something leaves it open even on the last.
+        assert!(leaves_it_open(&two, 0));
+    }
+
+    #[test]
+    fn a_row_that_ticks_something_says_whether_it_is_ticked() {
+        assert_eq!(tick("[ ] Tests"), Some((false, "Tests")));
+        assert_eq!(tick("[x] Tests"), Some((true, "Tests")));
+        assert_eq!(tick("[X]  Tests"), Some((true, "Tests")));
+        assert_eq!(tick("[\u{2713}] Tests"), Some((true, "Tests")));
+        assert_eq!(tick("Tests"), None);
+        assert_eq!(tick("[1] Tests"), None);
+        assert_eq!(tick("[ Tests"), None);
+    }
+
+    #[test]
+    fn what_an_agent_said_of_its_question_is_not_said_twice() {
+        // omp tells its question when it asks it, and the screen counts it among the questions of the form.
+        assert!(says_the_question("How should the work be done?", "How should the work be done? (1/2)"));
+        assert!(says_the_question("How should the work be done?", "How should the work be done?"));
+        assert!(says_the_question("how should the work be done?", "How should the work be done? (2/2)"));
+        assert!(says_the_question("Question: Which parts?", "Which parts? (2/2)"));
+        // A word about something else is a word of its own.
+        assert!(!says_the_question("Wants to use Bash", "Do you want to proceed?"));
+        assert!(!says_the_question("", "Which?"));
+        assert!(!says_the_question("Which?", ""));
+        // A count is a count only when it is two numbers.
+        assert!(!says_the_question("Which parts? (a/b)", "Which? (1/2)"));
+    }
+
+    #[test]
+    fn a_question_that_counts_itself_is_the_question_of_the_list_below_it() {
+        // What was answered of a form stands right above the next question, with no line between them.
+        let screen = "\
+✓ What to work on?: Ship it
+Which parts? (2/2)
+❯ 1. [ ] Docs
+  2. [ ] Tests
+  3. [ ] Other (type your own)…
+  4. Send
+↑/↓ to select · Enter marks or unmarks · the last row sends · Esc to cancel";
+        let menu = find(screen).expect("a list is asked");
+        assert_eq!(menu.question.as_deref(), Some("Which parts? (2/2)"));
+        assert!(!menu.more);
+        assert!(leaves_it_open(&menu, 0) && !leaves_it_open(&menu, 3));
+        assert!(asks("Which parts? (2/2)") && asks("Which parts?") && asks("Which parts?  "));
+        assert!(!asks("Which parts (2/2)") && !asks("Ship it") && !asks("Which parts? (a/b)"));
+    }
+
+    /// omp's prompt for an answer of the user's own, as it is drawn (recorded with omp 18.6 in a terminal).
+    const OMP_CUSTOM: &str = "\
+ Update Available
+ New version 18.9.0 is available. Run: omp update
+────────────────────────────────────────────────────────────────────────────────────────────────────
+╭─ Custom answer: How should the work be done? ────────────────────────────────────────────────────╮
+│                                                                                                  │
+│ >                                                                                                │
+│                                                                                                  │
+│ ⏎ or ⌃Q submit  ⎋ cancel  ⌃G external editor                                                     │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+";
+
+    #[test]
+    fn omps_prompt_for_an_answer_of_the_users_own_is_a_text_to_type() {
+        let menu = find(OMP_CUSTOM).expect("the prompt is read");
+        assert_eq!(menu.kind, Kind::Text);
+        assert_eq!(menu.question.as_deref(), Some("How should the work be done?"));
+        assert_eq!(menu.options, ["Back to the choices"]);
+        // What is typed does not change what it is, and the way back is Escape, which the list answers.
+        let typed = OMP_CUSTOM.replace("│ >    ", "│ > do it all, twice");
+        assert_eq!(find(&typed).map(|menu| menu.kind), Some(Kind::Text));
+        assert_eq!(answer(&menu, 0), vec![Press::Escape]);
+        assert!(menu.more, "the card stays, for the list that is there again");
+        // The list that it came from is the list that it goes back to, and it is not taken for this.
+        assert_eq!(find(OMP_ASK_ONE).map(|menu| menu.kind), Some(Kind::List));
+    }
+
+    #[test]
+    fn a_custom_answer_that_is_only_said_is_not_a_prompt() {
+        // In the words of a program, not in the edge of a box with a field in it.
+        assert_eq!(find("Custom answer: How should it be done?\nthat is what omp calls it\n").map(|menu| menu.kind), None);
+        // A box that has the title and no field and keys is something else.
+        let no_field = "╭─ Custom answer: Which? ──────╮\n│ nothing here                 │\n╰──────────────────────────────╯\n";
+        assert_eq!(find(no_field).map(|menu| menu.kind), None);
+        // One that was given up and has been scrolled away from is not asked any more.
+        let old = format!("{OMP_CUSTOM}{}", "output\nmore output\nand more\nand the last of it\n");
+        assert_eq!(find(&old).map(|menu| menu.kind), None);
+    }
+
 }

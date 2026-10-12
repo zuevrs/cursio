@@ -231,12 +231,14 @@ struct Said {
     agent: Option<String>,
     /// A word about one of the agent's helpers.
     subagent: Option<SubagentNote>,
+    /// The session the agent is in.
+    session: Option<String>,
 }
 
 impl Said {
     /// Nothing said: the agent has nothing to tell, and what was is gone.
     fn nothing() -> Self {
-        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None }
+        Said { state: None, message: None, task: None, activity: None, agent: None, subagent: None, session: None }
     }
 
     fn of(state: AgentState, message: Option<&str>) -> Self {
@@ -463,7 +465,7 @@ impl Server {
         let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
             return;
         };
-        let said = match hooks::warp(&report) {
+        let said = match hooks::with_session(hooks::warp(&report), &report) {
             Verdict::Say(told) => Said {
                 state: told.state,
                 message: told.message,
@@ -471,6 +473,7 @@ impl Server {
                 activity: told.activity,
                 agent: told.agent,
                 subagent: told.subagent,
+                session: told.session,
             },
             Verdict::Clear => Said::nothing(),
             Verdict::Nothing => return,
@@ -524,6 +527,8 @@ impl Server {
             activity: (!inner.trail.is_empty()).then(|| inner.trail.join(" \u{b7} ")),
             agent: agent.or_else(|| inner.status.as_ref().and_then(|before| before.agent.clone())),
             subagents: helpers,
+            // The session stays as it was said, for as long as the agent says anything.
+            session: said.session.clone().or_else(|| inner.status.as_ref().and_then(|before| before.session.clone())),
         });
         if status.is_none() {
             inner.trail.clear();
@@ -539,6 +544,7 @@ impl Server {
                     && before.activity == now.activity
                     && before.task == now.task
                     && before.agent == now.agent
+                    && before.session == now.session
             }
             _ => false,
         };
@@ -584,6 +590,7 @@ impl Server {
                     activity: None,
                     agent: None,
                     subagents: helpers,
+                    session: None,
                 });
             }
         }
@@ -956,8 +963,8 @@ impl Server {
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
             }
-            Request::Status { pane, state, message, task, activity, agent, subagent } => {
-                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent });
+            Request::Status { pane, state, message, task, activity, agent, subagent, session } => {
+                self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session });
             }
             Request::Shutdown => {
                 self.shutdown();
@@ -1758,7 +1765,7 @@ mod tests {
     }
 
     fn says(pane: u32, state: Option<AgentState>, message: Option<String>) -> Request {
-        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None }
+        Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None }
     }
 
     fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
@@ -1770,6 +1777,7 @@ mod tests {
             activity: activity.map(str::to_string),
             agent: None,
             subagent: None,
+            session: None,
         }
     }
 
@@ -1790,6 +1798,7 @@ mod tests {
                 activity: activity.map(str::to_string),
                 done,
             }),
+            session: None,
         }
     }
 
@@ -1819,6 +1828,7 @@ mod tests {
                 activity: None,
                 agent: None,
                 subagent: None,
+                session: None,
             },
         )
         .unwrap();

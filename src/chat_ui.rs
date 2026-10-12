@@ -15,8 +15,10 @@
 //! Markdown (`TextView`), the buttons, the field to write in (`Textarea`).
 
 use crate::acp::{Detail, Step, StepStatus};
+use crate::actions::{OfferAccept, OfferClose, OfferDown, OfferUp};
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
+use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::probe::named;
 use crate::terminal::Terminal;
 use crate::theme::Theme;
@@ -35,13 +37,14 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
+    Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     StyleRefinement, Subscription, WeakEntity, Window, div, px, relative,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How big what is said is.
@@ -49,9 +52,22 @@ const TEXT: f32 = 13.5;
 /// How big what the agent did is, in the cards.
 const SMALL: f32 = 12.0;
 /// The most lines of what a step printed that are shown.
-const MOST_DETAIL: usize = 40;
+const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
 const MOST_FILES: usize = 8;
+/// The most commands or files that are offered while a message is written, and how many of them are in sight.
+const OFFERS_MOST: usize = 40;
+const OFFERS_SHOWN: usize = 7;
+/// How tall a row of the offers is.
+const OFFER_ROW: f32 = 30.0;
+
+/// What is offered while a message is written: the word that is completed, and what goes in its place.
+struct Offering {
+    word: chat_offer::Word,
+    rows: Vec<Offer>,
+    /// The row that is chosen.
+    at: usize,
+}
 
 /// A file that goes along with the message that is being written.
 struct Attached {
@@ -95,6 +111,13 @@ pub struct ChatView {
     files: Vec<Attached>,
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
     local: bool,
+    /// What is offered for the word that is being written, if there is a word to complete.
+    offering: Option<Offering>,
+    /// The files of the project of the agent, by their paths from where it works: asked for at the first `@`.
+    index: Option<Arc<Vec<String>>>,
+    /// Where the files in `index` are, and where they are being looked for.
+    indexed_for: Option<PathBuf>,
+    indexing_for: Option<PathBuf>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -121,6 +144,7 @@ impl ChatView {
                         this.empty = empty;
                         cx.notify();
                     }
+                    this.offer(cx);
                 }
                 InputEvent::Focus => cx.emit(ChatEvent::Focused),
                 _ => {}
@@ -163,6 +187,10 @@ impl ChatView {
             turned: None,
             files: Vec::new(),
             local,
+            offering: None,
+            index: None,
+            indexed_for: None,
+            indexing_for: None,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -172,21 +200,29 @@ impl ChatView {
     /// What the empty field says: whom it is that is written to, or, when a question waits that can be answered
     /// in words, that it is for that. A question that can only be answered in words has the keyboard.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (who, free, words_only) = match self.terminal.read(cx).chat() {
+        let (who, free, words_only, has_commands) = match self.terminal.read(cx).chat() {
             Some(log) => {
                 let asked = log.asked().filter(|ask| ask.shape.free.is_some());
                 (
                     log.who.clone(),
                     asked.and_then(|ask| ask.shape.free.clone()),
                     asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id),
+                    !log.commands.is_empty(),
                 )
             }
             None => Default::default(),
         };
+        // What can be asked for while writing is said where it is written, as long as the field is empty.
+        let hints = match (has_commands, self.local) {
+            (true, true) => "  \u{b7}  / for commands, @ for files",
+            (true, false) => "  \u{b7}  / for commands",
+            (false, true) => "  \u{b7}  @ for files",
+            (false, false) => "",
+        };
         let placeholder = match (free, who.is_empty()) {
             (Some(words), _) => words,
             (None, true) => "Message\u{2026}".to_string(),
-            (None, false) => format!("Message {who}\u{2026}"),
+            (None, false) => format!("Message {who}\u{2026}{hints}"),
         };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
@@ -277,6 +313,189 @@ impl ChatView {
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         self.empty = true;
         cx.notify();
+    }
+
+    /// What is written is read again: what is offered goes with the word that the caret is at the end of. Commands
+    /// are the agent's own, and are offered at a `/` that begins the message; files are those of the project, at an
+    /// `@` (where the agent is on this computer).
+    fn offer(&mut self, cx: &mut Context<Self>) {
+        let (text, cursor) = {
+            let composer = self.composer.read(cx);
+            (composer.value().to_string(), composer.cursor())
+        };
+        // A question that waits is answered in the field, and the message is not what is written.
+        let (commands, usable) = match self.terminal.read(cx).chat() {
+            Some(log) if log.ready && !log.over && log.asked().is_none() => (log.commands.clone(), true),
+            _ => (Vec::new(), false),
+        };
+        // Where the agent works is where the pane is; what the conversation says of it is for reading, and is the way
+        // to it when the pane does not know.
+        let root = self.terminal.read(cx).cwd.clone().or_else(|| {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            self.terminal.read(cx).chat().and_then(|log| crate::projects::expand_root(&log.cwd, home.as_deref()))
+        });
+        let word = if usable { chat_offer::word_at(&text, cursor) } else { None };
+        let rows = match &word {
+            Some(word) if word.kind == OfferKind::Command => {
+                let rows = chat_offer::commands(&commands, &word.typed, OFFERS_MOST);
+                // What is typed is all of the one command that goes with it: Enter is for sending it.
+                if text.get(word.range.clone()).is_some_and(|typed| chat_offer::is_all_typed(&rows, typed)) {
+                    Vec::new()
+                } else {
+                    rows
+                }
+            }
+            Some(word) if self.local && root.is_some() => {
+                let root = root.unwrap_or_default();
+                self.want_index(&root, cx);
+                match &self.index {
+                    Some(index) if self.indexed_for.as_ref() == Some(&root) => chat_offer::files(index, &word.typed, OFFERS_MOST),
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        self.offering = match word {
+            Some(word) if !rows.is_empty() => Some(Offering { word, rows, at: 0 }),
+            _ => None,
+        };
+        cx.notify();
+    }
+
+    /// The files of where the agent works are looked for, once, when the first `@` is typed.
+    fn want_index(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.indexed_for.as_deref() == Some(root) || self.indexing_for.as_deref() == Some(root) {
+            return;
+        }
+        self.indexing_for = Some(root.to_path_buf());
+        let root = root.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let index = cx.background_executor().spawn(async move { crate::disk::index(&root) }).await;
+            this.update(cx, |this, cx| {
+                this.index = Some(Arc::new(index));
+                this.indexed_for = this.indexing_for.take();
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The arrows choose among the offers, and go round at the ends.
+    fn offer_step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(offering) = self.offering.as_mut() {
+            let count = offering.rows.len() as isize;
+            offering.at = (offering.at as isize + by).rem_euclid(count.max(1)) as usize;
+            cx.notify();
+        }
+    }
+
+    /// The chosen offer is put in place of the word that was being written, and a file goes along with the message.
+    fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Offering { word, rows, at: chosen }) = self.offering.take() else {
+            return;
+        };
+        let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
+            return;
+        };
+        let text = self.composer.read(cx).value().to_string();
+        // The editor counts in UTF-16 units.
+        let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
+        let range = units(word.range.start)..units(word.range.end);
+        let said = offer.text();
+        self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
+        window.focus(&self.focus, cx);
+        if let Offer::File(path) = &offer
+            && let Some(root) = self.indexed_for.clone()
+        {
+            self.attach(&[root.join(path)], cx);
+        }
+        cx.notify();
+    }
+
+    /// The offers are let go, with what is written left as it is.
+    fn offer_close(&mut self, cx: &mut Context<Self>) {
+        if self.offering.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// What is offered, for a test to read: what the rows say, and which is chosen.
+    pub fn offers(&self) -> Option<(Vec<String>, usize)> {
+        self.offering.as_ref().map(|offering| (offering.rows.iter().map(Offer::title).collect(), offering.at))
+    }
+
+    /// The list of offers, above the field.
+    fn offers_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let offering = self.offering.as_ref()?;
+        let theme = self.theme;
+        let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
+        let rows = offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN).map(|(at, offer)| {
+            let chosen = at == offering.at;
+            let (title, note) = (offer.title(), offer.note());
+            named(
+                div()
+                    .id(("offer", at))
+                    .h(px(OFFER_ROW))
+                    .px(px(10.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .rounded(px(8.0))
+                    .cursor_pointer()
+                    .when(chosen, |this| this.bg(theme.row_selected))
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(matches!(offer, Offer::Command(_)), |this| this.font_family(self.mono.clone()))
+                            .text_color(theme.text)
+                            .child(SharedString::from(title)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(note)),
+                    ),
+                move || format!("offer-{at}"),
+            )
+        });
+        Some(
+            div()
+                .absolute()
+                .left(px(2.0))
+                .right(px(2.0))
+                .bottom(relative(1.0))
+                .mb(px(6.0))
+                .p(px(4.0))
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .rounded(px(12.0))
+                .border_1()
+                .border_color(theme.overlay_border)
+                .bg(theme.overlay)
+                .shadow_md()
+                .children(rows)
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .pt(px(3.0))
+                        .pb(px(1.0))
+                        .text_size(px(10.5))
+                        .text_color(theme.text_faint)
+                        .child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"),
+                )
+                .into_any_element(),
+        )
     }
 
     /// Asks which files are to go along with the next message.
@@ -505,7 +724,8 @@ impl ChatView {
                     .into_any_element(),
             );
         }
-        if !log.ready {
+        // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up).
+        if !log.ready && log.asked().is_none() {
             return Some(
                 line.child(widgets::breathing(widgets::dot(theme.accent, 6.0), "chat-start"))
                     .child(SharedString::from(format!("Starting {}\u{2026}", if log.who.is_empty() { "the agent" } else { &log.who })))
@@ -589,10 +809,13 @@ impl Render for ChatView {
             div().flex().items_center().gap(px(2.0)).ml(px(-6.0)).children(clip).children(chips).into_any_element()
         });
         let files = self.files_row(cx);
+        let offers = self.offers_list(cx);
         let composer = div()
             .flex_none()
+            .relative()
             .px(px(2.0))
             .pb(px(2.0))
+            .children(offers)
             .child(
                 div()
                     .flex()
@@ -616,7 +839,16 @@ impl Render for ChatView {
                             .items_end()
                             .gap(px(6.0))
                             .child(
-                                div().flex_1().min_w_0().py(px(2.0)).key_context("Composer").child(
+                                div()
+                                .flex_1()
+                                .min_w_0()
+                                .py(px(2.0))
+                                .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
+                                .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
+                                .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
+                                .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
+                                .on_action(cx.listener(|this, _: &OfferClose, _, cx| this.offer_close(cx)))
+                                .child(
                                     Textarea::new(&self.composer)
                                         .appearance(false)
                                         .bordered(false)
@@ -956,6 +1188,8 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     let key = format!("tool-{ix}");
     // What changed a file is shown, as it is what is looked for; what was printed is not.
     let edits = tool.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
+    // How many lines it changed, when all of them are in sight.
+    let counts = change_counts(&tool.details);
     let open = !tool.details.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
     let mark: AnyElement = match tool.state {
         ToolState::Running => widgets::breathing(widgets::dot(theme.accent, 7.0), ("tool-dot", ix)),
@@ -996,7 +1230,8 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                 })
                 .child(SharedString::from(tool.title.clone())),
         )
-        .when(tool.kind != "other" && !tool.kind.is_empty(), |this| {
+        .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
+        .when(!edits && tool.kind != "other" && !tool.kind.is_empty(), |this| {
             this.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tool.kind.clone())))
         })
         .when(more > 0, |this| {
@@ -1019,6 +1254,31 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     card.into_any_element()
 }
 
+/// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
+/// some is not in sight has no count to give).
+fn change_counts(lines: &[Detail]) -> Option<(usize, usize)> {
+    let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
+    (edits && !lines.iter().any(|detail| matches!(detail, Detail::More(_)))).then(|| {
+        lines.iter().fold((0usize, 0usize), |(added, removed), detail| match detail {
+            Detail::Added(_) => (added + 1, removed),
+            Detail::Removed(_) => (added, removed + 1),
+            _ => (added, removed),
+        })
+    })
+}
+
+/// `+3 −2`, in the colours of the lines it counts.
+fn counts_chip((added, removed): (usize, usize), theme: Theme, mono: &SharedString) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .gap(px(5.0))
+        .text_size(px(11.0))
+        .font_family(mono.clone())
+        .child(div().text_color(theme.ok).child(SharedString::from(format!("+{added}"))))
+        .child(div().text_color(theme.danger).child(SharedString::from(format!("\u{2212}{removed}"))))
+}
+
 /// The lines of what a step printed or changed, as a code view shows them.
 fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
     let shown = lines.iter().take(MOST_DETAIL);
@@ -1036,7 +1296,9 @@ fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
                 Detail::Output(text) => ("\u{2502}", text.clone(), theme.text_dim, None),
                 Detail::File(path) => ("~", path.clone(), theme.accent, None),
                 Detail::Added(text) => ("+", text.clone(), theme.ok, Some(theme.ok.opacity(0.10))),
-                Detail::Removed(text) => ("-", text.clone(), theme.danger, Some(theme.danger.opacity(0.10))),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.danger, Some(theme.danger.opacity(0.10))),
+                Detail::Same(text) => (" ", text.clone(), theme.text_dim, None),
+                Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), theme.text_faint, None),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), theme.text_faint, None),
             };
             div()
@@ -1119,6 +1381,7 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
     // What a change was is what is looked for, as it is with the tools: it stays open.
     let key = format!("ask-{}", ask.id);
     let edits = ask.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
+    let counts = change_counts(&ask.details);
     let more = !ask.details.is_empty();
     let open = more && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
     let toggle = view.clone();
@@ -1155,11 +1418,16 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
             }
         })
         .when(more, |this| {
-            this.child(div().flex_none().ml_auto().child(glyph(
-                if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
-                11.0,
-                theme.text_faint,
-            )))
+            this.child(
+                div()
+                    .flex_none()
+                    .ml_auto()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
+                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint)),
+            )
         });
     let header = named(header, move || format!("chat-answered-{ix}"));
     let mut card = div()

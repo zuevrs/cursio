@@ -50,6 +50,10 @@ pub enum Change {
     AddAcp(String),
     /// Takes it out of `acp_agents` again, however its name is written there.
     RemoveAcp(String),
+    /// Adds an agent to `own_screen_agents` (started in its own screen though it would be started over ACP).
+    AddOwnScreen(String),
+    /// Takes it out again.
+    RemoveOwnScreen(String),
     /// Adds one `[[array]]` entry with these keys, as the last of them.
     AddEntry { array: &'static str, fields: Vec<(&'static str, String)> },
     /// Takes out the `[[array]]` entries whose `key` is `value`.
@@ -169,7 +173,12 @@ impl Pick {
             Pick::Scrollback(lines) => one("terminal", "scrollback", Setting::Int(*lines as i64)),
             Pick::AddProjectRoot(folder) => vec![Change::AddRoot(folder.clone())],
             Pick::ForgetProjectRoot(folder) => vec![Change::RemoveRoot(folder.clone())],
-            Pick::AcpAgent(name, true) => vec![Change::AddAcp(name.clone())],
+            // On is as a chat, and off is in its own screen: an agent that is a chat unless it is told otherwise
+            // (omp) is told so, and is no longer told when it is on again.
+            Pick::AcpAgent(name, true) => vec![Change::AddAcp(name.clone()), Change::RemoveOwnScreen(name.clone())],
+            Pick::AcpAgent(name, false) if crate::agents::starts_as_chat_unless_told(name) => {
+                vec![Change::RemoveAcp(name.clone()), Change::AddOwnScreen(name.clone())]
+            }
             Pick::AcpAgent(name, false) => vec![Change::RemoveAcp(name.clone())],
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
@@ -475,6 +484,17 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::RemoveAcp(name) => {
                 for spelling in names_in(&mut doc, "acp_agents", name)? {
                     remove_word(&mut doc, "acp_agents", "an agent", &spelling)?;
+                }
+            }
+            Change::AddOwnScreen(name) => {
+                let said = names_in(&mut doc, "own_screen_agents", name)?;
+                if said.is_empty() {
+                    add_word(&mut doc, "own_screen_agents", "an agent", name)?;
+                }
+            }
+            Change::RemoveOwnScreen(name) => {
+                for spelling in names_in(&mut doc, "own_screen_agents", name)? {
+                    remove_word(&mut doc, "own_screen_agents", "an agent", &spelling)?;
                 }
             }
             Change::AddEntry { array, fields } => add_entry(&mut doc, array, fields)?,

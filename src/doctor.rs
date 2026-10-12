@@ -380,7 +380,7 @@ pub fn gather(try_machines: bool) -> Facts {
     // What a terminal here would find: the usual places, and what the user's
     // own shell adds to its PATH.
     let candidates = agents::candidates(&Config::default());
-    let programs: Vec<&str> = candidates.iter().filter_map(|agent| agent.needs()).collect();
+    let programs: Vec<&str> = candidates.iter().flat_map(|agent| agent.programs()).collect();
     let mut found = agents::installed(&programs, &agents::search_dirs());
     let rest: Vec<String> = programs.iter().filter(|program| !found.contains(**program)).map(|program| program.to_string()).collect();
     if !rest.is_empty() {

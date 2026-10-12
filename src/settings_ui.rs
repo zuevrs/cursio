@@ -1724,7 +1724,7 @@ impl SettingsView {
         let shown: Vec<&'static str> = agents::both_ways()
             .into_iter()
             .filter(|name| {
-                agents::asked_over_acp(&self.config, name)
+                agents::starts_as_chat(&self.config, name)
                     || agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program))
             })
             .collect();
@@ -1733,7 +1733,7 @@ impl SettingsView {
             .into_iter()
             .enumerate()
             .map(|(ix, name)| {
-                let on = agents::asked_over_acp(&self.config, name);
+                let on = agents::starts_as_chat(&self.config, name);
                 let here = agents::needs_over_acp(name).is_some_and(|program| self.acp_found.contains(program));
                 let slug = probe::slug(name, || ix.to_string());
                 let face = match crate::mark::auto_logo(name) {
@@ -1741,9 +1741,9 @@ impl SettingsView {
                     None => widgets::Face::Initials(crate::rail::monogram(name)),
                 };
                 let (said, color) = match (on, here) {
-                    (true, false) => ("Switched on, but it is not found on this computer", theme.warn),
-                    (true, true) => ("Over ACP: Cursio is told what it asks and what it does", theme.text_dim),
-                    (false, _) => ("In its own screen", theme.text_dim),
+                    (true, false) => ("A chat first, but it is not found on this computer", theme.warn),
+                    (true, true) => ("A chat first: Cursio draws it, and is told what it asks and what it does", theme.text_dim),
+                    (false, _) => ("Its own screen first, as in any terminal", theme.text_dim),
                 };
                 self.list_row()
                     .child(widgets::disc(28.0, crate::mark::auto_rgb(name), face, None, theme))
@@ -1778,10 +1778,12 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.block_title(
-                "How they are started",
-                "ACP is a protocol that many agents speak. Started over it, an agent tells Cursio exactly what it \
-                 does and what it asks, and Cursio draws the screen for it. Off, it runs in its own screen, as \
-                 in any terminal. Only agents found on this computer are listed.",
+                "How they start",
+                "These agents can be worked with in two ways: as a chat, which Cursio draws (ACP is a protocol that \
+                 many agents speak: the agent tells Cursio exactly what it does and what it asks), and in its own \
+                 screen, as in any terminal. On, Enter in the palette starts the chat, and Alt-Enter the screen; \
+                 off, the other way round. Either is one switch away in a pane. Only agents found on this \
+                 computer are listed.",
             ))
             .when(none, |column| {
                 column.child(

@@ -307,6 +307,25 @@ pub struct Pending {
     pub serial: u64,
 }
 
+impl Pending {
+    /// What the footer says while the answer is held: what is being done, and to whom when that is not the agent the card
+    /// is of (`here` says whether it is). A row that ticks something is marked, not sent, and the rows that end a form
+    /// send what was ticked.
+    pub fn words(&self, here: bool) -> String {
+        let label = self.label.trim();
+        let (said, with) = match crate::menu::tick(label) {
+            Some((true, rest)) => (format!("Unmarking \u{201c}{rest}\u{201d}"), "for"),
+            Some((false, rest)) => (format!("Marking \u{201c}{rest}\u{201d}"), "for"),
+            None => match label {
+                "Send" | "Submit" => ("Sending the answers".to_string(), "to"),
+                "Next" => ("Going on to the next question".to_string(), "in"),
+                _ => (format!("Sending \u{201c}{label}\u{201d}"), "to"),
+            },
+        };
+        if here { said } else { format!("{said} {with} {}", self.title) }
+    }
+}
+
 /// The agent a step of `by` from `from` comes to, in the order the rail shows
 /// them. It stops at the ends: the list is not a ring. With no agent to step
 /// from, the first one (or the last, when stepping back) is the one.
@@ -1289,6 +1308,7 @@ mod tests {
             question: Some("Do you want to proceed?".into()),
             options: vec!["Yes".into(), "Yes, always".into(), "No".into()],
             cursor: Some(0),
+            more: false,
         });
         assert!(card_height(&asking) > card_height(&plain));
         // Never absurd.
@@ -1337,6 +1357,7 @@ mod tests {
             question: None,
             options: vec!["Yes".into(), "Yes, always".into(), "No".into()],
             cursor: Some(0),
+            more: false,
         };
         assert_eq!(choice_of(&list, "1"), Some(0));
         assert_eq!(choice_of(&list, "3"), Some(2));
@@ -1351,6 +1372,7 @@ mod tests {
             question: Some("Continue? [y/N]".into()),
             options: vec!["Yes".into(), "No".into()],
             cursor: None,
+            more: false,
         };
         assert_eq!(choice_of(&yes_no, "y"), Some(0));
         assert_eq!(choice_of(&yes_no, "n"), Some(1));
@@ -1403,5 +1425,18 @@ mod tests {
         assert!(near_the_rail(frame, (1000.0 - FAR_FROM_RAIL + 1.0, 400.0), FAR_FROM_RAIL));
         assert!(!near_the_rail(frame, (1000.0 - FAR_FROM_RAIL - 1.0, 400.0), FAR_FROM_RAIL));
         assert!(!near_the_rail(frame, (1030.0, 300.0 + 200.0 + FAR_FROM_RAIL + 1.0), FAR_FROM_RAIL));
+    }
+
+    #[test]
+    fn the_footer_says_what_is_held_and_for_whom() {
+        let held = |label: &str| Pending { key: (None, 1), title: "omp".into(), option: 0, label: label.into(), hold: 2.0, serial: 1 };
+        assert_eq!(held("Yes").words(true), "Sending \u{201c}Yes\u{201d}");
+        assert_eq!(held("Yes").words(false), "Sending \u{201c}Yes\u{201d} to omp");
+        // A box is marked, or unmarked, and what ends a form sends what was ticked.
+        assert_eq!(held("[ ] Tests").words(true), "Marking \u{201c}Tests\u{201d}");
+        assert_eq!(held("[x] Tests").words(false), "Unmarking \u{201c}Tests\u{201d} for omp");
+        assert_eq!(held("Send").words(true), "Sending the answers");
+        assert_eq!(held("Submit").words(false), "Sending the answers to omp");
+        assert_eq!(held("Next").words(false), "Going on to the next question in omp");
     }
 }

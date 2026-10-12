@@ -787,6 +787,14 @@ impl Workspace {
         }
     }
 
+    /// A pane was put in the place of another (the agent in it was switched to its other form): the sessions that
+    /// were gone back to in the old one are in the new one.
+    pub(super) fn card_moved(&mut self, from: PaneId, to: PaneId) {
+        for (_, pane) in self.files.card.resumed.iter_mut().filter(|(_, pane)| *pane == from) {
+            *pane = to;
+        }
+    }
+
     /// What a session is called: the name the user gave it, else what was asked first in it.
     fn session_called(&self, past: &sessions::Past) -> String {
         self.files
