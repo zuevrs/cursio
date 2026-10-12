@@ -92,7 +92,7 @@ pub(super) fn page_of(result: &Value, resume: &str) -> (Vec<Listed>, Option<Stri
 /// Whether a folder that a session says it was in is the project's, or in it. An agent may keep to the folder it is
 /// asked about or not, so this is asked of what it says either way.
 pub(super) fn in_project(roots: &[PathBuf], cwd: &str) -> bool {
-    let cwd = Path::new(cwd);
+    let Some(cwd) = crate::sessions::collapsed(Path::new(cwd)) else { return false };
     roots.iter().any(|root| cwd.starts_with(root))
 }
 
@@ -808,6 +808,13 @@ mod tests {
         lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "could not read author.json"}})));
         let why = lister.finish().1.expect("a reason");
         assert!(why.starts_with("it would not list its sessions") && !why.contains("signed in"), "{why}");
+    }
+
+    #[test]
+    fn a_folder_that_climbs_out_of_the_project_by_dots_is_not_the_projects() {
+        let roots = [PathBuf::from("/work/app")];
+        assert!(in_project(&roots, "/work/app/src") && in_project(&roots, "/work/app/a/../src"));
+        assert!(!in_project(&roots, "/work/app/../../etc") && !in_project(&roots, "/work/app/../other") && !in_project(&roots, "/elsewhere"));
     }
 
     #[test]

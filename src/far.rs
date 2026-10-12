@@ -209,18 +209,43 @@ pub struct Told {
     pub listed: Vec<crate::acp::Listed>,
 }
 
+/// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
+/// that is a control in it. A name that is joined to a folder is the folder's only if it is this.
+fn is_plain_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.chars().any(char::is_control)
+}
+
+/// Whether what a far end gave is a path of a project, from its root: made of plain names, and going down from it.
+fn is_path_down(path: &str) -> bool {
+    !path.is_empty() && path.split('/').all(is_plain_name)
+}
+
 impl Told {
     /// What a folder has, as the tree of the files takes it: the paths are the
-    /// folder's with the name.
+    /// folder's with the name. What is not a name of one thing in it (a far end can say any) is left out.
     pub fn listing(&self, dir: &Path) -> disk::Listing {
         disk::Listing {
             entries: self
                 .items
                 .iter()
+                .filter(|item| is_plain_name(&item.name))
                 .map(|item| disk::Entry { path: dir.join(&item.name), name: item.name.clone(), dir: item.dir })
                 .collect(),
             more: self.more,
         }
+    }
+
+    /// What a far end says, without what cannot be a thing of what it was asked about: a file that is not a path down from the
+    /// root, and a session whose id is not a name or whose folder is not a full path without dots (a name with a control in it
+    /// reaches the shell the user types in, and one with `..` is a place that is not the project's).
+    fn tidy(&mut self) {
+        self.items.retain(|item| is_plain_name(&item.name));
+        self.files.retain(|path| is_path_down(path));
+        self.earlier.retain(|session| {
+            is_plain_name(&session.id)
+                && session.cwd.starts_with('/')
+                && session.cwd[1..].split('/').all(|part| part.is_empty() || is_plain_name(part))
+        });
     }
 }
 
@@ -682,7 +707,8 @@ impl Far {
                     Ok(LineRead::Long) => continue,
                     Ok(LineRead::Line) => {}
                 }
-                let Ok(told) = serde_json::from_slice::<Told>(&bytes) else { continue };
+                let Ok(mut told) = serde_json::from_slice::<Told>(&bytes) else { continue };
+                told.tidy();
                 let pending = reading.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&told.id);
                 if let Some(Pending { done, .. }) = pending {
                     done(match told.error.clone() {
@@ -1041,6 +1067,51 @@ mod tests {
         });
         assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "told before its time");
         assert_eq!(kept(&far), 1);
+    }
+
+    #[test]
+    fn what_a_far_end_lists_with_a_name_that_is_a_path_is_not_a_thing_of_the_folder() {
+        let item = |name: &str| Item { name: name.into(), dir: false };
+        let told = Told {
+            items: ["ok.txt", "../..", "/etc/passwd", "a/b", "new\nline", "..", ".", "", "fine dir", "tab\there"].map(item).to_vec(),
+            ..Told::default()
+        };
+        let listing = told.listing(Path::new("/work/app"));
+        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["ok.txt", "fine dir"]);
+        assert!(listing.entries.iter().all(|entry| entry.path.parent() == Some(Path::new("/work/app"))), "{listing:?}");
+    }
+
+    #[test]
+    fn an_answer_of_a_far_end_is_tidied_of_paths_that_are_not_what_they_say_they_are() {
+        let session = |id: &str, cwd: &str| crate::sessions::Told {
+            product: crate::sessions::Product::Claude,
+            id: id.into(),
+            title: "t".into(),
+            cwd: cwd.into(),
+            secs_ago: 5,
+        };
+        let mut told = Told {
+            items: vec![Item { name: "../x".into(), dir: true }, Item { name: "x".into(), dir: true }],
+            files: ["src/main.rs", "../x", "/etc/passwd", "a//b", "a\nb", "", "a/./b", "Cargo.toml"].map(String::from).to_vec(),
+            earlier: vec![
+                session("good-1", "/work/app"),
+                session("good-2", "/work/app/src/"),
+                session("../../x", "/work/app"),
+                session("with\nline", "/work/app"),
+                session("a/b", "/work/app"),
+                session("bad-cwd-1", "../.."),
+                session("bad-cwd-2", "/work/app/../../etc"),
+                session("bad-cwd-3", "/work/\u{1b}[2Japp"),
+                session("bad-cwd-4", ""),
+            ],
+            ..Told::default()
+        };
+        told.tidy();
+        assert_eq!(told.items.len(), 1);
+        assert_eq!(told.files, ["src/main.rs", "Cargo.toml"]);
+        let ids: Vec<&str> = told.earlier.iter().map(|session| session.id.as_str()).collect();
+        assert_eq!(ids, ["good-1", "good-2"]);
     }
 
     #[test]

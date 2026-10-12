@@ -1169,8 +1169,34 @@ pub fn recap_of(said: &str) -> Option<String> {
 /// The agents say it as the program saw it: through a link or not, so what the
 /// link leads to is the project's as well.
 fn within(roots: &[PathBuf], cwd: &Path) -> bool {
+    // `starts_with` reads names and not the disk: `/proj/../../etc` begins with `/proj` and is not in it. A folder that climbs
+    // out of where it begins is not any place that is said.
+    let Some(cwd) = collapsed(cwd) else { return false };
     roots.iter().any(|root| cwd.starts_with(root))
         || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| real.starts_with(root)))
+}
+
+/// A path with its `.` and `..` read out, without asking the disk: `/proj/a/../b` is `/proj/b`. None where it climbs out of
+/// where it begins (`/proj/../..`, `a/../..`): it says no place.
+pub fn collapsed(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    let mut depth = 0_usize;
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                depth = depth.checked_sub(1)?;
+                out.pop();
+            }
+            Component::Normal(name) => {
+                out.push(name);
+                depth += 1;
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    Some(out)
 }
 
 /// The first lines of a file, as many as are in its first part: a line that is
@@ -1265,6 +1291,22 @@ pub fn ago(now: SystemTime, then: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_that_climbs_out_of_the_project_by_dots_is_not_in_it() {
+        let roots = vec![PathBuf::from("/proj")];
+        for inside in ["/proj", "/proj/src", "/proj/a/../src", "/proj/./src", "/proj/src/.."] {
+            assert!(within(&roots, Path::new(inside)), "{inside}");
+        }
+        for outside in ["/proj/../../etc", "/proj/../other", "/proj/src/../../..", "/other", "/proj/../.."] {
+            assert!(!within(&roots, Path::new(outside)), "{outside}");
+        }
+        // The dots are read out without the disk: what climbs out of where it begins says no place.
+        assert_eq!(collapsed(Path::new("/a/./b/../c")), Some(PathBuf::from("/a/c")));
+        assert_eq!(collapsed(Path::new("/../a")), None);
+        assert_eq!(collapsed(Path::new("a/../..")), None);
+        assert_eq!(collapsed(Path::new("a/b/..")), Some(PathBuf::from("a")));
+    }
     use std::io::Write;
 
     #[test]
