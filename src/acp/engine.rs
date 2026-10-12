@@ -328,13 +328,14 @@ fn steps_of(params: &Value) -> Vec<Step> {
         .map(|todos| {
             todos
                 .iter()
+                .take(MOST_STEPS)
                 .filter_map(|todo| {
-                    let what = text(todo, "content")?;
+                    let what = cut(text(todo, "content")?, MOST_STEP);
                     Some(match text(todo, "status") {
-                        Some("completed") => Step { what: what.to_string(), status: StepStatus::Done },
+                        Some("completed") => Step { what, status: StepStatus::Done },
                         Some("cancelled") => Step { what: format!("{what} (cancelled)"), status: StepStatus::Done },
-                        Some("in_progress") => Step { what: what.to_string(), status: StepStatus::Doing },
-                        _ => Step { what: what.to_string(), status: StepStatus::Pending },
+                        Some("in_progress") => Step { what, status: StepStatus::Doing },
+                        _ => Step { what, status: StepStatus::Pending },
                     })
                 })
                 .collect()

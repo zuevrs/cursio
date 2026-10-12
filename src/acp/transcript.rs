@@ -94,6 +94,12 @@ pub(super) const WHOLE_TAIL: usize = 180;
 const MOST_WHOLE: usize = 48 * 1024;
 /// A message of the user's that is told again is at most so long: what is asked of the agent can be a whole file.
 const MOST_ASKED: usize = 6000;
+/// What is kept of what an agent said since it last did something, which is its end (it is the end that says how it went).
+const MOST_SAID: usize = 64 * 1024;
+/// How many steps a plan has, and how long the words of one are: real plans have a few dozen steps, and an agent that says more
+/// is not better understood, and a window is told all of them at each change.
+pub(super) const MOST_STEPS: usize = 1000;
+pub(super) const MOST_STEP: usize = 2000;
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
@@ -390,7 +396,12 @@ impl Transcript {
         if !said.is_empty() && !words {
             said.push('\n');
         }
-        said.push_str(&piece);
+        // Only the start of it is ever shown (`MOST_ASKED` characters of at most four bytes): the rest is not kept.
+        let mut upto = piece.len().min((MOST_ASKED * 4).saturating_sub(said.len()));
+        while !piece.is_char_boundary(upto) {
+            upto -= 1;
+        }
+        said.push_str(&piece[..upto]);
         draws
     }
 
@@ -418,6 +429,14 @@ impl Transcript {
                     self.said.clear();
                 }
                 self.said.push_str(&piece);
+                // Kept to its end, and trimmed at twice that, so that a message that never ends costs little at each piece.
+                if self.said.len() > 2 * MOST_SAID {
+                    let mut from = self.said.len() - MOST_SAID;
+                    while !self.said.is_char_boundary(from) {
+                        from += 1;
+                    }
+                    self.said.drain(..from);
+                }
                 vec![Draw::Said { text: piece, fresh }]
             }
             Some("agent_thought_chunk") => {
@@ -433,8 +452,9 @@ impl Transcript {
                     .map(|entries| {
                         entries
                             .iter()
+                            .take(MOST_STEPS)
                             .map(|entry| Step {
-                                what: text(entry, "content").unwrap_or_default().to_string(),
+                                what: cut(text(entry, "content").unwrap_or_default(), MOST_STEP),
                                 status: match text(entry, "status") {
                                     Some("completed") => StepStatus::Done,
                                     Some("in_progress") => StepStatus::Doing,
