@@ -2903,3 +2903,32 @@ fn what_an_agent_says_cannot_act_on_the_terminal_it_is_shown_on() {
     assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "ok  red end\r\nnextlone")), "{told:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { title, .. } if title == "Run ls")), "{told:?}");
 }
+
+// ---- what an agent says without end is kept within bounds
+
+#[test]
+fn a_message_and_a_plan_that_never_end_are_kept_within_bounds() {
+    // A message that goes on in pieces: what is kept of it is its end, and not all of it.
+    let mut transcript = Transcript::default();
+    let piece = "word ".repeat(200);
+    for n in 0..5000 {
+        transcript.update(&said(&format!("{n} {piece}")));
+    }
+    let kept = transcript.answer();
+    assert!((64 * 1024..=200 * 1024).contains(&kept.len()), "{}", kept.len());
+    assert!(kept.ends_with(&piece) && kept.contains("4999 word"), "its end is what is kept");
+    // A plan of a hundred thousand steps is a plan of the first thousand, and each step is a few lines at most.
+    let entries: Vec<Value> = (0..100_000).map(|n| json!({"content": format!("step {n} {}", "x".repeat(5000)), "status": "pending"})).collect();
+    let Some(Draw::Plan(steps)) = transcript.update(&json!({"sessionUpdate": "plan", "entries": entries})).into_iter().next() else {
+        panic!("no plan");
+    };
+    assert_eq!(steps.len(), 1000);
+    assert!(steps.iter().all(|step| step.what.chars().count() <= 2000) && steps[999].what.starts_with("step 999 "));
+    // The same of the todos that Cursor sends.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    let todos: Vec<Value> = (0..3000).map(|n| json!({"id": n.to_string(), "content": format!("todo {n}"), "status": "completed"})).collect();
+    talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/update_todos", "params": {"toolCallId": "u1", "todos": todos, "merge": false}}));
+    let screen = talk.plain();
+    assert!(screen.contains("Steps 1000/1000") && screen.contains("todo 999") && !screen.contains("todo 1000"), "{}", screen.len());
+}
