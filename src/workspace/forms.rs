@@ -86,11 +86,8 @@ impl Workspace {
             Some(chat) => (Product::named(&chat.who)?, Form::Chat, chat.working.is_some()),
             // The agent in its own screen: it is the program in front, or says what it is.
             None => {
-                let product = terminal
-                    .process
-                    .as_deref()
-                    .and_then(Product::named)
-                    .or_else(|| terminal.status.as_ref().and_then(|status| status.agent.as_deref()).and_then(Product::named))?;
+                let product =
+                    agent_in_front(terminal.process.as_deref(), terminal.status.as_ref().and_then(|status| status.agent.as_deref()))?;
                 let busy = terminal
                     .status
                     .as_ref()
@@ -246,3 +243,52 @@ impl Workspace {
 
 /// How long before the pane noticed the agent that its files may have been written: the time that is looked back from.
 const SWITCH_FOUND_SLACK: Duration = Duration::from_secs(5);
+
+/// The agent that is in front in a pane that tells no conversation, when it is one that has two forms (see
+/// `sessions::Product`): the program that runs (`claude`, `omp`, `cursor-agent`, `opencode`: the name it was started by, which
+/// is not that of the interpreter that runs it), or else the name that the agent gave itself in what it reported.
+fn agent_in_front(process: Option<&str>, said: Option<&str>) -> Option<crate::sessions::Product> {
+    use crate::sessions::Product;
+    process.and_then(Product::named).or_else(|| said.and_then(Product::named))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::Product;
+
+    #[test]
+    fn the_agent_in_front_of_a_pane_is_the_program_that_runs_or_else_the_name_it_gave_itself() {
+        // The program in front, as the system names it for what a person typed.
+        assert_eq!(agent_in_front(Some("claude"), None), Some(Product::Claude));
+        assert_eq!(agent_in_front(Some("cursor-agent"), None), Some(Product::Cursor));
+        assert_eq!(agent_in_front(Some("opencode"), None), Some(Product::OpenCode));
+        // An interpreter, a shell and the editor are no agent's, unless the agent said who it is.
+        assert_eq!(agent_in_front(Some("node"), None), None);
+        assert_eq!(agent_in_front(Some("zsh"), None), None);
+        assert_eq!(agent_in_front(Some("Cursor"), None), None);
+        assert_eq!(agent_in_front(Some("node"), Some("OpenCode")), Some(Product::OpenCode));
+        assert_eq!(agent_in_front(Some("node"), Some("Cursor Agent")), Some(Product::Cursor));
+        // The program in front is what is believed when both speak.
+        assert_eq!(agent_in_front(Some("cursor-agent"), Some("OpenCode")), Some(Product::Cursor));
+        assert_eq!(agent_in_front(None, None), None);
+        // A conversation says who it is by the name `cursio acp` was given: the chat form of the same two agents.
+        assert_eq!(Product::named("Cursor Agent"), Some(Product::Cursor));
+        assert_eq!(Product::named("OpenCode"), Some(Product::OpenCode));
+    }
+
+    #[test]
+    fn what_the_other_form_of_a_cursor_agent_or_opencode_pane_is_typed_goes_back_to_the_session_it_is_in() {
+        // The pane is the agent's own screen, in a session its hooks told: the chat goes back to it.
+        let id = "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44";
+        let product = agent_in_front(Some("cursor-agent"), None).unwrap();
+        assert_eq!(
+            product.chat(Some(id)).as_deref(),
+            Some(r#""$CURSIO_BIN" acp --name "Cursor Agent" --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- cursor-agent acp"#)
+        );
+        // The pane is a chat, whose session the ACP server said: the screen goes back to the same one.
+        let product = Product::named("OpenCode").unwrap();
+        assert_eq!(product.terminal(Some("ses_abc123")).as_deref(), Some("opencode --session ses_abc123"));
+        assert_eq!(product.terminal(None).as_deref(), Some("opencode"), "with no session the other form starts anew");
+    }
+}

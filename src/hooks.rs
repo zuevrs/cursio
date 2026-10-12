@@ -468,8 +468,11 @@ fn first_text<'a>(report: &'a Value, keys: &[&str]) -> Option<&'a str> {
 
 /// The session an agent's report is of: every agent says it, by one name or another. What is not a plain id (the
 /// ones the agents write are letters, digits and dashes) is not taken: it is typed into a shell to go back to it.
+/// Cursor Agent tells it as `session_id` (its build of October 2026 puts the id of the conversation there in every report);
+/// the field that it has told since the start, and that older builds tell alone, is `conversation_id`, the same id: it is
+/// what `cursor-agent --resume` takes.
 pub fn session_of(report: &Value) -> Option<String> {
-    first_text(report, &["session_id", "sessionId"])
+    first_text(report, &["session_id", "sessionId", "conversation_id", "conversationId"])
         .filter(|id| id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .map(str::to_string)
 }
@@ -1668,6 +1671,51 @@ mod tests {
         // A session that ends is not told of: nothing is the word.
         let report = json!({"hook_event_name": "SessionEnd", "session_id": "gone"});
         assert_eq!(with_session(claude(&report), &report), Verdict::Clear);
+    }
+
+    #[test]
+    fn the_session_that_cursor_agent_is_in_reaches_the_pane_with_what_it_does_and_is_the_one_to_go_back_to() {
+        let id = "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44";
+        // What the installed Cursor Agent puts in every report: the common fields, with `session_id` the conversation's.
+        let report = |event: &str| {
+            json!({
+                "conversation_id": id, "session_id": id, "generation_id": "g-1", "model": "composer", "hook_event_name": event,
+                "cursor_version": "2026.10.01", "workspace_roots": ["/w/app"], "user_email": null, "transcript_path": null,
+                "prompt": "fix it", "command": "ls", "file_path": "/w/app/a.rs", "tool_name": "Shell", "status": "completed",
+            })
+        };
+        for event in ["beforeSubmitPrompt", "postToolUse", "afterShellExecution", "afterFileEdit", "stop"] {
+            let report = report(event);
+            let Verdict::Say(told) = with_session(cursor(&report), &report) else { panic!("{event} says something") };
+            assert_eq!(told.session.as_deref(), Some(id), "{event}");
+            // The way a report is run when it goes through Claude Code's settings, which Cursor reads too.
+            let Verdict::Say(through) = with_session(claude(&report), &report) else { panic!("{event} says something") };
+            assert_eq!(through, told, "{event}");
+        }
+        // An older Cursor Agent tells the conversation alone, and that is the session as well.
+        let older = json!({"hook_event_name": "beforeSubmitPrompt", "conversation_id": "c-1_x", "prompt": "go"});
+        let Verdict::Say(told) = with_session(cursor(&older), &older) else { panic!("it says") };
+        assert_eq!((told.session.as_deref(), told.state), (Some("c-1_x"), Some(AgentState::Working)));
+        // When it says both, the session is the one it calls so.
+        let both = json!({"hook_event_name": "stop", "conversation_id": "c-2", "session_id": "s-2", "status": "completed"});
+        let Verdict::Say(told) = with_session(cursor(&both), &both) else { panic!("it says") };
+        assert_eq!(told.session.as_deref(), Some("s-2"));
+        // A helper's report is not the agent's: it may be a session of its own.
+        let helper = json!({"hook_event_name": "subagentStart", "conversation_id": "c-1", "session_id": "c-1", "subagent_id": "a1", "task": "look"});
+        let Verdict::Say(told) = with_session(cursor(&helper), &helper) else { panic!("it says") };
+        assert_eq!(told.session, None);
+        // What is not an id is not typed into a shell to go back to it, from either field.
+        for bad in ["a b", "x;rm -rf ~", "", "$(id)", "a/b"] {
+            for key in ["session_id", "conversation_id"] {
+                let mut report = json!({"hook_event_name": "stop", "status": "completed"});
+                report[key] = json!(bad);
+                let Verdict::Say(told) = with_session(cursor(&report), &report) else { panic!("it says") };
+                assert_eq!(told.session, None, "{key} {bad:?}");
+            }
+        }
+        // Where the session ends or begins there is nothing to say, as for the others.
+        let begins = report("sessionStart");
+        assert_eq!(with_session(cursor(&begins), &begins), Verdict::Clear);
     }
 
     #[test]
