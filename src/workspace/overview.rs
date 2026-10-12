@@ -8,7 +8,7 @@
 use super::*;
 use crate::theme::{mix, to_hsla};
 use crate::thumb;
-use gpui_kit::{BorderStyle, Bounds, ContentMask, Div, Pixels, fill, quad, size};
+use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, quad, size};
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -19,6 +19,10 @@ const CARD_GAP: f32 = 12.0;
 const PANEL_PAD: f32 = 24.0;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
+/// The strip the line of keys is on: lower than the room under the last row, so that the last row stands clear of it.
+const FOOT_BAR: f32 = 28.0;
+/// How much of the panes behind the panel hides: all but a shade.
+const VEIL: f32 = 0.95;
 /// The row under the picture: the mark, the title, how it stands, the close button.
 const TITLE_HEIGHT: f32 = 34.0;
 /// The picture of a card is 16 wide to 10 high.
@@ -356,30 +360,35 @@ impl Workspace {
             .overflow_y_scroll()
             .track_scroll(&overview.scroll)
             .child(div().w_full().flex().justify_center().pt(px(PANEL_PAD)).pb(px(FOOT_ROOM)).child(grid));
+        // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
+        // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
+        // is the paper, a little greyed so that the cards stand out of it. At 92 percent the prompt of the pane behind
+        // could still be read in the gaps; at 95 it is a shade.
+        let dim = match theme.appearance {
+            Appearance::Dark => gpui_kit::black().opacity(VEIL),
+            Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
+        };
         let content = div()
             .size_full()
             .relative()
             .flex()
             .flex_col()
             .child(widgets::scrolling(area, &overview.scroll))
+            // The line of keys is on a strip of its own, so that the cards that scroll under it do not run behind its words.
             .child(
                 div()
                     .absolute()
-                    .bottom(px(9.0))
+                    .bottom_0()
                     .w_full()
+                    .h(px(FOOT_BAR))
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .bg(Hsla { a: 1.0, ..dim })
                     .text_size(px(11.0))
                     .text_color(theme.text_dim)
                     .child("Arrows to move  \u{b7}  Return to go to it  \u{b7}  Esc to close  \u{b7}  middle click closes a tab"),
             );
-        // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
-        // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
-        // is the paper, a little greyed so that the cards stand out of it.
-        let dim = match theme.appearance {
-            Appearance::Dark => gpui_kit::black().opacity(0.92),
-            Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(0.9),
-        };
         div()
             .id("overview")
             .absolute()
@@ -495,6 +504,9 @@ impl Workspace {
                     .w_full()
                     .h(px(picture_h))
                     .flex_none()
+                    // The card's corners are round and an overflow that is hidden is clipped square: the picture is
+                    // round at the top itself, or its corners would stand out of the card's.
+                    .rounded_t(px(CARD_CORNER))
                     .bg(ground)
                     .child(thumbnail(arts, theme, overview.painted.clone())),
             )
@@ -663,15 +675,17 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
         |_, _, _| {},
         move |bounds, _, window, _| {
             let began = Instant::now();
+            let width = f32::from(bounds.size.width);
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for art in &arts {
+                    let corners = corners_of(&art.rect, width);
                     let area = Bounds::new(
                         point(bounds.origin.x + px(art.rect.x), bounds.origin.y + px(art.rect.y)),
                         size(px(art.rect.w), px(art.rect.h)),
                     );
                     match &art.show {
-                        Show::Screen(picture) => paint_screen(window, area, picture),
-                        Show::Chat(blocks) => paint_chat(window, area, blocks, theme),
+                        Show::Screen(picture) => paint_screen(window, area, picture, corners),
+                        Show::Chat(blocks) => paint_chat(window, area, blocks, theme, corners),
                     }
                 }
             });
@@ -691,8 +705,21 @@ fn bar(window: &mut Window, at: Bounds<Pixels>, colour: Hsla) {
     window.paint_quad(quad(at, px(round), colour, 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
 }
 
-fn paint_screen(window: &mut Window, area: Bounds<Pixels>, picture: &thumb::Picture) {
-    window.paint_quad(quad(area, px(3.0), to_hsla(picture.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+/// The corners of a pane's quad in the picture, which is `width` wide: a small round, but where the pane is at a top
+/// corner of the card they are the card's own, so that the pane does not stand out of them.
+fn corners_of(rect: &Rect, width: f32) -> Corners<Pixels> {
+    let (small, big) = (px(3.0), px(CARD_CORNER));
+    let top = rect.y < 0.5;
+    Corners {
+        top_left: if top && rect.x < 0.5 { big } else { small },
+        top_right: if top && width - (rect.x + rect.w) < 0.5 { big } else { small },
+        bottom_right: small,
+        bottom_left: small,
+    }
+}
+
+fn paint_screen(window: &mut Window, area: Bounds<Pixels>, picture: &thumb::Picture, corners: Corners<Pixels>) {
+    window.paint_quad(quad(area, corners, to_hsla(picture.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
     if picture.cols == 0 || picture.lines == 0 {
         return;
     }
@@ -727,8 +754,8 @@ fn paint_screen(window: &mut Window, area: Bounds<Pixels>, picture: &thumb::Pict
     }
 }
 
-fn paint_chat(window: &mut Window, area: Bounds<Pixels>, blocks: &[thumb::Block], theme: Theme) {
-    window.paint_quad(quad(area, px(3.0), to_hsla(theme.term.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+fn paint_chat(window: &mut Window, area: Bounds<Pixels>, blocks: &[thumb::Block], theme: Theme, corners: Corners<Pixels>) {
+    window.paint_quad(quad(area, corners, to_hsla(theme.term.bg), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
     for block in blocks {
         let at = Bounds::new(point(area.origin.x + px(block.x), area.origin.y + px(block.y)), size(px(block.w), px(block.h)));
         match block.shape {
@@ -805,6 +832,22 @@ mod tests {
         }
         assert_eq!(step(2, 5, 1, Way::Down), 3);
         assert_eq!(step(4, 5, 1, Way::Down), 0);
+    }
+
+    #[test]
+    fn a_pane_has_the_cards_corner_only_where_it_meets_the_cards_top_corners() {
+        let (small, big) = (px(3.0), px(CARD_CORNER));
+        // The one pane of a tab fills the picture: round at the top as the card is, a small round below, where the title row is.
+        let whole = corners_of(&Rect::new(0.0, 0.0, 200.0, 125.0), 200.0);
+        assert_eq!((whole.top_left, whole.top_right, whole.bottom_left, whole.bottom_right), (big, big, small, small));
+        // Split in two side by side, a hairline between: each has one of the card's corners.
+        let left = corners_of(&Rect::new(0.0, 0.0, 99.5, 125.0), 200.0);
+        let right = corners_of(&Rect::new(100.5, 0.0, 99.5, 125.0), 200.0);
+        assert_eq!((left.top_left, left.top_right), (big, small));
+        assert_eq!((right.top_left, right.top_right), (small, big));
+        // A pane that is under another is at no top corner at all.
+        let below = corners_of(&Rect::new(0.0, 62.5, 200.0, 62.5), 200.0);
+        assert_eq!((below.top_left, below.top_right), (small, small));
     }
 
     #[test]
