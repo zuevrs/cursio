@@ -95,6 +95,11 @@ impl Engine {
             self.page.fresh = true;
         }
         for pending in std::mem::take(&mut self.asks) {
+            // The agent asked it and may be waiting still: it is answered as when the user gives the question up. The way to
+            // sign in is the engine's own question, and there is no request of the agent's to answer.
+            if !matches!(pending.what, What::SignIn { .. }) {
+                out.push(Out::Agent(reply(&pending.id, pending.given_up())));
+            }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
         let took = self.now.saturating_sub(self.turn_began);
@@ -317,6 +322,15 @@ impl Engine {
                     None => "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
                 };
                 self.fatal(words, out);
+            }
+            // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
+            // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
+            // as long as it takes: it may be one that is gone through in a browser.
+            Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SESSION_WITHIN => {
+                self.fatal(
+                    format!("the agent said nothing for {} seconds after it was asked for a session", SESSION_WITHIN.as_secs()),
+                    out,
+                );
             }
             Phase::Turn(_) => {
                 if let Some(since) = self.cancelling
