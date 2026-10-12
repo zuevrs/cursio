@@ -112,6 +112,14 @@ pub(super) fn how_to_sign_in(ways: &[AuthMethod], command: &[String]) -> String 
     words
 }
 
+/// What a sign-in is told that was given up on, for there was no sign of life of it in `within`, and how long that was: said in
+/// minutes where it is whole ones.
+pub(super) fn no_sign_of_it(within: Duration) -> String {
+    let secs = within.as_secs();
+    let (count, unit) = if secs >= 60 && secs % 60 == 0 { (secs / 60, "minute") } else { (secs, "second") };
+    format!("no sign of the sign-in for {count} {unit}{}; run it again", if count == 1 { "" } else { "s" })
+}
+
 /// How a sign-in that was run at the terminal ended, when it did not end well: with an exit code, or by a signal (Ctrl-C there
 /// is one).
 pub(super) fn how_it_ended(code: Option<i32>, signal: Option<i32>) -> String {
@@ -204,6 +212,17 @@ mod tests {
             how_to_sign_in(&[way(&[("A B", "1")]), way(&[("PI_LOGIN", "1"), ("_x9", "y z")])], &command),
             "sign in with --auth: t, t; or by hand: `PI_LOGIN=1 _x9='y z' agent`"
         );
+    }
+
+    #[test]
+    fn a_sign_in_that_was_given_up_on_is_told_how_long_there_was_no_sign_of_it_and_to_run_it_again() {
+        assert_eq!(no_sign_of_it(Duration::from_secs(15 * 60)), "no sign of the sign-in for 15 minutes; run it again");
+        assert_eq!(no_sign_of_it(Duration::from_secs(60)), "no sign of the sign-in for 1 minute; run it again");
+        assert_eq!(no_sign_of_it(Duration::from_secs(90)), "no sign of the sign-in for 90 seconds; run it again");
+        assert_eq!(no_sign_of_it(Duration::from_secs(1)), "no sign of the sign-in for 1 second; run it again");
+        assert_eq!(no_sign_of_it(Duration::ZERO), "no sign of the sign-in for 0 seconds; run it again");
+        // The time that is waited for says it.
+        assert!(no_sign_of_it(SIGN_IN_WITHIN).contains("15 minutes"));
     }
 
     #[test]

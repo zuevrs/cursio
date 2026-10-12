@@ -64,22 +64,7 @@ impl Engine {
                 self.signed_in = true;
                 self.new_session(out);
             }
-            (Phase::Auth(mine), Err(failure)) if mine == id => {
-                // Where a way was chosen from a list, another may be: they are asked again, with what went wrong.
-                if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
-                    let ways: Vec<String> = self
-                        .methods
-                        .iter()
-                        .map(|(id, name)| if id == name { id.clone() } else { format!("{id} ({name})") })
-                        .collect();
-                    let words = format!("signing in failed: {}; sign in with --auth: {}", failure.said(), ways.join(", "));
-                    let shown = format!("{} signing in failed: {}", self.look.red("\u{2717}"), failure.said());
-                    self.note(out, &shown);
-                    self.window(out, chat::Event::Note { text: format!("signing in failed: {}", failure.said()), bad: true });
-                    return self.ask_to_sign_in(&failure.said(), words, out);
-                }
-                self.fatal(format!("signing in failed: {}", failure.said()), out);
-            }
+            (Phase::Auth(mine), Err(failure)) if mine == id => self.sign_in_failed(failure, out),
             (Phase::Session(mine), Ok(result)) if mine == id => self.session_ready(result, out),
             (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
             (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),

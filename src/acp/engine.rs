@@ -485,6 +485,12 @@ const START_WITHIN: Duration = Duration::from_secs(30);
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
+/// How long a sign-in may show no sign of life before it is given up on. One that the agent does itself (`authenticate`) may be
+/// gone through in a browser, and one at the terminal by a person who reads, goes to a browser and comes back with a code: they take
+/// as long as a person takes, so this is long, and it is the silence that is counted, from the last sign of life: what the agent
+/// says, a key that is pressed, and, at the terminal, what the person types there (`cli::typed_ago`). A person who walked away is
+/// not waited for for ever, which is all it is for; Ctrl-C leaves at any time.
+pub(super) const SIGN_IN_WITHIN: Duration = Duration::from_secs(15 * 60);
 /// How long after text was pasted a Return is not an answer.
 const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
 /// How long a cancelled turn may take to end before it is said.
@@ -641,6 +647,10 @@ impl Engine {
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
         self.now = now;
         let mut out = Vec::new();
+        // A sign of life: the agent's own sign-in is waited for for as long as there are any (see `SIGN_IN_WITHIN`).
+        if matches!(self.phase, Phase::Auth(_)) && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Key(_) | Ev::Said(_)) {
+            self.since = now;
+        }
         match ev {
             Ev::Start => self.start(&mut out),
             Ev::Agent(message) => {
