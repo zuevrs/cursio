@@ -1,3 +1,4 @@
+use super::cli::{Agent, Backlog, MOST_QUEUED, end_group, start_agent};
 use super::*;
 
 // ---- asking an agent which sessions it has --------------------------------------------------
@@ -295,7 +296,7 @@ impl Lister {
             Ok(result) => result,
             Err(failure) => {
                 let said = failure.said();
-                let wants_signing_in = failure.code == AUTH_REQUIRED || failure.message.to_lowercase().contains("auth");
+                let wants_signing_in = failure.wants_signing_in();
                 return self.stop(if wants_signing_in { format!("it wants you signed in: {said}") } else { format!("it would not list its sessions: {said}") });
             }
         };
@@ -349,78 +350,57 @@ impl Lister {
 
 // ---- the world -------------------------------------------------------------------------------
 
-fn say(to_agent: &mut std::process::ChildStdin, line: &str) {
-    let _ = to_agent.write_all(line.as_bytes());
-    let _ = to_agent.write_all(b"\n");
-    let _ = to_agent.flush();
-}
-
 /// `cursio acp --list`.
 pub(super) fn run(options: Options) -> i32 {
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let backlog = std::sync::Arc::new(Backlog::new(MOST_QUEUED));
     let program = options.command[0].clone();
-    let mut child = match Command::new(&program)
-        .args(&options.command[1..])
-        .current_dir(&options.cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-    {
-        Ok(child) => child,
+    let agent = match start_agent(&options.command, &options.cwd, &tx, &backlog) {
+        Ok(agent) => agent,
         Err(error) => {
             eprintln!("cursio: acp: cannot run {program}: {error}");
             return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
         }
     };
-    let agent = child.id() as i32;
-    super::cli::AGENT.store(agent, Ordering::Relaxed);
+    super::cli::AGENT.store(agent.pid, Ordering::Relaxed);
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
         unsafe {
             libc::signal(signal, super::cli::ended_by as *const () as libc::sighandler_t);
         }
     }
-    let (tx, rx) = mpsc::channel::<Ev>();
-    let mut to_agent = child.stdin.take().expect("piped");
-    let from_agent = child.stdout.take().expect("piped");
-    let errors = child.stderr.take().expect("piped");
-    let log_tx = tx.clone();
-    let log = std::thread::spawn(move || {
-        super::cli::each_line(errors, super::cli::MOST_TALK, |line, _| log_tx.send(Ev::Log(line)).is_ok());
-    });
-    std::thread::spawn(move || {
-        let mut unheard = false;
-        super::cli::each_line(from_agent, super::cli::MOST_MESSAGE, |line, long| {
-            unheard = tx.send(super::cli::event_of(line, long)).is_err();
-            !unheard
-        });
-        if unheard {
-            return;
-        }
-        // What it said on its error output comes before that it ended.
-        let until = Instant::now() + Duration::from_millis(300);
-        while !log.is_finished() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let code = child.wait().ok().and_then(|status| status.code());
-        let _ = tx.send(Ev::Gone(code));
-    });
+    let (sessions, why) = gather(&options.cwd, agent, &rx, &backlog, WITHIN);
+    let json = serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_string());
+    let _ = writeln!(std::io::stdout(), "{json}");
+    if let Some(why) = why {
+        eprintln!("cursio: acp --list: {why}");
+    }
+    0
+}
 
-    let mut lister = Lister::new(&options.cwd);
-    say(&mut to_agent, &lister.begin());
-    let until = Instant::now() + WITHIN;
+/// Asks the agent that runs for the sessions of the folder, until it has said which it has, it has ended, or `within` is over,
+/// and ends it. What is said to it is written from a thread of its own (`Agent::to`): an agent that sends thousands of
+/// requests and never reads what it is answered with fills its pipe, and a write that waited for room would hold up the
+/// clock with it, and the agent would be left running until whoever asked gave up on it.
+fn gather(cwd: &Path, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration) -> (Vec<Listed>, Option<String>) {
+    let mut lister = Lister::new(cwd);
+    let _ = agent.to.send(lister.begin());
+    let until = Instant::now() + within;
     let mut said_last: Vec<String> = Vec::new();
     let mut gone = false;
     while !lister.over() {
         let Some(wait) = until.checked_duration_since(Instant::now()) else {
-            lister.timed_out(WITHIN);
+            lister.timed_out(within);
             break;
         };
-        match rx.recv_timeout(wait) {
+        let heard = rx.recv_timeout(wait);
+        if let Ok(ev) = &heard {
+            backlog.taken(ev);
+        }
+        match heard {
             Ok(Ev::Agent(message)) => {
                 for line in lister.hear(message) {
-                    say(&mut to_agent, &line);
+                    let _ = agent.to.send(line);
                 }
             }
             Ok(Ev::Log(line)) => {
@@ -440,37 +420,20 @@ pub(super) fn run(options: Options) -> i32 {
     }
 
     // It has said what it had: it is ended, and that is waited for a moment.
-    drop(to_agent);
-    if !gone {
-        // SAFETY: signals the agent's group, which is ours to end.
+    let Agent { pid, to, .. } = agent;
+    drop(to);
+    if gone {
+        // It ended by itself: what it left running is not left (a child of it may have held its pipes, as it ended).
+        // SAFETY: signals the agent's group, which is ours to end; signal 0 only asks whether anyone of it is left.
         unsafe {
-            libc::kill(-agent, libc::SIGTERM);
-        }
-        let until = Instant::now() + Duration::from_secs(1);
-        while let Some(wait) = until.checked_duration_since(Instant::now()) {
-            match rx.recv_timeout(wait) {
-                Ok(Ev::Gone(_)) => {
-                    gone = true;
-                    break;
-                }
-                Ok(_) => {}
-                Err(_) => break,
+            if libc::kill(-pid, 0) == 0 {
+                libc::kill(-pid, libc::SIGKILL);
             }
         }
-        if !gone {
-            // SAFETY: as above.
-            unsafe {
-                libc::kill(-agent, libc::SIGKILL);
-            }
-        }
+    } else {
+        end_group(pid, rx);
     }
-    let (sessions, why) = lister.finish();
-    let json = serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_string());
-    let _ = writeln!(std::io::stdout(), "{json}");
-    if let Some(why) = why {
-        eprintln!("cursio: acp --list: {why}");
-    }
-    0
+    lister.finish()
 }
 
 #[cfg(test)]
@@ -819,6 +782,52 @@ mod tests {
         // An answer to something that was not asked is not what it is waited for.
         assert!(lister.hear(heard(json!({"jsonrpc": "2.0", "id": 99, "result": {}}))).is_empty());
         assert!(!lister.over());
+    }
+
+    #[test]
+    fn a_failure_with_the_letters_of_auth_inside_another_word_is_not_a_wish_to_be_signed_in() {
+        let failure = |code: i64, message: &str| Failure { code, message: message.to_string(), data: None };
+        for (code, message) in [
+            (-32000, "anything at all"),
+            (-32603, "Authentication required"),
+            (-32603, "please authenticate"),
+            (-32603, "401 Unauthorized"),
+            (-32603, "OAuth token expired"),
+            (-32603, "not authenticated, run /login"),
+            (-32603, "re-authenticate (auth: expired)"),
+        ] {
+            assert!(failure(code, message).wants_signing_in(), "{message}");
+        }
+        for message in ["could not read the author's notes", "the authority of the file", "authors.txt is missing", "no model", "", "cauthion"] {
+            assert!(!failure(-32603, message).wants_signing_in(), "{message}");
+        }
+        // The lister says what it was, and what it was not.
+        let mut lister = Lister::new(Path::new("/work/app"));
+        let asked = up(&mut lister, json!({"loadSession": true, "sessionCapabilities": {"list": {}}}));
+        let id = asked[0]["id"].as_u64().unwrap();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "could not read author.json"}})));
+        let why = lister.finish().1.expect("a reason");
+        assert!(why.starts_with("it would not list its sessions") && !why.contains("signed in"), "{why}");
+    }
+
+    #[test]
+    fn an_agent_that_sends_thousands_of_requests_and_never_reads_does_not_hold_up_the_asking() {
+        // Ten thousand requests, each refused, and the refusals are far more than the pipe it does not read holds.
+        let script = r#"i=0; while [ $i -lt 10000 ]; do echo "{\"jsonrpc\":\"2.0\",\"id\":$((i + 100)),\"method\":\"fs/read_text_file\",\"params\":{}}"; i=$((i + 1)); done; exec sleep 30"#;
+        let (tx, rx) = mpsc::channel();
+        let backlog = std::sync::Arc::new(Backlog::new(MOST_QUEUED));
+        let command = ["sh".to_string(), "-c".to_string(), script.to_string()];
+        let agent = start_agent(&command, &std::env::temp_dir(), &tx, &backlog).unwrap();
+        let (over, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let began = Instant::now();
+            let (sessions, why) = gather(&std::env::temp_dir(), agent, &rx, &backlog, Duration::from_secs(2));
+            let _ = over.send((sessions, why, began.elapsed()));
+        });
+        let (sessions, why, took) = done.recv_timeout(Duration::from_secs(30)).expect("answering a request waited for the agent to read it");
+        assert!(sessions.is_empty());
+        assert!(why.expect("a reason").contains("did not answer in 2 seconds"));
+        assert!(took < Duration::from_secs(15), "{took:?}");
     }
 
     #[test]

@@ -24,6 +24,18 @@ pub(super) const AUTH_REQUIRED: i64 = -32000;
 pub(super) const NO_SUCH_METHOD: i64 = -32601;
 
 impl Failure {
+    /// Whether the agent says it wants signing in: by the code ACP has for it, or in words, as some agents do under another
+    /// code. It is a word of its own that says it ("authentication", "unauthorized", "OAuth"): the letters inside another
+    /// ("author", "authority") are not a wish to be signed in.
+    pub(super) fn wants_signing_in(&self) -> bool {
+        const WORDS: [&str; 13] = [
+            "auth", "oauth", "authenticate", "authenticating", "authenticated", "unauthenticated", "authentication", "authorize",
+            "authorized", "unauthorized", "authorise", "authorised", "unauthorised",
+        ];
+        self.code == AUTH_REQUIRED
+            || self.message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+    }
+
     /// What went wrong, in words: the message, and what the agent adds to it.
     pub fn said(&self) -> String {
         let more = self.data.as_ref().and_then(|data| match data {

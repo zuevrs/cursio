@@ -350,7 +350,7 @@ impl Engine {
             return;
         }
         let mut words = format!("no session: {}", failure.said());
-        let wants_signing_in = failure.code == AUTH_REQUIRED || failure.message.to_lowercase().contains("auth");
+        let wants_signing_in = failure.wants_signing_in();
         if wants_signing_in {
             if self.ways.is_empty() {
                 words.push_str(&format!("; {} wants you signed in and offers no way: start it by hand", self.who));
