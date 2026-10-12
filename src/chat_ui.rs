@@ -29,7 +29,7 @@ use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentD
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::shimmer::ShimmerText;
 use gpui_kit::component::text::{TextView, TextViewStyle};
@@ -44,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -59,7 +59,7 @@ const S5: f32 = 24.0;
 const COLUMN: f32 = 760.0;
 /// How big what is said is, and how far apart its lines are (a multiple of its size).
 const PROSE: f32 = 14.0;
-const PROSE_LINE: f32 = 1.5;
+const PROSE_LINE: f32 = 1.55;
 /// How big code and what a tool printed are: in the mono font, a little under the prose.
 const CODE: f32 = 12.5;
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows.
@@ -69,10 +69,17 @@ const META: f32 = 12.0;
 /// shape of what is small (a chip, a status, a count).
 const CARD: f32 = 10.0;
 const PILL: f32 = 24.0;
+/// The height of a chip in the row under the field.
+const CHIP: f32 = 26.0;
+/// The shield that says how freely the agent acts (one of the pictures a mark can have).
+const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
-/// The fewest finished tools in a row that are folded into one line.
-const FOLD_FROM: usize = 3;
+/// The radius of the field, and of the bubble of what the user said: one card, a little rounder than the rest, as in the apps
+/// that this is set beside.
+const ROUND: f32 = 14.0;
+/// How wide the bubble of what the user said may be, as a part of the column.
+const BUBBLE: f32 = 0.75;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
@@ -258,6 +265,14 @@ pub struct ChatView {
     waiting: usize,
     /// How each item is set among the others, when it was last looked at (see `slots`).
     slots: Vec<Slot>,
+    /// From which rows the head of the agent is wanted on the next turn of the agent (see `slots`): the conversation was there before
+    /// this window began to show it, or the agent in the pane was another.
+    heads: Vec<usize>,
+    /// Whom the conversation was with when it was last looked at, to see that it is somebody else now.
+    who: String,
+    /// Whether something was said from here since the conversation began: when there is a turn of the agent that nobody here asked for,
+    /// it is a conversation that was taken up again.
+    spoke: bool,
     /// How long the tools took that were seen at work, by their place among the items.
     took: HashMap<usize, Took>,
     /// How many messages the agent wrote while the reader was away from the end of the conversation.
@@ -266,8 +281,18 @@ pub struct ChatView {
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
     flipped: HashSet<String>,
+    /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
+    /// turn is over and the work would be shut (see `Slot::shut`).
+    folds: HashMap<usize, bool>,
+    /// When the end of a turn was seen to come, by its place among the items: the time of day that is said under the answer. The
+    /// turns that were there before the window showed the conversation have none.
+    stamps: HashMap<usize, SystemTime>,
     /// Whether there is nothing written yet.
     empty: bool,
+    /// Whether the field was seen with the keyboard in it, and how many times that changed: the ring round it fades from one state to
+    /// the other, once for each change (see `widgets::eased`). The same for the send button, which is lit when there is something to send.
+    ring: (bool, u32),
+    lit: (bool, u32),
     /// What the field says when nothing is written: whom it speaks to, or what it is wanted for.
     says: String,
     /// Which of the offers of a question in which any may be chosen are chosen, by the question.
@@ -298,12 +323,15 @@ impl ChatView {
             TextareaState::new(window, cx)
                 .auto_grow(2, 8)
                 .submit_on_enter(true)
-                .placeholder("Message\u{2026}")
+                .placeholder("Ask anything")
         });
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let list = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let slots = terminal.read(cx).chat().map(|log| slots(&log.items)).unwrap_or_default();
+        // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent.
+        let heads = if count > 0 { vec![0] } else { Vec::new() };
+        let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots(&log.items, &heads)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures(log, &slots)).unwrap_or_default();
         let mut took = HashMap::new();
         if let Some(log) = terminal.read(cx).chat() {
@@ -365,11 +393,18 @@ impl ChatView {
             sigs,
             waiting,
             slots,
+            heads,
+            who,
+            spoke: false,
             took,
             unread: 0,
             told,
             flipped: HashSet::new(),
+            folds: HashMap::new(),
+            stamps: HashMap::new(),
             empty: true,
+            ring: (false, 0),
+            lit: (false, 0),
             says: String::new(),
             picks: HashMap::new(),
             turned: None,
@@ -390,30 +425,15 @@ impl ChatView {
     /// What the empty field says: whom it is that is written to, or, when a question waits that can be answered
     /// in words, that it is for that. A question that can only be answered in words has the keyboard.
     fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (who, free, words_only, has_commands) = match self.terminal.read(cx).chat() {
+        let (free, words_only, has_commands) = match self.terminal.read(cx).chat() {
             Some(log) => {
                 let asked = log.asked().filter(|ask| ask.shape.free.is_some());
-                (
-                    log.who.clone(),
-                    asked.and_then(|ask| ask.shape.free.clone()),
-                    asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id),
-                    !log.commands.is_empty(),
-                )
+                (asked.and_then(|ask| ask.shape.free.clone()), asked.filter(|ask| ask.offers.is_empty()).map(|ask| ask.id), !log.commands.is_empty())
             }
             None => Default::default(),
         };
         // What can be asked for while writing is said where it is written, as long as the field is empty.
-        let hints = match (has_commands, self.local) {
-            (true, true) => "  \u{b7}  / for commands, @ for files",
-            (true, false) => "  \u{b7}  / for commands",
-            (false, true) => "  \u{b7}  @ for files",
-            (false, false) => "",
-        };
-        let placeholder = match (free, who.is_empty()) {
-            (Some(words), _) => words,
-            (None, true) => "Message\u{2026}".to_string(),
-            (None, false) => format!("Message {who}\u{2026}{hints}"),
-        };
+        let placeholder = free.unwrap_or_else(|| hint_words(has_commands, self.local));
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
@@ -479,10 +499,28 @@ impl ChatView {
             return;
         }
         let told = log.told;
-        let slots = slots(&log.items);
+        // Whom it is with, and where the head of the agent is wanted: from where the agent became another, and from the first turn of a
+        // conversation that nobody here began.
+        if !log.who.is_empty() && log.who != self.who {
+            if !self.who.is_empty() && !log.items.is_empty() {
+                self.heads.push(log.items.len());
+            }
+            self.who = log.who.clone();
+        }
+        if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
+            self.heads.insert(0, 0);
+        }
+        let slots = slots(&log.items, &self.heads);
         let sigs = signatures(log, &slots);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
+        // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay.
+        for (at, item) in log.items.iter().enumerate().skip(before.len()) {
+            if matches!(item, Item::Footer { .. }) {
+                self.stamps.insert(at, SystemTime::now());
+            }
+        }
+        self.stamps.retain(|at, _| *at < sigs.len());
         note_times(&mut self.took, &log.items);
         // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
         let said = log.items.get(before.len()..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
@@ -501,6 +539,10 @@ impl ChatView {
             }
             // It began again: all of it is to be told as new, and what was opened is shut.
             self.flipped.clear();
+            self.folds.clear();
+            self.stamps.clear();
+            self.heads.clear();
+            self.spoke = false;
             self.list.update(cx, |list, cx| list.reset(sigs.len(), cx));
             return;
         }
@@ -534,6 +576,7 @@ impl ChatView {
             Some(ask) => self.terminal.read(cx).send_chat(&chat::Input::Reply { ask: ask.id, text }),
             None => {
                 let files = std::mem::take(&mut self.files).into_iter().map(|file| file.path).collect();
+                self.spoke = true;
                 self.recall.push(&text);
                 self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
             }
@@ -895,76 +938,91 @@ impl ChatView {
 
     // ---- what can be changed
 
-    /// What can be changed in the session (the mode, the model, how hard it thinks), as chips under the field,
-    /// each of which opens a menu of its values.
-    fn settings_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The chips of the settings, in the two groups that the row under the field has: how freely the agent acts, and any setting that
+    /// is neither the model nor how much it thinks, go on the left after the way to attach; the model, with how much it thinks beside
+    /// it, goes on the right before the ring and the send. A chip opens the menu of its setting.
+    fn settings_row(&self, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, Vec<AnyElement>)> {
         let log = self.terminal.read(cx).chat()?;
         if log.settings.is_empty() || !log.ready || log.over {
             return None;
         }
         let theme = self.theme;
-        let view = cx.entity().downgrade();
-        // A pill that is filled a little, and more when it is pointed at, so that it is plain that it is a control.
-        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
-        let chips = log.settings.iter().enumerate().map(|(at, setting)| {
-            let (id, name, current) = (setting.id.clone(), setting.name.clone(), setting.current.clone());
-            let choices = setting.choices.clone();
-            let view = view.clone();
-            let label = chip_label(setting);
-            let button = Button::new(("setting", at))
-                .label(SharedString::from(label))
-                .custom(look)
-                .bg(theme.chip)
-                .compact()
-                .with_size(Size::XSmall)
-                .h(px(PILL + 2.0))
-                .px(px(S3))
-                .rounded(px(PILL / 2.0 + 1.0))
-                .text_size(px(META))
-                .dropdown_caret(true)
-                .tab_stop(false);
-            // No tip on the chip: it would be drawn over the menu, which has the name of the setting at its head.
-            let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, {
-                let (id, current) = (id.clone(), current.clone());
-                move |mut menu, _, _| {
-                    menu = menu.min_w(px(250.0)).max_h(px(340.0)).scrollable(true);
-                    menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
-                    for choice in &choices {
-                        let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
-                        let (title, note) = (choice.name.clone(), choice.note.clone());
-                        let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                named(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(1.0))
-                                        .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
-                                        .when(!note.is_empty() && note != title, |this| {
-                                            this.child(
-                                                div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())),
-                                            )
-                                        }),
-                                    {
-                                        let key = key.clone();
-                                        move || key.clone()
-                                    },
-                                )
-                            })
-                            .checked(choice.value == current)
-                            .on_click(move |_, _, cx| {
-                                view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
-                            }),
-                        );
+        let (who, settings) = (log.who.clone(), log.settings.clone());
+        let ground = field_ground(theme);
+        let at_of = |category: &str| settings.iter().position(|setting| setting.category == category);
+        let (mode, model, effort) = (at_of("mode"), at_of("model"), at_of("thought_level"));
+        let bare = theme.pill_hover.opacity(0.0);
+        let mut left = Vec::new();
+        for (at, setting) in settings.iter().enumerate() {
+            if Some(at) == model || Some(at) == effort {
+                continue;
+            }
+            if Some(at) == mode {
+                // Careful is grey and calm; free is in the colour of a warning, filled, so that it is not missed.
+                let (ink, fill, hover) = match risk_of(&setting.current, setting.current_name()) {
+                    Risk::Careful => (dim(theme), bare, theme.pill_hover),
+                    Risk::Edits => (mix(dim(theme), theme.text, 0.5), bare, theme.pill_hover),
+                    Risk::Free => {
+                        let ink = legible_on(theme.warn, over(theme.warn.opacity(0.14), ground), theme);
+                        (ink, theme.warn.opacity(0.14), theme.warn.opacity(0.24))
                     }
-                    menu
-                }
-            });
-            named(div().flex_none().child(chip), move || format!("chat-setting-{id}"))
-        });
-        Some(div().flex().items_center().gap(px(S1)).children(chips).into_any_element())
+                };
+                let parts = vec![
+                    glyph(SHIELD, 13.0, ink).into_any_element(),
+                    div().text_color(ink).child(SharedString::from(short(setting.current_name(), 28))).into_any_element(),
+                ];
+                left.push(self.setting_chip(cx, at, setting, parts, true, fill, hover));
+            } else {
+                let parts = vec![div().child(SharedString::from(chip_label(setting))).into_any_element()];
+                left.push(self.setting_chip(cx, at, setting, parts, true, bare, theme.pill_hover));
+            }
+        }
+        let mut right = Vec::new();
+        if let Some(at) = model {
+            let setting = &settings[at];
+            let parts = vec![
+                widgets::disc(14.0, crate::mark::auto_rgb(&who), agent_face(&who), None, theme).into_any_element(),
+                div().text_color(theme.text).child(SharedString::from(short(setting.current_name(), 34))).into_any_element(),
+            ];
+            right.push(self.setting_chip(cx, at, setting, parts, effort.is_none(), bare, theme.pill_hover));
+        }
+        if let Some(at) = effort {
+            // How much it thinks is said in the muted words that follow the model, and is a menu of its own.
+            let setting = &settings[at];
+            let parts = vec![div().text_color(theme.text_faint).child(SharedString::from(short(setting.current_name(), 20))).into_any_element()];
+            right.push(self.setting_chip(cx, at, setting, parts, true, bare, theme.pill_hover));
+        }
+        Some((left, right))
+    }
+
+    /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens the menu
+    /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head.
+    fn setting_chip(
+        &self,
+        cx: &mut Context<Self>,
+        at: usize,
+        setting: &chat::Setting,
+        parts: Vec<AnyElement>,
+        caret: bool,
+        fill: gpui_kit::Hsla,
+        hover: gpui_kit::Hsla,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(theme.pill_active);
+        let button = Button::new(("setting", at))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded(px(CHIP / 2.0))
+            .text_size(px(META))
+            .dropdown_caret(caret)
+            .tab_stop(false)
+            .children(parts);
+        let id = setting.id.clone();
+        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, setting_menu(setting, &cx.entity().downgrade()));
+        named(div().flex_none().child(chip), move || format!("chat-setting-{id}")).into_any_element()
     }
 
     /// Asks the agent to stop what it is doing, if it is doing something or waits to be answered.
@@ -991,13 +1049,18 @@ impl ChatView {
         usual != self.flipped.contains(key)
     }
 
-    /// Opens a run of tools that is one line (`first` is its line, it is of `count` tools), or shuts it. The tools in it were
-    /// not rows while it was shut: they are measured as they are now.
+    /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,
+    /// what the turn makes of it (`shut`: see `Slot::shut`).
+    fn run_open(&self, first: usize, shut: bool) -> bool {
+        self.folds.get(&first).copied().unwrap_or(!shut)
+    }
+
+    /// Opens a run of work that is one line (`first` is its line, it is of `count` rows), or shuts it. The rows in it were not rows
+    /// while it was shut: they are measured as they are now.
     fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
-        let key = format!("fold-{first}");
-        if !self.flipped.remove(&key) {
-            self.flipped.insert(key);
-        }
+        let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
+        let open = self.run_open(first, shut);
+        self.folds.insert(first, !open);
         self.list.update(cx, |list, cx| {
             list.remeasure_items(first..first + count, cx);
         });
@@ -1105,8 +1168,9 @@ impl ChatView {
     }
 }
 
-/// What the session has used of its context and what it cost, as a chip in the row under the field. A context that is nearly
-/// full is a warning: the agent has to sum it up soon, or let go of some of it.
+/// What the session has used of its context, as a ring in the row under the field that is as full as the context is: its tip says how
+/// much of how much, and what it cost. A context that is nearly full is a warning: the agent has to sum it up soon, or let go of some
+/// of it. An agent that says what it cost and not how much it holds has the cost in words in place of the ring.
 fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
     let Some((usage, words)) = log.usage.as_ref().and_then(|usage| usage.words().map(|words| (usage, words))) else {
         forget_named("chat-usage");
@@ -1118,14 +1182,19 @@ fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
         _ => dim(theme),
     };
     let color = legible_on(color, field_ground(theme), theme);
+    let mark = match usage.percent() {
+        Some(percent) => widgets::ring(percent.min(100) as u32, 16.0, color).into_any_element(),
+        None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
+    };
     let chip = div()
         .id("chat-usage")
         .flex_none()
+        .h(px(CHIP))
         .px(px(S2))
-        .text_size(px(META))
-        .text_color(color)
-        .tooltip(widgets::tip_with("Context".to_string(), usage.details(), theme))
-        .child(SharedString::from(words));
+        .flex()
+        .items_center()
+        .tooltip(widgets::tip_with(words, usage.details(), theme))
+        .child(mark);
     Some(named(chip, || "chat-usage".to_string()).into_any_element())
 }
 
@@ -1199,24 +1268,31 @@ impl Render for ChatView {
         let stopping = working && !sending;
         let clip = (self.local && usable).then(|| {
             named(
-                round_button("chat-attach", assets::CLIP, theme, 26.0)
+                round_button("chat-attach", assets::PLUS, theme, 26.0)
                     .tooltip(widgets::tip("Attach files", Some("Or drop them on the field"), None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
                 || "chat-attach".to_string(),
             )
         });
-        let chips = self.settings_row(cx);
+        let (chips, picks) = self.settings_row(cx).unwrap_or_default();
         let usage = self.terminal.read(cx).chat().and_then(|log| usage_chip(log, theme));
         let files = self.files_row(cx);
         let offers = self.offers_list(cx);
         let action = {
             let lit = sending || stopping;
-            let colours = widgets::Colours {
+            // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
+            // blink.
+            if lit != self.lit.0 {
+                self.lit = (lit, self.lit.1 + 1);
+            }
+            let epoch = self.lit.1;
+            let colours_of = |lit: bool| widgets::Colours {
                 fill: if lit { theme.accent } else { mix(theme.chip, theme.text, 0.07) },
                 text: if lit { theme.on_fill } else { dim(theme) },
                 hover: if lit { mix(theme.accent, gpui_kit::white(), 0.14) } else { theme.pill_hover },
                 press: if lit { mix(theme.accent, gpui_kit::black(), 0.14) } else { theme.pill_active },
             };
+            let colours = colours_of(lit);
             let (id, icon) = if stopping { ("chat-stop", assets::SQUARE) } else { ("chat-send", assets::SEND) };
             // Not the library's button: its fill is mixed with what is behind it, and this one says what it does by its colour.
             let button = div()
@@ -1241,10 +1317,20 @@ impl Render for ChatView {
                     .tooltip(widgets::tip("Send", Some("Enter sends, Shift and Enter begin a new line"), Some("\u{21a9}".to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
             };
-            named(button, move || id.to_string())
+            // Only a button that changed fades; the first one is as it is.
+            let from = colours_of(!lit);
+            let faded = if epoch == 0 {
+                button.into_any_element()
+            } else {
+                widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::FADE, move |button, time| {
+                    let time = widgets::settle(time);
+                    button.bg(mix(from.fill, colours.fill, time))
+                })
+            };
+            named(div().flex_none().child(faded), move || id.to_string())
         };
-        // What goes along the bottom of the field: the way to attach, the settings, what the context has come to, and the send,
-        // on one line.
+        // What goes along the bottom of the field, on one line: the way to attach, how freely the agent acts, and on the right the model,
+        // what the context has come to, and the send.
         let bottom = div()
             .flex()
             .items_center()
@@ -1252,7 +1338,8 @@ impl Render for ChatView {
             .pt(px(S1))
             .children(clip)
             .children(chips)
-            .child(div().flex_1())
+            .child(div().flex_1().min_w_0())
+            .children(picks)
             .children(usage)
             .child(action);
         let input = div()
@@ -1301,16 +1388,24 @@ impl Render for ChatView {
                 .children(status)
                 .children(plan)
         });
+        // The field is one card: a fill, a hairline, and, while the keyboard is in it, a ring in the accent, which comes and goes by fading.
+        let focused = self.focus.is_focused(window);
+        if focused != self.ring.0 {
+            self.ring = (focused, self.ring.1 + 1);
+        }
+        let epoch = self.ring.1;
+        let (idle, ringed) = (theme.card_border, mix(theme.card_border, theme.accent, 0.35));
+        let (from, to) = if focused { (idle, ringed) } else { (ringed, idle) };
         let field = div()
             .flex()
             .flex_col()
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S2))
-            .rounded(px(CARD))
+            .rounded(px(ROUND))
             .bg(theme.chip)
             .border_1()
-            .border_color(if self.focus.is_focused(window) { theme.card_focus_border } else { theme.card_border })
+            .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
             .when(self.local, |this| {
                 this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2())
@@ -1319,6 +1414,13 @@ impl Render for ChatView {
             .children(files)
             .child(input)
             .child(bottom);
+        let field = if epoch == 0 {
+            field.into_any_element()
+        } else {
+            widgets::eased(widgets::moves(), field, ("chat-ring", epoch as usize), widgets::FADE, move |field, time| {
+                field.border_color(mix(from, to, widgets::settle(time)))
+            })
+        };
         let composer = div()
             .flex_none()
             .w_full()
@@ -1413,36 +1515,127 @@ fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme)
         .into_any_element()
 }
 
-/// What a chip says of a setting: its value, with what it is when that is not plain from the value.
-fn chip_label(setting: &chat::Setting) -> String {
-    let value = setting.current_name();
-    let short: String = if value.chars().count() > 34 {
-        let mut cut: String = value.chars().take(33).collect();
+/// A value that is cut where it is long, with an ellipsis, for a chip.
+fn short(value: &str, most: usize) -> String {
+    if value.chars().count() > most {
+        let mut cut: String = value.chars().take(most.saturating_sub(1)).collect();
         cut.push('\u{2026}');
         cut
     } else {
         value.to_string()
-    };
+    }
+}
+
+/// What a chip says of a setting that has no chip of its own: its value, with what it is when that is not plain from the value.
+fn chip_label(setting: &chat::Setting) -> String {
+    let value = short(setting.current_name(), 34);
     match setting.category.as_str() {
-        "model" => short,
-        "thought_level" => format!("Thinking: {short}"),
-        "mode" => format!("Mode: {short}"),
-        _ => format!("{}: {short}", setting.name),
+        "model" => value,
+        "thought_level" => format!("Thinking: {value}"),
+        "mode" => format!("Mode: {value}"),
+        _ => format!("{}: {value}", setting.name),
+    }
+}
+
+/// How freely the agent acts in a mode, as the chip of the mode says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Risk {
+    /// It asks before it changes anything, or it cannot: the way of the default, of planning and of reading only.
+    Careful,
+    /// It makes the edits that are asked of it, and asks for the rest.
+    Edits,
+    /// It does what it likes without asking.
+    Free,
+}
+
+/// How freely the agent acts in the mode with this value and this name. The agents word it as they like (`bypassPermissions`,
+/// `acceptEdits`, `plan`, `read-only`, `workspace-write`, `full-access`), so it is the words that tell; a mode that is not known by
+/// them is taken to be careful, which is what a chip that says nothing alarming should mean when nothing is known.
+fn risk_of(value: &str, name: &str) -> Risk {
+    let words = format!("{value} {name}").to_lowercase().replace(['-', '_'], " ");
+    let has = |any: &[&str]| any.iter().any(|word| words.contains(word));
+    if has(&["bypass", "full access", "danger", "yolo", "dont ask", "don't ask", "auto approve", "accept all", "allow all", "never ask", "no approval"]) {
+        Risk::Free
+    } else if has(&["accept edits", "acceptedits", "auto edit", "autoedit", "workspace write", "auto accept"]) || words.split_whitespace().any(|word| word == "auto") {
+        Risk::Edits
+    } else {
+        Risk::Careful
+    }
+}
+
+/// What the field says before anything is written in it: what it is for, and what can be asked for while writing (the files of the
+/// project, where the agent is on this computer; the commands that the agent has).
+fn hint_words(commands: bool, files: bool) -> String {
+    let mut words = "Ask anything".to_string();
+    if files {
+        words.push_str(", @ for files");
+    }
+    if commands {
+        words.push_str(", / for commands");
+    }
+    words
+}
+
+/// The face of an agent: its logo when it is a program that is known, else its letters.
+fn agent_face(who: &str) -> widgets::Face {
+    match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    }
+}
+
+/// The menu of a setting: its name at the head, then its values, the one that is in use checked. A value is named
+/// `chat-setting-{id}-{value}` for a script to choose it by.
+fn setting_menu(setting: &chat::Setting, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let (id, name, current, choices) = (setting.id.clone(), setting.name.clone(), setting.current.clone(), setting.choices.clone());
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(250.0)).max_h(px(340.0)).scrollable(true);
+        menu = menu.item(PopupMenuItem::label(SharedString::from(name.clone())));
+        for choice in &choices {
+            let (view, id, value) = (view.clone(), id.clone(), choice.value.clone());
+            let (title, note) = (choice.name.clone(), choice.note.clone());
+            let key = format!("chat-setting-{}-{}", id, crate::probe::slug(&choice.value, || "value".to_string()));
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    named(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(div().text_size(px(12.5)).truncate().child(SharedString::from(title.clone())))
+                            .when(!note.is_empty() && note != title, |this| {
+                                this.child(div().text_size(px(11.0)).opacity(0.62).truncate().child(SharedString::from(note.clone())))
+                            }),
+                        {
+                            let key = key.clone();
+                            move || key.clone()
+                        },
+                    )
+                })
+                .checked(choice.value == current)
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| this.set(id.clone(), value.clone(), cx)).ok();
+                }),
+            );
+        }
+        menu
     }
 }
 
 // ---- how the rows are set among each other --------------------------------------------------
 
-/// How a tool is shown among the others.
+/// How an item is shown among the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum Shown {
     /// As a row of its own.
     #[default]
     Plain,
-    /// As the line of a run of finished tools: what they did, in a few words, and a way to open them. This many tools, itself the
-    /// first of them.
+    /// As the line of the work of a turn (`Worked for 6m 34s`), which opens to show what is in it: this many rows, itself the first of
+    /// them. When it is open, the row is the line and, under it, what the item is.
     Run(usize),
-    /// One of the tools of a run, which is at this place: shut, unless the line of the run was opened.
+    /// One of the rows of a run, which is at this place: shut, unless the line of the run was opened.
     Inside(usize),
     /// Not as a row at all: the question that asks to let it is the row of both (see `paired`).
     Hidden,
@@ -1463,18 +1656,27 @@ enum Kind {
     Note,
 }
 
-/// How an item is set in the list: the room above it, whether the head of an agent's turn goes above it, and, for a tool, how it
-/// is shown.
+/// How an item is set in the list: the room above it, whether the head of the agent goes above it, and, for the work of a turn, how it
+/// is folded.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Slot {
     gap: f32,
     head: bool,
     shown: Shown,
+    /// For the line of a run and the rows in it: whether it is shut unless the user opened it. It is when the turn is over and the
+    /// agent said something after the work; while the turn goes on, or when the work is all there is of it, it is open.
+    shut: bool,
+    /// For the line of a run: how long the agent worked, in seconds, when that is a thing to say of the run (the turn is over and
+    /// this is the only run of work in it); the line says what the run did, in words, where it is not.
+    worked: Option<u64>,
+    /// The turn the row is of: the row after the message that the user said which began it. The rows of a turn have the pointer in
+    /// common.
+    turn: usize,
 }
 
 impl Slot {
     /// A row by itself, as when nothing is known of the ones around it.
-    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain };
+    const ALONE: Slot = Slot { gap: 0.0, head: false, shown: Shown::Plain, shut: false, worked: None, turn: 0 };
 }
 
 fn kind_of(item: &Item) -> Kind {
@@ -1495,61 +1697,107 @@ fn paired(items: &[Item], at: usize) -> bool {
         if ask.what == AskKind::Permission && ask.title == tool.title && tool.details.is_empty() && tool.whole.is_empty())
 }
 
-/// Whether the tool at `at` may be folded into a run: it is finished and went well, and no question waits on it.
-fn foldable(items: &[Item], at: usize) -> bool {
-    matches!(items.get(at), Some(Item::Tool(tool)) if tool.state == ToolState::Done) && !paired(items, at)
+/// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
+/// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is.
+fn works(items: &[Item], at: usize) -> bool {
+    match items.get(at) {
+        Some(Item::Thought(_)) => true,
+        Some(Item::Tool(_)) => !paired(items, at),
+        _ => false,
+    }
 }
 
-/// The room above a row: a turn is set apart from the one before, the head of an agent's turn is near the words it stands for, what the
-/// agent did is a tight list, and the rest is a step of its own.
-fn gap_above(before: Option<Kind>, kind: Kind, head: bool) -> f32 {
+/// The room above a row: a turn is set apart from the one before, the first row of an agent's turn is near the words it answers,
+/// what the agent did is a tight list, and the rest is a step of its own. `starts`: it is the first row of the agent's turn.
+fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
     match (before, kind) {
         (None, _) => 0.0,
         (_, Kind::User) => S5,
-        (Some(Kind::End), _) if head => S5,
-        _ if head => S4,
+        (Some(Kind::End), _) if starts => S5,
+        _ if starts => S4,
         (_, Kind::End) | (Some(Kind::Note), _) | (_, Kind::Note) => S2,
         (Some(Kind::Work), Kind::Work) => S1,
         _ => S3,
     }
 }
 
-/// How each item is set: the folds (a run of at least `FOLD_FROM` finished tools is one line), what stands for a tool, the head of
-/// each turn of the agent and the room above each row. A row that has no place of its own (a tool in a shut run, or one that a question
-/// stands for) takes none, and does not change what the ones around it are set by.
-fn slots(items: &[Item]) -> Vec<Slot> {
-    let mut shown = vec![Shown::Plain; items.len()];
+/// How each item is set: the work of a turn is a run, one line (a thought, tools: whatever the agent did between what it said), the
+/// head of the agent where one is wanted (`heads`: the rows from which the agent's first turn has one, because the agent was
+/// another before, or the conversation was there before), and the room above each row. A row that has no place of its own (a tool in a
+/// shut run, or one that a question stands for) takes none, and does not change what the ones around it are set by.
+fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
+    let count = items.len();
+    let mut shown = vec![Shown::Plain; count];
+    let mut shut = vec![false; count];
+    let mut worked = vec![None; count];
+    // The turn of each row: where what the user said last ends.
+    let mut turns = vec![0usize; count];
+    let mut began = 0;
+    for (at, item) in items.iter().enumerate() {
+        turns[at] = began;
+        if matches!(item, Item::User { queued: false, .. }) {
+            began = at + 1;
+        }
+    }
+    // The runs of work: a thought or a tool, and the next, with nothing else between.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
-    while at < items.len() {
+    while at < count {
         if paired(items, at) {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
-        while foldable(items, end) {
+        while works(items, end) {
             end += 1;
         }
-        if end - at >= FOLD_FROM {
-            shown[at] = Shown::Run(end - at);
-            shown[at + 1..end].fill(Shown::Inside(at));
+        if end > at {
+            runs.push((at, end));
         }
         at = end.max(at + 1);
     }
+    for &(first, end) in &runs {
+        // What follows in the same turn: whether the turn is over (its footer, which says how long it took), and whether the agent said
+        // something after the work, which is what the turn is for.
+        let (mut said, mut over) = (false, None);
+        for item in &items[end..] {
+            match item {
+                Item::Said(_) => said = true,
+                Item::Footer { secs, .. } => {
+                    over = Some(*secs);
+                    break;
+                }
+                Item::User { queued: false, .. } => break,
+                _ => {}
+            }
+        }
+        let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
+        shown[first] = Shown::Run(end - first);
+        shown[first + 1..end].fill(Shown::Inside(first));
+        shut[first..end].fill(over.is_some() && said);
+        worked[first] = over.filter(|_| alone);
+    }
     let mut before: Option<Kind> = None;
-    items
-        .iter()
-        .zip(shown)
-        .map(|(item, shown)| match shown {
-            Shown::Hidden => Slot { gap: 0.0, head: false, shown },
-            Shown::Inside(_) => Slot { gap: S1, head: false, shown },
+    let mut wanted = heads.iter().copied().peekable();
+    let mut slots = Vec::with_capacity(count);
+    for (at, (item, shown)) in items.iter().zip(shown).enumerate() {
+        slots.push(match shown {
+            Shown::Hidden => Slot { shown, turn: turns[at], ..Slot::ALONE },
+            Shown::Inside(_) => Slot { gap: S1, shown, shut: shut[at], turn: turns[at], ..Slot::ALONE },
             _ => {
                 let kind = kind_of(item);
-                let head = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
-                let gap = gap_above(before, kind, head);
+                let starts = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                // A head that is wanted from a row is the first turn of the agent from there that begins.
+                let mut head = false;
+                while starts && wanted.next_if(|from| *from <= at).is_some() {
+                    head = true;
+                }
+                let gap = gap_above(before, kind, starts);
                 before = Some(kind);
-                Slot { gap, head, shown }
+                Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at] }
             }
-        })
-        .collect()
+        });
+    }
+    slots
 }
 
 /// What a tool took, as the window saw it: from when it was seen at work to when it was seen done. A tool that was never seen at work
@@ -1811,7 +2059,7 @@ fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
         .map(|(at, item)| {
             let mut hasher = DefaultHasher::new();
             signature(item).hash(&mut hasher);
-            slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown)).hash(&mut hasher);
+            slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
             (again == Some(at)).hash(&mut hasher);
             hasher.finish()
         })
@@ -1875,45 +2123,56 @@ fn head_row(who: &str, theme: Theme) -> AnyElement {
 }
 
 /// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
-/// begins a turn of the agent, the head of the turn (see `slots`).
+/// begins a turn of the agent that has one, the head of the turn (see `slots`).
 fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, _window: &mut Window, cx: &mut App) -> AnyElement {
     let slot = view.read_with(cx, |this, _| this.slots.get(ix).copied()).ok().flatten().unwrap_or(Slot::ALONE);
-    // Among the tools of a run that is shut, and where a question stands for the tool, there is no row.
-    let shut = match slot.shown {
+    // Whether the work that this row is of, or the line of, is shown.
+    let shown_run = |first: usize, cx: &App| view.read_with(cx, |this, _| this.run_open(first, slot.shut)).unwrap_or(!slot.shut);
+    // Among the rows of a run that is shut, and where a question stands for the tool, there is no row.
+    let hidden = match slot.shown {
         Shown::Hidden => true,
-        Shown::Inside(first) => !view.read_with(cx, |this, _| this.is_open(&format!("fold-{first}"), false)).unwrap_or(false),
+        Shown::Inside(first) => !shown_run(first, cx),
         _ => false,
     };
-    if shut {
+    if hidden {
         return div().into_any_element();
     }
-    let body: AnyElement = match item {
-        Item::User { text, queued, files } => {
-            let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
-            user_row(text, files, place, ix, theme, view)
+    let open_run = matches!(slot.shown, Shown::Run(_)) && shown_run(ix, cx);
+    let own = |cx: &mut App| -> AnyElement {
+        match item {
+            Item::User { text, queued, files } => {
+                let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
+                user_row(text, files, place, ix, theme, view)
+            }
+            Item::Said(text) => said_row(text, ix, theme),
+            Item::Thought(text) => thought_row(text, ix, theme, view, cx),
+            Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
+            Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
+            Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
+            Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, view, cx),
+            Item::Note { text, bad } => div()
+                .w_full()
+                .font_family(mono.clone())
+                .text_size(px(META))
+                .text_color(if *bad { red(theme) } else { dim(theme) })
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
         }
-        Item::Said(text) => said_row(text, ix, theme),
-        Item::Thought(text) => thought_row(text, ix, theme, view, cx),
-        Item::Tool(tool) => match slot.shown {
-            Shown::Run(count) => fold_row(ix, count, theme, view, cx),
-            _ => tool_row(tool, ix, theme, mono, view, cx),
-        },
-        Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
-        Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
-        Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, view, cx),
-        Item::Note { text, bad } => div()
-            .w_full()
-            .font_family(mono.clone())
-            .text_size(px(META))
-            .text_color(if *bad { red(theme) } else { dim(theme) })
-            .child(SharedString::from(text.clone()))
-            .into_any_element(),
+    };
+    // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little.
+    let body: AnyElement = match slot.shown {
+        Shown::Run(count) => {
+            let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
+            let inner = open_run.then(|| div().w_full().pl(px(S4)).child(own(cx)));
+            div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
+        }
+        _ => own(cx),
     };
     let head = slot.head.then(|| {
         let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
         head_row(&who, theme)
     });
-    // The tools of a run that was opened are set in a little, under the line of the run.
+    // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
     div()
         .w_full()
@@ -1934,18 +2193,32 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
         .into_any_element()
 }
 
-/// The end of a turn, as a quiet line: how it ended, how long it took, and, where it did not end well, the way to try again. The way
-/// to copy what the agent said in the turn shows when the pointer is on the line.
+/// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
+/// copy what the agent said in the turn and the time of day it was said. Those two show when the pointer is on the line, and always
+/// on the last answer, where they are most wanted.
 fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer) = view
+    let (again, answer, last, stamp) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
-            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)))
+            let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(ix));
+            let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+            (log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix), log.and_then(|log| turn_answer(&log.items, ix)), last, stamp)
         })
         .unwrap_or_default();
     let group: SharedString = format!("footer-{ix}").into();
+    let actions = div()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .when_some(answer, |this, (at, text)| {
+            this.child(named(
+                div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip("Copy the answer")),
+                move || format!("chat-copy-{at}"),
+            ))
+        })
+        .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
     div()
         .w_full()
         .min_h(px(24.0))
@@ -1955,17 +2228,11 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, view: &
         .gap(px(S2))
         .text_size(px(META))
         .text_color(if how == How::Failed { red(theme) } else { dim(theme) })
-        .child(glyph(icon, 12.0, color))
-        .child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
-        .when(again, |this| this.child(retry_button(theme, view)))
-        .when_some(answer, |this, (at, text)| {
-            this.child(
-                div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(named(
-                    div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip("Copy the answer")),
-                    move || format!("chat-copy-{at}"),
-                )),
-            )
+        .when(how != How::Fine, |this| {
+            this.child(glyph(icon, 12.0, color)).child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
         })
+        .when(again, |this| this.child(retry_button(theme, view)))
+        .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() })
         .into_any_element()
 }
 
@@ -1997,6 +2264,24 @@ fn prose_style() -> TextViewStyle {
         .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
         // As it was: 8 px across, 4 up and down, and the size of the prose.
         .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+}
+
+/// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
+fn worked_words(secs: u64) -> String {
+    match secs {
+        0 => "Worked for under a second".to_string(),
+        1..=59 => format!("Worked for {secs}s"),
+        60..=3599 if secs % 60 == 0 => format!("Worked for {}m", secs / 60),
+        60..=3599 => format!("Worked for {}m {}s", secs / 60, secs % 60),
+        _ => format!("Worked for {}h {}m", secs / 3600, secs % 3600 / 60),
+    }
+}
+
+/// The time of day at a moment for someone whose clock is `offset` seconds ahead of UTC: `14:53`.
+fn clock_words(at: SystemTime, offset: i64) -> String {
+    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64) + offset;
+    let day = secs.rem_euclid(86_400);
+    format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
 }
 
 /// What the agent says: Markdown, with a way to copy the code in it, that shows where the pointer is. What it said in a
@@ -2058,13 +2343,11 @@ fn bytes_shown(bytes: u64) -> String {
 /// place of a message that waits for its turn among those that wait: it has a way to be taken back.
 fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let bubble = div()
-        .max_w(relative(0.8))
+        .max_w(relative(BUBBLE))
         .px(px(S3))
         .py(px(S2))
-        .rounded(px(CARD))
+        .rounded(px(ROUND))
         .bg(theme.chip)
-        .border_1()
-        .border_color(theme.card_border)
         .text_size(px(PROSE))
         .line_height(relative(PROSE_LINE))
         .text_color(theme.text)
@@ -2079,7 +2362,7 @@ fn user_row(text: &str, files: &[String], queued: Option<usize>, ix: usize, them
         .items_end()
         .gap(px(S2))
         .opacity(if queued.is_some() { 0.7 } else { 1.0 })
-        .when(!files.is_empty(), |this| this.child(div().max_w(relative(0.8)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .when(!files.is_empty(), |this| this.child(div().max_w(relative(BUBBLE)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .when(!text.trim().is_empty() || queued.is_some(), |this| this.child(bubble))
         .when_some(queued, |this, place| {
             let (view, said) = (view.clone(), text.to_string());
@@ -2257,8 +2540,10 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     card.into_any_element()
 }
 
-/// A run of finished tools, as one line that says what they did (`Ran 4 commands, read 2 files`) and opens to show them.
-fn fold_row(ix: usize, count: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
+/// else what it did (`Ran 4 commands, read 2 files`); it opens to show the rows that are in it. `count` rows are in it, the one that
+/// the line is of the first of them.
+fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let kinds: Vec<String> = view
         .read_with(cx, |this, cx| {
@@ -2272,6 +2557,7 @@ fn fold_row(ix: usize, count: usize, theme: Theme, view: &WeakEntity<ChatView>, 
                         .take(count)
                         .filter_map(|item| match item {
                             Item::Tool(tool) => Some(tool.kind.clone()),
+                            Item::Thought(_) => Some("think".to_string()),
                             _ => None,
                         })
                         .collect()
@@ -2279,16 +2565,16 @@ fn fold_row(ix: usize, count: usize, theme: Theme, view: &WeakEntity<ChatView>, 
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    let key = format!("fold-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-    let words = fold_words(&kinds.iter().map(String::as_str).collect::<Vec<_>>());
+    let words = match worked {
+        Some(secs) => worked_words(secs),
+        None => fold_words(&kinds.iter().map(String::as_str).collect::<Vec<_>>()),
+    };
     let toggle = view.clone();
     let line = div()
         .id(("fold", ix))
-        .w_full()
         .flex()
         .items_center()
-        .gap(px(S2))
+        .gap(px(S1))
         .px(px(S2))
         .py(px(S1))
         .rounded(px(CARD))
@@ -2296,13 +2582,12 @@ fn fold_row(ix: usize, count: usize, theme: Theme, view: &WeakEntity<ChatView>, 
         .hover(|style| style.bg(theme.pill_hover))
         .text_size(px(ROW))
         .text_color(dim)
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::STACK, 14.0, dim)))
-        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(words)))
+        .child(div().min_w_0().truncate().child(SharedString::from(words)))
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_fold(ix, count, cx)).ok();
         });
-    named(line, move || format!("chat-fold-{ix}")).into_any_element()
+    div().w_full().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
 }
 
 /// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
@@ -3098,11 +3383,11 @@ mod tests {
         log.apply(chat::Event::Started);
         log.apply(chat::Event::Done { how: How::Failed, words: "failed".into(), secs: 1 });
         let row = log.retry().expect("it failed").row;
-        let failed = signatures(&log, &slots(&log.items));
+        let failed = signatures(&log, &slots(&log.items, &[]));
         // Said again, it is the turn that is at work, and what failed has no button: it is not the same row.
         log.apply(chat::Event::User { text: "go".into(), queued: false, files: vec![] });
         log.apply(chat::Event::Started);
-        let after = signatures(&log, &slots(&log.items));
+        let after = signatures(&log, &slots(&log.items, &[]));
         assert_ne!(after[row], failed[row], "the button is gone from it");
         // Only the rows at the end that wait can be taken back.
         assert_eq!(waiting_at_end(&log), 0);
@@ -3145,67 +3430,133 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_of_the_agent_has_one_head_and_is_set_apart_from_the_turn_before() {
+    fn a_turn_of_the_agent_has_a_head_only_where_one_is_wanted_and_is_set_apart_from_the_turn_before() {
         let items = vec![user("a"), Item::Said("x".into()), tool("1", "Read", "read", ToolState::Done), Item::Said("y".into()), footer(), user("b"), Item::Said("z".into()), footer()];
-        let slots = slots(&items);
-        let heads: Vec<usize> = (0..items.len()).filter(|&at| slots[at].head).collect();
-        assert_eq!(heads, vec![1, 6], "the first thing the agent does after the user speaks has the head, and no other");
+        let slots_of = |heads: &[usize]| slots(&items, heads);
+        let heads_in = |slots: &[Slot]| (0..items.len()).filter(|&at| slots[at].head).collect::<Vec<usize>>();
+        assert_eq!(heads_in(&slots_of(&[])), Vec::<usize>::new(), "the agent of a conversation that began here has no head: it is in the field");
+        assert_eq!(heads_in(&slots_of(&[0])), vec![1], "a conversation that was taken up again has one on its first turn, and no other");
+        assert_eq!(heads_in(&slots_of(&[5])), vec![6], "an agent that became another has one on its first turn after that");
+        let slots = slots_of(&[]);
         assert_eq!(slots[0].gap, 0.0, "the first row has nothing above it");
-        assert_eq!(slots[1].gap, S4, "the head is near what was said to it");
+        assert_eq!(slots[1].gap, S4, "the first row of the agent is near what was said to it");
         assert_eq!(slots[2].gap, S3);
         assert_eq!(slots[4].gap, S2, "the end of a turn is close to what it ends");
         assert_eq!(slots[5].gap, S5, "the user begins a new turn");
+        assert_eq!(slots[1].turn, 1);
+        assert_eq!(slots[6].turn, 6, "the rows of a turn have the row that began it in common");
     }
 
     #[test]
-    fn a_run_of_three_finished_tools_is_one_line_and_two_are_not() {
+    fn the_work_of_a_turn_is_one_line_that_is_shut_when_the_turn_is_over_and_the_agent_said_something_after_it() {
         let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);
-        let two = slots(&[user("a"), done(1), done(2), Item::Said("x".into())]);
-        assert!(two.iter().all(|slot| slot.shown == Shown::Plain), "two are as they are");
-        let items = vec![user("a"), done(1), done(2), done(3), done(4), Item::Said("x".into())];
-        let slots = slots(&items);
-        assert_eq!(slots[1].shown, Shown::Run(4));
-        assert!(slots[2..=4].iter().all(|slot| slot.shown == Shown::Inside(1)));
-        assert_eq!(slots[3].gap, S1, "the tools in a run are a tight list");
-        assert_eq!(slots[5].shown, Shown::Plain);
-        assert_eq!(slots[5].gap, S3, "what is said after a run is as far from it as from any work");
-        assert!(slots[1].head, "the line of the run begins the turn");
+        // Thoughts and tools are the work, as many as there are in a row, and what the agent says is not.
+        let items = vec![user("a"), Item::Thought("hm".into()), done(1), done(2), Item::Said("x".into()), footer()];
+        let slots = slots(&items, &[]);
+        assert_eq!(slots[1].shown, Shown::Run(3));
+        assert!(slots[2..=3].iter().all(|slot| slot.shown == Shown::Inside(1)));
+        assert_eq!(slots[3].gap, S1, "the rows in a run are a tight list");
+        assert!(slots[1..=3].iter().all(|slot| slot.shut), "the turn is over and there is an answer");
+        assert_eq!(slots[1].worked, Some(1), "the only work of the turn is told by how long the turn took");
+        assert_eq!(slots[4].shown, Shown::Plain);
+        assert_eq!(slots[4].gap, S3, "what is said after a run is as far from it as from any work");
+        assert!(slots[1].gap > 0.0 && slots[1].turn == 1);
+        // A single tool is a line as well.
+        assert_eq!(super::slots(&[user("a"), done(1), Item::Said("x".into()), footer()], &[])[1].shown, Shown::Run(1));
+        // While the turn goes on it is open, and says what it did.
+        let going = super::slots(&[user("a"), done(1), done(2), Item::Said("x".into())], &[]);
+        assert!(going[1..=2].iter().all(|slot| !slot.shut) && going[1].worked.is_none(), "{going:?}");
+        // When the work is all there is of the turn, it is open: there is nothing under it to read instead.
+        let bare = super::slots(&[user("a"), done(1), done(2), footer()], &[]);
+        assert!(bare[1..=2].iter().all(|slot| !slot.shut), "{bare:?}");
+        assert_eq!(bare[1].worked, Some(1));
+        // Work that the agent said something between is a line of each, and none of them says how long the turn was.
+        let split = super::slots(&[user("a"), done(1), Item::Said("one".into()), done(2), Item::Said("two".into()), footer()], &[]);
+        assert_eq!((split[1].shown, split[3].shown), (Shown::Run(1), Shown::Run(1)));
+        assert!(split[1].shut && split[3].shut);
+        assert!(split[1].worked.is_none() && split[3].worked.is_none());
+        // A turn is the user's message to the next one: the work of another turn is not of this.
+        let two = super::slots(&[user("a"), done(1), Item::Said("x".into()), footer(), user("b"), done(2)], &[]);
+        assert!(two[1].shut && !two[5].shut);
     }
 
     #[test]
-    fn a_tool_that_waits_for_leave_or_failed_or_is_at_work_is_never_folded() {
+    fn a_tool_that_a_question_stands_for_is_not_in_a_run() {
         let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);
-        for odd in [tool("x", "Run", "execute", ToolState::Failed), tool("x", "Run", "execute", ToolState::Running), tool("x", "Run", "execute", ToolState::Stopped)] {
-            let slots = slots(&[done(1), done(2), odd, done(3), done(4)]);
-            assert!(slots.iter().all(|slot| slot.shown == Shown::Plain), "{slots:?}");
-        }
         // A tool that a question asks to let has no row: the question is its row, answered or not.
         for answered in [false, true] {
-            let items = vec![done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", answered), done(3)];
-            let slots = slots(&items);
-            assert_eq!(slots[2].shown, Shown::Hidden);
-            assert!(slots.iter().enumerate().all(|(at, slot)| at == 2 || slot.shown == Shown::Plain), "no run of three is made around it");
+            let items = vec![user("a"), done(1), done(2), tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit a.rs", answered), done(3)];
+            let slots = slots(&items, &[]);
+            assert_eq!(slots[3].shown, Shown::Hidden);
+            assert_eq!(slots[1].shown, Shown::Run(2), "the run is what comes before it");
+            assert_eq!(slots[5].shown, Shown::Run(1), "and what comes after it is another");
         }
         // A tool that printed something keeps its row beside the question.
         let mut printed = tool("w", "Edit a.rs", "edit", ToolState::Done);
         if let Item::Tool(tool) = &mut printed {
             tool.details.push(Detail::Output("ok".into()));
         }
-        assert_eq!(slots(&[printed, permission("Edit a.rs", true)])[0].shown, Shown::Plain);
+        assert_eq!(slots(&[printed, permission("Edit a.rs", true)], &[])[0].shown, Shown::Run(1));
         // The question of another tool is not for it.
-        let slots = slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)]);
-        assert_eq!(slots[0].shown, Shown::Plain);
+        let slots = slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)], &[]);
+        assert_eq!(slots[0].shown, Shown::Run(1));
     }
 
     #[test]
     fn a_row_that_is_set_otherwise_is_not_the_same_row() {
         let (a, b) = (vec![user("a"), Item::Said("x".into())], vec![Item::Said("x".into())]);
-        let signature_of = |items: Vec<Item>| {
+        let signature_of = |items: Vec<Item>, heads: &[usize]| {
             let log = chat::ChatLog { items, ..Default::default() };
-            let slots = slots(&log.items);
+            let slots = slots(&log.items, heads);
             *signatures(&log, &slots).last().unwrap()
         };
-        assert_ne!(signature_of(a), signature_of(b), "the same words with a head over them are measured again");
+        assert_ne!(signature_of(a.clone(), &[]), signature_of(b, &[]), "the same words after something said are measured again");
+        assert_ne!(signature_of(a.clone(), &[]), signature_of(a, &[0]), "the same words with a head over them are measured again");
+    }
+
+    #[test]
+    fn how_freely_the_agent_acts_is_told_by_the_words_of_its_mode() {
+        for (value, name, risk) in [
+            ("bypassPermissions", "Bypass Permissions", Risk::Free),
+            ("full-access", "Full Access", Risk::Free),
+            ("dangerously-skip-permissions", "", Risk::Free),
+            ("acceptEdits", "Accept Edits", Risk::Edits),
+            ("workspace-write", "Workspace Write", Risk::Edits),
+            ("auto", "Auto", Risk::Edits),
+            ("plan", "Plan Mode", Risk::Careful),
+            ("default", "Default", Risk::Careful),
+            ("read-only", "Read Only", Risk::Careful),
+            ("something-new", "Something new", Risk::Careful),
+            ("", "", Risk::Careful),
+        ] {
+            assert_eq!(risk_of(value, name), risk, "{value} / {name}");
+        }
+        // Words that merely contain the letters of one are not it.
+        assert_eq!(risk_of("author", "Author"), Risk::Careful);
+    }
+
+    #[test]
+    fn the_field_says_what_can_be_asked_for_in_it_and_nothing_that_cannot() {
+        assert_eq!(hint_words(true, true), "Ask anything, @ for files, / for commands");
+        assert_eq!(hint_words(false, true), "Ask anything, @ for files");
+        assert_eq!(hint_words(true, false), "Ask anything, / for commands");
+        assert_eq!(hint_words(false, false), "Ask anything");
+        assert_eq!(short("a long name of a model", 10), "a long na\u{2026}");
+        assert_eq!(short("short", 10), "short");
+    }
+
+    #[test]
+    fn how_long_the_agent_worked_and_when_it_said_so_are_told_in_few_words() {
+        assert_eq!(worked_words(0), "Worked for under a second");
+        assert_eq!(worked_words(45), "Worked for 45s");
+        assert_eq!(worked_words(394), "Worked for 6m 34s");
+        assert_eq!(worked_words(600), "Worked for 10m");
+        assert_eq!(worked_words(3_725), "Worked for 1h 2m");
+        let at = UNIX_EPOCH + Duration::from_secs(14 * 3600 + 53 * 60 + 12);
+        assert_eq!(clock_words(at, 0), "14:53");
+        assert_eq!(clock_words(at, 3600), "15:53");
+        assert_eq!(clock_words(at, -15 * 3600), "23:53", "the day before, on the clock");
+        assert_eq!(clock_words(UNIX_EPOCH, 0), "00:00");
     }
 
     #[test]
