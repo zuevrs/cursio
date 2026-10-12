@@ -107,6 +107,13 @@ impl Workspace {
         if self.tabs.is_empty() {
             return;
         }
+        // With the tabs in the sidebar "next" is the row below: the list is by project, and has no tab folded away.
+        if let Some(order) = self.listed_tabs(window, cx) {
+            if let Some(ix) = crate::sidebar::step(&order, self.active, delta) {
+                self.select_tab_at(ix, window, cx);
+            }
+            return;
+        }
         // The tabs that are folded away are not stepped through: they are one chip, to click.
         let shown: Vec<bool> = (0..self.tabs.len()).map(|ix| !self.tab_folded(ix)).collect();
         let ix = tabs::step(&shown, self.active, delta);

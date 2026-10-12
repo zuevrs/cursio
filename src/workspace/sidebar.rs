@@ -101,6 +101,17 @@ impl Workspace {
         model::clamp_width(self.sidebar.width.unwrap_or(model::WIDTH)).min(most)
     }
 
+    /// The places of the tabs as the sidebar lists them, top to bottom, while it is what the window shows of its tabs; none
+    /// when they are along the top, or when the card has the sidebar's room. The keys that go to the next tab, or to the
+    /// third, count along this and not along the tabs, which the list has regrouped by project.
+    pub(super) fn listed_tabs(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<usize>> {
+        if self.side_width(f32::from(window.viewport_size().width)) == 0.0 {
+            return None;
+        }
+        let rows = self.sidebar_rows(cx);
+        Some(model::top_to_bottom(&rows, &model::sections(&rows, self.sidebar.activity, &[])))
+    }
+
     /// What the config says of the tabs was changed.
     pub(super) fn tabs_layout_changed(&mut self, now: crate::config::TabsLayout) {
         self.sidebar.menu = None;

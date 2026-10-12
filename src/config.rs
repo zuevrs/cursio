@@ -1685,6 +1685,8 @@ mod tests {
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
             folded: vec!["/Users/me/code/other".into()],
             screen_first: true,
+            sidebar_width: Some(300.0),
+            sidebar_activity: true,
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);

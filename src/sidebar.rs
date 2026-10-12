@@ -98,6 +98,23 @@ pub fn unread(rows: &[Row]) -> usize {
     rows.iter().filter(|row| row.unread).count()
 }
 
+/// The tabs as the list draws them, top to bottom: each row's place among the tabs. A key steps along this order and a
+/// number counts along it, so that "next" is the row below the one that is picked, and not the next tab of a list that
+/// the projects have regrouped.
+pub fn top_to_bottom(rows: &[Row], sections: &[Section]) -> Vec<usize> {
+    sections.iter().flat_map(|section| &section.groups).flat_map(|group| &group.rows).map(|at| rows[*at].place).collect()
+}
+
+/// The tab `delta` rows down the list from the tab `from` (up when it is negative), round the ends. A tab that is not
+/// in the list (the eye leaves the shells out) steps to the first row, or to the last when going up.
+pub fn step(order: &[usize], from: usize, delta: isize) -> Option<usize> {
+    let last = order.len().checked_sub(1)?;
+    let Some(at) = order.iter().position(|place| *place == from) else {
+        return Some(if delta < 0 { order[last] } else { order[0] });
+    };
+    Some(order[(at as isize + delta).rem_euclid(order.len() as isize) as usize])
+}
+
 /// The tabs of one project (or the ones in none) on one machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
@@ -335,6 +352,31 @@ mod tests {
         let got = sections(&rows, true, &["studio".to_string()]);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].name, THIS_MAC);
+    }
+
+    #[test]
+    fn a_key_steps_down_the_list_as_it_is_drawn_and_not_along_the_tabs() {
+        // Tabs 0 and 2 are of alpha and tab 1 of beta: the list is 0, 2, 1.
+        let rows = [
+            row(0, Some("/p/alpha"), None, Look::Idle, 0),
+            row(1, Some("/p/beta"), None, Look::Idle, 0),
+            row(2, Some("/p/alpha"), None, Look::Idle, 0),
+        ];
+        let order = top_to_bottom(&rows, &sections(&rows, false, &[]));
+        assert_eq!(order, [0, 2, 1]);
+        assert_eq!(step(&order, 0, 1), Some(2));
+        assert_eq!(step(&order, 2, 1), Some(1));
+        assert_eq!(step(&order, 1, -1), Some(2));
+        // Round the ends, both ways.
+        assert_eq!(step(&order, 1, 1), Some(0));
+        assert_eq!(step(&order, 0, -1), Some(1));
+        // A tab that the list leaves out steps to the first row, or the last when going up; an empty list goes nowhere.
+        assert_eq!(step(&[2, 1], 0, 1), Some(2));
+        assert_eq!(step(&[2, 1], 0, -1), Some(1));
+        assert_eq!(step(&[], 0, 1), None);
+        // With the eye on, only what the agents do is in the order.
+        let rows = [row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Working, 1)];
+        assert_eq!(top_to_bottom(&rows, &sections(&rows, true, &[])), [1]);
     }
 
     #[test]
