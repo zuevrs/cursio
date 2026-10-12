@@ -393,7 +393,8 @@ impl Workspace {
             .border_1()
             .border_color(gpui_kit::transparent_black())
             .cursor_pointer()
-            .when(picked, |this| this.bg(theme.pill_active))
+            // The one in front is a soft fill with a hairline, as the card of a pane is.
+            .when(picked, |this| this.bg(theme.pill_active).border_color(theme.card_border))
             .when(!picked, |this| this.hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

@@ -1043,6 +1043,7 @@ impl Render for Workspace {
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
         probe::forget_named("side-");
+        probe::forget_named("sidebar");
         probe::forget_named("tab-menu-");
         probe::forget_tabs();
         self.keep_sidebar_menu(window, cx);
