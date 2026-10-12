@@ -162,6 +162,10 @@ impl Workspace {
         if new.tabs != old.tabs {
             self.tabs_layout_changed(new.tabs);
         }
+        if new.agent_icons != old.agent_icons {
+            // The marks are drawn again, as the shell has set (it does so before it tells the windows).
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

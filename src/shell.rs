@@ -228,6 +228,7 @@ impl Shell {
         let window_number = None;
 
         let config_over_fullscreen = config.hotkey.over_fullscreen;
+        widgets::set_agent_icons(config.agent_icons);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
         if config.terminal.tab_menu && !scripted {
             crate::complete::refresh_aliases();
@@ -915,6 +916,8 @@ impl Shell {
     /// is, on every machine, in the rail and in the settings.
     fn apply_config(&mut self, new: Config, window: &mut Window, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.config, new.clone());
+        // Every mark that is drawn from now on, in any window, follows it.
+        widgets::set_agent_icons(new.agent_icons);
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));

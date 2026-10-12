@@ -146,6 +146,8 @@ pub enum Pick {
     Tabs(config::TabsLayout),
     /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
     RailOutside(bool),
+    /// How the marks of agents are drawn: a quiet tile, the same with the agent's colour on the logo, or a filled disc.
+    AgentIcons(config::AgentIcons),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -282,6 +284,7 @@ impl Pick {
                 vec![Change::RemoveEntry { array: "machine", key: "name", value: name.clone() }]
             }
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
+            Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
             Pick::Tabs(layout) => one(
                 "",
                 "tabs",
@@ -985,6 +988,17 @@ mod tests {
         assert!(vertical.contains("# mine") && vertical.contains("size = 14"), "{vertical}");
         let back = apply(&vertical, &Pick::Tabs(config::TabsLayout::Horizontal).changes()).unwrap();
         assert_eq!(Config::parse(&back).unwrap().tabs, config::TabsLayout::Horizontal);
+    }
+
+    #[test]
+    fn the_look_of_the_agent_icons_is_one_key_at_the_top_and_nothing_else_moves() {
+        let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
+        for icons in [config::AgentIcons::Brand, config::AgentIcons::Colour, config::AgentIcons::Plain] {
+            let after = apply(text, &Pick::AgentIcons(icons).changes()).unwrap();
+            assert_eq!(Config::parse(&after).unwrap().agent_icons, icons);
+            assert!(after.contains("# mine") && after.contains("size = 14") && after.contains("theme = \"dark\""), "{after}");
+            assert!(after.lines().any(|line| line == format!("agent_icons = \"{}\"", icons.word())), "{after}");
+        }
     }
 
     #[test]

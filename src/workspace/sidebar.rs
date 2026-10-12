@@ -332,7 +332,7 @@ impl Workspace {
                     second,
                     folder: folder.filter(|_| agent.is_none()),
                     face: lead.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
-                    tint: lead.map_or(SHELL_GREY, |badge| badge.tint),
+                    tint: lead.map_or(SHELL_GREY.into(), |badge| badge.tint),
                     look,
                     agents: leaves.iter().filter(|id| agent_of(**id).is_some()).count(),
                     held: agent.map(|agent| agent.for_secs),

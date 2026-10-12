@@ -6,6 +6,8 @@
 //! says what the user wants different. It belongs to the pane, so it stays
 //! while the agent in it is started again, and it is kept with the layout.
 
+use crate::config::AgentIcons;
+
 /// The colours to choose from: the name that is saved, and the colour. Mid
 /// tones, which read on glass and on paper.
 pub const TINTS: [(&str, u32); 8] = [
@@ -107,6 +109,13 @@ impl Mark {
     }
 }
 
+/// How a mark is drawn, given what the config asks of the agent icons and whether a person chose something for the pane (a colour
+/// or a picture): what was chosen is a filled disc whichever way they are set, as it was chosen to be seen; what was not is drawn
+/// as the config says.
+pub fn drawn(icons: AgentIcons, chosen: bool) -> AgentIcons {
+    if chosen { AgentIcons::Colour } else { icons }
+}
+
 /// The colour a kind of agent has when the user chose none, as a number: the
 /// well known ones each have their own, and the rest are spread by name.
 pub fn auto_rgb(kind: &str) -> u32 {
@@ -182,6 +191,18 @@ fn known(name: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_person_chose_is_a_filled_disc_and_what_nobody_chose_is_drawn_as_the_config_says() {
+        for icons in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour] {
+            assert_eq!(drawn(icons, true), AgentIcons::Colour, "{icons:?}: chosen is always the disc");
+            assert_eq!(drawn(icons, false), icons);
+        }
+        // A colour, a picture, or both is a choice; nothing is not.
+        assert!(Mark::default().is_empty());
+        assert!(!Mark::default().with_tint(Some(1)).is_empty());
+        assert!(!Mark::default().with_glyph(Some(1)).is_empty());
+    }
 
     #[test]
     fn a_mark_is_saved_by_names_and_read_back() {

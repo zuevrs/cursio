@@ -16,7 +16,7 @@ impl Workspace {
         let kind = agent.map_or("shell".to_string(), |agent| agent.name.clone());
         // What it is told by without a picture of its own choosing.
         let own = own_face(agent, false);
-        let tint = mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind));
+        let tint = widgets::Tint { rgb: mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind)), chosen: !mark.is_empty() };
         let preview = widgets::disc(
             34.0,
             tint,

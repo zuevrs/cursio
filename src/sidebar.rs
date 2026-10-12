@@ -41,7 +41,7 @@ pub struct Row {
     /// Where a tab with no agent is, which the one-line list says after the title as the strip does.
     pub folder: Option<String>,
     pub face: Face,
-    pub tint: u32,
+    pub tint: crate::widgets::Tint,
     /// How the most pressing of its panes is.
     pub look: Look,
     /// How many of its panes run an agent.
@@ -198,7 +198,7 @@ mod tests {
             second: look.word().to_string(),
             folder: None,
             face: Face::Initials("X".to_string()),
-            tint: 0x888888,
+            tint: 0x888888.into(),
             look,
             agents,
             held: None,

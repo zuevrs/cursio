@@ -2662,6 +2662,13 @@ impl SettingsView {
             Pick::Tabs,
             cx,
         );
+        let agent_icons = self.segments(
+            "agent-icons",
+            &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
+            config.agent_icons,
+            Pick::AgentIcons,
+            cx,
+        );
         let text_size = self.stepper(
             "size",
             format!("{size:.0} pt"),
@@ -2691,6 +2698,12 @@ impl SettingsView {
                 "Along the top of the window, or down its left side, where every tab says how its agent is",
                 "vertical horizontal sidebar side top strip list agents",
                 tabs_layout,
+            ),
+            self.row(
+                "Agent icons",
+                "How agents are told apart: a quiet tile with the logo in the text\u{2019}s colour, the logo in the agent\u{2019}s own colour, or a disc filled with it. A colour or picture chosen for a tab is always a disc",
+                "agent icons logo marks plain brand colour color disc tile multicolour quiet calm",
+                agent_icons,
             ),
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
             self.row(
