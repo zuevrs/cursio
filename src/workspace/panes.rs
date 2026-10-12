@@ -76,11 +76,15 @@ impl Workspace {
             strip_settling: false,
             arrived: None,
             spare: Rc::default(),
-            files: FilesPanel {
-                open: state.files,
-                width: state.files_width,
-                card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
-                ..FilesPanel::default()
+            files: {
+                let (sessions, files) = files_panel::docks_saved(&state);
+                FilesPanel {
+                    open: files.open,
+                    width: files.width,
+                    sessions,
+                    card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
+                    ..FilesPanel::default()
+                }
             },
             sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity),
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
@@ -318,7 +322,7 @@ impl Workspace {
                     TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
                     TerminalEvent::Status { was } => {
                         this.status_changed(id, *was, window, cx);
-                        // An agent that says how it is has been writing to the project: the card looks again.
+                        // An agent that says how it is has been writing to the project: the panels look again.
                         this.nudge_card(id, cx);
                     }
                     // Something to show, and the rail and the header are

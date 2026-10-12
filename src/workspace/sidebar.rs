@@ -173,9 +173,9 @@ impl Workspace {
     }
 
     /// How wide the sidebar is in a window this wide: nothing where there is none, which is when the tabs are along the
-    /// top, and when the card has the room (a window that is narrow).
+    /// top, and when a panel has the room (a window that is narrow, with either panel open).
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
-        if !self.vertical() || !model::drawn(window_width, self.files.open) {
+        if !self.vertical() || !model::drawn(window_width, self.card_shown()) {
             return 0.0;
         }
         let most = (window_width * 0.5).max(model::LEAST);
@@ -183,7 +183,7 @@ impl Workspace {
     }
 
     /// The places of the tabs as the sidebar lists them, top to bottom, while it is what the window shows of its tabs; none
-    /// when they are along the top, or when the card has the sidebar's room. The keys that go to the next tab, or to the
+    /// when they are along the top, or when a panel has the sidebar's room. The keys that go to the next tab, or to the
     /// third, count along this and not along the tabs, which the list has regrouped by project.
     pub(super) fn listed_tabs(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<usize>> {
         if self.side_width(f32::from(window.viewport_size().width)) == 0.0 {
@@ -826,7 +826,7 @@ impl Workspace {
     }
 
     /// The tab in front as the bar says it, at its left, where the strip would have been: its mark, its name, and where it
-    /// is; and, where the sidebar was put away for the card, a way to the other tabs.
+    /// is; and, where the sidebar was put away for a panel, a way to the other tabs.
     pub(super) fn render_front_tab(&self, with_list: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let rows = self.sidebar_rows(cx);

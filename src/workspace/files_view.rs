@@ -1,24 +1,131 @@
 use super::*;
 
+/// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
+const DOCK_HEAD: f32 = 36.0;
+
+/// The small pill that names the branch the project is on.
+fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_kit::Div> {
+    probe::named(
+        div()
+            .id(id)
+            .flex_none()
+            .max_w(px(112.0))
+            .h(px(20.0))
+            .px(px(7.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .rounded_full()
+            .bg(theme.chip)
+            .text_size(px(11.0))
+            .text_color(theme.text_dim)
+            .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
+            .child(glyph(assets::GIT_BRANCH, 11.0, theme.text_dim))
+            .child(div().min_w_0().truncate().child(SharedString::from(branch))),
+        move || id.to_string(),
+    )
+}
+
 impl Workspace {
-    /// The files of the project, a card at the left of the window.
+    /// What the panels call the project of the pane in front: the name of its folder; the computer, on another computer that
+    /// has none yet; and `nothing` where there is no folder to show.
+    fn project_name(&self, nothing: &str) -> String {
+        match (&self.machine, self.files.tree.as_ref()) {
+            (_, Some(tree)) => {
+                tree.root().file_name().map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned())
+            }
+            (Some(machine), None) => machine.clone(),
+            (None, None) => nothing.to_string(),
+        }
+    }
+
+    /// The frame of a panel: a card on the glass, where `rect` is, to be given its head and what it shows.
+    fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
+        let theme = self.theme;
+        div()
+            .id(id)
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .flex()
+            .flex_col()
+            .rounded(px(CARD_RADIUS))
+            .bg(theme.card)
+            .border_1()
+            .border_color(theme.card_border)
+            .shadow(soft_shadow(theme.card_shadow, 18.0))
+    }
+
+    /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is the
+    /// project, which is where the others are gone to from, and the way to put the panel away.
+    pub(super) fn render_sessions(&self, rect: Rect, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
+        let name = self.project_name("Sessions");
+        let switchable = self.machine.is_none() || self.far.is_some();
+        let header = div()
+            .h(px(HEADER_HEIGHT))
+            .flex_none()
+            .pl(px(8.0))
+            .pr(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(probe::named(
+                div()
+                    .id("sessions-project")
+                    .min_w_0()
+                    .h(px(24.0))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .rounded(px(widgets::RADIUS))
+                    .when(switchable, |this| {
+                        this.cursor_pointer()
+                            .hover(|style| style.bg(theme.chip))
+                            .active(|style| style.bg(theme.pill_active))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                    })
+                    .child(glyph(assets::FOLDER, 13.0, theme.text_dim))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(name)),
+                    )
+                    .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))),
+                || "sessions-project".to_string(),
+            ))
+            .children(branch.map(|branch| branch_chip("sessions-branch", branch, theme)))
+            .child(div().flex_1())
+            .child(probe::named(
+                round_button("sessions-close", assets::CLOSE, theme, 22.0)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
+                || "sessions-close".to_string(),
+            ));
+        self.dock_card("sessions", rect)
+            .child(header)
+            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(cx)))
+    }
+
+    /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two,
+    /// the name of the project as a quiet label, and the way to put the panel away.
     pub(super) fn render_files(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let tree = self.files.tree.as_ref();
-        let name = match (&self.machine, tree) {
-            (_, Some(tree)) => tree
-                .root()
-                .file_name()
-                .map_or_else(|| "/".to_string(), |name| name.to_string_lossy().into_owned()),
-            (Some(machine), None) => machine.clone(),
-            (None, None) => "Files".to_string(),
-        };
+        let view = self.files.card.view;
         let branch = tree.and_then(|tree| tree.branch()).map(str::to_string);
         let searching = !self.files_query(cx).is_empty();
         // What has changed in the project: a count that is clicked to see only those.
         let changed = tree.map_or(0, |tree| tree.changed());
         let only = self.files.changed_only && changed > 0;
-        let changes_chip = (changed > 0 && self.files.card.view == card::View::Files).then(|| {
+        let changes_chip = (changed > 0 && view == card::View::Files).then(|| {
             probe::named(
                 widgets::pill(
                     "files-changes",
@@ -50,73 +157,44 @@ impl Workspace {
                 || "files-changes".to_string(),
             )
         });
-        // The name of the project is where the others are gone to from.
-        let switchable = self.machine.is_none() || self.far.is_some();
         let header = div()
-            .h(px(HEADER_HEIGHT))
+            .h(px(DOCK_HEAD))
             .flex_none()
             .pl(px(8.0))
             .pr(px(8.0))
             .flex()
             .items_center()
-            .gap(px(4.0))
-            .child(probe::named(
+            .gap(px(8.0))
+            .child(self.card_switch(cx))
+            .child(div().flex_1().min_w_0().flex().justify_end().child(probe::named(
                 div()
                     .id("files-project")
                     .min_w_0()
-                    .h(px(24.0))
-                    .px(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .rounded(px(widgets::RADIUS))
-                    .when(switchable, |this| {
-                        this.cursor_pointer()
-                            .hover(|style| style.bg(theme.chip))
-                            .active(|style| style.bg(theme.pill_active))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                    })
-                    .child(glyph(assets::FOLDER, 13.0, theme.text_dim))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
-                    )
-                    .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))),
+                    .truncate()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(self.project_name("Files"))),
                 || "files-project".to_string(),
-            ))
-            .children(branch.map(|branch| {
-                probe::named(
-                    div()
-                        .id("files-branch")
-                        .flex_none()
-                        .max_w(px(112.0))
-                        .h(px(20.0))
-                        .px(px(7.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .rounded_full()
-                        .bg(theme.chip)
-                        .text_size(px(11.0))
-                        .text_color(theme.text_dim)
-                        .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
-                        .child(glyph(assets::GIT_BRANCH, 11.0, theme.text_dim))
-                        .child(div().min_w_0().truncate().child(SharedString::from(branch))),
-                    || "files-branch".to_string(),
-                )
-            }))
-            .child(div().flex_1())
-            .children(changes_chip)
+            )))
             .child(probe::named(
                 round_button("files-close", assets::CLOSE, theme, 22.0)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                 || "files-close".to_string(),
             ));
+        // The branch, and how many files have changed, under the head.
+        let status = (branch.is_some() || changes_chip.is_some()).then(|| {
+            div()
+                .flex_none()
+                .h(px(24.0))
+                .mx(px(10.0))
+                .mb(px(4.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .children(branch.map(|branch| branch_chip("files-branch", branch, theme)))
+                .child(div().flex_1())
+                .children(changes_chip)
+        });
         let said = |text: String| {
             div()
                 .px(px(14.0))
@@ -127,7 +205,7 @@ impl Workspace {
                 .into_any_element()
         };
         // Where a file is looked for by a few letters of its name.
-        let search = (tree.is_some() && self.files.card.view == card::View::Files).then(|| {
+        let search = (tree.is_some() && view == card::View::Files).then(|| {
             let field = self.files.search.clone();
             let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
             probe::named(
@@ -181,7 +259,7 @@ impl Workspace {
                 || "files-search".to_string(),
             )
         });
-        // On another computer, the computer is the first thing the foot of the card says.
+        // On another computer, the computer is the first thing the foot of the panel says.
         let machine_said = self.machine.clone();
         let footer = move |text: &'static str| {
             div()
@@ -215,8 +293,7 @@ impl Workspace {
                 .child(SharedString::from(head))
         });
         let body = match tree {
-            _ if self.files.card.view == card::View::Sessions => self.card_sessions(cx),
-            _ if self.files.card.view == card::View::Changes => self.card_changes(rect.w, cx),
+            _ if view == card::View::Changes => self.card_changes(rect.w, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => said(format!("Looking at {machine}\u{2026}")),
                 (Some(machine), None) => said(format!("{machine} is not in the config any more.")),
@@ -290,45 +367,40 @@ impl Workspace {
                 _ => said("Nothing in this folder.".to_string()),
             },
         };
-        div()
-            .id("files")
-            .absolute()
-            .left(px(rect.x))
-            .top(px(rect.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
-            .border_1()
-            .border_color(theme.card_border)
-            .shadow(soft_shadow(theme.card_shadow, 18.0))
+        self.dock_card("files", rect)
             .child(header)
-            .child(self.card_switch(cx))
             .children(search)
+            .children(status)
             // Another view comes in with a short fade where motion is wanted; where it is not, this is the body as it is.
             .child(widgets::eased(
                 widgets::moves(),
                 div().flex_1().min_h_0().flex().flex_col().child(body),
-                ("card-body", self.files.card.view as usize),
+                ("card-body", view as usize),
                 Duration::from_millis(120),
                 |body: gpui_kit::Div, done| body.opacity(done),
             ))
     }
 
-    /// The edge of the card of the files, which is taken to make it wider or
-    /// narrower, and clicked twice to give it its width back.
-    pub(super) fn render_files_edge(&self, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The edge of a panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
+    /// it its width back.
+    pub(super) fn render_dock_edge(&self, side: files_panel::Side, rect: Rect, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let resizing = self.files.resizing;
-        let group = SharedString::from("files-edge");
+        let (name, resizing) = match side {
+            files_panel::Side::Left => ("sessions-edge", self.files.sessions.resizing),
+            files_panel::Side::Right => ("files-edge", self.files.resizing),
+        };
+        // The right of the panel at the left, the left of the one at the right.
+        let at = match side {
+            files_panel::Side::Left => rect.x + rect.w - 5.0,
+            files_panel::Side::Right => rect.x - 5.0,
+        };
+        let group = SharedString::from(name);
         probe::named(
             div()
-                .id("files-edge")
+                .id(name)
                 .group(group.clone())
                 .absolute()
-                .left(px(rect.x + rect.w - 5.0))
+                .left(px(at))
                 .top(px(rect.y))
                 .w(px(10.0))
                 .h(px(rect.h))
@@ -338,19 +410,23 @@ impl Workspace {
                 .cursor_col_resize()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        let (width, resizing) = match side {
+                            files_panel::Side::Left => (&mut this.files.sessions.width, &mut this.files.sessions.resizing),
+                            files_panel::Side::Right => (&mut this.files.width, &mut this.files.resizing),
+                        };
                         if event.click_count >= 2 {
-                            this.files.width = None;
-                            this.files.resizing = false;
+                            *width = None;
+                            *resizing = false;
                             this.touch(cx);
                         } else {
-                            this.files.resizing = true;
+                            *resizing = true;
                         }
                         cx.notify();
                     }),
                 )
                 .child(
-                    // A hairline all along the card, over the border it has, which thickens when it is pointed at or taken.
+                    // A hairline all along the panel, over the border it has, which thickens when it is pointed at or taken.
                     div()
                         .w(px(if resizing { 3.0 } else { 1.0 }))
                         .h(px((rect.h - 2.0 * CARD_RADIUS).max(0.0)))
@@ -358,7 +434,7 @@ impl Workspace {
                         .bg(if resizing { theme.text_faint } else { gpui_kit::transparent_black() })
                         .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint.opacity(0.8))),
                 ),
-            || "files-edge".to_string(),
+            move || name.to_string(),
         )
     }
 

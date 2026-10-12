@@ -117,6 +117,20 @@ impl Workspace {
         let front = vertical.then(|| self.render_front_tab(left == 0.0, cx));
 
         let host = machines::chips(&self.machines, theme, cx);
+        // The sessions of the project have their panel at the left of the panes, and the button for it is above it, where a
+        // window puts the one for its sidebar: both ways of laying the tabs have a left end to the bar, and only one has a sidebar.
+        let sessions_toggle = probe::named(
+            controls::icon_button("sessions", assets::PANEL_LEFT, theme)
+                .selected(self.files.sessions.open)
+                .tooltip(widgets::tip(
+                    "Sessions",
+                    Some("The agents of the project, running and earlier, at the left of the panes"),
+                    None,
+                    theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
+            || "sessions".to_string(),
+        );
         let agents = self.agents(cx);
         // The tabs of one project share a colour. And when there are more of
         // them than the strip shows, they are of one width, so that it shows
@@ -530,6 +544,7 @@ impl Workspace {
                         .on_mouse_down(MouseButton::Left, drag_window),
                 )
             })
+            .child(sessions_toggle)
             .when(!vertical, |this| {
                 this.child(host)
                     .child(controls::separator(&theme))
@@ -587,8 +602,8 @@ impl Workspace {
                         )
                 })
             })
-            // With the files beside the panes, the project is told there, in the card.
-            .when(!self.files.open, |this| this.child(self.render_project_chip(cx)))
+            // With the sessions beside the panes, the project is told there, at the head of their panel.
+            .when(!self.dock_drawn(files_panel::Side::Left, window), |this| this.child(self.render_project_chip(cx)))
             // The buttons are one cluster, all of a size and of a fill.
             .child(
                 div()
@@ -597,11 +612,11 @@ impl Workspace {
                     .items_center()
                     .gap(px(controls::XS))
                     .child(probe::named(
-                        controls::icon_button("files", assets::FILES, theme)
+                        controls::icon_button("files", assets::PANEL_RIGHT, theme)
                             .selected(self.files.open)
                             .tooltip(widgets::tip(
-                                "Files",
-                                Some("The files of the project, beside the panes"),
+                                "Files and changes",
+                                Some("The files of the project and what changed in them, at the right of the panes"),
                                 Some("\u{2318}B".to_string()),
                                 theme,
                             ))

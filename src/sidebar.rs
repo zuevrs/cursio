@@ -10,7 +10,8 @@ pub const WIDTH: f32 = 240.0;
 pub const LEAST: f32 = 200.0;
 pub const MOST: f32 = 380.0;
 
-/// A window narrower than this has no room for the sidebar and the card at once: the card is given the room.
+/// A window narrower than this has no room for the sidebar and a panel of the project (the sessions at the left, the files
+/// and changes at the right) at once: the panel is given the room.
 pub const NARROW: f32 = 960.0;
 
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
@@ -22,10 +23,10 @@ pub fn clamp_width(width: f32) -> f32 {
     width.clamp(LEAST, MOST)
 }
 
-/// Whether the sidebar is drawn in a window of this width: always, except that the card takes its room while it is
+/// Whether the sidebar is drawn in a window of this width: always, except that a panel takes its room while one is
 /// open in a window that is narrow.
-pub fn drawn(window_width: f32, card_open: bool) -> bool {
-    !(card_open && window_width < NARROW)
+pub fn drawn(window_width: f32, panel_open: bool) -> bool {
+    !(panel_open && window_width < NARROW)
 }
 
 /// One tab, as a row of the sidebar.

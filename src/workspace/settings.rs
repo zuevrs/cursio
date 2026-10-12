@@ -60,6 +60,8 @@ impl Workspace {
             screen_first: self.screen_first,
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_activity: self.sidebar.activity,
+            sessions: self.files.sessions.open,
+            sessions_width: self.files.sessions.width.filter(|width| (width - SESSIONS_WIDTH).abs() > 0.5),
             folded: {
                 let mut open: Vec<PathBuf> = self
                     .folded

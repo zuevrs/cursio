@@ -1015,7 +1015,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # key = "ctrl-alt-p"
 # talk = true
 
-# What the agents used, in the card of the sessions: tokens a day and in each
+# What the agents used, in the panel of the sessions: tokens a day and in each
 # project, over the last week. In money too, if you give the prices (per million
 # tokens, for what a model is given new, what it writes, and what it reads again
 # from its cache): they change, so Cursio does not guess them. An amount is
@@ -1262,13 +1262,14 @@ pub struct State {
     /// the top of the free part of the screen, 1 at the bottom. The middle is
     /// where it is when this is not here.
     pub rail_at: Option<f64>,
-    /// Whether the files of the project were shown beside the panes.
+    /// Whether the panel at the right of the panes (the files and the changes of the project) was shown. In a layout from
+    /// before the sessions had a panel of their own it is the one card, which `files_view` says was at the sessions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
-    /// How wide they were made, once they were taken by their edge.
+    /// How wide it was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_width: Option<f32>,
-    /// What the card showed when it was not the files: "sessions" or "changes".
+    /// What that panel showed when it was not the files: "changes". An older layout may say "sessions" (see `files`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_view: Option<String>,
     /// The projects that were worked in lately, the latest first: the folders
@@ -1293,6 +1294,12 @@ pub struct State {
     /// Whether the sidebar listed only what the agents are doing (the eye at its top).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_activity: bool,
+    /// Whether the sessions of the project were shown in the panel at the left of the panes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sessions: bool,
+    /// How wide that panel was made, once it was taken by its edge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions_width: Option<f32>,
 }
 
 impl State {
@@ -1722,9 +1729,16 @@ mod tests {
             screen_first: true,
             sidebar_width: Some(300.0),
             sidebar_activity: true,
+            sessions: true,
+            sessions_width: Some(280.0),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The panel of the sessions has its own place in the layout, apart from the files' and the changes', and is written
+        // only when it is open and when it was made another width.
+        assert!(text.contains(r#""sessions":true"#) && text.contains(r#""sessions_width":280.0"#));
+        let closed = serde_json::to_string(&State { sessions: false, sessions_width: None, ..state.clone() }).unwrap();
+        assert!(!closed.contains("sessions\"") && !closed.contains("sessions_width"), "{closed}");
         // A tab saved before the marks is read without them, and one without
         // marks is written without the field.
         let old = r#"{"tabs":[{"root":{"leaf":{"pane":1,"cwd":null}},"focused":1}]}"#;
@@ -1849,6 +1863,8 @@ mod tests {
         assert!(!state.files);
         assert_eq!(state.files_width, None);
         assert_eq!(state.files_view, None);
+        assert!(!state.sessions);
+        assert_eq!(state.sessions_width, None);
         assert!(state.projects.is_empty());
         assert!(state.session_names.is_empty());
         assert!(state.folded.is_empty());

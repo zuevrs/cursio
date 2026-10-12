@@ -53,7 +53,6 @@ pub const SEND: &str = "cursio/send.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
-pub const FILES: &str = "cursio/files.svg";
 pub const SCAN: &str = "cursio/scan.svg";
 pub const FOLDER: &str = "cursio/folder.svg";
 pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
@@ -73,7 +72,7 @@ pub const THINK: &str = "cursio/think.svg";
 pub const WRENCH: &str = "cursio/wrench.svg";
 /// A filled square: what the send button becomes while the agent is at work, to stop it.
 pub const SQUARE: &str = "cursio/square.svg";
-/// The card's own: a play (go back to a session), a branch, and the looks of the files by what they are.
+/// The panels' own: a play (go back to a session), a branch, and the looks of the files by what they are.
 pub const PLAY: &str = "cursio/play.svg";
 pub const GIT_BRANCH: &str = "cursio/git-branch.svg";
 pub const FILE_CODE: &str = "cursio/file-code.svg";
@@ -85,6 +84,9 @@ pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 /// An arrow that turns down and to the right: a message that waits and steers the conversation when the agent is free.
 pub const STEER: &str = "cursio/steer.svg";
+/// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
+pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
+pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
 
 const ICONS: &[(&str, &str)] = &[
     // An eye: to look only at what is going on.
@@ -130,8 +132,6 @@ const ICONS: &[(&str, &str)] = &[
         "scan",
         r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="2.5"/>"#
     ),
-    // A window with a column down its left side: the files beside the panes.
-    icon!("files", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
     icon!(
         "folder",
         r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
@@ -314,6 +314,10 @@ const ICONS: &[(&str, &str)] = &[
 
     // An arrow that turns down and to the right (Lucide's corner-down-right): what steers a conversation.
     icon!("steer", r#"<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>"#),
+    // A window with a column down its left side, and one down its right: the panels beside the panes (Lucide's panel-left
+    // and panel-right).
+    icon!("panel-left", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9.5 3v18"/>"#),
+    icon!("panel-right", r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M14.5 3v18"/>"#),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
