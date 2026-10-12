@@ -1812,7 +1812,34 @@ impl Engine {
             chat::Input::Set { id, value } => self.change(&id, &value, out),
             chat::Input::Cancel => self.cancel(out),
             chat::Input::Resend => self.window_resend(out),
+            chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
         }
+    }
+
+    /// What waits for its turn is taken back, as the user asked: the message at this place, or, if it is not the one with these
+    /// words any more (the hand was on its way while the one before it was taken up), the first that waits with them. A window
+    /// is told, to drop the row; one that came later is told of it too, in its place.
+    fn unqueue(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
+        let place = match self.queue.get(at) {
+            Some(waiting) if waiting.text == text => at,
+            _ => match self.queue.iter().position(|waiting| waiting.text == text) {
+                Some(found) => found,
+                None => return,
+            },
+        };
+        self.queue.remove(place);
+        self.window(out, chat::Event::Unqueued { at: place });
+    }
+
+    /// What waits for its turn is given up, the oldest first, as a window is told: Stop is to stop, and not to go on to the
+    /// next message at once. How many were given up.
+    fn drop_queue(&mut self, out: &mut Vec<Out>) -> usize {
+        let mut dropped = 0;
+        while self.queue.pop_front().is_some() {
+            self.window(out, chat::Event::Unqueued { at: 0 });
+            dropped += 1;
+        }
+        dropped
     }
 
     // ---- getting started
@@ -3268,6 +3295,8 @@ impl Engine {
             return;
         }
         self.cancelling = Some(self.now);
+        // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
+        let dropped = self.drop_queue(out);
         // What was asked of the user is answered: with nothing.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -3287,6 +3316,11 @@ impl Engine {
         self.window_works(out, Some("cancelling\u{2026}".to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
+        if dropped > 0 {
+            let words = if dropped == 1 { "1 message that waited was dropped".to_string() } else { format!("{dropped} messages that waited were dropped") };
+            let shown = self.look.dim(&format!("  {words}"));
+            self.note(out, &shown);
+        }
     }
 
     // ---- the user
@@ -5664,6 +5698,70 @@ mod tests {
         assert!(!told.iter().any(|event| matches!(event, chat::Event::User { .. })), "{told:?}");
         assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 2);
         assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "second");
+    }
+
+    /// The words of each prompt that went to the agent, in the order they went.
+    fn prompts_sent(talk: &Talk) -> Vec<String> {
+        talk.sent
+            .iter()
+            .filter(|value| value["method"] == "session/prompt")
+            .map(|value| value["params"]["prompt"][0]["text"].as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_message_that_waits_is_taken_back_and_is_then_never_said_to_the_agent() {
+        let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+        talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+        talk.heard();
+        // It is the place the window says that is taken back, and the window is told.
+        talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
+        assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }]);
+        talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+        talk.heard();
+        // The hand was on its way while the one before was taken up: the words find it where it moved to.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        talk.heard();
+        talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
+        assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }]);
+        // What is not waiting (it is at work, or was taken back already) is nothing to take back.
+        talk.says(chat::Input::Unqueue { at: 0, text: "third".into() });
+        talk.says(chat::Input::Unqueue { at: 0, text: "second".into() });
+        assert!(talk.heard().is_empty());
+        talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+        assert_eq!(prompts_sent(&talk), ["first", "second"]);
+    }
+
+    #[test]
+    fn stop_drops_what_waits_instead_of_starting_it_at_once() {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+        talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+        talk.heard();
+        talk.says(chat::Input::Cancel);
+        let told = talk.heard();
+        assert_eq!(told.iter().filter(|event| **event == chat::Event::Unqueued { at: 0 }).count(), 2, "{told:?}");
+        assert!(talk.sent_methods().contains(&"session/cancel".to_string()), "{:?}", talk.sent_methods());
+        assert!(talk.plain().contains("2 messages that waited were dropped"), "{}", talk.plain());
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+        let told = talk.heard();
+        assert!(matches!(told.last(), Some(chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
+        assert!(!told.contains(&chat::Event::Started), "the next one is not begun: {told:?}");
+        assert_eq!(prompts_sent(&talk), ["go"]);
+        // What a window that comes later is told of it leaves nothing waiting.
+        talk.says(chat::Input::Resend);
+        let mut log = chat::ChatLog::default();
+        for event in talk.heard() {
+            log.apply(event);
+        }
+        assert!(!log.items.iter().any(|item| matches!(item, chat::Item::User { queued: true, .. })), "{:?}", log.describe());
+        // The agent is free for what comes next: it is taken up at once.
+        talk.says(chat::Input::Say { text: "after".into(), files: vec![] });
+        assert_eq!(prompts_sent(&talk), ["go", "after"]);
     }
 
     #[test]

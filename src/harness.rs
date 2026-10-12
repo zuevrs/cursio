@@ -23,8 +23,9 @@
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
 //! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
-//!                     some there (an offscreen build only: the real clipboard
-//!                     is the user's)
+//!                     some there, and `clipboard image /tmp/p.png` puts a
+//!                     picture there, as a screenshot is (an offscreen build
+//!                     only: the real clipboard is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
@@ -900,6 +901,25 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if let Some(text) = rest.strip_prefix("set ") {
                         let text = unescape(text);
                         cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text)));
+                        continue;
+                    }
+                    // A picture on the clipboard, as a screenshot is: the file is read, and its extension says what it is.
+                    #[cfg(feature = "offscreen")]
+                    if let Some(path) = rest.strip_prefix("image ") {
+                        let path = path.trim();
+                        match std::fs::read(path) {
+                            Ok(bytes) => {
+                                let format = match std::path::Path::new(path).extension().and_then(|extension| extension.to_str()) {
+                                    Some("jpg" | "jpeg") => gpui_kit::ImageFormat::Jpeg,
+                                    Some("gif") => gpui_kit::ImageFormat::Gif,
+                                    Some("webp") => gpui_kit::ImageFormat::Webp,
+                                    _ => gpui_kit::ImageFormat::Png,
+                                };
+                                let picture = gpui_kit::Image::from_bytes(format, bytes);
+                                cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&picture)));
+                            }
+                            Err(error) => eprintln!("cursio: cannot read the picture {path}: {error}"),
+                        }
                         continue;
                     }
                     let text = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
