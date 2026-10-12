@@ -1261,7 +1261,8 @@ impl Render for ChatView {
                 }
             }))
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
-        // What is going on, and the plan, are pills that sit on the top edge of the field.
+        // What is going on, and the plan, are pills that sit on the top edge of the field (the column the field is in is what they
+        // are placed in).
         let (status, plan) = (self.edge(cx), self.plan_pill(cx));
         let edge = (status.is_some() || plan.is_some()).then(|| {
             div()
@@ -1276,7 +1277,6 @@ impl Render for ChatView {
                 .children(plan)
         });
         let field = div()
-            .relative()
             .flex()
             .flex_col()
             .px(px(S3))
@@ -1293,8 +1293,7 @@ impl Render for ChatView {
             })
             .children(files)
             .child(input)
-            .child(bottom)
-            .children(edge);
+            .child(bottom);
         let composer = div()
             .flex_none()
             .w_full()
@@ -1302,7 +1301,8 @@ impl Render for ChatView {
             .justify_center()
             .px(px(S4))
             .pb(px(S3))
-            .child(div().w_full().max_w(px(COLUMN)).relative().children(offers).child(field));
+            // The pills come after the field, so that they are drawn over its border.
+            .child(div().w_full().max_w(px(COLUMN)).relative().children(offers).child(field).children(edge));
 
         named(
             div()
@@ -1455,11 +1455,11 @@ fn kind_of(item: &Item) -> Kind {
     }
 }
 
-/// Whether the tool at `at` is the one that the question after it asks to let: the question is the row of both, since it has the
-/// change that is to be made, and the way to answer.
+/// Whether the tool at `at` is the one that the question after it asks to let, and has nothing to show of its own: the question is
+/// the row of both, since it has the change that is to be made, and the way to answer. A tool that printed something keeps its row.
 fn paired(items: &[Item], at: usize) -> bool {
     matches!((items.get(at), items.get(at + 1)), (Some(Item::Tool(tool)), Some(Item::Ask(ask)))
-        if ask.what == AskKind::Permission && ask.title == tool.title)
+        if ask.what == AskKind::Permission && ask.title == tool.title && tool.details.is_empty() && tool.whole.is_empty())
 }
 
 /// Whether the tool at `at` may be folded into a run: it is finished and went well, and no question waits on it.
@@ -3072,6 +3072,12 @@ mod tests {
             assert_eq!(slots[2].shown, Shown::Hidden);
             assert!(slots.iter().enumerate().all(|(at, slot)| at == 2 || slot.shown == Shown::Plain), "no run of three is made around it");
         }
+        // A tool that printed something keeps its row beside the question.
+        let mut printed = tool("w", "Edit a.rs", "edit", ToolState::Done);
+        if let Item::Tool(tool) = &mut printed {
+            tool.details.push(Detail::Output("ok".into()));
+        }
+        assert_eq!(slots(&[printed, permission("Edit a.rs", true)])[0].shown, Shown::Plain);
         // The question of another tool is not for it.
         let slots = slots(&[tool("w", "Edit a.rs", "edit", ToolState::Done), permission("Edit b.rs", false)]);
         assert_eq!(slots[0].shown, Shown::Plain);
