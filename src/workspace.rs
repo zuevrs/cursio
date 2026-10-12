@@ -1136,11 +1136,10 @@ impl Render for Workspace {
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
             .when(self.theme.glass, |root| {
                 root.child(div().absolute().top_0().left(px(left)).right_0().h(px(BAR_HEIGHT)).bg(self.theme.bar))
-            })
-            .child(self.render_bar(left, cx));
-        if left > 0.0 {
-            root = root.child(self.render_sidebar(left, cx));
-        }
+            });
+        // The bar, the files and the panes are one layer: it slides when the sidebar comes or goes.
+        self.follow_sidebar(left, cx);
+        let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, cx).into_any_element()];
         if self.files.open {
             let rect = Rect::new(
                 left + INSET,
@@ -1148,14 +1147,20 @@ impl Render for Workspace {
                 files_width,
                 (f32::from(viewport.height) - BAR_HEIGHT - INSET).max(0.0),
             );
-            root = root.child(self.render_files(rect, window, cx));
-            root = root.child(self.render_files_edge(rect, cx));
+            layer.push(self.render_files(rect, window, cx).into_any_element());
+            layer.push(self.render_files_edge(rect, cx).into_any_element());
         }
         for (id, rect) in layout.panes {
-            root = root.child(self.render_pane(id, rect, id == focused, cx));
+            layer.push(self.render_pane(id, rect, id == focused, cx).into_any_element());
         }
         for (index, divider) in layout.dividers.iter().enumerate() {
-            root = root.child(self.render_divider(index, divider, cx));
+            layer.push(self.render_divider(index, divider, cx).into_any_element());
+        }
+        root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
+        // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
+        let leaving = self.sidebar_leaving();
+        if left > 0.0 || leaving.is_some() {
+            root = root.child(self.render_sidebar(leaving.unwrap_or(left), cx));
         }
         // A change that is looked at is over the panes.
         if self.card_peeking() {
