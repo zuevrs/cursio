@@ -702,6 +702,54 @@ impl ChatView {
 
     // ---- the line under the messages
 
+    /// How far the plan has come and which step is at work, as a chip above the field, while the plan has steps to take:
+    /// it takes the list to the plan, which has scrolled out of sight by then.
+    fn plan_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(progress) = self.terminal.read(cx).chat().and_then(chat::ChatLog::progress) else {
+            crate::probe::forget_named("chat-plan-chip");
+            return None;
+        };
+        let theme = self.theme;
+        let item = progress.item;
+        let chip = div()
+            .id("chat-plan-chip")
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(9.0))
+            .py(px(3.0))
+            .rounded_full()
+            .bg(theme.chip)
+            .border_1()
+            .border_color(theme.card_border)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.pill_hover))
+            .text_size(px(11.5))
+            .text_color(theme.text_dim)
+            .tooltip(widgets::tip("Plan", Some("Go to the plan in the conversation"), None, theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.list.update(cx, |list, cx| {
+                    list.scroll_to_item(item, cx);
+                });
+            }))
+            .child(widgets::dot(theme.accent, 6.0))
+            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(progress.words())))
+            .when_some(progress.doing, |this, doing| {
+                this.child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {doing}"))))
+            });
+        Some(
+            div()
+                .flex_none()
+                .min_w_0()
+                .flex()
+                .px(px(10.0))
+                .pb(px(6.0))
+                .child(named(chip, || "chat-plan-chip".to_string()))
+                .into_any_element(),
+        )
+    }
+
     /// What is going on, in a line above the field: it is starting, it is at work, it waits to be answered, it
     /// is over.
     fn status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -873,6 +921,7 @@ impl Render for ChatView {
             );
 
         let status = self.status(cx);
+        let plan = self.plan_chip(cx);
         named(
             div()
                 .size_full()
@@ -894,6 +943,7 @@ impl Render for ChatView {
                 }))
                 .child(div().flex_1().min_h_0().relative().child(rows).when(nothing, |this| this.child(greeting(&who, theme))))
                 .children(status)
+                .children(plan)
                 .child(composer),
             || "chat".to_string(),
         )
