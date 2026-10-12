@@ -20,6 +20,9 @@ fn options(interactive: bool) -> Options {
     }
 }
 
+/// What a sign-in that is run at the terminal adds to the agent's program: arguments, and variables that are set.
+type Added = (Vec<String>, Vec<(String, String)>);
+
 /// A conversation, as the one who has it sees it.
 struct Talk {
     engine: Engine,
@@ -29,8 +32,8 @@ struct Talk {
     told: Vec<Told>,
     chat: Vec<chat::Event>,
     exit: Option<i32>,
-    /// The sign-ins it asked to have run at the terminal, with the arguments and the variables that each adds.
-    logins: Vec<(Vec<String>, Vec<(String, String)>)>,
+    /// The sign-ins it asked to have run at the terminal, with what each adds.
+    logins: Vec<Added>,
 }
 
 impl Talk {
