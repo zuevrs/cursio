@@ -1670,11 +1670,13 @@ impl Workspace {
     fn comment_on(&mut self, hunk: usize, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let Looked::Shown(shown) = &peek.state else { return };
-        let Some(line) = shown.hunks.get(hunk).and_then(|hunk| hunk.lines.get(line)) else { return };
-        if line.side == diff::Side::Note {
+        let Some(piece) = shown.hunks.get(hunk) else { return };
+        let Some(on) = piece.lines.get(line) else { return };
+        if on.side == diff::Side::Note {
             return;
         }
-        let anchor = diff::Comment::on(&peek.path, line, "");
+        // The comment takes its piece of the change along: the head of the hunk and the lines around the line.
+        let anchor = diff::Comment::on(&peek.path, on, "").in_hunk(piece, line);
         let before = self
             .files
             .card
@@ -1817,9 +1819,7 @@ impl Workspace {
     /// agent: the pane in front when that is one, or the one there is somewhere else, or one that is
     /// picked. With no agent, it goes to the pane in front, only where that keeps it as one paste.
     fn hunk_target(&self, cx: &gpui_kit::App) -> Target {
-        let kept = self
-            .focused_pane()
-            .is_some_and(|pane| pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE));
+        let kept = self.tabs.get(self.active).is_some_and(|tab| self.keeps_pastes(tab.focused, cx));
         match self.who(cx).0 {
             Who::Here(_) if kept => Target::Agent,
             Who::One(_) | Who::Many => Target::Agent,

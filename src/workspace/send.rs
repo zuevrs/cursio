@@ -51,16 +51,19 @@ impl Workspace {
         (who, choices)
     }
 
-    /// Whether a pane keeps what is pasted in it as one piece: lines that are
-    /// not would run there as commands.
-    fn keeps_pastes(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
-        self.panes
-            .get(&pane)
-            .is_some_and(|pane| pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE))
+    /// Whether a pane keeps what is put in it as one piece: lines that are
+    /// not would run there as commands. The field of a conversation does, whatever its screen would do.
+    pub(super) fn keeps_pastes(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&pane).is_some_and(|pane| {
+            pane.shows_chat() || pane.terminal.read(cx).mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
+        })
     }
 
     /// Puts something on the line of an agent, for the person to add to and
-    /// send from there; the agent is brought in front. Nothing is sent.
+    /// send from there; the agent is brought in front. Nothing is sent. Where
+    /// the pane shows a conversation, the line is the field that is written to
+    /// the agent in, and the text goes on the end of what is written there;
+    /// the screen behind it is not where the person is looking.
     fn deliver(&mut self, pane: PaneId, send: Send, window: &mut Window, cx: &mut Context<Self>) {
         let said = send.said();
         let text = match &send {
@@ -78,7 +81,10 @@ impl Workspace {
         self.reveal(pane, window, cx);
         // A line is left with a space after it, for what follows.
         let text = if text.ends_with('\n') { text } else { format!("{text} ") };
-        if let Some(found) = self.panes.get(&pane) {
+        let chat = self.panes.get(&pane).filter(|found| found.shows_chat()).and_then(|found| found.chat.clone());
+        if let Some(chat) = chat {
+            chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+        } else if let Some(found) = self.panes.get(&pane) {
             found.terminal.update(cx, |terminal, _| terminal.paste(&text));
         }
         self.say_for(pane, said.to_string(), false, SETTLED, cx);

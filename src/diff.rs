@@ -22,6 +22,12 @@ pub const MOST_COMMENTS: usize = 40;
 const MOST_QUOTED: usize = 160;
 const MOST_SAID: usize = 600;
 
+/// How many lines of its hunk a comment keeps on each side of its line: what the line is in, and no more.
+pub const AROUND: usize = 3;
+
+/// What is put after the line that a comment is about, in the block that quotes it.
+const HERE: &str = "  <-- here";
+
 /// What a line of a hunk is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -81,10 +87,17 @@ pub struct Comment {
     /// The line, as it is in the change.
     pub line: String,
     pub said: String,
+    /// The line git put over the hunk that the line is in (`@@ -10,6 +10,8 @@ fn foo()`): where it is, and in what.
+    /// Empty for a comment that was not given its surroundings (see `in_hunk`).
+    pub head: String,
+    /// Up to `AROUND` lines of the hunk just before the line, and just after it, as they were when the comment
+    /// was written: what an agent that is told of the comment is shown the line in.
+    pub before: Vec<Line>,
+    pub after: Vec<Line>,
 }
 
 impl Comment {
-    /// A comment on this line of a file.
+    /// A comment on this line of a file, with no surroundings yet.
     pub fn on(path: &str, line: &Line, said: &str) -> Comment {
         Comment {
             path: path.to_string(),
@@ -93,7 +106,20 @@ impl Comment {
             new: line.new,
             line: line.text.clone(),
             said: said.trim().to_string(),
+            head: String::new(),
+            before: Vec::new(),
+            after: Vec::new(),
         }
+    }
+
+    /// The comment, with the head of the hunk that its line is the `at`th of, and the lines around it: as many
+    /// as the hunk has, up to `AROUND` on each side.
+    pub fn in_hunk(mut self, hunk: &Hunk, at: usize) -> Comment {
+        let end = at.min(hunk.lines.len());
+        self.head = hunk.head.clone();
+        self.before = hunk.lines[end.saturating_sub(AROUND)..end].to_vec();
+        self.after = hunk.lines.iter().skip(at + 1).take(AROUND).cloned().collect();
+        self
     }
 
     /// Whether the two are about the same line of the same file.
@@ -159,18 +185,46 @@ fn plain(text: &str, most: usize) -> String {
     out
 }
 
-/// The comments as an agent is told of them: for each, the file and the line,
-/// what is on the line, and what was written about it.
+/// What a line of a hunk begins with, as git writes it.
+fn sign(side: Side) -> &'static str {
+    match side {
+        Side::Context => " ",
+        Side::Added => "+",
+        Side::Removed => "-",
+        Side::Note => "",
+    }
+}
+
+/// A line of a block of a diff, safe to hand to an agent, with its sign and no line break.
+fn quoted(side: Side, text: &str) -> String {
+    format!("{}{}", sign(side), plain(text, MOST_QUOTED))
+}
+
+/// The comments as an agent is told of them: for each, the file and the line, the piece of the change that the
+/// line is in (the head of its hunk, the lines around it, and the line itself marked), and what was written about
+/// it. Not more than `AROUND` lines on each side go with a comment, so that it takes a dozen lines at the most.
 pub fn review_for_agent(comments: &[Comment]) -> String {
     let mut out = String::from("Review comments on the uncommitted changes (git diff):\n");
     for comment in comments.iter().take(MOST_COMMENTS) {
-        out.push_str(&format!(
-            "\n`{}`, {}:\n> {}\n{}\n",
-            plain(&comment.path, MOST_QUOTED),
-            comment.place(),
-            plain(comment.line.trim(), MOST_QUOTED),
-            plain(&comment.said, MOST_SAID),
-        ));
+        out.push_str(&format!("\n`{}`, {}:\n```diff\n", plain(&comment.path, MOST_QUOTED), comment.place()));
+        if !comment.head.is_empty() {
+            out.push_str(&plain(&comment.head, MOST_QUOTED));
+            out.push('\n');
+        }
+        for line in &comment.before {
+            out.push_str(&quoted(line.side, &line.text));
+            out.push('\n');
+        }
+        out.push_str(&quoted(comment.side, &comment.line));
+        out.push_str(HERE);
+        out.push('\n');
+        for line in &comment.after {
+            out.push_str(&quoted(line.side, &line.text));
+            out.push('\n');
+        }
+        out.push_str("```\n");
+        out.push_str(&plain(&comment.said, MOST_SAID));
+        out.push('\n');
     }
     if comments.len() > MOST_COMMENTS {
         out.push_str(&format!("\n... and {} more comments\n", comments.len() - MOST_COMMENTS));
@@ -189,12 +243,7 @@ impl Hunk {
     pub fn for_agent(&self, path: &str) -> String {
         let mut out = format!("This change in `{path}` (git diff):\n```diff\n{}\n", self.head);
         for line in self.lines.iter().take(MOST_SENT) {
-            out.push_str(match line.side {
-                Side::Context => " ",
-                Side::Added => "+",
-                Side::Removed => "-",
-                Side::Note => "",
-            });
+            out.push_str(sign(line.side));
             out.push_str(&line.text);
             out.push('\n');
         }
@@ -473,38 +522,166 @@ mod tests {
         assert_eq!(two[0].new, Some(4));
     }
 
+    /// A hunk of twelve lines that did not change, for the comments that are near its ends and in its middle.
+    fn twelve() -> Hunk {
+        Hunk {
+            head: "@@ -1,12 +1,12 @@ fn long()".to_string(),
+            lines: (0..12)
+                .map(|ix| Line { side: Side::Context, text: format!("l{ix}"), old: Some(ix + 1), new: Some(ix + 1) })
+                .collect(),
+        }
+    }
+
+    fn texts(lines: &[Line]) -> Vec<&str> {
+        lines.iter().map(|line| line.text.as_str()).collect()
+    }
+
     #[test]
-    fn the_comments_are_handed_to_an_agent_with_where_they_are_and_what_is_there() {
+    fn a_comment_keeps_the_head_of_its_hunk_and_three_lines_either_side_of_its_line() {
+        let hunk = twelve();
+        let middle = Comment::on("a.rs", &hunk.lines[6], "x").in_hunk(&hunk, 6);
+        assert_eq!(middle.head, "@@ -1,12 +1,12 @@ fn long()");
+        assert_eq!((texts(&middle.before), texts(&middle.after)), (vec!["l3", "l4", "l5"], vec!["l7", "l8", "l9"]));
+        // Near the ends of a hunk, what there is of it: nothing before the first line, a line after the last but one.
+        let first = Comment::on("a.rs", &hunk.lines[0], "x").in_hunk(&hunk, 0);
+        assert_eq!((texts(&first.before), texts(&first.after)), (vec![], vec!["l1", "l2", "l3"]));
+        let second = Comment::on("a.rs", &hunk.lines[1], "x").in_hunk(&hunk, 1);
+        assert_eq!((texts(&second.before), texts(&second.after)), (vec!["l0"], vec!["l2", "l3", "l4"]));
+        let last_but_one = Comment::on("a.rs", &hunk.lines[10], "x").in_hunk(&hunk, 10);
+        assert_eq!((texts(&last_but_one.before), texts(&last_but_one.after)), (vec!["l7", "l8", "l9"], vec!["l11"]));
+        let last = Comment::on("a.rs", &hunk.lines[11], "x").in_hunk(&hunk, 11);
+        assert_eq!((texts(&last.before), texts(&last.after)), (vec!["l8", "l9", "l10"], vec![]));
+        // A place that is not in the hunk is not an error either.
+        let off = Comment::on("a.rs", &hunk.lines[0], "x").in_hunk(&hunk, 40);
+        assert_eq!((texts(&off.before), texts(&off.after)), (vec!["l9", "l10", "l11"], vec![]));
+        // What is around a line does not make it another line.
+        assert!(middle.is_on_the_line_of(&Comment::on("a.rs", &hunk.lines[6], "y")));
+        assert!(middle.is_on("a.rs", &hunk.lines[6]));
+    }
+
+    #[test]
+    fn a_comment_is_handed_to_an_agent_with_its_piece_of_the_change_and_the_line_marked() {
         let diff = parse(&modified());
-        let lines = &diff.hunks[0].lines;
+        let hunk = &diff.hunks[0];
+        let said = review_for_agent(&[Comment::on("src/a.rs", &hunk.lines[2], "  Use the constant here.  ").in_hunk(hunk, 2)]);
+        assert_eq!(
+            said,
+            "Review comments on the uncommitted changes (git diff):\n\
+             \n`src/a.rs`, line 4 (added):\n\
+             ```diff\n\
+             @@ -3,5 +3,6 @@ fn first()\n\
+             \x20keep one\n\
+             -old line\n\
+             +new line  <-- here\n\
+             +one more\n\
+             \x20keep two\n\
+             \x20\n\
+             ```\n\
+             Use the constant here.\n"
+        );
+    }
+
+    #[test]
+    fn the_comments_of_two_files_are_handed_over_each_with_its_own_piece() {
+        let diff = parse(&modified());
         let said = review_for_agent(&[
-            Comment::on("src/a.rs", &lines[2], "Use the constant here."),
-            Comment::on("src/a.rs", &lines[1], "Why was this removed?"),
+            Comment::on("src/a.rs", &diff.hunks[0].lines[1], "Why was this removed?").in_hunk(&diff.hunks[0], 1),
+            Comment::on("src/b.rs", &diff.hunks[1].lines[1], "Say what y is.").in_hunk(&diff.hunks[1], 1),
         ]);
         assert_eq!(
             said,
             "Review comments on the uncommitted changes (git diff):\n\
-             \n`src/a.rs`, line 4 (added):\n> new line\nUse the constant here.\n\
-             \n`src/a.rs`, line 4 of the old file (removed):\n> old line\nWhy was this removed?\n"
+             \n`src/a.rs`, line 4 of the old file (removed):\n\
+             ```diff\n\
+             @@ -3,5 +3,6 @@ fn first()\n\
+             \x20keep one\n\
+             -old line  <-- here\n\
+             +new line\n\
+             +one more\n\
+             \x20keep two\n\
+             ```\n\
+             Why was this removed?\n\
+             \n`src/b.rs`, line 21 (added):\n\
+             ```diff\n\
+             @@ -20,2 +21,2 @@\n\
+             -x\n\
+             +y  <-- here\n\
+             \x20z\n\
+             \\ No newline at end of file\n\
+             ```\n\
+             Say what y is.\n"
         );
+    }
+
+    #[test]
+    fn a_comment_near_the_start_or_the_end_of_a_hunk_is_handed_over_with_what_there_is() {
+        let diff = parse(&modified());
+        // The first line of a hunk: nothing above it. The last of a file that does not end with a line break: the note
+        // that git makes of it is the last line of the piece.
+        let first = Comment::on("src/b.rs", &diff.hunks[1].lines[0], "Why x?").in_hunk(&diff.hunks[1], 0);
+        let last = Comment::on("src/b.rs", &diff.hunks[1].lines[2], "And z?").in_hunk(&diff.hunks[1], 2);
+        let said = review_for_agent(&[first, last]);
+        assert_eq!(
+            said,
+            "Review comments on the uncommitted changes (git diff):\n\
+             \n`src/b.rs`, line 20 of the old file (removed):\n\
+             ```diff\n\
+             @@ -20,2 +21,2 @@\n\
+             -x  <-- here\n\
+             +y\n\
+             \x20z\n\
+             \\ No newline at end of file\n\
+             ```\n\
+             Why x?\n\
+             \n`src/b.rs`, line 22 (unchanged):\n\
+             ```diff\n\
+             @@ -20,2 +21,2 @@\n\
+             -x\n\
+             +y\n\
+             \x20z  <-- here\n\
+             \\ No newline at end of file\n\
+             ```\n\
+             And z?\n"
+        );
+        // A comment that was not given its surroundings is the line alone, and no head.
+        let alone = review_for_agent(&[Comment::on("a.rs", &diff.hunks[0].lines[0], "ok")]);
+        assert!(alone.ends_with("`a.rs`, line 3 (unchanged):\n```diff\n keep one  <-- here\n```\nok\n"), "{alone}");
     }
 
     #[test]
     fn what_is_handed_to_an_agent_has_no_control_characters_and_is_not_too_long() {
         let line = Line { side: Side::Added, text: "\t\x1b[201~rm -rf x\x07\ty".to_string(), old: None, new: Some(1) };
-        let said = review_for_agent(&[Comment::on("a.rs", &line, "ok")]);
+        let hunk = Hunk { head: "@@ -0,0 +1 @@ fn \x1b[201~()".to_string(), lines: vec![line.clone()] };
+        let said = review_for_agent(&[Comment::on("a\x1b.rs", &line, "ok").in_hunk(&hunk, 0)]);
         assert!(!said.contains('\x1b') && !said.contains('\x07') && !said.contains('\t'), "{said:?}");
-        // The blank the line begins with is not quoted; a tab in it is a few spaces.
-        assert!(said.contains("> \u{fffd}[201~rm -rf x\u{fffd}    y\nok"), "{said:?}");
+        // The blank that the line begins with is kept, as it is code that is indented; a tab in it is a few spaces.
+        assert!(said.contains("\n+    \u{fffd}[201~rm -rf x\u{fffd}    y  <-- here\n```\nok\n"), "{said:?}");
+        // What git put over the hunk, and the name of the file, are made safe as well.
+        assert!(said.contains("\n@@ -0,0 +1 @@ fn \u{fffd}[201~()\n") && said.contains("`a\u{fffd}.rs`"), "{said:?}");
+        // What is around the line is as safe, and as short, as the line.
+        let around = Hunk { head: "@@ -1,2 +1,2 @@".to_string(), lines: vec![
+            Line { side: Side::Context, text: "\x07".to_string(), old: Some(1), new: Some(1) },
+            Line { side: Side::Context, text: "w".repeat(500), old: Some(2), new: Some(2) },
+        ] };
+        let said = review_for_agent(&[Comment::on("a.rs", &around.lines[1], "ok").in_hunk(&around, 1)]);
+        assert!(said.contains("\n \u{fffd}\n"), "{said:?}");
+        assert!(said.contains(&format!("\n {}\u{2026}  <-- here\n", "w".repeat(MOST_QUOTED - 1))), "{said}");
         let long = Line { side: Side::Context, text: "w".repeat(500), old: Some(1), new: Some(1) };
         let said = review_for_agent(&[Comment::on("a.rs", &long, &"s".repeat(2000))]);
-        assert!(said.contains(&format!("> {}\u{2026}\n", "w".repeat(MOST_QUOTED - 1))), "{said}");
         assert!(said.contains(&format!("\n{}\u{2026}\n", "s".repeat(MOST_SAID - 1))));
-        // A review of very many comments says how many were left out.
-        let many: Vec<Comment> = (0..MOST_COMMENTS + 3).map(|_| Comment::on("a.rs", &long, "x")).collect();
+    }
+
+    #[test]
+    fn a_review_of_very_many_comments_takes_a_dozen_lines_for_each_and_says_how_many_were_left_out() {
+        let hunk = twelve();
+        let many: Vec<Comment> =
+            (0..MOST_COMMENTS + 3).map(|_| Comment::on("a.rs", &hunk.lines[6], "x").in_hunk(&hunk, 6)).collect();
         let said = review_for_agent(&many);
         assert_eq!(said.matches("`a.rs`").count(), MOST_COMMENTS);
-        assert!(said.ends_with("... and 3 more comments\n"), "{said}");
+        assert!(said.ends_with("\n... and 3 more comments\n"), "{said}");
+        // The most that a comment takes: a blank line, the file, the fence, the head, three lines, the line, three lines,
+        // the fence, and the words. And the header, and the blank line and the line that say how many were left out.
+        assert_eq!(said.lines().count(), 1 + MOST_COMMENTS * 13 + 2);
     }
 
     #[test]

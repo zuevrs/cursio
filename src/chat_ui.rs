@@ -159,6 +159,14 @@ fn end_of(text: &str) -> Position {
     Position::new(text.matches('\n').count() as u32, last.chars().count() as u32)
 }
 
+/// What goes on the end of a draft for `text` to be added to it: the text, with what is needed before it for it to stand
+/// apart from what is written, as a paragraph does: a blank line, of which as much as the draft ends with already is
+/// not made again. A draft with nothing in it takes the text as it is.
+fn added(draft: &str, text: &str) -> String {
+    let breaks = if draft.trim().is_empty() { 0 } else { 2usize.saturating_sub(draft.len() - draft.trim_end_matches('\n').len()) };
+    format!("{}{text}", "\n".repeat(breaks))
+}
+
 /// A picture that was copied: its bytes, and the extension of a file that holds it.
 #[derive(Debug, PartialEq)]
 struct Picture {
@@ -380,6 +388,23 @@ impl ChatView {
         }
         let text = text.to_string();
         self.composer.update(cx, |input, cx| input.replace(text, window, cx));
+        cx.notify();
+    }
+
+    /// Puts text at the end of what is written, for the person to add to and send from here: a blank line stands
+    /// between them when something is written (see `added`), what was written stays, and the caret is after the new
+    /// text. Nothing is sent, and what is put there is not an answer to what the agent asked.
+    pub fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let draft = self.composer.read(cx).value().to_string();
+        let more = added(&draft, text);
+        self.composer.update(cx, |input, cx| {
+            // At the end, not where the caret is: a draft that is written is added to, not broken into.
+            input.set_cursor_position(end_of(&draft), window, cx);
+            input.insert(more, window, cx);
+        });
         cx.notify();
     }
 
@@ -2265,6 +2290,22 @@ mod tests {
         assert_eq!(end_of("ab"), Position::new(0, 2));
         assert_eq!(end_of("ab\ncd \u{e9}\u{1f600}"), Position::new(1, 5), "characters, not bytes");
         assert_eq!(end_of("a\n"), Position::new(1, 0));
+    }
+
+    #[test]
+    fn text_that_is_added_to_a_draft_stands_apart_from_it_by_one_blank_line() {
+        // Nothing is written: the text is all there is.
+        assert_eq!(added("", "Review:\n"), "Review:\n");
+        assert_eq!(added("  \n", "@src/a.rs "), "@src/a.rs ");
+        // Words are written: a blank line, whatever the draft ends with of one.
+        assert_eq!(added("why is it slow", "```\nx\n```\n"), "\n\n```\nx\n```\n");
+        assert_eq!(added("why is it slow\n", "x"), "\nx");
+        assert_eq!(added("why is it slow\n\n", "x"), "x");
+        assert_eq!(added("why is it slow\n\n\n", "x"), "x");
+        // What is written is what it is: a blank that ends it is not taken for a break, and nothing of it is touched.
+        assert_eq!(added("why is it slow ", "x"), "\n\nx");
+        let draft = "a\n\nb";
+        assert_eq!(format!("{draft}{}", added(draft, "c")), "a\n\nb\n\nc");
     }
 
     #[test]
