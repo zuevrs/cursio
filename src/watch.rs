@@ -1,0 +1,491 @@
+//! Hearing that the files of a project change, as it happens.
+//!
+//! The card beside the panes shows what git says has changed in the project and the diff of a file, and it used to look
+//! at them again on a timer: two to six seconds late, and by asking git every time, whether or not anything had moved.
+//! Here the folder is listened to instead (`notify`: FSEvents on a Mac), and what is heard is sorted. What git leaves out
+//! is not news, nor is what a build writes, thousands of files at a time; a `git add` or a commit is, for it changes the
+//! list without changing a file. What is news becomes one wake, after the files have been still for a moment, and no
+//! more than one a second while they are not.
+//!
+//! What decides is plain functions with the times and the paths given (`Debounce`, `relevant`); `start` is the part that
+//! touches the system.
+
+use ::notify::event::{MetadataKind, ModifyKind};
+use ::notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+/// How long the files must have been still before they are looked at again: an editor or an agent writes a file in
+/// a few steps, and git is asked after the last.
+pub const QUIET: Duration = Duration::from_millis(250);
+/// The most often they are looked at again while they are never still: the longest a change waits under a storm.
+pub const EVERY: Duration = Duration::from_secs(1);
+
+/// What a project keeps in these folders is not looked at, whatever its `.gitignore` says (or does not say yet, in a
+/// project that was just begun): a build writes thousands of files there in a moment.
+const NEVER: &[&str] = &["target", "node_modules"];
+
+/// What of a git folder changes what git says of the project: the index (`git add`, a commit), the head (a checkout)
+/// and the refs (a commit, a branch). The objects and the logs only grow, and the rest is lock files and notes.
+const GIT_SAYS: &[&str] = &["index", "HEAD", "refs", "packed-refs"];
+
+/// When what was heard is to be acted on: once the files have been still for `quiet`, never twice within `every`, and
+/// when they are not still, as often as that. It keeps no clock: it is told what time it is, so that what it decides can
+/// be tried with any times.
+#[derive(Clone, Copy, Debug)]
+pub struct Debounce {
+    quiet: Duration,
+    every: Duration,
+    /// The first and the latest of what was heard since the last wake.
+    heard: Option<(Instant, Instant)>,
+    woke: Option<Instant>,
+}
+
+impl Debounce {
+    pub fn new(quiet: Duration, every: Duration) -> Debounce {
+        Debounce { quiet, every, heard: None, woke: None }
+    }
+
+    /// Something was heard.
+    pub fn event(&mut self, now: Instant) {
+        self.heard = Some(match self.heard {
+            Some((first, _)) => (first, now),
+            None => (now, now),
+        });
+    }
+
+    /// When the wake is due, when something waits for one: after the quiet, but not before `every` has passed since
+    /// the last wake, and not later than `every` after the first thing that is waiting (or a storm would never be still).
+    pub fn due(&self) -> Option<Instant> {
+        let (first, last) = self.heard?;
+        let still = last + self.quiet;
+        let spaced = self.woke.map_or(still, |woke| still.max(woke + self.every));
+        Some(spaced.min(first + self.every))
+    }
+
+    /// Whether it is time to wake, now. When it is, what was waiting is answered.
+    pub fn take(&mut self, now: Instant) -> bool {
+        if !self.due().is_some_and(|due| now >= due) {
+            return false;
+        }
+        self.heard = None;
+        self.woke = Some(now);
+        true
+    }
+}
+
+/// Where the git folder of a project is: in it for a clone, and where the file that is there says for a linked worktree,
+/// which keeps its index and its head away from its files.
+pub fn git_dir(root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    if git.is_dir() {
+        return Some(git);
+    }
+    let text = std::fs::read_to_string(&git).ok()?;
+    let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
+    let found = if target.is_absolute() { target.to_path_buf() } else { root.join(target) };
+    found.canonicalize().ok().filter(|dir| dir.is_dir())
+}
+
+/// The folder that has what the worktrees of a clone share, `info/exclude` among it: the git folder itself for a clone.
+fn common_dir(git: &Path) -> PathBuf {
+    std::fs::read_to_string(git.join("commondir"))
+        .ok()
+        .and_then(|text| git.join(text.trim()).canonicalize().ok())
+        .unwrap_or_else(|| git.to_path_buf())
+}
+
+/// What the project leaves out: its `.gitignore` and `.git/info/exclude`. The ignore files in the folders below the
+/// root are not read: what they leave out is heard, and git says that nothing changed.
+fn ignore_of(root: &Path, common: &Path) -> Gitignore {
+    let mut builder = GitignoreBuilder::new(root);
+    // Not there is the usual.
+    let _ = builder.add(root.join(".gitignore"));
+    let _ = builder.add(common.join("info").join("exclude"));
+    builder.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
+/// Whether a change to this path is news for the card. `root` and `git` are the project and its git folder, as they
+/// really are (a link followed), for that is how the system names what it heard.
+pub fn relevant(root: &Path, git: &Path, path: &Path, ignore: &Gitignore) -> bool {
+    if let Ok(inside) = path.strip_prefix(git) {
+        return inside.components().next().is_some_and(|first| GIT_SAYS.iter().any(|name| first.as_os_str() == *name));
+    }
+    let Ok(inside) = path.strip_prefix(root) else { return false };
+    let mut parts = inside.components();
+    match parts.next() {
+        // The root itself: it was moved or taken away.
+        None => return true,
+        // A linked worktree has a file here, which does not change; a clone's folder was dealt with above.
+        Some(first) if first.as_os_str() == ".git" => return false,
+        Some(_) => {}
+    }
+    if inside.components().any(|part| NEVER.iter().any(|name| part.as_os_str() == *name)) {
+        return false;
+    }
+    !ignore.matched_path_or_any_parents(inside, path.is_dir()).is_ignore()
+}
+
+/// Whether this kind of event can change what is shown: a file read is not heard on every system, and the labels that
+/// Finder and Spotlight put on files (extended attributes) are not in what git says.
+fn matters(kind: &EventKind) -> bool {
+    !matches!(kind, EventKind::Access(_) | EventKind::Modify(ModifyKind::Metadata(MetadataKind::Extended)))
+}
+
+/// What is told to the thread that sorts what the system heard.
+enum Heard {
+    Event(Event),
+    Stop,
+}
+
+/// A project's folder being listened to, for as long as this lives. Dropping it stops it, and ends the thread behind it.
+pub struct Watch {
+    _watcher: RecommendedWatcher,
+    stop: mpsc::Sender<Heard>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.stop.send(Heard::Stop);
+    }
+}
+
+/// What is needed to sort what was heard.
+struct Rules {
+    root: PathBuf,
+    git: PathBuf,
+    ignore: Gitignore,
+}
+
+impl Rules {
+    fn hears(&self, event: &Event) -> bool {
+        // The system lost some events: what changed is not known, so something did.
+        if event.need_rescan() {
+            return true;
+        }
+        matters(&event.kind)
+            && (event.paths.is_empty() || event.paths.iter().any(|path| relevant(&self.root, &self.git, path, &self.ignore)))
+    }
+}
+
+/// Starts listening to the folder of a project, here on this computer. The wakes come on the receiver, one for a
+/// stretch of changes (see `Debounce`); it ends when the listening does.
+///
+/// Only a clone is listened to: a folder that is not one has no changes to follow, and may be the home folder, which is
+/// no folder to listen to whole. What cannot be listened to (the system refuses, or there is no such folder) is the
+/// reason in words, and the caller goes on looking on a timer, as it did.
+pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
+    let root = root.canonicalize().map_err(|why| why.to_string())?;
+    let git = git_dir(&root).ok_or("it is not a clone")?;
+    let rules = Rules { ignore: ignore_of(&root, &common_dir(&git)), root, git };
+    let (heard, sorted) = mpsc::channel();
+    let sender = heard.clone();
+    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
+        if let Ok(event) = event {
+            let _ = sender.send(Heard::Event(event));
+        }
+    })
+    .map_err(|why| why.to_string())?;
+    watcher.watch(&rules.root, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
+    // A linked worktree keeps its index and its head in a folder of its own, away from the files.
+    if !rules.git.starts_with(&rules.root) {
+        watcher.watch(&rules.git, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
+    }
+    let (wake, woken) = unbounded();
+    std::thread::Builder::new()
+        .name("cursio-watch".to_string())
+        .spawn(move || sort(sorted, wake, rules, Debounce::new(QUIET, EVERY)))
+        .map_err(|why| why.to_string())?;
+    Ok((Watch { _watcher: watcher, stop: heard }, woken))
+}
+
+/// Sorts what the system heard, and wakes when it is time. It ends when it is told to, when the listening is let go of
+/// (nothing can come then), or when nobody is waiting for the wakes.
+fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, rules: Rules, mut debounce: Debounce) {
+    loop {
+        let got = match debounce.due() {
+            Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match got {
+            Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Heard::Event(event)) => {
+                if rules.hears(&event) {
+                    debounce.event(Instant::now());
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if debounce.take(Instant::now()) && wake.unbounded_send(()).is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-watch-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // The way the system names it: a link of the temporary folder followed.
+        dir.canonicalize().unwrap()
+    }
+
+    /// A project with a `.gitignore`, an exclude file and the folders of a clone.
+    fn project(name: &str) -> PathBuf {
+        let root = folder(name);
+        fs::create_dir_all(root.join(".git/info")).unwrap();
+        fs::create_dir_all(root.join(".git/objects/ab")).unwrap();
+        fs::create_dir_all(root.join(".git/refs/heads")).unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join(".gitignore"), "*.log\nbuild/\ndist\n").unwrap();
+        fs::write(root.join(".git/info/exclude"), "secret.txt\n").unwrap();
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        root
+    }
+
+    fn matters_to(root: &Path, path: &str) -> bool {
+        let git = git_dir(root).unwrap();
+        let ignore = ignore_of(root, &common_dir(&git));
+        relevant(root, &git, &root.join(path), &ignore)
+    }
+
+    #[test]
+    fn it_waits_for_the_files_to_be_still_and_then_wakes_once() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut debounce = Debounce::new(QUIET, EVERY);
+        assert_eq!(debounce.due(), None, "nothing was heard: nothing is due");
+        assert!(!debounce.take(at(5_000)));
+        // Three writes in a row: it is the last that the quiet is counted from.
+        debounce.event(at(0));
+        debounce.event(at(100));
+        debounce.event(at(200));
+        assert_eq!(debounce.due(), Some(at(450)));
+        assert!(!debounce.take(at(449)));
+        assert!(debounce.take(at(450)));
+        // The wake answered them: nothing is due until something else is heard.
+        assert_eq!(debounce.due(), None);
+        assert!(!debounce.take(at(10_000)));
+    }
+
+    #[test]
+    fn under_a_storm_it_wakes_once_a_second_and_not_never() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut debounce = Debounce::new(QUIET, EVERY);
+        let mut woke = Vec::new();
+        // A file written every 10 ms for five seconds: it is never still for the quiet.
+        for ms in (0..5_000).step_by(10) {
+            debounce.event(at(ms));
+            if debounce.take(at(ms)) {
+                woke.push(ms);
+            }
+        }
+        assert_eq!(woke, [1_000, 2_010, 3_020, 4_030], "a wake a second, the first a second after the first write");
+        // It ends, and the quiet that follows is a wake of its own.
+        assert!(debounce.take(at(5_000 + 250 + 1_000)));
+    }
+
+    #[test]
+    fn two_wakes_are_not_less_than_a_second_apart_though_the_files_were_still_between() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut debounce = Debounce::new(QUIET, EVERY);
+        debounce.event(at(0));
+        assert!(debounce.take(at(250)));
+        // Written again 350 ms after the wake: still for the quiet at 850, but a second is not up until 1,250.
+        debounce.event(at(600));
+        assert_eq!(debounce.due(), Some(at(1_250)));
+        assert!(!debounce.take(at(850)));
+        assert!(debounce.take(at(1_250)));
+        // A long time after one wake, the next is only the quiet.
+        debounce.event(at(60_000));
+        assert_eq!(debounce.due(), Some(at(60_250)));
+    }
+
+    #[test]
+    fn with_no_quiet_the_first_thing_wakes_at_once_and_a_burst_after_it_is_one_more() {
+        // What the card asks for when an agent says something: at once, and then no more than a wake a second.
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut debounce = Debounce::new(Duration::ZERO, EVERY);
+        debounce.event(at(0));
+        assert!(debounce.take(at(0)));
+        for ms in [100, 200, 300, 400] {
+            debounce.event(at(ms));
+            assert!(!debounce.take(at(ms)), "within the second of the last wake it waits");
+        }
+        assert_eq!(debounce.due(), Some(at(1_000)));
+        assert!(debounce.take(at(1_000)));
+        assert_eq!(debounce.due(), None);
+    }
+
+    #[test]
+    fn what_a_project_leaves_out_and_what_a_build_writes_is_not_news() {
+        let root = project("rules");
+        // Written, so that a folder that is a folder is known to be one.
+        fs::create_dir_all(root.join("build/deep")).unwrap();
+        for path in [
+            "target/release/cursio",
+            "crates/app/target/debug/x.o",
+            "node_modules/left-pad/index.js",
+            "debug.log",
+            "src/trace.log",
+            "build/deep/a.o",
+            "dist",
+            "secret.txt",
+            ".git/objects/ab/cdef",
+            ".git/logs/HEAD",
+            ".git/index.lock",
+            ".git/COMMIT_EDITMSG",
+            ".git/config",
+        ] {
+            assert!(!matters_to(&root, path), "{path} is not news");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_of_the_project_is_news_and_so_is_what_a_git_command_changes() {
+        let root = project("news");
+        for path in [
+            "src/main.rs",
+            "README.md",
+            ".gitignore",
+            "new/folder/file.txt",
+            // A folder named like what is left out is not what is left out: only the names, and the patterns.
+            "targets/a",
+            "src/builder.rs",
+            ".git/index",
+            ".git/HEAD",
+            ".git/refs/heads/main",
+            ".git/packed-refs",
+        ] {
+            assert!(matters_to(&root, path), "{path} is news");
+        }
+        // The root itself, and what is not in it.
+        let git = git_dir(&root).unwrap();
+        let ignore = ignore_of(&root, &common_dir(&git));
+        assert!(relevant(&root, &git, &root, &ignore));
+        assert!(!relevant(&root, &git, Path::new("/somewhere/else/file.txt"), &ignore));
+        // What a pattern takes back is not left out.
+        fs::write(root.join(".gitignore"), "*.log\n!keep.log\n").unwrap();
+        assert!(!matters_to(&root, "a.log"));
+        assert!(matters_to(&root, "keep.log"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_git_folder_is_found_for_a_clone_and_for_a_linked_worktree_and_not_for_a_folder_that_is_neither() {
+        let root = folder("gitdir");
+        assert_eq!(git_dir(&root), None);
+        fs::create_dir_all(root.join("clone/.git")).unwrap();
+        assert_eq!(git_dir(&root.join("clone")), Some(root.join("clone/.git")));
+        // A worktree has a file, with the way to its folder: written as an absolute path, or from the worktree.
+        let own = root.join("main/.git/worktrees/feature");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("commondir"), "../..\n").unwrap();
+        fs::create_dir_all(root.join("main/.git/info")).unwrap();
+        fs::create_dir_all(root.join("wt")).unwrap();
+        fs::write(root.join("wt/.git"), format!("gitdir: {}\n", own.display())).unwrap();
+        assert_eq!(git_dir(&root.join("wt")), Some(own.clone()));
+        fs::create_dir_all(root.join("wt2")).unwrap();
+        fs::write(root.join("wt2/.git"), "gitdir: ../main/.git/worktrees/feature\n").unwrap();
+        assert_eq!(git_dir(&root.join("wt2")), Some(own.clone()));
+        // Its exclude file is the clone's, and it is in the folder that it names.
+        assert_eq!(common_dir(&own), root.join("main/.git"));
+        // A file that says nothing of the kind, or a folder that is not there.
+        fs::create_dir_all(root.join("odd")).unwrap();
+        fs::write(root.join("odd/.git"), "something else").unwrap();
+        assert_eq!(git_dir(&root.join("odd")), None);
+        fs::create_dir_all(root.join("gone")).unwrap();
+        fs::write(root.join("gone/.git"), "gitdir: /cursio/is/not/here").unwrap();
+        assert_eq!(git_dir(&root.join("gone")), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_a_linked_worktree_does_in_its_own_git_folder_is_news_too() {
+        let root = folder("linked");
+        let own = root.join("main/.git/worktrees/feature");
+        fs::create_dir_all(own.join("logs")).unwrap();
+        fs::create_dir_all(root.join("wt/src")).unwrap();
+        fs::write(root.join("wt/.git"), format!("gitdir: {}\n", own.display())).unwrap();
+        let wt = root.join("wt");
+        let git = git_dir(&wt).unwrap();
+        let ignore = ignore_of(&wt, &common_dir(&git));
+        assert!(relevant(&wt, &git, &own.join("index"), &ignore));
+        assert!(relevant(&wt, &git, &own.join("HEAD"), &ignore));
+        assert!(!relevant(&wt, &git, &own.join("logs/HEAD"), &ignore));
+        assert!(relevant(&wt, &git, &wt.join("src/lib.rs"), &ignore));
+        // The file that stands for the git folder in the worktree does not change.
+        assert!(!relevant(&wt, &git, &wt.join(".git"), &ignore));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Waits for a wake, for as long as it takes: whether one comes.
+    fn wakes_within(woken: &mut UnboundedReceiver<()>, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            if woken.try_recv().is_ok() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_clone_is_not_listened_to() {
+        let root = folder("plain");
+        match start(&root) {
+            Err(why) => assert!(why.contains("not a clone"), "{why}"),
+            Ok(_) => panic!("a folder that is no clone is not listened to"),
+        }
+        assert!(start(&root.join("is/not/there")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_system_tells_when_a_file_is_written_and_a_build_is_not_told_of() {
+        let root = project("system");
+        let (watch, mut woken) = start(&root).expect("a folder can be listened to");
+        // A file written: the wake comes after the quiet, not before it, and once.
+        let began = Instant::now();
+        fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+        assert!(wakes_within(&mut woken, Duration::from_secs(5)), "a file was written and nothing was heard");
+        assert!(began.elapsed() >= QUIET, "it did not wait for the quiet: {:?}", began.elapsed());
+        assert!(!wakes_within(&mut woken, Duration::from_millis(700)), "one write is one wake");
+        // A command of git: it changes the index, and not a file.
+        fs::write(root.join(".git/index"), "DIRC").unwrap();
+        assert!(wakes_within(&mut woken, Duration::from_secs(5)), "the index was written and nothing was heard");
+        // What is not news is not told of: two thousand files in the target folder, and the objects of a commit.
+        fs::create_dir_all(root.join("target/release")).unwrap();
+        for number in 0..2_000 {
+            fs::write(root.join(format!("target/release/f{number}.o")), "x").unwrap();
+        }
+        fs::write(root.join(".git/objects/ab/cdef"), "x").unwrap();
+        fs::write(root.join("build.log"), "x").unwrap();
+        assert!(!wakes_within(&mut woken, Duration::from_millis(1_200)), "a build was told of");
+        // Let go of, it ends what is behind it: nobody is waiting for a wake that cannot come.
+        drop(watch);
+        let until = Instant::now() + Duration::from_secs(5);
+        let ended = loop {
+            match woken.try_recv() {
+                Err(futures::channel::mpsc::TryRecvError::Closed) => break true,
+                _ if Instant::now() > until => break false,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        assert!(ended, "the wakes did not end with the listening");
+        let _ = fs::remove_dir_all(&root);
+    }
+}

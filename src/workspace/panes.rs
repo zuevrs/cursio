@@ -310,11 +310,18 @@ impl Workspace {
                         this.finished(id, program, *took, window, cx)
                     }
                     TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
-                    TerminalEvent::Status { was } => this.status_changed(id, *was, window, cx),
+                    TerminalEvent::Status { was } => {
+                        this.status_changed(id, *was, window, cx);
+                        // An agent that says how it is has been writing to the project: the card looks again.
+                        this.nudge_card(id, cx);
+                    }
                     // Something to show, and the rail and the header are
                     // told that it changed.
                     TerminalEvent::Subagents => cx.notify(),
-                    TerminalEvent::Chat => this.chat_changed(id, window, cx),
+                    TerminalEvent::Chat => {
+                        this.chat_changed(id, window, cx);
+                        this.nudge_card(id, cx);
+                    }
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {

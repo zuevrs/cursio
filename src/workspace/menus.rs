@@ -241,8 +241,21 @@ impl Workspace {
     /// there, out of the way of the window. Not while it is being asked, and
     /// not more often than it is worth: a big project takes git a while.
     pub(super) fn ask_changes(&mut self, cx: &mut Context<Self>) {
+        self.ask_changes_when(false, cx);
+    }
+
+    /// The same for what was seen to change (see `card_woken`): not held back to once in a few seconds, since it
+    /// is not a look to see whether anything did, but still not while git is at it, and not before it has been left
+    /// three times as long as the last asking took. What is wanted while it cannot be is asked when it can.
+    pub(super) fn ask_changes_now(&mut self, cx: &mut Context<Self>) {
+        self.ask_changes_when(true, cx);
+    }
+
+    fn ask_changes_when(&mut self, seen: bool, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         if self.files.changing.is_some() {
+            // It changed while git was looking, so what git says may be from before it: once more when it has said.
+            self.files.changes_again |= seen;
             return;
         }
         let far = match (&self.machine, &self.far) {
@@ -250,10 +263,26 @@ impl Workspace {
             (Some(_), None) => return,
             (None, _) => None,
         };
-        let wait = CHANGES_EVERY.max(self.files.changes_took * 3);
-        if self.files.changes_at.is_some_and(|at| at.elapsed() < wait) {
+        let floor = if seen { Duration::ZERO } else { CHANGES_EVERY };
+        let held = changes_held(floor, self.files.changes_took, self.files.changes_at.map(|at| at.elapsed()));
+        if !held.is_zero() {
+            if seen {
+                self.files.changes_again = true;
+                if self.files.changes_retry.is_none() {
+                    self.files.changes_retry = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(held).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.files.changes_retry = None;
+                            if this.files.changes_again {
+                                this.ask_changes_now(cx);
+                            }
+                        });
+                    }));
+                }
+            }
             return;
         }
+        self.files.changes_again = false;
         self.files.changes_at = Some(Instant::now());
         let root = tree.root().to_path_buf();
         self.files.changing = Some(cx.spawn(async move |this, cx| {
@@ -272,6 +301,9 @@ impl Workspace {
                 this.files.changing = None;
                 this.files.changes_took = started.elapsed();
                 this.changes_came(&root, said, cx);
+                if this.files.changes_again {
+                    this.ask_changes_now(cx);
+                }
             });
         }));
     }
@@ -293,5 +325,40 @@ impl Workspace {
         if news {
             cx.notify();
         }
+        // What was woken for is looked at again now that the list is as git says: a change that is looked at, and the
+        // counts of the lines.
+        self.card_catch_up(cx);
+    }
+}
+
+/// How much longer git is to be left alone, when it was last asked `since` ago: the shortest wait there is between two
+/// askings (`floor`), or three times as long as the last one took, whichever is more, so that a project that is big
+/// does not keep git busy. Nothing when it was never asked.
+fn changes_held(floor: Duration, took: Duration, since: Option<Duration>) -> Duration {
+    match since {
+        Some(since) => floor.max(took * 3).saturating_sub(since),
+        None => Duration::ZERO,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_is_left_alone_for_three_times_what_the_last_asking_took_and_never_less_than_the_floor() {
+        let secs = Duration::from_secs;
+        let millis = Duration::from_millis;
+        // Never asked: now.
+        assert_eq!(changes_held(secs(4), millis(30), None), Duration::ZERO);
+        // The timer's look: not before four seconds, whatever was quick.
+        assert_eq!(changes_held(secs(4), millis(30), Some(secs(1))), secs(3));
+        assert_eq!(changes_held(secs(4), millis(30), Some(secs(4))), Duration::ZERO);
+        // What was seen to change: not held to four seconds, but a slow git is left three times as long.
+        assert_eq!(changes_held(Duration::ZERO, millis(30), Some(millis(10))), millis(80));
+        assert_eq!(changes_held(Duration::ZERO, millis(30), Some(millis(500))), Duration::ZERO);
+        assert_eq!(changes_held(Duration::ZERO, secs(2), Some(secs(2))), secs(4));
+        // A slow one holds the timer's look as well: three times 3 s is more than the floor.
+        assert_eq!(changes_held(secs(4), secs(3), Some(secs(3))), secs(6));
     }
 }

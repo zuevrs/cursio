@@ -145,6 +145,8 @@ mod view;
 #[cfg(feature = "gui")]
 mod voice;
 #[cfg(feature = "gui")]
+mod watch;
+#[cfg(feature = "gui")]
 mod welcome_ui;
 #[cfg(feature = "gui")]
 mod widgets;
