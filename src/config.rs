@@ -597,6 +597,18 @@ impl ChatTools {
     }
 }
 
+/// What a program in a pane may do with the clipboard, by the escape sequence OSC 52. Reading it is never allowed: a
+/// program that asks is told it is empty.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardOsc52 {
+    /// It may put text there: tmux and vim over ssh copy to the computer in front of you that way.
+    #[default]
+    Write,
+    /// It may do nothing.
+    Off,
+}
+
 /// Another computer whose shells Cursio shows, over ssh.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct MachineConfig {
@@ -729,6 +741,9 @@ pub struct Config {
     /// Groups of agents started together, one `[[rig]]` each.
     #[serde(rename = "rig")]
     pub rigs: Vec<RigConfig>,
+    /// Whether a program in a pane may put text on the clipboard with OSC 52: `write` (the default) or `off`. Reading
+    /// the clipboard that way is never allowed.
+    pub clipboard_osc52: ClipboardOsc52,
 }
 
 impl Config {
@@ -1058,6 +1073,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the screen. A chat that is running keeps what it began with. (The settings, Tools,
 # switch it on.)
 # chat_tools = "none"
+
+# Whether a program in a pane may put text on the clipboard with the escape sequence
+# OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
+# "write" (the default) lets it; "off" lets it do nothing. A program can never read
+# the clipboard that way: if it asks, it is told the clipboard is empty.
+# clipboard_osc52 = "write"
 
 # Agents that are started as a terminal that speaks the Tern Surface Protocol: omp
 # then sends a description of its screen and not the characters, and Cursio draws
@@ -1398,6 +1419,17 @@ mod tests {
     }
 
     #[test]
+    fn a_program_may_write_to_the_clipboard_unless_the_config_says_off() {
+        assert_eq!(Config::default().clipboard_osc52, ClipboardOsc52::Write);
+        assert_eq!(Config::parse("").unwrap().clipboard_osc52, ClipboardOsc52::Write);
+        assert_eq!(Config::parse("clipboard_osc52 = \"write\"").unwrap().clipboard_osc52, ClipboardOsc52::Write);
+        assert_eq!(Config::parse("clipboard_osc52 = \"off\"").unwrap().clipboard_osc52, ClipboardOsc52::Off);
+        // There is no word for letting it read.
+        assert!(Config::parse("clipboard_osc52 = \"read\"").is_err());
+        assert!(Config::parse("clipboard_osc52 = \"on\"").is_err());
+    }
+
+    #[test]
     fn the_template_is_a_valid_config_that_changes_nothing() {
         let config = Config::parse(TEMPLATE).unwrap();
         let defaults = Config::default();
@@ -1441,6 +1473,7 @@ mod tests {
         // And the tools of Cursio that an agent is given.
         assert_eq!(config.tools, defaults.tools);
         assert_eq!(config.chat_tools, defaults.chat_tools);
+        assert_eq!(config.clipboard_osc52, defaults.clipboard_osc52);
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
