@@ -1042,6 +1042,12 @@ mod tests {
         // Whoever waits for less than the far end has given up; what was asked is not left behind.
         let error = far.ask_within(Question::Home, Duration::from_millis(300)).unwrap_err();
         assert!(error.contains("did not answer"), "{error}");
+        // Only a connection that is up keeps anything: a count taken before it is up would be 0 for any code.
+        let until = Instant::now() + Duration::from_secs(10);
+        while !matches!(&*far.state(), State::Up(_)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(matches!(&*far.state(), State::Up(_)), "the connection never came up");
         let until = Instant::now() + Duration::from_secs(10);
         while kept(&far) > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
