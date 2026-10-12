@@ -123,6 +123,73 @@ pub fn is_place(host: &str) -> bool {
     !host.is_empty() && !host.starts_with('-') && !host.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
+/// What goes wrong in reaching a computer that no number of tries mends: a person has to do something first. A window
+/// that tries on only repeats the refusal (and a computer that is refused again and again may shut its door for longer),
+/// so it says what is wrong, once, and waits to be told to try again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// ssh does not know the key that the computer offers: it was never trusted, or it is not the one that was.
+    HostKey { changed: bool },
+    /// No key is taken. Cursio logs in without asking for anything, so a password or a passphrase is never given.
+    Login,
+    /// Cursio is not on the computer, or not where it is looked for.
+    Cursio,
+    /// The session server that runs there was made by a Cursio that speaks another version of the wire.
+    Build,
+}
+
+/// What a complaint says is wrong, when it is one of the things that a person has to see to. The words of ssh, of the far
+/// end and of this program's own explanation of them (`explain`) all give the same answer.
+pub fn needs_of(said: &str) -> Option<Needs> {
+    let lower = said.to_lowercase();
+    if lower.contains("speaks version") {
+        Some(Needs::Build)
+    } else if lower.contains("host identification has changed")
+        || lower.contains("offending") && lower.contains("known_hosts")
+        || lower.contains("host key") && lower.contains("has changed")
+    {
+        Some(Needs::HostKey { changed: true })
+    } else if lower.contains("host key verification failed") {
+        Some(Needs::HostKey { changed: false })
+    } else if lower.contains("permission denied") || lower.contains("too many authentication") {
+        Some(Needs::Login)
+    } else if lower.contains("command not found")
+        || lower.contains("not found") && lower.contains("cursio")
+        || lower.contains("no such file") && lower.contains("cursio")
+    {
+        Some(Needs::Cursio)
+    } else {
+        None
+    }
+}
+
+impl Needs {
+    /// What a person is to do, in words.
+    pub fn hint(self, host: &str) -> String {
+        let bare = host.rsplit('@').next().unwrap_or(host);
+        match self {
+            Needs::Login => format!(
+                "Cursio logs in without asking for anything. Set up a key for {host} (ssh-copy-id), \
+                 or an agent that has it, and try `ssh {host}` in a terminal once."
+            ),
+            Needs::HostKey { changed: false } => {
+                format!("ssh does not trust {host} yet. Connect to it from a terminal once, and say yes.")
+            }
+            Needs::HostKey { changed: true } => format!(
+                "The key that {host} offers is not the one ssh has on record for it. If that is not what you expect \
+                 (a computer that was set up again, a new address), find out first; then `ssh-keygen -R {bare}`, \
+                 and connect from a terminal once to trust the new key."
+            ),
+            Needs::Cursio => format!("{NOT_THERE} Install it there, or give its place as `command` in the config."),
+            Needs::Build => format!(
+                "The session server on {host} was made by another Cursio than this one. Put this one there \
+                 (Settings, Computers, Update there), and end the old server with `ssh {host} cursio --kill-server`: \
+                 the programs it runs end with it."
+            ),
+        }
+    }
+}
+
 /// What went wrong, as it should be put to the user: what ssh said, and, for
 /// the things that go wrong most, what to do about it.
 pub fn explain(said: &str, host: &str) -> String {
@@ -137,22 +204,8 @@ pub fn explain(said: &str, host: &str) -> String {
         text = format!("{host} closed the connection without saying why");
     }
     let lower = said.to_lowercase();
-    let hint = if lower.contains("permission denied") || lower.contains("too many authentication") {
-        Some(format!(
-            "Cursio logs in without asking for anything. Set up a key for {host} (ssh-copy-id), \
-             or an agent that has it, and try `ssh {host}` in a terminal once."
-        ))
-    } else if lower.contains("host key verification failed")
-        || lower.contains("host key") && lower.contains("changed")
-    {
-        Some(format!(
-            "ssh does not trust {host} yet. Connect to it from a terminal once, and say yes."
-        ))
-    } else if lower.contains("command not found")
-        || lower.contains("not found") && lower.contains("cursio")
-        || lower.contains("no such file") && lower.contains("cursio")
-    {
-        Some(format!("{NOT_THERE} Install it there, or give its place as `command` in the config."))
+    let hint = if let Some(needs) = needs_of(said) {
+        Some(needs.hint(host))
     } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
         Some(format!("The name {host} is not known. Check it, and the network."))
     } else if lower.contains("timed out") || lower.contains("connection refused") || lower.contains("no route") {
@@ -1234,5 +1287,66 @@ mod tests {
         assert!(is_missing(&said), "{said}");
         let said = explain("me@devbox: Permission denied (publickey).", "me@devbox");
         assert!(!is_missing(&said), "{said}");
+    }
+    /// What ssh and the far end say when a connection fails, as a person meets it.
+    const SAID_NEEDING_A_PERSON: [&str; 6] = [
+        "me@box: Permission denied (publickey,password).",
+        "Received disconnect from 10.0.0.7 port 22:2: Too many authentication failures",
+        "Host key verification failed.",
+        "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nOffending ECDSA key in /Users/me/.ssh/known_hosts:12\nHost key verification failed.",
+        "zsh:1: command not found: cursio",
+        "the session server speaks version 1, this window 2; run `cursio --kill-server` and start again",
+    ];
+
+    #[test]
+    fn what_no_waiting_mends_is_told_from_what_is_only_late_or_far() {
+        let wanted = [
+            Needs::Login,
+            Needs::Login,
+            Needs::HostKey { changed: false },
+            Needs::HostKey { changed: true },
+            Needs::Cursio,
+            Needs::Build,
+        ];
+        for (said, needs) in SAID_NEEDING_A_PERSON.iter().zip(wanted) {
+            assert_eq!(needs_of(said), Some(needs), "{said}");
+        }
+        // A network that is away, a name that is not known, a computer that is slow or shutting its door: waiting helps.
+        for said in [
+            "ssh: connect to host box port 22: Connection refused",
+            "ssh: Could not resolve hostname box: nodename nor servname provided, or not known",
+            "ssh: connect to host box port 22: Operation timed out",
+            "Connection closed by remote host",
+            "kex_exchange_identification: read: Connection reset by peer",
+            "me@box did not answer within 25 seconds",
+            "me@box closed the connection without saying why",
+            "",
+        ] {
+            assert_eq!(needs_of(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn an_explanation_is_told_from_what_it_explains() {
+        // The window asks about what ssh said and about what `explain` made of it: both give the same answer.
+        for said in SAID_NEEDING_A_PERSON {
+            assert_eq!(needs_of(&explain(said, "me@box")), needs_of(said), "{said}");
+        }
+        for said in ["ssh: connect to host box port 22: Connection refused", "Connection closed by remote host"] {
+            assert_eq!(needs_of(&explain(said, "me@box")), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_changed_host_key_is_not_told_to_just_say_yes_and_the_rest_say_what_to_do() {
+        let changed = explain(SAID_NEEDING_A_PERSON[3], "me@box.example.org");
+        assert!(changed.contains("ssh-keygen -R box.example.org"), "{changed}");
+        assert!(changed.contains("find out first"), "{changed}");
+        assert!(!changed.contains("say yes"), "{changed}");
+        // A key that was never seen is the one to say yes to.
+        assert!(explain(SAID_NEEDING_A_PERSON[2], "me@box").contains("say yes"));
+        assert!(Needs::Build.hint("me@box").contains("cursio --kill-server"));
+        assert!(Needs::Login.hint("me@box").contains("ssh-copy-id"));
+        assert!(Needs::Cursio.hint("me@box").contains(NOT_THERE));
     }
 }
