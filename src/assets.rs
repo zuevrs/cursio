@@ -85,6 +85,8 @@ pub const FILE_CONFIG: &str = "cursio/file-config.svg";
 pub const FILE_LOCK: &str = "cursio/file-lock.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
+/// An arrow that turns down and to the right: a message that waits and steers the conversation when the agent is free.
+pub const STEER: &str = "cursio/steer.svg";
 
 const ICONS: &[(&str, &str)] = &[
     // An eye: to look only at what is going on.
@@ -319,6 +321,9 @@ const ICONS: &[(&str, &str)] = &[
     // Two chevrons up or down: fold or unfold all of a list.
     icon!("chevrons-up", r#"<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>"#),
     icon!("chevrons-down", r#"<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>"#),
+
+    // An arrow that turns down and to the right (Lucide's corner-down-right): what steers a conversation.
+    icon!("steer", r#"<path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>"#),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
