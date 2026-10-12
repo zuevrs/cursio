@@ -19,7 +19,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod live;
-pub use live::{Back, back_to, live_here};
+pub use live::{Back, back_to, has_content_here, live_here};
 
 /// The most of a file that is read to find what was asked first in it.
 const HEAD: u64 = 384 * 1024;

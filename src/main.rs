@@ -66,6 +66,8 @@ mod app;
 #[cfg(feature = "gui")]
 mod chat_offer;
 #[cfg(feature = "gui")]
+mod chat_states;
+#[cfg(feature = "gui")]
 mod chat_ui;
 #[cfg(feature = "gui")]
 mod assets;

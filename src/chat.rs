@@ -250,6 +250,14 @@ pub enum Event {
     /// window shows the screen while it goes on, and the conversation again when it ends. The program says nothing else
     /// while it goes on, and hears nothing. It is no part of the conversation.
     Login { on: bool },
+    /// The conversation went back to a session of an earlier time, and this is how it went: whether the agent tells what was
+    /// said in it (`loaded`; else it only goes on from it, and what was said is not shown), and how many things it told. It is
+    /// no part of the conversation.
+    Resumed {
+        loaded: bool,
+        #[serde(default)]
+        told: u64,
+    },
 }
 
 /// What a session cost so far, as the agent says.
@@ -607,6 +615,9 @@ pub struct ChatLog {
     pub usage: Option<Usage>,
     /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
     pub login: bool,
+    /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
+    /// in it, and how many things it told.
+    pub resumed: Option<(bool, u64)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
 }
@@ -728,6 +739,7 @@ impl ChatLog {
                 self.login = false;
             }
             Event::Login { on } => self.login = on,
+            Event::Resumed { loaded, told } => self.resumed = Some((loaded, told)),
             Event::Beat => {}
             Event::Unqueued { at } => {
                 let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);

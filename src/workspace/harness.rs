@@ -71,6 +71,11 @@ impl Workspace {
         );
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            // What is said about going back to a session, when something is (see `chat_states`).
+            let state = chat.read(cx).state_line(cx);
+            if state != "plain" {
+                out.push_str(&format!("state: {state}\n"));
+            }
             let attached = chat.read(cx).attached();
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));

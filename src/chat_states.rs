@@ -1,0 +1,609 @@
+//! What a conversation shows while it goes back to a session of an earlier time, and when it cannot.
+//!
+//! An agent that is asked for an old session takes a moment (the program that held it may be on its way out), may fail, and may
+//! take it without telling what was said in it. None of those is an empty conversation, and an empty one says nothing of why: this
+//! draws each as what it is, in the place of the greeting, with the way out where there is one. What a state is, is decided by
+//! `state_of`, from what the program told (`chat::ChatLog`); `States` is the view that draws it over the list of messages.
+
+use crate::chat::{ChatLog, Item};
+use crate::probe::{forget_named, named};
+use crate::sessions::{self, Product};
+use crate::terminal::Terminal;
+use crate::theme::Theme;
+use crate::widgets;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+};
+use std::time::Duration;
+
+// The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
+const S1: f32 = 4.0;
+const S2: f32 = 8.0;
+const S3: f32 = 12.0;
+const S4: f32 = 16.0;
+const S5: f32 = 24.0;
+const META: f32 = 12.0;
+const ROW: f32 = 13.0;
+const PROSE: f32 = 14.0;
+const CARD: f32 = 10.0;
+/// How many lines of what the program printed the fold of a failure holds.
+const MOST_DETAILS: usize = 8;
+/// How long a line of it is, in characters.
+const DETAIL_LINE: usize = 200;
+/// The words a window is told while a session is waited for, by which they are known.
+const WAITING: &str = "waiting for the program";
+
+/// What the conversation is in, as far as going back to a session goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Nothing to say: the conversation as it is, or the greeting of a new one.
+    Plain,
+    /// The agent is being asked for the session; what it waits for, when it says (the program that has it open).
+    Loading { waiting: Option<String> },
+    /// The agent could not go back to it: what went wrong, in words, and what the program printed besides.
+    Failed { words: String, details: Vec<String> },
+    /// The agent went back to it and does not show what was said in it. `only_resumed`: it can only go on from a session, never
+    /// tell what was said (it takes `session/resume` and not `session/load`).
+    Silent { only_resumed: bool },
+    /// A conversation that was to go back to a session and began a new one, because the id of the old one was not known: nothing
+    /// is covered, and one quiet line says why it is empty.
+    Anew,
+}
+
+/// Whether anything of the conversation itself is there: a note is not.
+fn said_nothing(log: &ChatLog) -> bool {
+    log.items.iter().all(|item| matches!(item, Item::Note { .. }))
+}
+
+/// What the conversation is in. `content` is whether the session is known to have something in it, where that could be found out
+/// (its file, on this computer): without it, an agent that told nothing of a session may have had nothing to tell. `anew` is
+/// whether the pane was switched to a conversation that begins anew, for want of a session to go back to.
+pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
+    // Asked for a session, and not up yet: the first thing the program says carries the session that was asked for, and a new
+    // session is not known until the agent has begun it.
+    if !log.ready && log.session.is_some() && !log.login {
+        if log.over {
+            let (words, details) = failure_of(log);
+            return State::Failed { words, details };
+        }
+        let waiting = log.items.iter().rev().find_map(|item| match item {
+            Item::Note { text, bad: false } if text.contains(WAITING) => Some(text.clone()),
+            _ => None,
+        });
+        return State::Loading { waiting };
+    }
+    if let Some((loaded, told)) = log.resumed
+        && log.ready
+        && !log.over
+        && said_nothing(log)
+    {
+        // An agent that only goes on from a session shows nothing of it, whatever it had; one that loads it and tells nothing is
+        // taken at its word where the session had nothing in it.
+        if !loaded || (told == 0 && content == Some(true)) {
+            return State::Silent { only_resumed: !loaded };
+        }
+    }
+    if anew && log.ready && !log.over && log.items.is_empty() {
+        return State::Anew;
+    }
+    State::Plain
+}
+
+/// What went wrong, in words, and the lines the program printed with it: the last failure that was told, and the quiet note that
+/// follows it (the program tells both, one after the other, when it could not come up).
+fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
+    let Some(at) = log.items.iter().rposition(|item| matches!(item, Item::Note { bad: true, .. })) else {
+        return ("it stopped before it was up".to_string(), Vec::new());
+    };
+    let words = match &log.items[at] {
+        Item::Note { text, .. } => failure_words(text, log.session.as_deref()),
+        _ => String::new(),
+    };
+    let details = match log.items.get(at + 1) {
+        Some(Item::Note { text, bad: false }) => text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .take(MOST_DETAILS)
+            .map(|line| line.chars().take(DETAIL_LINE).collect())
+            .collect(),
+        _ => Vec::new(),
+    };
+    (words, details)
+}
+
+/// What a failure says, as a person reads it: without the program's own prefix, and without the id of the session, which what
+/// is drawn is about already. `Internal error (the reason)` is the name of a code and then the reason: the reason is what is said.
+pub fn failure_words(raw: &str, session: Option<&str>) -> String {
+    let text = raw.trim();
+    let text = text.strip_prefix("no session: ").unwrap_or(text);
+    let text = text.strip_prefix("Internal error (").and_then(|rest| rest.strip_suffix(')')).unwrap_or(text);
+    let mut text = text.trim().to_string();
+    if let Some(id) = session.filter(|id| !id.is_empty()) {
+        for tail in [format!(": {id}"), format!(" ({id})"), format!(" {id}")] {
+            if let Some(shorter) = text.strip_suffix(&tail) {
+                text = shorter.trim_end().to_string();
+            }
+        }
+    }
+    text
+}
+
+/// The words of the card of a failure.
+pub fn failure_line(words: &str) -> String {
+    format!("It could not go back to this session: {words}")
+}
+
+/// The words that say the agent shows nothing of the session, which it remembers.
+pub fn silent_line(who: &str) -> String {
+    let who = if who.is_empty() { "The agent" } else { who };
+    format!("{who} does not show the earlier messages, but it remembers them")
+}
+
+/// The one quiet line of a conversation that began anew, for want of the id of the session it came from.
+pub fn anew_line(who: &str) -> String {
+    let who = if who.is_empty() { "The agent" } else { who };
+    format!("{who} began a new conversation: the earlier one was not known by its id.")
+}
+
+/// What a state is, in a line, for a test to read.
+pub fn describe(state: &State, who: &str) -> String {
+    match state {
+        State::Plain => "plain".to_string(),
+        State::Loading { waiting: Some(waiting) } => format!("loading: {waiting}"),
+        State::Loading { waiting: None } => "loading".to_string(),
+        State::Failed { words, details } => format!("failed: {} [{} lines]", failure_line(words), details.len()),
+        State::Silent { .. } => format!("silent: {}", silent_line(who)),
+        State::Anew => format!("new: {}", anew_line(who)),
+    }
+}
+
+/// What the colours of the conversation are, which `chat_ui` decides: the quiet words and the red of a failure.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub theme: Theme,
+    pub dim: gpui_kit::Hsla,
+    pub red: gpui_kit::Hsla,
+}
+
+/// What the person chose in a state that has a way out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The same session, in the agent's own screen.
+    Terminal,
+    /// A conversation that is new, in the place of this one.
+    NewChat,
+}
+
+impl EventEmitter<Way> for States {}
+
+/// The view over the list of messages that draws a state, when there is one.
+pub struct States {
+    terminal: Entity<Terminal>,
+    look: Look,
+    mono: SharedString,
+    /// Whether the agent is on this computer, where the files of its sessions are.
+    local: bool,
+    /// Whether the session has something in it, as its file says (once it was looked at), and whether it is being looked at.
+    content: Option<bool>,
+    looking: bool,
+    /// Whether what the program printed is open under the failure.
+    open: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl States {
+    pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
+        let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
+            this.find_out(cx);
+            cx.notify();
+        })];
+        let mut states = States { terminal, look, mono, local, content: None, looking: false, open: false, _subscriptions: subscriptions };
+        states.find_out(cx);
+        states
+    }
+
+    pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
+        self.look = look;
+        cx.notify();
+    }
+
+    fn state(&self, cx: &App) -> State {
+        let terminal = self.terminal.read(cx);
+        terminal.chat().map_or(State::Plain, |log| state_of(log, self.content, terminal.began_anew()))
+    }
+
+    /// Whether something is drawn here that is in the place of the greeting.
+    pub fn covers(&self, cx: &App) -> bool {
+        !matches!(self.state(cx), State::Plain | State::Anew)
+    }
+
+    /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
+    /// agent tells of it as it goes is not shown before it is all there), and when it could not be had.
+    pub fn hides_the_list(&self, cx: &App) -> bool {
+        matches!(self.state(cx), State::Loading { .. } | State::Failed { .. })
+    }
+
+    /// The state, in a line, for a test to read.
+    pub fn line(&self, cx: &App) -> String {
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        describe(&self.state(cx), &who)
+    }
+
+    /// A session that was loaded and told nothing is looked for among the files of the agent, once: if it had something in it, the
+    /// agent leaves out what it knows, which is said; if it had nothing, there was nothing to tell.
+    fn find_out(&mut self, cx: &mut Context<Self>) {
+        if self.looking || self.content.is_some() || !self.local {
+            return;
+        }
+        let terminal = self.terminal.read(cx);
+        let (Some(log), Some(cwd)) = (terminal.chat(), terminal.cwd.clone()) else {
+            return;
+        };
+        let (Some(product), Some(id)) = (Product::named(&log.who), log.session.clone()) else {
+            return;
+        };
+        if !(log.ready && log.resumed == Some((true, 0)) && said_nothing(log)) {
+            return;
+        }
+        self.looking = true;
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { sessions::has_content_here(product, &cwd, &id) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.looking = false;
+                this.content = Some(found);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn centred() -> Div {
+        div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(px(S2)).px(px(S5))
+    }
+
+    fn disc(who: &str, size: f32, theme: Theme) -> Div {
+        let face = match crate::mark::auto_logo(who) {
+            Some(logo) => widgets::Face::Logo(logo),
+            None => widgets::Face::Initials(crate::rail::monogram(who)),
+        };
+        widgets::disc(size, crate::mark::auto_rgb(who), face, None, theme)
+    }
+
+    /// A button with its name for the scripts, which says what the person chose.
+    fn button(&self, name: &'static str, label: &'static str, primary: bool, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        let me = cx.entity().downgrade();
+        let button = Button::new(name)
+            .label(label)
+            .with_size(Size::Small)
+            .h(px(28.0))
+            .px(px(S3))
+            .text_size(px(ROW))
+            .font_weight(FontWeight::MEDIUM)
+            .tab_stop(false)
+            .map(|button| if primary { button.primary() } else { button.outline() })
+            .on_click(move |_: &ClickEvent, _, cx| {
+                me.update(cx, |_, cx| cx.emit(way)).ok();
+            });
+        named(button, move || name.to_string()).into_any_element()
+    }
+
+    fn loading(&self, who: &str, cwd: &str, waiting: Option<String>) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
+        let disc = Self::disc(who, 36.0, theme);
+        // A gentle pulse, where motion is wanted: the agent is being waited for, and nothing else on the screen moves.
+        let disc = if widgets::moves() {
+            disc.with_animation("chat-state-pulse", Animation::new(Duration::from_millis(1800)).repeat(), |disc, delta| {
+                let wave = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
+                disc.opacity(0.5 + 0.5 * wave)
+            })
+            .into_any_element()
+        } else {
+            disc.into_any_element()
+        };
+        let name = if who.is_empty() { "the agent".to_string() } else { who.to_string() };
+        named(
+            Self::centred()
+                .child(disc)
+                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Going back to the session\u{2026}"))
+                .child(
+                    div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(if cwd.is_empty() {
+                        name
+                    } else {
+                        format!("{name} \u{b7} {cwd}")
+                    })),
+                )
+                .children(waiting.map(|waiting| {
+                    div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(dim).child(SharedString::from(capitalised(&waiting)))
+                })),
+            || "chat-state-loading".to_string(),
+        )
+        .into_any_element()
+    }
+
+    fn failed(&self, who: &str, words: &str, details: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, dim, red, .. } = self.look;
+        let toggle = named(
+            div()
+                .id("chat-state-fold")
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .cursor_pointer()
+                .text_size(px(META))
+                .text_color(dim)
+                .child(SharedString::from(if self.open { "\u{25be} Details" } else { "\u{25b8} Details" }))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.open = !this.open;
+                    cx.notify();
+                })),
+            || "chat-state-details".to_string(),
+        );
+        let lines = (self.open && !details.is_empty()).then(|| {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .p(px(S2))
+                .rounded(px(S1))
+                .bg(self.look.theme.chip)
+                .font_family(self.mono.clone())
+                .text_size(px(META - 0.5))
+                .text_color(dim)
+                .children(details.iter().map(|line| div().w_full().truncate().child(SharedString::from(line.clone()))))
+        });
+        let card = div()
+            .w_full()
+            .max_w(px(480.0))
+            .flex()
+            .flex_col()
+            .gap(px(S3))
+            .p(px(S4))
+            .rounded(px(CARD))
+            .border_1()
+            .border_color(theme.card_border)
+            .bg(theme.chip)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(Self::disc(who, 22.0, theme))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(PROSE))
+                            .text_color(theme.text)
+                            .child(SharedString::from(if who.is_empty() { "The agent".to_string() } else { who.to_string() })),
+                    ),
+            )
+            .child(div().text_size(px(PROSE)).text_color(red).child(SharedString::from(failure_line(words))))
+            .when(!details.is_empty(), |card| card.child(toggle).children(lines))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .child(self.button("chat-state-terminal", "Open in the terminal", true, Way::Terminal, cx))
+                    .child(self.button("chat-state-new", "New chat here", false, Way::NewChat, cx)),
+            );
+        named(Self::centred().child(card), || "chat-state-failed".to_string()).into_any_element()
+    }
+
+    /// The line under an empty conversation that is new for want of the old one's id: at the foot of the room above the field, where
+    /// the eye goes when it looks for what it came back to.
+    fn anew(&self, who: &str) -> AnyElement {
+        named(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(S4))
+                .px(px(S5))
+                .flex()
+                .justify_center()
+                .text_center()
+                .text_size(px(META))
+                .text_color(self.look.dim)
+                .child(SharedString::from(anew_line(who))),
+            || "chat-state-anew".to_string(),
+        )
+        .into_any_element()
+    }
+
+    fn silent(&self, who: &str, cwd: &str, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
+        let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+        named(
+            Self::centred()
+                .child(Self::disc(who, 36.0, theme))
+                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
+                .when(!cwd.is_empty(), |this| {
+                    this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(cwd.to_string())))
+                })
+                .child(
+                    div()
+                        .mt(px(S2))
+                        .max_w(px(420.0))
+                        .text_center()
+                        .text_size(px(PROSE - 1.0))
+                        .text_color(dim)
+                        .child(SharedString::from(format!("{}.", silent_line(who)))),
+                )
+                .child(div().mt(px(S1)).child(self.button("chat-state-terminal", "Open in the terminal", false, Way::Terminal, cx)))
+                .child(div().text_size(px(META)).text_color(dim).child("Or write below to go on from it.")),
+            || "chat-state-silent".to_string(),
+        )
+        .into_any_element()
+    }
+}
+
+/// A sentence that begins with a capital, for what the program said in the middle of its own words.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+impl Render for States {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The controls of a state that was left are not there any more.
+        forget_named("chat-state-");
+        let (who, cwd) = self.terminal.read(cx).chat().map(|log| (log.who.clone(), log.cwd.clone())).unwrap_or_default();
+        match self.state(cx) {
+            State::Plain => div().into_any_element(),
+            State::Anew => self.anew(&who),
+            State::Loading { waiting } => self.loading(&who, &cwd, waiting),
+            State::Failed { words, details } => self.failed(&who, &words, &details, cx),
+            State::Silent { .. } => self.silent(&who, &cwd, cx),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Event;
+
+    fn log(events: Vec<Event>) -> ChatLog {
+        let mut log = ChatLog::default();
+        for event in events {
+            log.apply(event);
+        }
+        log
+    }
+
+    fn hello(ready: bool, session: Option<&str>) -> Event {
+        Event::Hello { who: "Claude Code".into(), cwd: "~/work".into(), ready, session: session.map(str::to_string) }
+    }
+
+    fn note(text: &str, bad: bool) -> Event {
+        Event::Note { text: text.into(), bad }
+    }
+
+    #[test]
+    fn a_session_that_is_asked_for_and_not_yet_given_is_loading_and_not_an_empty_conversation() {
+        let asked = log(vec![hello(false, Some("old-1"))]);
+        assert_eq!(state_of(&asked, None, false), State::Loading { waiting: None });
+        // A conversation that is new has no session before the agent begins it: that is starting, which the pill says.
+        assert_eq!(state_of(&log(vec![hello(false, None)]), None, false), State::Plain);
+        // What the program waits for is said in it.
+        let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);
+        match state_of(&held, None, false) {
+            State::Loading { waiting: Some(waiting) } => assert!(waiting.starts_with("waiting for the program"), "{waiting}"),
+            other => panic!("{other:?}"),
+        }
+        // Another note is not what it waits for.
+        assert_eq!(state_of(&log(vec![hello(false, Some("old-1")), note("starting claude\u{2026}", false)]), None, false), State::Loading { waiting: None });
+        // The agent's own sign-in is at the screen of the pane, and that is what is shown.
+        let signing = log(vec![hello(false, Some("old-1")), Event::Login { on: true }]);
+        assert_eq!(state_of(&signing, None, false), State::Plain);
+        // Up: it is the conversation.
+        assert_eq!(state_of(&log(vec![hello(false, Some("old-1")), hello(true, Some("old-1"))]), None, false), State::Plain);
+    }
+
+    #[test]
+    fn a_session_that_could_not_be_gone_back_to_is_a_failure_with_the_words_and_what_the_program_printed() {
+        let failed = log(vec![
+            hello(false, Some("01a121f8-aaaa")),
+            note("no session: Internal error (ACP session load was cancelled: 01a121f8-aaaa)", true),
+            note("first line\n  at one (a.js:1)\n\n  at two (b.js:2)", false),
+            Event::Over,
+        ]);
+        assert_eq!(
+            state_of(&failed, None, false),
+            State::Failed {
+                words: "ACP session load was cancelled".into(),
+                details: vec!["first line".into(), "at one (a.js:1)".into(), "at two (b.js:2)".into()],
+            }
+        );
+        assert_eq!(failure_line("ACP session load was cancelled"), "It could not go back to this session: ACP session load was cancelled");
+        // Without the quiet note there are no details; without any note, a failure is still one.
+        let bare = log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
+        assert_eq!(state_of(&bare, None, false), State::Failed { words: "the agent ended (exit code 1)".into(), details: vec![] });
+        let none = log(vec![hello(false, Some("old-1")), Event::Over]);
+        assert!(matches!(state_of(&none, None, false), State::Failed { words, .. } if words == "it stopped before it was up"));
+        // A conversation that was up and ended is not a failure to go back.
+        let ended = log(vec![hello(true, Some("old-1")), note("the agent ended", true), Event::Over]);
+        assert_eq!(state_of(&ended, None, false), State::Plain);
+        // A new conversation that failed to start is not one that failed to go back.
+        let new = log(vec![hello(false, None), note("no session: nope", true), Event::Over]);
+        assert_eq!(state_of(&new, None, false), State::Plain);
+        // Many lines are cut, and so are long ones.
+        let lines = (0..30).map(|n| format!("line {n} {}", "x".repeat(400))).collect::<Vec<_>>().join("\n");
+        let long = log(vec![hello(false, Some("old-1")), note("no session: x", true), note(&lines, false), Event::Over]);
+        let State::Failed { details, .. } = state_of(&long, None, false) else { panic!("not a failure") };
+        assert_eq!(details.len(), MOST_DETAILS);
+        assert!(details.iter().all(|line| line.chars().count() == DETAIL_LINE), "{details:?}");
+    }
+
+    #[test]
+    fn what_a_failure_says_is_the_reason_without_the_name_of_the_code_or_the_id_of_the_session() {
+        let said = |raw: &str, session: Option<&str>| failure_words(raw, session);
+        assert_eq!(said("no session: Internal error (ACP session load was cancelled: s-1)", Some("s-1")), "ACP session load was cancelled");
+        assert_eq!(said("no session: Internal error (ACP session load was cancelled: s-1)", None), "ACP session load was cancelled: s-1");
+        assert_eq!(said("no session: no such session", Some("s-1")), "no such session");
+        assert_eq!(said("no session: Internal error", Some("s-1")), "Internal error");
+        assert_eq!(said("no session: the session is in use (s-1)", Some("s-1")), "the session is in use");
+        assert_eq!(
+            said("the agent did not answer `initialize`; the first it printed was: EPERM: uv_cwd", Some("s-1")),
+            "the agent did not answer `initialize`; the first it printed was: EPERM: uv_cwd"
+        );
+        assert_eq!(said("  ", Some("s-1")), "");
+    }
+
+    #[test]
+    fn an_agent_that_shows_nothing_of_the_session_it_has_says_so_and_one_whose_session_had_nothing_does_not() {
+        let resumed = |loaded: bool, told: u64| log(vec![hello(true, Some("old-1")), Event::Resumed { loaded, told }]);
+        // It only goes on from a session: what was said is not shown, whatever there was.
+        assert_eq!(state_of(&resumed(false, 0), None, false), State::Silent { only_resumed: true });
+        assert_eq!(state_of(&resumed(false, 0), Some(false), false), State::Silent { only_resumed: true });
+        // It loads, and tells nothing: that is said where the session is known to have had something in it.
+        assert_eq!(state_of(&resumed(true, 0), Some(true), false), State::Silent { only_resumed: false });
+        assert_eq!(state_of(&resumed(true, 0), Some(false), false), State::Plain, "a session with nothing in it is an empty conversation");
+        assert_eq!(state_of(&resumed(true, 0), None, false), State::Plain, "not known yet");
+        // It told something: it is the conversation.
+        assert_eq!(state_of(&resumed(true, 3), Some(true), false), State::Plain);
+        // Said something since: it is the conversation (and what a note says is not of it).
+        let said_since = log(vec![hello(true, Some("old-1")), Event::Resumed { loaded: false, told: 0 }, Event::User { text: "go on".into(), queued: false, files: vec![] }]);
+        assert_eq!(state_of(&said_since, None, false), State::Plain);
+        let noted = log(vec![hello(true, Some("old-1")), Event::Resumed { loaded: false, told: 0 }, note("this agent has none of Cursio's tools", false)]);
+        assert_eq!(state_of(&noted, None, false), State::Silent { only_resumed: true });
+        // A new conversation has no `Resumed`.
+        assert_eq!(state_of(&log(vec![hello(true, Some("new-1"))]), Some(true), false), State::Plain);
+        assert_eq!(silent_line("Codex"), "Codex does not show the earlier messages, but it remembers them");
+        assert_eq!(silent_line(""), "The agent does not show the earlier messages, but it remembers them");
+    }
+
+    #[test]
+    fn a_conversation_that_began_anew_for_want_of_a_session_says_so_until_something_is_said_in_it() {
+        let up = log(vec![hello(true, Some("new-1"))]);
+        assert_eq!(state_of(&up, None, true), State::Anew);
+        assert_eq!(state_of(&up, None, false), State::Plain);
+        // Not up yet, ended, or said something in: there is nothing to explain.
+        assert_eq!(state_of(&log(vec![hello(false, None)]), None, true), State::Plain);
+        let said = log(vec![hello(true, Some("new-1")), Event::User { text: "hello".into(), queued: false, files: vec![] }]);
+        assert_eq!(state_of(&said, None, true), State::Plain);
+        let ended = log(vec![hello(true, Some("new-1")), Event::Over]);
+        assert_eq!(state_of(&ended, None, true), State::Plain);
+        assert_eq!(anew_line("Codex"), "Codex began a new conversation: the earlier one was not known by its id.");
+        assert_eq!(describe(&State::Anew, ""), "new: The agent began a new conversation: the earlier one was not known by its id.");
+    }
+
+    #[test]
+    fn a_state_is_told_in_a_line() {
+        assert_eq!(describe(&State::Plain, "A"), "plain");
+        assert_eq!(describe(&State::Loading { waiting: None }, "A"), "loading");
+        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: It could not go back to this session: boom [1 lines]");
+        assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
+        assert_eq!(capitalised("waiting for it"), "Waiting for it");
+        assert_eq!(capitalised(""), "");
+    }
+}

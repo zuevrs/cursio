@@ -20,8 +20,11 @@ impl Workspace {
                 .is_some_and(|chat| crate::sessions::Product::named(&chat.who).is_some());
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
-            let focused = cx.subscribe(&chat, move |this, _, event: &ChatEvent, cx| match event {
+            let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
                 ChatEvent::Focused => this.note_focus(id, cx),
+                // What a conversation that could not go back to its session offers (see `chat_states`).
+                ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),
+                ChatEvent::NewChat => this.new_chat_here(id, window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
@@ -153,6 +156,24 @@ impl Workspace {
             && let Some(pane) = new.and_then(|new| self.panes.get(&new))
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());
+        }
+    }
+
+    /// The agent of a conversation in its own screen, at the session the conversation is of: the way out of one that could not show it.
+    fn open_in_terminal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.switch_of(id, cx).is_some_and(|switch| switch.from == Form::Chat) {
+            self.switch_form(id, window, cx);
+        }
+    }
+
+    /// A conversation with the same agent, new, in the folder and the place of this one: the way out of one that could not go back
+    /// to its session. The session it could not go back to is let go of, and kept by the agent as it was.
+    fn new_chat_here(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(switch) = self.switch_of(id, cx) else {
+            return;
+        };
+        if let Some(command) = switch.product.chat(None) {
+            self.replace_pane(id, format!("{command}\r"), switch.cwd, None, window, cx);
         }
     }
 

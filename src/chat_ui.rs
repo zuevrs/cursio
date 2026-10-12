@@ -19,6 +19,7 @@ use crate::actions::{OfferAccept, OfferClose, OfferDown, OfferUp};
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
+use crate::chat_states::{self, States, Way};
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
 use crate::theme::{Appearance, Theme, mix};
@@ -233,6 +234,10 @@ fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
 pub enum ChatEvent {
     /// The keyboard came to the field.
     Focused,
+    /// The session that could not be shown is wanted in the agent's own screen (see `chat_states`).
+    OpenTerminal,
+    /// A conversation that is new is wanted in the place of one that could not go back to its session.
+    NewChat,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -277,6 +282,8 @@ pub struct ChatView {
     local: bool,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
+    /// What is shown while the conversation goes back to a session, and when it cannot (see `chat_states`).
+    states: Entity<States>,
     /// The files of the project of the agent, by their paths from where it works: asked for at the first `@`.
     index: Option<Arc<Vec<String>>>,
     /// Where the files in `index` are, and where they are being looked for.
@@ -304,7 +311,14 @@ impl ChatView {
         }
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
+        let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
         let subscriptions = vec![
+            cx.subscribe(&states, |_, _, way: &Way, cx| {
+                cx.emit(match way {
+                    Way::Terminal => ChatEvent::OpenTerminal,
+                    Way::NewChat => ChatEvent::NewChat,
+                })
+            }),
             cx.subscribe_in(&composer, window, |this, _, event: &InputEvent, window, cx| match event {
                 // Return sends; Shift and Return begin another line.
                 InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
@@ -363,6 +377,7 @@ impl ChatView {
             recall: Recall::default(),
             local,
             offering: None,
+            states,
             index: None,
             indexed_for: None,
             indexing_for: None,
@@ -413,7 +428,13 @@ impl ChatView {
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
+        self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
         cx.notify();
+    }
+
+    /// What the conversation is in, as far as going back to a session goes, in a line (for the scripts).
+    pub fn state_line(&self, cx: &App) -> String {
+        self.states.read(cx).line(cx)
     }
 
     /// Types, as the input method would.
@@ -1121,6 +1142,7 @@ impl Render for ChatView {
         let view = cx.entity().downgrade();
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
+        let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
         let (who, cwd, usable, nothing, working, hints) = terminal
             .read(cx)
             .chat()
@@ -1326,7 +1348,15 @@ impl Render for ChatView {
                         cx.stop_propagation();
                     }
                 }))
-                .child(div().flex_1().min_h_0().relative().child(rows).when(nothing, |this| this.child(greeting(&who, &cwd, hints, theme))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .relative()
+                        .when(!hides, |this| this.child(rows))
+                        .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
+                        .child(self.states.clone()),
+                )
                 .child(composer),
             || "chat".to_string(),
         )
@@ -1660,6 +1690,11 @@ fn pane(theme: Theme) -> gpui_kit::Hsla {
         Appearance::Dark => gpui_kit::rgb(0x23232a).into(),
         Appearance::Light => gpui_kit::rgb(0xe0e0e1).into(),
     }
+}
+
+/// The colours that what is drawn about going back to a session (`chat_states`) is set in.
+fn look_of(theme: Theme) -> chat_states::Look {
+    chat_states::Look { theme, dim: dim(theme), red: red(theme) }
 }
 
 /// The least contrast that small words need to be read, as the web counts it.

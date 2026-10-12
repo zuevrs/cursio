@@ -82,6 +82,8 @@ pub(super) const MOST_KEPT_EVENTS: usize = 4000;
 pub(super) const MOST_PIECE: usize = 16 * 1024;
 /// How many characters of a line of the agent's talk (what is not a message, and its error output) are kept.
 const MOST_LOG_LINE: usize = 2000;
+/// How many of the first lines it printed are kept apart from the last ones (see `Engine::first_printed`).
+const FIRST_PRINTED: usize = 3;
 
 impl Telling {
     pub(super) fn weight(event: &chat::Event) -> usize {
@@ -493,6 +495,14 @@ pub struct Engine {
     can_image: bool,
     /// What a session that was gone back to said is being told again: it is not the agent at work.
     replaying: bool,
+    /// How many things of it were told again (see `chat::Event::Resumed`).
+    replayed: u64,
+    /// The first lines the agent printed besides its messages, which say why it did not come up better than the last ones do: a
+    /// stack trace ends in its frames and begins with what went wrong.
+    first_printed: Vec<String>,
+    /// A session that was asked for could not be gone back to, and a window shows why: the program stays, for the window to
+    /// let go of it (see `fatal`).
+    stays: bool,
     /// When a session that another program held is asked for again, and how many times it was.
     retry_at: Option<Duration>,
     retries: u32,
@@ -562,6 +572,9 @@ impl Engine {
             can_resume: false,
             can_image: false,
             replaying: false,
+            replayed: 0,
+            first_printed: Vec::new(),
+            stays: false,
             retry_at: None,
             retries: 0,
             servers_refused: false,
@@ -586,6 +599,9 @@ impl Engine {
                         Some((end, _)) => line[..end].to_string(),
                         None => line.into_owned(),
                     };
+                    if self.first_printed.len() < FIRST_PRINTED {
+                        self.first_printed.push(line.clone());
+                    }
                     self.log.push_back(line);
                     while self.log.len() > 8 {
                         self.log.pop_front();
@@ -619,7 +635,10 @@ impl Engine {
             self.page.fresh = true;
         }
         self.window(out, chat::Event::Over);
-        out.push(Out::Exit(code));
+        // Not for the one that stays (see `fatal`): it is let go of by the window, or by the keys.
+        if !self.stays {
+            out.push(Out::Exit(code));
+        }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -732,6 +751,9 @@ impl Engine {
     fn window_draws(&mut self, draw: &Draw, stopped: bool, out: &mut Vec<Out>) {
         if !self.chat.on {
             return;
+        }
+        if self.replaying {
+            self.replayed += 1;
         }
         let event = match draw {
             Draw::Said { text, fresh } => chat::Event::Said { text: text.clone(), fresh: *fresh },
