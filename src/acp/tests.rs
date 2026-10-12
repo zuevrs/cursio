@@ -1,0 +1,2325 @@
+use super::*;
+use crate::menu;
+
+fn options(interactive: bool) -> Options {
+    Options {
+        command: vec!["/opt/fake/agent".into(), "--acp".into()],
+        cwd: PathBuf::from("/work/project"),
+        approve: Approve::Ask,
+        prompt: None,
+        once: false,
+        auth: None,
+        name: None,
+        thoughts: false,
+        interactive,
+        color: false,
+        width: 80,
+        chat: false,
+        resume: None,
+    }
+}
+
+/// A conversation, as the one who has it sees it.
+struct Talk {
+    engine: Engine,
+    now: Duration,
+    screen: String,
+    sent: Vec<Value>,
+    told: Vec<Told>,
+    chat: Vec<chat::Event>,
+    exit: Option<i32>,
+}
+
+impl Talk {
+    fn new(options: Options) -> Talk {
+        Talk {
+            engine: Engine::new(options),
+            now: Duration::ZERO,
+            screen: String::new(),
+            sent: Vec::new(),
+            told: Vec::new(),
+            chat: Vec::new(),
+            exit: None,
+        }
+    }
+
+    fn ev(&mut self, ev: Ev) {
+        self.now += Duration::from_millis(50);
+        for out in self.engine.on(ev, self.now) {
+            match out {
+                Out::Screen(text) => self.screen.push_str(&text),
+                Out::Agent(line) => self.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
+                Out::Told(told) => self.told.push(told),
+                Out::Chat(event) => self.chat.push(event),
+                Out::Exit(code) => self.exit = Some(code),
+            }
+        }
+    }
+
+    fn later(&mut self, by: Duration) {
+        self.now += by;
+    }
+
+    fn hears(&mut self, value: Value) {
+        let message = parse(&value.to_string()).expect("a message");
+        self.ev(Ev::Agent(message));
+    }
+
+    fn update(&mut self, update: Value) {
+        self.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": update}}));
+    }
+
+    fn types(&mut self, bytes: &[u8]) {
+        for key in Decoder::default().feed(bytes) {
+            self.ev(Ev::Key(key));
+        }
+    }
+
+    fn sent_methods(&self) -> Vec<String> {
+        self.sent
+            .iter()
+            .map(|value| text(value, "method").unwrap_or("(answer)").to_string())
+            .collect()
+    }
+
+    /// Up to the point where it can be asked something.
+    fn up(&mut self) {
+        self.ev(Ev::Start);
+        assert_eq!(self.sent[0]["method"], "initialize");
+        self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+            "agentCapabilities": {},
+            "authMethods": [],
+        }}));
+        assert_eq!(self.sent[1]["method"], "session/new");
+        self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    }
+
+    /// The screen as a person would read it.
+    fn plain(&self) -> String {
+        strip(&self.screen)
+    }
+
+    /// Whether nothing waits for the user.
+    fn asks_is_empty(&self) -> bool {
+        self.engine.asks.is_empty()
+    }
+}
+
+/// Text without what colours and moves it.
+fn strip(text: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if ch != '\r' {
+            plain.push(ch);
+        }
+    }
+    plain
+}
+
+fn call(id: &str, title: &str, kind: &str, status: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title, "kind": kind, "status": status})
+}
+
+fn said(text: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+}
+
+fn permission_request(id: u64, call: &str, options: &[(&str, &str, &str)]) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": {"toolCallId": call},
+        "options": options.iter().map(|(id, name, kind)| json!({"optionId": id, "name": name, "kind": kind})).collect::<Vec<_>>(),
+    }})
+}
+
+const ALLOW_OR_NOT: [(&str, &str, &str); 3] = [
+    ("once", "Allow once", "allow_once"),
+    ("always", "Always allow", "allow_always"),
+    ("no", "Reject", "reject_once"),
+];
+
+#[test]
+fn a_message_is_read_for_what_it_is() {
+    assert_eq!(
+        parse(r#"{"jsonrpc":"2.0","id":3,"method":"session/request_permission","params":{"a":1}}"#),
+        Some(Message::Request { id: json!(3), method: "session/request_permission".into(), params: json!({"a": 1}) })
+    );
+    assert_eq!(
+        parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{}}"#),
+        Some(Message::Notice { method: "session/update".into(), params: json!({}) })
+    );
+    assert_eq!(
+        parse(r#"{"jsonrpc":"2.0","id":"x","method":"m"}"#),
+        Some(Message::Request { id: json!("x"), method: "m".into(), params: Value::Null })
+    );
+    assert_eq!(
+        parse(r#"{"jsonrpc":"2.0","id":1,"result":{"sessionId":"s"}}"#),
+        Some(Message::Response { id: json!(1), result: Ok(json!({"sessionId": "s"})) })
+    );
+    let Some(Message::Response { result: Err(failure), .. }) =
+        parse(r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Auth required","data":{"details":"no token"}}}"#)
+    else {
+        panic!("an error");
+    };
+    assert_eq!((failure.code, failure.said().as_str()), (-32000, "Auth required (no token)"));
+    // Not messages: what a program prints when it starts.
+    assert_eq!(parse("Loading..."), None);
+    assert_eq!(parse(""), None);
+    assert_eq!(parse("[1,2]"), None);
+    assert_eq!(parse(r#"{"hello":1}"#), None);
+}
+
+#[test]
+fn what_is_sent_is_one_line_of_json_rpc() {
+    let line = request(7, "session/prompt", json!({"text": "a\nb"}));
+    assert!(!line.contains('\n'));
+    let value: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!((value["jsonrpc"].as_str(), value["id"].as_u64()), (Some("2.0"), Some(7)));
+    assert_eq!(value["params"]["text"], "a\nb");
+    let answer: Value = serde_json::from_str(&reply(&json!("abc"), json!({"ok": true}))).unwrap();
+    assert_eq!(answer["id"], "abc");
+    let refusal: Value = serde_json::from_str(&refuse(&json!(1), NO_SUCH_METHOD, "no")).unwrap();
+    assert_eq!(refusal["error"]["code"], -32601);
+    let said: Value = serde_json::from_str(&notice("session/cancel", json!({"sessionId": "s"}))).unwrap();
+    assert!(said.get("id").is_none());
+}
+
+#[test]
+fn the_command_line_says_what_to_run_and_how() {
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let options = parse_args(&words("--approve read --prompt hi --once -- gemini --experimental-acp"), false, false, 80).unwrap();
+    assert_eq!(options.command, ["gemini", "--experimental-acp"]);
+    assert_eq!(options.approve, Approve::Read);
+    assert_eq!((options.prompt.as_deref(), options.once), (Some("hi"), true));
+    // Without the dashes, the first word that is not an option is the agent.
+    let options = parse_args(&words("--thoughts agent --flag"), true, true, 80).unwrap();
+    assert_eq!(options.command, ["agent", "--flag"]);
+    assert!(options.thoughts && options.interactive && options.color);
+    // What an agent is run with is not mistaken for what this is.
+    let options = parse_args(&words("-- agent --approve all"), false, false, 80).unwrap();
+    assert_eq!((options.command.len(), options.approve), (3, Approve::Ask));
+    // A name for the rail.
+    let options = parse_args(&words("--name dsh -- agent"), false, false, 80).unwrap();
+    assert_eq!(options.name.as_deref(), Some("dsh"));
+    assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().name, None);
+    for bad in ["", "--bogus -- a", "--approve sometimes -- a", "--once -- a", "--approve", "--name", "--cwd /no/such/place -- a"] {
+        assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+    }
+    assert_eq!(parse_args(&words("--help"), false, false, 80).unwrap_err(), "");
+    assert_eq!(Approve::parse("ALL"), Some(Approve::All));
+    assert_eq!(Approve::parse("maybe"), None);
+}
+
+#[test]
+fn it_begins_with_a_greeting_and_a_session_in_the_folder() {
+    let mut talk = Talk::new(options(true));
+    talk.ev(Ev::Start);
+    let hello = &talk.sent[0];
+    assert_eq!(hello["id"], 1);
+    assert_eq!(hello["params"]["protocolVersion"], 1);
+    assert_eq!(hello["params"]["clientInfo"]["name"], "cursio");
+    // What it cannot do for the agent it says it cannot.
+    assert_eq!(hello["params"]["clientCapabilities"]["terminal"], false);
+    assert_eq!(hello["params"]["clientCapabilities"]["fs"]["readTextFile"], false);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+    }}));
+    let session = &talk.sent[1];
+    assert_eq!(session["method"], "session/new");
+    assert_eq!(session["params"]["cwd"], "/work/project");
+    assert_eq!(session["params"]["mcpServers"], json!([]));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    let screen = talk.plain();
+    assert!(screen.contains("Fake Agent 1.2"), "{screen}");
+    assert!(screen.contains("/work/project"), "{screen}");
+    assert!(screen.contains("\u{203a} "), "the prompt: {screen}");
+    // Nothing is said of the pane until there is something to say: the
+    // pane is not an agent that is done, only because it started.
+    assert!(talk.told.is_empty());
+    assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn an_agent_is_called_what_it_was_named_and_not_what_it_says() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), name: Some("dsh".into()), ..options(false) });
+    talk.up();
+    assert_eq!(talk.told[0].agent.as_deref(), Some("dsh"));
+    assert!(talk.plain().contains("dsh"), "{}", talk.plain());
+    assert!(!talk.plain().contains("Fake Agent"), "{}", talk.plain());
+}
+
+#[test]
+fn a_prompt_goes_to_the_agent_and_what_comes_of_it_is_shown_and_told() {
+    let mut talk = Talk::new(Options { prompt: Some("fix the build".into()), once: true, ..options(false) });
+    talk.up();
+    let prompt = talk.sent[2].clone();
+    assert_eq!(prompt["method"], "session/prompt");
+    assert_eq!(prompt["id"], 3);
+    assert_eq!(prompt["params"]["sessionId"], "s1");
+    assert_eq!(prompt["params"]["prompt"], json!([{"type": "text", "text": "fix the build"}]));
+    assert_eq!(talk.told.len(), 1);
+    assert_eq!(talk.told[0].state, Some(AgentState::Working));
+    assert_eq!(talk.told[0].task.as_deref(), Some("fix the build"));
+    assert_eq!(talk.told[0].agent.as_deref(), Some("Fake Agent 1.2"));
+
+    // It says it in pieces, takes a step, and says the rest.
+    talk.update(said("Looking "));
+    talk.update(said("at it.\n"));
+    talk.update(call("t1", "Read src/lib.rs", "read", "pending"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+    talk.update(said("Fixed it.\nAll green."));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+
+    let screen = talk.plain();
+    let at = |needle: &str| screen.find(needle).unwrap_or_else(|| panic!("{needle:?} in\n{screen}"));
+    assert!(at("\u{203a} fix the build") < at("Looking at it."));
+    assert!(at("Looking at it.") < at("\u{25cf} Read src/lib.rs"));
+    assert!(at("\u{25cf} Read src/lib.rs") < at("Fixed it."));
+    assert!(at("Fixed it.") < at("\u{2713} done"));
+    // A step is on a line of its own, and set apart from the words.
+    assert!(screen.contains("\n\n\u{25cf} Read src/lib.rs"), "{screen}");
+    assert!(screen.contains("Fixed it.\nAll green.\n\n\u{2713} done"), "{screen}");
+
+    let last = talk.told.last().unwrap();
+    assert_eq!(last.state, Some(AgentState::Done));
+    // What it ends on is what it said after its last step.
+    assert_eq!(last.message.as_deref(), Some("Fixed it."));
+    assert!(talk.told.iter().any(|told| told.activity.as_deref() == Some("Read src/lib.rs")));
+    assert_eq!(talk.exit, Some(0));
+}
+
+#[test]
+fn a_turn_that_did_not_end_well_says_so_and_the_exit_code_does() {
+    for (reason, state, code) in [
+        ("end_turn", AgentState::Done, 0),
+        ("cancelled", AgentState::Done, 1),
+        ("max_tokens", AgentState::Done, 1),
+        ("max_turn_requests", AgentState::Done, 1),
+        ("refusal", AgentState::Error, 1),
+    ] {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+        talk.up();
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": reason}}));
+        assert_eq!(talk.told.last().unwrap().state, Some(state), "{reason}");
+        assert_eq!(talk.exit, Some(code), "{reason}");
+    }
+    // An error is the agent failing at it.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+    talk.up();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32603, "message": "out of credit"}}));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Error));
+    assert!(talk.plain().contains("out of credit"), "{}", talk.plain());
+    assert_eq!(talk.exit, Some(1));
+}
+
+#[test]
+fn what_is_said_in_messages_is_set_apart_and_what_is_said_in_pieces_is_not() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "first "}}));
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "part"}}));
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "second"}}));
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "image", "data": "x", "mimeType": "image/png"}}));
+    let screen = talk.plain();
+    assert!(screen.contains("first part\n\nsecond"), "{screen}");
+    assert!(screen.contains("[image]"), "{screen}");
+}
+
+#[test]
+fn a_step_is_shown_when_it_begins_and_what_came_of_it_when_it_ends() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit src/lib.rs", "kind": "edit", "status": "in_progress",
+        "content": [{"type": "diff", "path": "src/lib.rs", "oldText": "a\nb\nc\n", "newText": "a\nB\nB2\nc\n"}],
+    }));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+    talk.update(call("x1", "cargo test", "execute", "in_progress"));
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": "x1", "status": "failed",
+        "content": [{"type": "content", "content": {"type": "text", "text": "test a ... ok\ntest b ... FAILED\n"}}],
+    }));
+    // Told again, it is not shown again.
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "x1", "status": "failed"}));
+    let screen = talk.plain();
+    assert!(screen.contains("\u{25cf} Edit src/lib.rs  edit"), "{screen}");
+    assert!(screen.contains("~ src/lib.rs"), "{screen}");
+    assert!(screen.contains("- b\n"), "{screen}");
+    assert!(screen.contains("+ B\n"), "{screen}");
+    assert!(screen.contains("+ B2\n"), "{screen}");
+    // What is the same at the start and at the end is not shown.
+    assert!(!screen.contains("- a") && !screen.contains("+ a") && !screen.contains("- c"), "{screen}");
+    assert!(screen.contains("\u{25cf} cargo test  execute"), "{screen}");
+    assert!(screen.contains("\u{2717} failed"), "{screen}");
+    assert!(screen.contains("\u{2502} test b ... FAILED"), "{screen}");
+    assert_eq!(screen.matches("failed").count(), 1, "{screen}");
+    // Every step is what it is doing, for the rail.
+    let doing: Vec<_> = talk.told.iter().filter_map(|told| told.activity.as_deref()).collect();
+    assert_eq!(doing, ["Edit src/lib.rs", "cargo test"]);
+}
+
+#[test]
+fn a_change_is_told_line_by_line_with_a_little_around_it_and_what_is_between_counted() {
+    let lines = |texts: &[&str]| texts.join("\n");
+    // One line of a block changed: it is that line, with two on each side, and not the whole block.
+    let old = lines(&["fn f() {", "    a();", "    b();", "    c();", "    d();", "    e();", "}"]);
+    let new = old.replace("c();", "C();");
+    assert_eq!(
+        diff_lines(&old, &new),
+        [
+            Detail::Same("    a();".into()),
+            Detail::Same("    b();".into()),
+            Detail::Removed("    c();".into()),
+            Detail::Added("    C();".into()),
+            Detail::Same("    d();".into()),
+            Detail::Same("    e();".into()),
+        ]
+    );
+    // Two changes with a stretch between them: the stretch is counted, with two of its lines kept on each side.
+    let old = lines(&["l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11"]);
+    let new = old.replace("l1\n", "x1\n").replace("l9\n", "x9\n");
+    assert_eq!(
+        diff_lines(&old, &new),
+        [
+            Detail::Same("l0".into()),
+            Detail::Removed("l1".into()),
+            Detail::Added("x1".into()),
+            Detail::Same("l2".into()),
+            Detail::Same("l3".into()),
+            Detail::Skip(3),
+            Detail::Same("l7".into()),
+            Detail::Same("l8".into()),
+            Detail::Removed("l9".into()),
+            Detail::Added("x9".into()),
+            Detail::Same("l10".into()),
+            Detail::Same("l11".into()),
+        ]
+    );
+    // A line put in the middle is that line alone; a file that is new is all of it; the same is nothing.
+    assert_eq!(
+        diff_lines("a\nb\nc\nd\n", "a\nb\nX\nc\nd\n"),
+        [Detail::Same("a".into()), Detail::Same("b".into()), Detail::Added("X".into()), Detail::Same("c".into()), Detail::Same("d".into())]
+    );
+    assert_eq!(diff_lines("", "one\ntwo\n"), [Detail::Added("one".into()), Detail::Added("two".into())]);
+    assert_eq!(diff_lines("same\n", "same\r\n"), Vec::<Detail>::new());
+    // What is between is told in order, though a line is moved: the longest run that both have stays.
+    let moved = diff_lines("a\nb\nc\n", "b\nc\na\n");
+    assert_eq!(moved.iter().filter(|detail| matches!(detail, Detail::Same(_))).count(), 2, "{moved:?}");
+    // Texts that are long where they differ are not compared line by line (that is slow), and are shown as they are.
+    let long_old: String = (0..500).map(|n| format!("old {n}\n")).collect();
+    let long_new: String = (0..500).map(|n| format!("new {n}\n")).collect();
+    let long = diff_lines(&long_old, &long_new);
+    assert_eq!((long.len(), long[0].clone(), long[500].clone()), (1000, Detail::Removed("old 0".into()), Detail::Added("new 0".into())));
+}
+
+#[test]
+fn a_terminal_shows_what_changed_and_how_much_more_there_is_and_a_change_is_let_have_more_lines() {
+    let mut details = vec![Detail::File("a.rs".into()), Detail::Same("x".into())];
+    details.extend((0..20).map(|n| Detail::Removed(format!("old {n}"))));
+    details.extend([Detail::Added("new".into()), Detail::Skip(3), Detail::More(5)]);
+    let shown = glance(&details);
+    assert_eq!(shown.len(), MOST_DETAIL * 2 + 1);
+    assert_eq!(shown[0], Detail::File("a.rs".into()));
+    assert!(!shown.iter().any(|detail| matches!(detail, Detail::Same(_) | Detail::Skip(_))));
+    // 1 file, 20 gone and 1 new are 22 lines, 16 shown; and 5 were beyond them already.
+    assert_eq!(shown.last(), Some(&Detail::More(22 - MOST_DETAIL * 2 + 5)));
+    // The cap that the engine keeps is wider for a change than for what was printed.
+    let printed: Vec<Detail> = (0..30).map(|n| Detail::Output(format!("line {n}"))).collect();
+    assert_eq!(cap(printed).len(), MOST_DETAIL * 2 + 1);
+    let changed: Vec<Detail> = (0..30).map(|n| Detail::Added(format!("line {n}"))).collect();
+    assert_eq!(cap(changed).len(), 30);
+    let many: Vec<Detail> = (0..60).map(|n| Detail::Added(format!("line {n}"))).collect();
+    assert_eq!(cap(many).last(), Some(&Detail::More(60 - MOST_DETAIL * 5)));
+}
+
+fn printed_lines(count: usize) -> Vec<Detail> {
+    (0..count).map(|n| Detail::Output(format!("line {n}"))).collect()
+}
+
+#[test]
+fn what_was_printed_is_cut_in_its_middle_and_it_is_said_how_much_is_left_out() {
+    // What a card shows is all of it, and so is one line more: a note that it is left out would take its room.
+    for count in [0, 1, HEAD + TAIL, HEAD + TAIL + 1] {
+        assert_eq!(cap(printed_lines(count)), printed_lines(count), "{count}");
+        assert!(!is_cut(&printed_lines(count)), "{count}");
+    }
+    // More than that has its first lines and its last, and how many are between.
+    assert!(is_cut(&printed_lines(HEAD + TAIL + 2)));
+    let capped = cap(printed_lines(60));
+    assert_eq!(capped.len(), HEAD + TAIL + 1);
+    assert_eq!(capped[HEAD - 1], Detail::Output(format!("line {}", HEAD - 1)));
+    assert_eq!(capped[HEAD], Detail::Left(60 - HEAD - TAIL));
+    assert_eq!(capped[HEAD + 1], Detail::Output(format!("line {}", 60 - TAIL)));
+    assert_eq!(capped.last(), Some(&Detail::Output("line 59".into())));
+    assert_eq!(chat::count_lines(&capped), (HEAD + TAIL, 60 - HEAD - TAIL));
+    // A change to a file is not cut in its middle, and a terminal shows what a card does, with the end of it.
+    let changed: Vec<Detail> = (0..60).map(|n| Detail::Added(format!("line {n}"))).collect();
+    assert!(!is_cut(&changed) && !cap(changed).iter().any(|detail| matches!(detail, Detail::Left(_))));
+    let shown = glance(&capped);
+    assert_eq!(shown, capped);
+}
+
+#[test]
+fn what_a_card_is_opened_to_is_far_more_than_it_shows_and_less_than_a_window_can_take() {
+    assert_eq!(whole_of(&printed_lines(60)), printed_lines(60));
+    let huge = whole_of(&printed_lines(5000));
+    assert_eq!(huge.len(), WHOLE_HEAD + WHOLE_TAIL + 1);
+    assert_eq!(huge[WHOLE_HEAD], Detail::Left(5000 - WHOLE_HEAD - WHOLE_TAIL));
+    assert_eq!(huge.last(), Some(&Detail::Output("line 4999".into())));
+    // Lines that are escapes, as a build in colour prints, are six times as long as JSON: fewer are kept, and the
+    // event that tells them is short enough for a window to take, whatever the tool's id is.
+    let dense: Vec<Detail> = (0..1000).map(|_| Detail::Output("\x1b[0m".repeat(40))).collect();
+    let kept = whole_of(&dense);
+    assert!(kept.len() < WHOLE_HEAD + WHOLE_TAIL && kept.len() > HEAD + TAIL, "{}", kept.len());
+    let event = chat::Event::Output { id: "toolu_".repeat(20), lines: kept };
+    let told = chat::event_command(&event).len();
+    assert!(told < crate::osc::REPORT_LIMIT, "{told}");
+    // The program keeps no more of them than it has room for.
+    assert_eq!(Telling::weight(&event), 64 + 80 * match &event { chat::Event::Output { lines, .. } => lines.len(), _ => 0 });
+}
+
+#[test]
+fn a_tool_that_printed_more_than_a_card_shows_has_its_first_and_last_lines_and_the_rest_to_open() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    let mut output: String = (0..59).map(|n| format!("test case_{n} ... ok\n")).collect();
+    output.push_str("\ntest result: FAILED. 59 passed; 1 failed\n");
+    talk.update(call("t1", "Run cargo test", "execute", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed",
+        "content": [{"type": "content", "content": {"type": "text", "text": output}}]}));
+    let told = talk.heard();
+    let at = told.iter().position(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == "t1")).expect("it ended");
+    let chat::Event::ToolEnded { ok: false, details, .. } = &told[at] else { panic!("{told:?}") };
+    // The card has the first lines and the last ones, with a note of how many are not there (an empty line is no line).
+    assert_eq!(details.len(), HEAD + TAIL + 1);
+    assert_eq!(details[HEAD], Detail::Left(60 - HEAD - TAIL));
+    assert_eq!(details.last(), Some(&Detail::Output("test result: FAILED. 59 passed; 1 failed".into())));
+    // The rest is told right after it, as an event of its own, and has all sixty.
+    let Some(chat::Event::Output { id, lines }) = told.get(at + 1) else { panic!("{told:?}") };
+    assert_eq!(id, "t1");
+    assert_eq!(lines.len(), 60);
+    assert_eq!(lines[0], Detail::Output("test case_0 ... ok".into()));
+    // The screen of the pane says what the card says, with the end of it.
+    let screen = talk.plain();
+    assert!(screen.contains("test result: FAILED") && screen.contains("44 lines left out"), "{screen}");
+    assert!(!screen.contains("case_30 "), "{screen}");
+    // A window that comes later is told both.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert!(again.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == "t1")), "{again:?}");
+    assert!(again.iter().any(|event| matches!(event, chat::Event::Output { id, lines } if id == "t1" && lines.len() == 60)), "{again:?}");
+    // What is short enough for a card has no more to open to.
+    talk.update(call("t2", "Run ls", "execute", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed",
+        "content": [{"type": "content", "content": {"type": "text", "text": "a\nb\nc\n"}}]}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "t2")), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Output { .. })), "{told:?}");
+}
+
+#[test]
+fn a_plan_that_the_agent_sends_is_told_to_a_window_that_says_how_far_it_has_come() {
+    let mut talk = Talk::new(Options { prompt: Some("fix it".into()), ..chatty() });
+    talk.up();
+    let mut log = chat::ChatLog::default();
+    let mut tell = |talk: &mut Talk| {
+        for event in talk.heard() {
+            log.apply(event);
+        }
+        log.progress().map(|progress| (progress.done, progress.of, progress.doing))
+    };
+    assert_eq!(tell(&mut talk), None);
+    let plan = |first: &str, second: &str| {
+        json!({"sessionUpdate": "plan", "entries": [
+            {"content": "Read the code", "priority": "high", "status": first},
+            {"content": "Fix the bug", "priority": "high", "status": second},
+        ]})
+    };
+    talk.update(plan("in_progress", "pending"));
+    assert_eq!(tell(&mut talk), Some((0, 2, Some("Read the code".to_string()))));
+    // The same again is no news; as it goes on, it is the one plan with its step that is at work now.
+    talk.update(plan("in_progress", "pending"));
+    talk.update(plan("completed", "in_progress"));
+    assert_eq!(tell(&mut talk), Some((1, 2, Some("Fix the bug".to_string()))));
+    // The turn ends with a step not taken: the agent is not at work on it any more.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(tell(&mut talk), None);
+}
+
+#[test]
+fn how_much_of_its_context_a_session_uses_and_what_it_cost_is_told_to_a_window_when_it_changes() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    let usage = |used: u64, cost: Value| json!({"sessionUpdate": "usage_update", "used": used, "size": 200000, "cost": cost});
+    talk.update(usage(42_000, json!({"amount": 0.31, "currency": "USD"})));
+    let first = chat::Event::Usage { used: 42_000, size: 200_000, cost: Some(chat::Cost { amount: 0.31, currency: "USD".into() }) };
+    assert_eq!(talk.heard(), [first]);
+    // The same again is no news; what is not the same is, in whatever number it is said.
+    talk.update(usage(42_000, json!({"amount": 0.31, "currency": "USD"})));
+    assert!(talk.heard().is_empty());
+    talk.update(json!({"sessionUpdate": "usage_update", "used": 50_000.0, "size": 200_000}));
+    assert_eq!(talk.heard(), [chat::Event::Usage { used: 50_000, size: 200_000, cost: None }]);
+    // A cost has its amount and its currency or it is left out; an update that has not both counts is not taken.
+    talk.update(usage(51_000, json!({"amount": 0.4})));
+    assert_eq!(talk.heard(), [chat::Event::Usage { used: 51_000, size: 200_000, cost: None }]);
+    talk.update(json!({"sessionUpdate": "usage_update", "used": 52_000}));
+    talk.update(json!({"sessionUpdate": "usage_update", "used": "many", "size": 200_000}));
+    assert!(talk.heard().is_empty());
+    // A window that comes later is told what it is now, after what the agent is and before the conversation.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
+    assert_eq!(again.iter().filter(|event| matches!(event, chat::Event::Usage { .. })).count(), 1, "{again:?}");
+    assert!(again.contains(&chat::Event::Usage { used: 51_000, size: 200_000, cost: None }), "{again:?}");
+    // It is no part of what the screen of the program says; and an agent that never says it has nothing told.
+    assert!(!talk.plain().contains("51000") && !talk.plain().contains("200000"), "{}", talk.plain());
+    let mut quiet = Talk::new(chatty());
+    quiet.up();
+    quiet.update(said("Hello"));
+    assert!(!quiet.heard().iter().any(|event| matches!(event, chat::Event::Usage { .. })));
+}
+
+#[test]
+fn a_plan_is_shown_when_it_changes() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    let plan = |first: &str, second: &str| {
+        json!({"sessionUpdate": "plan", "entries": [
+            {"content": "Read the code", "priority": "high", "status": first},
+            {"content": "Fix the bug", "priority": "high", "status": second},
+        ]})
+    };
+    talk.update(plan("in_progress", "pending"));
+    talk.update(plan("in_progress", "pending"));
+    talk.update(plan("completed", "in_progress"));
+    let screen = talk.plain();
+    assert_eq!(screen.matches("Read the code").count(), 2, "{screen}");
+    assert!(screen.contains("\u{25b8} Read the code") && screen.contains("\u{25cb} Fix the bug"), "{screen}");
+    assert!(screen.contains("\u{2713} Read the code") && screen.contains("\u{25b8} Fix the bug"), "{screen}");
+    // How far it has come is said over the steps.
+    assert!(screen.contains("Steps 0/2\n") && screen.contains("Steps 1/2\n"), "{screen}");
+    // The new plan is set apart from the one it replaces.
+    assert!(screen.contains("\u{25cb} Fix the bug\n\n  Steps 1/2\n  \u{2713} Read the code"), "{screen}");
+}
+
+#[test]
+fn what_an_agent_writes_in_markdown_is_said_as_a_terminal_can_say_it() {
+    let look = Look { color: true };
+    assert_eq!(look.markdown("# The plan"), "\x1b[1mThe plan\x1b[0m");
+    assert_eq!(look.markdown("### With `code`"), "\x1b[1mWith \x1b[36mcode\x1b[0m\x1b[0m");
+    assert_eq!(look.markdown("- item with `code`"), "\u{2022} item with \x1b[36mcode\x1b[0m");
+    assert_eq!(look.markdown("  * nested **bold** end"), "  \u{2022} nested \x1b[1mbold\x1b[0m end");
+    // What is not Markdown is as it was, and so is a mark that is not closed or has nothing in it.
+    for plain in ["1. Inspect the sizing.", "#hashtag", "a ` b", "**", "``", "x ** y", "snake_case and *star"] {
+        assert_eq!(look.markdown(plain), plain, "{plain}");
+    }
+    // Where there is no colour it is left as it was written.
+    let plain = Look { color: false };
+    assert_eq!(plain.markdown("# The plan\n- `x` **y**"), "# The plan\n- `x` **y**");
+}
+
+#[test]
+fn a_plan_is_shown_in_markdown_with_its_code_set_apart() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 80, "method": "cursor/create_plan", "params": {
+        "toolCallId": "p9", "name": "Tidy", "plan": "# Steps\n- `a` **first**\n```\n- not a bullet\n```\n- last",
+    }}));
+    // Plain, as a person would read it in a file.
+    let screen = talk.plain();
+    assert!(screen.contains("Plan: Tidy") && screen.contains("# Steps") && screen.contains("- `a` **first**"), "{screen}");
+    assert!(screen.contains("- not a bullet") && screen.contains("- last"), "{screen}");
+}
+
+#[test]
+fn thoughts_are_a_word_unless_they_are_asked_for() {
+    let thought = |text: &str| json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}});
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.update(thought("secret "));
+    talk.update(thought("plans"));
+    let screen = talk.plain();
+    assert!(screen.contains("\u{b7} thinking") && !screen.contains("secret"), "{screen}");
+    assert_eq!(screen.matches("thinking").count(), 1, "{screen}");
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), thoughts: true, ..options(false) });
+    talk.up();
+    talk.update(thought("secret "));
+    talk.update(thought("plans"));
+    talk.update(said("Answer"));
+    let screen = talk.plain();
+    assert!(screen.contains("secret plans\n\nAnswer"), "{screen}");
+}
+
+#[test]
+fn a_permission_is_a_list_that_the_rail_can_read_and_answer() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..options(true) });
+    talk.up();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run cargo test", "kind": "execute",
+        "status": "pending", "rawInput": {"command": "cargo test --release"},
+    }));
+    talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+    // Nothing is answered yet, and the pane is told it is waited for.
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Waiting));
+    assert_eq!(told.message.as_deref(), Some("Permission: Run cargo test"));
+    assert_eq!(told.agent.as_deref(), Some("Fake Agent 1.2"));
+
+    // The screen is a list as the agents of the terminal draw theirs.
+    let menu = menu::find(&talk.plain()).expect("a list to choose from");
+    assert_eq!(menu.options, ["Allow once", "Always allow", "Reject"]);
+    assert_eq!(menu.cursor, Some(0));
+    assert_eq!(menu.question.as_deref(), Some("Allow \u{201c}Run cargo test\u{201d}?"));
+    assert!(talk.plain().contains("$ cargo test --release"), "{}", talk.plain());
+
+    // What the rail presses to answer "Reject" is understood.
+    for press in menu::answer(&menu, 2) {
+        talk.types(&press.bytes(false));
+    }
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 40);
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+    // The list is gone from the screen, and what was chosen is said.
+    assert!(strip_after_erase(&talk.screen).contains("\u{2717} Reject"), "{}", talk.plain());
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    // The turn goes on.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Done));
+}
+
+fn cursor_asks(id: u64, questions: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "cursor/ask_question", "params": {
+        "toolCallId": "q1", "title": "Need input", "questions": questions,
+    }})
+}
+
+fn two_questions() -> Value {
+    json!([
+        {"id": "mode", "prompt": "Which mode?", "options": [{"id": "agent", "label": "Agent"}, {"id": "plan", "label": "Plan"}]},
+        {"id": "tests", "prompt": "Run the tests?", "allowMultiple": true,
+         "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]},
+    ])
+}
+
+#[test]
+fn cursors_questions_are_asked_one_after_the_other_and_answered_together() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(cursor_asks(50, two_questions()));
+    // The agent waits, and the pane says it does.
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Waiting));
+    assert_eq!(told.message.as_deref(), Some("Question: Which mode?"));
+    let menu = menu::find(&talk.plain()).expect("a list to choose from");
+    assert_eq!(menu.options, ["Agent", "Plan"]);
+    assert_eq!(menu.question.as_deref(), Some("Which mode?"));
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "nothing is answered yet");
+    // The rail answers it as it answers any list: the second option.
+    for press in menu::answer(&menu, 1) {
+        talk.types(&press.bytes(false));
+    }
+    // The next is asked; still nothing is answered.
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Waiting));
+    assert_eq!(told.message.as_deref(), Some("Question: Run the tests?"));
+    let menu = menu::find(&strip_after_erase(&talk.screen)).expect("the next list");
+    assert_eq!(menu.options, ["Yes", "No"]);
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+    talk.types(b"1");
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 50);
+    assert_eq!(
+        answer["result"],
+        json!({"outcome": {"outcome": "answered", "answers": [
+            {"questionId": "mode", "selectedOptionIds": ["plan"]},
+            {"questionId": "tests", "selectedOptionIds": ["yes"]},
+        ]}})
+    );
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    let screen = talk.plain();
+    assert!(screen.contains("Which mode?: Plan") && screen.contains("Run the tests?: Yes"), "{screen}");
+}
+
+#[test]
+fn cursors_questions_can_be_left_and_are_skipped_where_nobody_is() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(cursor_asks(51, two_questions()));
+    talk.ev(Ev::Key(Key::Esc));
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 51);
+    assert_eq!(answer["result"]["outcome"]["outcome"], "skipped");
+    assert!(talk.asks_is_empty());
+    // Where there is nobody to ask, it is said, and the agent goes on.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+    talk.up();
+    talk.hears(cursor_asks(52, two_questions()));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "skipped");
+    assert!(talk.plain().contains("not answered: Which mode? (nobody to ask)"), "{}", talk.plain());
+    // A question with nothing to choose from is no question.
+    talk.hears(cursor_asks(53, json!([{"id": "x", "prompt": "Well?", "options": []}])));
+    assert_eq!(talk.sent.last().unwrap()["id"], 53);
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "skipped");
+    assert_eq!(queries_of(&json!({})), []);
+}
+
+#[test]
+fn cursors_plan_is_shown_and_accepted_or_not() {
+    let plan = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "cursor/create_plan", "params": {
+            "toolCallId": "p1", "name": "Refactor tabs layout", "overview": "Tighten layout.",
+            "plan": "1. Inspect the sizing.\n2. Update the maths.\n3. Verify.",
+            "todos": [
+                {"id": "1", "content": "Inspect the sizing", "status": "completed"},
+                {"id": "2", "content": "Update the maths", "status": "in_progress"},
+                {"id": "3", "content": "Verify", "status": "pending"},
+            ],
+        }})
+    };
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(plan(60));
+    let screen = talk.plain();
+    assert!(screen.contains("Plan: Refactor tabs layout") && screen.contains("2. Update the maths."), "{screen}");
+    assert!(screen.contains("\u{2713} Inspect the sizing") && screen.contains("\u{25b8} Update the maths"), "{screen}");
+    let told = talk.told.last().unwrap();
+    assert_eq!((told.state, told.message.as_deref()), (Some(AgentState::Waiting), Some("Plan: Refactor tabs layout")));
+    let menu = menu::find(&talk.plain()).expect("a list to choose from");
+    assert_eq!(menu.options, ["Accept the plan", "Not this plan"]);
+    talk.types(b"1");
+    assert_eq!(talk.sent.last().unwrap()["id"], 60);
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"outcome": {"outcome": "accepted"}}));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    // Not this one.
+    talk.hears(plan(61));
+    talk.types(b"2");
+    let outcome = &talk.sent.last().unwrap()["result"]["outcome"];
+    assert_eq!(outcome["outcome"], "rejected");
+    assert!(outcome["reason"].as_str().unwrap().contains("did not accept"), "{outcome}");
+    // Leaving the list answers with nothing.
+    talk.hears(plan(62));
+    talk.ev(Ev::Key(Key::Esc));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "cancelled"}));
+    // Where nobody is, it is not accepted, and it is said why.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+    talk.up();
+    talk.hears(plan(63));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "rejected");
+}
+
+#[test]
+fn cursors_todos_helpers_and_pictures_are_shown_and_answered_when_asked_for() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    let todos = json!([
+        {"id": "1", "content": "Set up", "status": "completed"},
+        {"id": "2", "content": "Add auth", "status": "in_progress"},
+        {"id": "3", "content": "Old idea", "status": "cancelled"},
+        {"id": "4", "content": "Write tests", "status": "pending"},
+    ]);
+    // As a notice: shown, not answered.
+    talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/update_todos", "params": {"toolCallId": "u1", "todos": todos, "merge": false}}));
+    let screen = talk.plain();
+    assert!(screen.contains("\u{2713} Set up") && screen.contains("\u{25b8} Add auth"), "{screen}");
+    assert!(screen.contains("\u{2713} Old idea (cancelled)") && screen.contains("\u{25cb} Write tests"), "{screen}");
+    // What is cancelled is done with.
+    assert!(screen.contains("Steps 2/4"), "{screen}");
+    let before = talk.sent.len();
+    // As a request: answered as it was taken.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "cursor/update_todos", "params": {"toolCallId": "u2", "todos": todos, "merge": true}}));
+    assert_eq!(talk.sent.len(), before + 1);
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "accepted");
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["todos"], todos);
+    // A helper that did a task, and what it is called.
+    talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/task", "params": {
+        "toolCallId": "k1", "description": "Explore codebase", "prompt": "find auth", "subagentType": "explore", "durationMs": 3200,
+    }}));
+    assert!(talk.plain().contains("explore: Explore codebase"), "{}", talk.plain());
+    let note = talk.told.last().unwrap().subagent.clone().expect("the rail is told of the helper");
+    assert_eq!((note.name.as_deref(), note.task.as_deref(), note.done), (Some("explore"), Some("Explore codebase"), true));
+    // A kind of its own.
+    talk.hears(json!({"jsonrpc": "2.0", "method": "cursor/task", "params": {
+        "toolCallId": "k2", "description": "Lint", "prompt": "lint", "subagentType": {"custom": "linter"},
+    }}));
+    assert!(talk.plain().contains("linter: Lint"), "{}", talk.plain());
+    // A picture it made; this client makes none, and says so when asked to.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 71, "method": "cursor/generate_image", "params": {
+        "toolCallId": "g1", "description": "An icon", "filePath": "/tmp/icon.png",
+    }}));
+    assert!(talk.plain().contains("picture: An icon"), "{}", talk.plain());
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["outcome"], "rejected");
+}
+
+/// The screen as it is left: what was erased is not on it.
+fn strip_after_erase(screen: &str) -> String {
+    match screen.rfind("\x1b[J") {
+        Some(at) => strip(&screen[at..]),
+        None => strip(screen),
+    }
+}
+
+#[test]
+fn the_cursor_and_return_choose_too() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "Write a file", "edit", "pending"));
+    talk.hears(permission_request(41, "t1", &ALLOW_OR_NOT));
+    talk.types(b"\x1b[B");
+    assert!(talk.screen.ends_with('\n'));
+    let again = strip_after_erase(&talk.screen);
+    assert!(again.contains("\u{276f} 2. Always allow"), "{again}");
+    talk.types(b"\r");
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "always");
+    assert!(strip_after_erase(&talk.screen).contains("\u{2713} Always allow"));
+    // Escape says no, when no is offered.
+    talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+    talk.types(b"\x1b");
+    talk.ev(Ev::Key(Key::Esc));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "no");
+    // And a number is the option it names.
+    talk.hears(permission_request(43, "t1", &ALLOW_OR_NOT));
+    talk.types(b"1");
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+}
+
+#[test]
+fn something_pasted_and_a_return_are_not_a_yes() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "rm -rf build", "execute", "pending"));
+    talk.hears(permission_request(44, "t1", &ALLOW_OR_NOT));
+    // What the rail does with words typed into its card: a paste, and a
+    // moment later a Return. That Return was meant for a question, and
+    // is not what allows this.
+    let before = talk.sent.len();
+    talk.ev(Ev::Key(Key::Paste("sure, go ahead".into())));
+    talk.later(Duration::from_millis(160));
+    talk.ev(Ev::Key(Key::Enter));
+    assert_eq!(talk.sent.len(), before, "nothing was answered");
+    // A Return that is the user's own, a while after, is.
+    talk.later(Duration::from_secs(3));
+    talk.ev(Ev::Key(Key::Enter));
+    assert_eq!(talk.sent.len(), before + 1);
+}
+
+#[test]
+fn what_may_be_done_without_asking_is_what_was_said() {
+    let run = |approve: Approve, kind: &str| {
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), approve, ..options(true) });
+        talk.up();
+        talk.update(call("t1", "Some tool", kind, "pending"));
+        talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+        talk
+    };
+    // Asked: it waits.
+    let talk = run(Approve::Ask, "read");
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+    // Looking is allowed without asking, changing and running are not.
+    for (kind, allowed) in [("read", true), ("search", true), ("fetch", true), ("think", true), ("edit", false), ("execute", false), ("delete", false), ("other", false)] {
+        let talk = run(Approve::Read, kind);
+        let answered = talk.sent.last().unwrap()["id"] == 40;
+        assert_eq!(answered, allowed, "{kind}");
+        if allowed {
+            assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+            assert_ne!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+        } else {
+            assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting), "{kind}");
+        }
+    }
+    let talk = run(Approve::All, "execute");
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "once");
+    assert!(talk.plain().contains("(--approve)"));
+    // An agent that offers only to allow always is allowed that.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), approve: Approve::All, ..options(true) });
+    talk.up();
+    talk.hears(permission_request(9, "unknown", &[("a", "Always", "allow_always"), ("n", "No", "reject_once")]));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "a");
+}
+
+#[test]
+fn a_change_that_was_allowed_without_asking_is_shown_when_it_is_made() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), approve: Approve::All, ..options(true) });
+    talk.up();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit a.rs", "kind": "edit", "status": "pending",
+        "content": [{"type": "diff", "path": "a.rs", "oldText": "old line", "newText": "new line"}],
+    }));
+    talk.hears(permission_request(61, "e1", &ALLOW_OR_NOT));
+    assert!(!talk.plain().contains("+ new line"), "it was not asked about, so not shown yet");
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+    assert!(talk.plain().contains("- old line") && talk.plain().contains("+ new line"), "{}", talk.plain());
+}
+
+#[test]
+fn with_nobody_to_ask_the_answer_is_no() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+    talk.up();
+    talk.update(call("t1", "rm -rf /", "execute", "pending"));
+    talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+    assert!(talk.plain().contains("not allowed: rm -rf /"), "{}", talk.plain());
+    // And when it offers no way of saying no, the turn is what is given up.
+    talk.hears(permission_request(41, "t1", &[("a", "Yes", "allow_once")]));
+    assert_eq!(talk.sent.last().unwrap()["result"]["outcome"], json!({"outcome": "cancelled"}));
+}
+
+#[test]
+fn several_permissions_are_asked_one_at_a_time() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "First", "edit", "pending"));
+    talk.update(call("t2", "Second", "edit", "pending"));
+    talk.hears(permission_request(50, "t1", &ALLOW_OR_NOT));
+    talk.hears(permission_request(51, "t2", &ALLOW_OR_NOT));
+    assert!(talk.plain().contains("Allow \u{201c}First\u{201d}?"));
+    assert!(!talk.plain().contains("Allow \u{201c}Second\u{201d}?"));
+    talk.types(b"1");
+    assert_eq!(talk.sent.last().unwrap()["id"], 50);
+    // The next is asked, and the pane still waits.
+    assert!(strip_after_erase(&talk.screen).contains("Allow \u{201c}Second\u{201d}?"), "{}", talk.plain());
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+    assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Permission: Second"));
+    talk.types(b"3");
+    assert_eq!(talk.sent.last().unwrap()["id"], 51);
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+}
+
+#[test]
+fn the_diff_asked_about_is_not_shown_twice() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit a.rs", "kind": "edit", "status": "pending",
+        "content": [{"type": "diff", "path": "a.rs", "oldText": "old line", "newText": "new line"}],
+    }));
+    talk.hears(permission_request(60, "e1", &ALLOW_OR_NOT));
+    assert!(talk.plain().contains("- old line") && talk.plain().contains("+ new line"));
+    talk.types(b"1");
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "e1", "status": "completed"}));
+    let after = strip_after_erase(&talk.screen);
+    assert!(!after.contains("a.rs") && !after.contains("+ new line"), "{after}");
+}
+
+#[test]
+fn ctrl_c_stops_the_turn_and_a_second_one_leaves() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "Long thing", "execute", "in_progress"));
+    talk.hears(permission_request(70, "t1", &ALLOW_OR_NOT));
+    talk.types(&[0x03]);
+    let methods = talk.sent_methods();
+    // What was asked of the user is answered with nothing, and the agent is told to stop.
+    let n = methods.len();
+    assert_eq!(methods[n - 2], "(answer)");
+    assert_eq!(talk.sent[n - 2]["result"]["outcome"], json!({"outcome": "cancelled"}));
+    assert_eq!(methods[n - 1], "session/cancel");
+    assert_eq!(talk.sent[n - 1]["params"]["sessionId"], "s1");
+    assert!(talk.sent[n - 1].get("id").is_none());
+    assert_eq!(talk.exit, None);
+    // It ends the turn, as cancelled; that is a turn that went well enough
+    // for a person to go on.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Done));
+    assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Cancelled"));
+    assert!(talk.plain().contains("cancelled"));
+    assert_eq!(talk.exit, None);
+    // Another turn, which does not stop, and is left.
+    talk.types(b"again\r");
+    talk.types(&[0x03]);
+    assert_eq!(talk.exit, None);
+    talk.later(Duration::from_secs(11));
+    talk.ev(Ev::Tick);
+    assert!(talk.plain().contains("it is not stopping"), "{}", talk.plain());
+    talk.types(&[0x03]);
+    assert_eq!(talk.exit, Some(130));
+}
+
+#[test]
+fn a_line_is_typed_edited_and_sent_and_the_agent_works_below_it() {
+    let mut talk = Talk::new(options(true));
+    talk.up();
+    talk.types("привет, мир".as_bytes());
+    assert!(talk.plain().contains("привет, мир"));
+    talk.types(b"\x7f\x7f\x7f");
+    talk.types("агент".as_bytes());
+    talk.types(b"\r");
+    let prompt = talk.sent.last().unwrap();
+    assert_eq!(prompt["method"], "session/prompt");
+    assert_eq!(prompt["params"]["prompt"][0]["text"], "привет, агент");
+    assert_eq!(talk.told.last().unwrap().task.as_deref(), Some("привет, агент"));
+    // The next thing written is below the line that was sent.
+    talk.update(said("Здравствуйте"));
+    assert!(talk.plain().contains("привет, агент\n\nЗдравствуйте"), "{}", talk.plain());
+    // What is typed while it works is not a line.
+    talk.types(b"more\r");
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
+    assert_eq!(talk.sent.len(), 3);
+    // And when it is done the prompt is back, to say the next thing.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert!(talk.plain().trim_end().ends_with("\u{203a}"), "{:?}", talk.plain());
+    talk.types(b"ok\r");
+    assert_eq!(talk.sent.last().unwrap()["id"], 4);
+}
+
+#[test]
+fn a_pasted_prompt_may_have_lines_and_ctrl_d_leaves() {
+    let mut talk = Talk::new(options(true));
+    talk.up();
+    talk.types(b"\x1b[200~line one\nline two\x1b[201~");
+    talk.types(b"\r");
+    assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "line one\nline two");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    talk.types(&[0x04]);
+    assert_eq!(talk.exit, Some(0));
+}
+
+#[test]
+fn at_work_there_is_a_line_that_shows_it_and_it_is_taken_away_for_what_is_written() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "Searching", "search", "in_progress"));
+    talk.later(Duration::from_millis(300));
+    talk.ev(Ev::Tick);
+    assert!(talk.screen.ends_with("Searching \u{b7} <1s\u{1b}[0m") || talk.screen.contains("Searching \u{b7} "), "{:?}", talk.screen);
+    let drawn = talk.screen.len();
+    talk.update(said("found it"));
+    // What is written next starts by taking the line away.
+    assert!(talk.screen[drawn..].starts_with("\r\x1b[K"), "{:?}", &talk.screen[drawn..]);
+    // Not while there is a question: the list is not to be written over.
+    talk.update(call("t2", "Edit", "edit", "pending"));
+    talk.hears(permission_request(80, "t2", &ALLOW_OR_NOT));
+    let drawn = talk.screen.len();
+    talk.later(Duration::from_millis(300));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.screen.len(), drawn);
+    // And not without a person, who is the one to see it.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.ev(Ev::Tick);
+    assert!(!talk.screen.contains("\r\x1b[K"));
+}
+
+#[test]
+fn the_agent_that_ends_is_an_error_with_what_it_said_last() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.ev(Ev::Log("Error: no API key".into()));
+    talk.ev(Ev::Gone(Some(1)));
+    let screen = talk.plain();
+    assert!(screen.contains("the agent ended (exit code 1)") && screen.contains("no API key"), "{screen}");
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Error));
+    assert_eq!(talk.exit, Some(1));
+}
+
+#[test]
+fn an_agent_that_never_answers_is_not_waited_for_for_ever() {
+    let mut talk = Talk::new(options(true));
+    talk.ev(Ev::Start);
+    talk.later(Duration::from_secs(10));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None);
+    talk.ev(Ev::Noise("npm WARN something".into()));
+    talk.later(Duration::from_secs(25));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("does it speak the Agent Client Protocol"), "{}", talk.plain());
+    assert!(talk.plain().contains("npm WARN something"), "what it printed instead is shown: {}", talk.plain());
+}
+
+#[test]
+fn another_version_of_the_protocol_is_not_spoken() {
+    let mut talk = Talk::new(options(false));
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 2}}));
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("version 2"), "{}", talk.plain());
+}
+
+#[test]
+fn an_agent_that_wants_signing_in_is_signed_in_or_told_how() {
+    let hello = json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "authMethods": [{"id": "oauth", "name": "Sign in with Google"}, {"id": "key", "name": "key"}],
+    }});
+    // Not asked to sign in: the way it fails says how.
+    let mut talk = Talk::new(options(false));
+    talk.ev(Ev::Start);
+    talk.hears(hello.clone());
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "Authentication required"}}));
+    let screen = talk.plain();
+    assert!(screen.contains("--auth: oauth (Sign in with Google), key"), "{screen}");
+    assert_eq!(talk.exit, Some(1));
+    // Asked to: it does, before the session.
+    let mut talk = Talk::new(Options { auth: Some("oauth".into()), ..options(false) });
+    talk.ev(Ev::Start);
+    talk.hears(hello);
+    assert_eq!(talk.sent[1]["method"], "authenticate");
+    assert_eq!(talk.sent[1]["params"]["methodId"], "oauth");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert_eq!(talk.sent[2]["method"], "session/new");
+}
+
+#[test]
+fn an_agent_that_wants_signing_in_offers_the_ways_to_a_person_who_is_there() {
+    let hello = json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
+        "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}],
+    }});
+    let wants = |id: u64| json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "API key is missing"}});
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(hello.clone());
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    talk.hears(wants(2));
+    // Not the end: the ways are asked, in the window and on the screen, and nothing is sent yet.
+    assert_eq!(talk.exit, None);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Question);
+    assert!(title.starts_with("Sign in to Gemini CLI"), "{title}");
+    assert_eq!(offers, ["Log in with Google", "API key"]);
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Ask { details, .. } if details == &vec![Detail::Output("API key is missing".into())])),
+        "what the agent said goes with the question: {told:?}"
+    );
+    assert!(talk.told.iter().any(|told| told.state == Some(AgentState::Waiting)), "{:?}", talk.told);
+    // The second way: it signs in with it, and goes on to the session when that is done.
+    talk.says(chat::Input::Answer { ask, choice: Some(1) });
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("key")));
+    let id = sent["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+    let id = talk.sent.last().unwrap()["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+    assert_eq!(talk.exit, None);
+    // The rail was told it was at work, while it signed in; once it is up, that is not left said of it.
+    assert!(talk.told.iter().any(|told| told.activity.as_deref() == Some("Signing in\u{2026}")), "{:?}", talk.told);
+    assert_eq!(talk.told.last().unwrap().state, None, "{:?}", talk.told);
+
+    // A way that fails is not the end: the ways are asked again, with what went wrong.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(hello.clone());
+    talk.hears(wants(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(1) });
+    let id = talk.sent.last().unwrap()["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "no key in the environment"}}));
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    let (again, _, _, offers) = ask_of(&told);
+    assert_ne!(again, ask);
+    assert_eq!(offers.len(), 2);
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == "signing in failed: no key in the environment")),
+        "{told:?}"
+    );
+    // Given up, it ends, and says how to sign in by hand.
+    talk.says(chat::Input::Answer { ask: again, choice: None });
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("--auth: oauth (Log in with Google), key (API key)"), "{}", talk.plain());
+
+    // Given up the first time, it ends as it did before there was a question.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(hello.clone());
+    talk.hears(wants(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: None });
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("no session: API key is missing; sign in with --auth: oauth (Log in with Google), key (API key)"), "{}", talk.plain());
+    assert!(!talk.sent_methods().contains(&"authenticate".to_string()));
+
+    // Where nobody is to ask (not at a keyboard), it is said how, as it was.
+    let mut talk = Talk::new(options(false));
+    talk.ev(Ev::Start);
+    talk.hears(hello);
+    talk.hears(wants(2));
+    assert_eq!(talk.exit, Some(1));
+    assert!(!talk.sent_methods().contains(&"authenticate".to_string()));
+}
+
+#[test]
+fn what_the_agent_asks_that_this_does_not_do_is_refused_not_ignored() {
+    let mut talk = Talk::new(options(false));
+    talk.up();
+    talk.hears(json!({"jsonrpc": "2.0", "id": "r1", "method": "fs/read_text_file", "params": {"path": "/x"}}));
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], "r1");
+    assert_eq!(answer["error"]["code"], -32601);
+    // A notice of another session, or one it does not know, is nothing.
+    talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": said("not for us")}}));
+    talk.hears(json!({"jsonrpc": "2.0", "method": "unheard/of", "params": {}}));
+    talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}));
+    assert!(!talk.plain().contains("not for us"));
+}
+
+#[test]
+fn lines_said_while_it_is_busy_wait_their_turn_and_the_end_of_them_ends_it() {
+    let mut talk = Talk::new(options(false));
+    talk.ev(Ev::Start);
+    // Said before there is a session: kept.
+    talk.ev(Ev::Said("first".into()));
+    talk.ev(Ev::Said("second".into()));
+    talk.ev(Ev::InputEnd);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    assert_eq!(talk.sent[2]["params"]["prompt"][0]["text"], "first");
+    // Not sent while the first is worked on.
+    assert_eq!(talk.sent.len(), 3);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(talk.sent[3]["params"]["prompt"][0]["text"], "second");
+    assert_eq!(talk.exit, None);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(talk.exit, Some(0));
+}
+
+#[test]
+fn a_stranger_s_words_are_shown_without_what_could_move_the_screen() {
+    // An agent's text is what it is; a plan or a title is cut to what fits.
+    let long = "x".repeat(300);
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.update(call("t1", &long, "other", "pending"));
+    let screen = talk.plain();
+    let line = screen.lines().find(|line| line.starts_with('\u{25cf}')).unwrap();
+    assert!(line.chars().count() <= 80, "{}", line.chars().count());
+    assert!(line.ends_with('\u{2026}'));
+    // The pane is told it in a few words.
+    assert!(talk.told.last().unwrap().activity.as_deref().unwrap().len() > 100);
+}
+
+#[test]
+fn colours_are_there_when_asked_for_and_not_when_not() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), color: true, ..options(false) });
+    talk.up();
+    talk.update(call("t1", "Read", "read", "pending"));
+    assert!(talk.screen.contains("\x1b[36m"));
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(false) });
+    talk.up();
+    talk.update(call("t1", "Read", "read", "pending"));
+    assert!(!talk.screen.contains('\x1b'), "{:?}", talk.screen);
+}
+
+#[test]
+fn a_step_that_was_cancelled_is_not_shown_as_done() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.update(call("t1", "Long", "execute", "in_progress"));
+    talk.types(&[0x03]);
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+    assert!(!talk.plain().contains("failed"));
+    assert_eq!(talk.exit, None);
+}
+
+// ---- what is asked by elicitation
+
+fn elicits(id: u64, message: &str, properties: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+        "mode": "form", "sessionId": "s1", "message": message,
+        "requestedSchema": {"type": "object", "properties": properties},
+    }})
+}
+
+/// What omp sends for a question that has answers to choose from, and one with answers of which any may be chosen.
+fn dialog_of_two() -> Value {
+    elicits(
+        60,
+        "Answer 2 questions",
+        json!({
+            "q0": {"type": "string", "title": "What to work on?", "description": "mp-skills",
+                   "oneOf": [{"const": "Clean", "title": "Clean", "description": "Check what is in progress"},
+                             {"const": "Review", "title": "Review"}],
+                   "default": "Review"},
+            "q0__other": {"type": "string", "title": "Other (type your own)"},
+            "q1": {"type": "array", "title": "Which parts?",
+                   "items": {"anyOf": [{"const": "docs", "title": "Docs"}, {"const": "tests", "title": "Tests"}]}},
+            "q1__other": {"type": "string", "title": "Other (type your own)"},
+        }),
+    )
+}
+
+#[test]
+fn what_is_said_of_the_client_has_the_form_only_where_somebody_can_fill_it_in() {
+    let mut talk = Talk::new(options(true));
+    talk.ev(Ev::Start);
+    assert_eq!(talk.sent[0]["params"]["clientCapabilities"]["elicitation"], json!({"form": {}}));
+    let mut talk = Talk::new(Options { once: true, prompt: Some("go".into()), ..options(false) });
+    talk.ev(Ev::Start);
+    assert!(talk.sent[0]["params"]["clientCapabilities"].get("elicitation").is_none());
+}
+
+#[test]
+fn a_select_is_a_list_and_a_number_answers_it() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(elicits(61, "Pick one", json!({"value": {"type": "string", "enum": ["alpha", "beta"]}})));
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Waiting));
+    assert_eq!(told.message.as_deref(), Some("Question: Pick one"));
+    let menu = menu::find(&talk.plain()).expect("a list to choose from");
+    assert_eq!(menu.options, ["alpha", "beta"]);
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "nothing is answered yet");
+    // The rail answers it as it answers any list.
+    for press in menu::answer(&menu, 1) {
+        talk.types(&press.bytes(false));
+    }
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 61);
+    assert_eq!(answer["result"], json!({"action": "accept", "content": {"value": "beta"}}));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+    assert!(talk.asks_is_empty());
+    assert!(talk.plain().contains("Pick one: beta"), "{}", talk.plain());
+}
+
+#[test]
+fn a_tool_that_begins_after_the_question_is_asked_does_not_take_the_agent_back_to_work() {
+    // What omp really sends: the question first, and then the tool call that is the asking.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(elicits(63, "Which colour?", json!({"value": {"type": "string", "enum": ["Red", "Blue"]}})));
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "q1", "title": "Asking which colour", "kind": "other",
+        "status": "pending",
+    }));
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Waiting), "it is still waited for");
+    assert_eq!(told.message.as_deref(), Some("Question: Which colour?"));
+    // Answered, it is at work, and at what it began.
+    talk.types(b"2");
+    let told = talk.told.last().unwrap();
+    assert_eq!(told.state, Some(AgentState::Working));
+    assert_eq!(told.activity.as_deref(), Some("Asking which colour"));
+}
+
+#[test]
+fn a_confirmation_is_a_yes_or_a_no_and_a_line_is_written() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(elicits(62, "Delete it?\n\nIt cannot be undone.", json!({"value": {"type": "boolean"}})));
+    let shown = talk.plain();
+    assert!(shown.contains("Delete it?") && shown.contains("It cannot be undone.") && shown.contains("1. Yes"), "{shown}");
+    talk.types(b"2");
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": false}}));
+    assert!(talk.plain().contains("Delete it?: No"), "{}", talk.plain());
+
+    // A line of text: typed, and sent with Return; what is typed is not taken for choosing.
+    talk.hears(elicits(63, "What name?", json!({"value": {"type": "string", "description": "for the branch"}})));
+    assert!(talk.plain().contains("Type the answer"), "{}", talk.plain());
+    talk.types(b"12 j");
+    assert!(!talk.asks_is_empty(), "typing is not answering");
+    talk.types(b"\r");
+    assert_eq!(talk.sent.last().unwrap()["id"], 63);
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": "12 j"}}));
+
+    // Escape lets go of it, and the agent is told so.
+    talk.hears(elicits(64, "What name?", json!({"value": {"type": "string"}})));
+    talk.ev(Ev::Key(Key::Esc));
+    assert_eq!(talk.sent.last().unwrap()["id"], 64);
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "cancel"}));
+    assert!(talk.asks_is_empty());
+}
+
+#[test]
+fn a_number_that_is_not_one_is_asked_again_with_what_was_typed() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(elicits(65, "How many?", json!({"value": {"type": "integer"}})));
+    talk.types(b"1.5\r");
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "1.5 is not a whole number");
+    assert!(!talk.asks_is_empty());
+    // What was typed is there to be mended.
+    talk.types(b"\x7f\x7f");
+    talk.types(b"\r");
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": 1}}));
+}
+
+#[test]
+fn the_questions_of_omp_are_asked_one_after_the_other_and_answered_together() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(dialog_of_two());
+    let shown = talk.plain();
+    assert!(shown.contains("What to work on? (1/2)") && shown.contains("mp-skills"), "{shown}");
+    assert!(shown.contains("1. Clean \u{2014} Check what is in progress") && shown.contains("3. Other (type your own)"), "{shown}");
+    assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Question: What to work on?"));
+    // The recommended one is where the cursor is.
+    assert!(shown.contains("\u{276f} 2. Review"), "{shown}");
+    // The rail reads the first of two as one that goes on, so that the card stays for the second.
+    let first = menu::find(&shown).expect("a list");
+    assert!(first.more && menu::leaves_it_open(&first, 0), "{shown}");
+    talk.types(b"1");
+    // The next, a list in which more than one can be marked.
+    let shown = strip_after_erase(&talk.screen);
+    assert!(shown.contains("Which parts? (2/2)") && shown.contains("1. [ ] Docs") && shown.contains("4. Send"), "{shown}");
+    // The last of them: a box that is marked leaves it open, and the row that sends does not.
+    let second = menu::find(&shown).expect("a list of boxes");
+    assert!(!second.more && menu::leaves_it_open(&second, 0) && !menu::leaves_it_open(&second, 3), "{shown}");
+    assert_eq!(talk.told.last().unwrap().message.as_deref(), Some("Question: Which parts?"));
+    talk.types(b"1");
+    talk.types(b"2");
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "marking is not answering");
+    talk.types(b"4");
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 60);
+    assert_eq!(answer["result"], json!({"action": "accept", "content": {"q0": "Clean", "q1": ["docs", "tests"]}}));
+    assert!(talk.asks_is_empty());
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Working));
+}
+
+#[test]
+fn words_of_the_users_own_stand_beside_the_choices() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(dialog_of_two());
+    // The row that is for them asks for the words, and Escape goes back to the list.
+    talk.types(b"3");
+    assert!(talk.plain().contains("Type the answer"), "{}", talk.plain());
+    talk.ev(Ev::Key(Key::Esc));
+    assert!(!talk.asks_is_empty());
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "Escape in the words goes back to the list");
+    talk.types(b"3");
+    talk.types(b"tidy up\r");
+    // Docs is marked; the row for their own words is marked, then what is marked is sent.
+    talk.types(b"1");
+    talk.types(b"3");
+    talk.types(b"4");
+    talk.types(b"and more\r");
+    let answer = talk.sent.last().unwrap();
+    // What they wrote is sent beside the field, and the field has no choice in it.
+    assert_eq!(
+        answer["result"],
+        json!({"action": "accept", "content": {"q0__other": "tidy up", "q1": ["docs"], "q1__other": "and more"}})
+    );
+}
+
+#[test]
+fn a_window_answers_a_form_by_clicking_by_picking_and_by_writing() {
+    let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.heard();
+    talk.hears(dialog_of_two());
+    let told = talk.heard();
+    let Some(chat::Event::Ask { id, what, title, offers, shape, .. }) = told.iter().rev().find(|event| matches!(event, chat::Event::Ask { .. })) else {
+        panic!("a question in {told:?}");
+    };
+    assert_eq!((*what, title.as_str()), (chat::AskKind::Question, "What to work on?"));
+    // The offers are the choices, with the words that go with them, and no row for words of their own.
+    assert_eq!(offers, &["Clean", "Review"]);
+    assert_eq!(shape.notes, ["Check what is in progress", ""]);
+    assert_eq!((shape.pick, shape.head.as_deref(), shape.step), (Some(1), Some("mp-skills"), Some((0, 2))));
+    assert_eq!(shape.free.as_deref(), Some("Other (type your own)"));
+    assert!(!shape.multi);
+    let first = *id;
+    // Words are the answer, where the field lets them be.
+    talk.says(chat::Input::Reply { ask: first, text: "something else".into() });
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id: answered, label: Some(label), ok: true } if *answered == first && label == "something else")), "{told:?}");
+    let (second, _, title, offers) = ask_of(&told);
+    assert_ne!(second, first);
+    assert_eq!((title.as_str(), offers.as_slice()), ("Which parts?", &["Docs".to_string(), "Tests".to_string()][..]));
+    let Some(chat::Event::Ask { shape, .. }) = told.iter().rev().find(|event| matches!(event, chat::Event::Ask { .. })) else {
+        panic!("a question");
+    };
+    assert!(shape.multi);
+    assert_eq!(shape.step, Some((1, 2)));
+    // An answer to what is not asked any more is nothing.
+    talk.says(chat::Input::Pick { ask: first, chosen: vec![0], text: None });
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+    talk.says(chat::Input::Pick { ask: second, chosen: vec![1, 0, 1, 9], text: Some("  and docs  ".into()) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(
+        answer["result"],
+        json!({"action": "accept", "content": {"q0__other": "something else", "q1": ["tests", "docs"], "q1__other": "and docs"}})
+    );
+    assert!(talk.asks_is_empty());
+    // A question of one choice is answered by a click on it, and one that is let go of is let go of.
+    talk.hears(elicits(66, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+    let told = talk.heard();
+    let (id, _, _, _) = ask_of(&told);
+    talk.says(chat::Input::Answer { ask: id, choice: Some(1) });
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "accept", "content": {"value": "b"}}));
+    talk.hears(elicits(67, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+    let told = talk.heard();
+    let (id, _, _, _) = ask_of(&told);
+    talk.says(chat::Input::Answer { ask: id, choice: None });
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "cancel"}));
+    // Words to a question that wants a choice and has no place for words are not an answer.
+    talk.hears(elicits(68, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+    let told = talk.heard();
+    let (id, _, _, _) = ask_of(&told);
+    talk.says(chat::Input::Reply { ask: id, text: "c".into() });
+    assert!(!talk.asks_is_empty());
+    assert_eq!(talk.sent.last().unwrap()["id"], 67);
+}
+
+#[test]
+fn a_form_is_given_up_with_the_turn_and_declined_where_nobody_is_or_it_is_not_one() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    talk.up();
+    talk.hears(dialog_of_two());
+    talk.types(&[0x03]);
+    let answers: Vec<&Value> = talk.sent.iter().filter(|value| value["id"] == 60).collect();
+    assert_eq!(answers[0]["result"], json!({"action": "cancel"}));
+    assert!(talk.sent_methods().contains(&"session/cancel".to_string()));
+    // Nobody to ask: it is declined, and said.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), once: true, ..options(false) });
+    talk.up();
+    talk.hears(elicits(69, "Pick one", json!({"value": {"type": "string", "enum": ["a", "b"]}})));
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+    assert!(talk.plain().contains("not answered: Pick one (nobody to ask)"), "{}", talk.plain());
+    // What is not a form is declined.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 70, "method": "elicitation/create",
+        "params": {"mode": "url", "message": "Sign in", "url": "https://example.com"}}));
+    assert_eq!(talk.sent.last().unwrap()["result"], json!({"action": "decline"}));
+}
+
+// ---- what can be changed in the session
+
+impl Talk {
+    /// Up to the point where it can be asked something, with what the agent says of its session.
+    fn up_saying(&mut self, session: Value) {
+        self.ev(Ev::Start);
+        self.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1, "agentInfo": {"name": "fake"}, "agentCapabilities": {}, "authMethods": [],
+        }}));
+        let mut result = json!({"sessionId": "s1"});
+        for (key, value) in session.as_object().expect("an object") {
+            result[key] = value.clone();
+        }
+        self.hears(json!({"jsonrpc": "2.0", "id": 2, "result": result}));
+    }
+}
+
+fn omps_options() -> Value {
+    json!({"configOptions": [
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default",
+         "options": [{"value": "default", "name": "Default", "description": "Standard"},
+                     {"value": "plan", "name": "Plan", "description": "Read-only planning"}]},
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "m1",
+         "options": [{"group": "g", "name": "Group", "options": [{"value": "m1", "name": "Model One"}, {"value": "m2", "name": "Model Two"}]}]},
+        {"id": "verbose", "name": "Verbose", "type": "boolean", "currentValue": true},
+    ]})
+}
+
+fn settings_told(told: &[chat::Event]) -> Vec<chat::Setting> {
+    told.iter()
+        .rev()
+        .find_map(|event| match event {
+            chat::Event::Settings { items } => Some(items.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("settings in {told:?}"))
+}
+
+#[test]
+fn what_can_be_changed_is_told_to_a_window_and_the_user_changes_it() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    let items = settings_told(&talk.heard());
+    // What is a choice among values; the values of a group are in one list; what is a switch is not here.
+    assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["mode", "model"]);
+    assert_eq!(items[0].current_name(), "Default");
+    assert_eq!(items[1].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["m1", "m2"]);
+    assert_eq!(items[0].choices[1].note, "Read-only planning");
+    // A change is asked of the agent, and the window is told that it is so at once.
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_config_option");
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "configId": "model", "value": "m2"}));
+    assert_eq!(settings_told(&talk.heard())[1].current, "m2");
+    // What the agent answers is what the settings are.
+    let call = asked["id"].clone();
+    let mut after = omps_options();
+    after["configOptions"][1]["currentValue"] = json!("m2");
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "result": {"configOptions": after["configOptions"]}}));
+    assert!(talk.plain().contains("model: Model Two"), "{}", talk.plain());
+    // A value that is none of the values, and the one that is, are no change.
+    let sent = talk.sent.len();
+    talk.says(chat::Input::Set { id: "model".into(), value: "nope".into() });
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    talk.says(chat::Input::Set { id: "unknown".into(), value: "x".into() });
+    assert_eq!(talk.sent.len(), sent);
+    // A window that comes later is told what it is now, with the rest.
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert_eq!(settings_told(&told)[1].current, "m2");
+    assert!(matches!(told[0], chat::Event::Reset), "{told:?}");
+}
+
+fn commands_told(told: &[chat::Event]) -> Option<Vec<chat::Command>> {
+    told.iter().rev().find_map(|event| match event {
+        chat::Event::Commands { items } => Some(items.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    let list = json!([
+        {"name": "compact", "description": "Free up\n room  by summing up"},
+        {"name": "/review", "description": "Review a change", "input": {"hint": "a branch or a commit"}},
+        {"name": "two words"},
+        {"name": ""},
+        {"name": "compact", "description": "the same name again"},
+    ]);
+    talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": list}));
+    let told = commands_told(&talk.heard()).expect("the commands are told");
+    // A name is a word without its slash, said once; what it does is on one line; what it takes is its hint.
+    assert_eq!(
+        told,
+        vec![
+            chat::Command { name: "compact".into(), about: "Free up room by summing up".into(), hint: None },
+            chat::Command { name: "review".into(), about: "Review a change".into(), hint: Some("a branch or a commit".into()) },
+        ]
+    );
+    // The same list again is no news.
+    talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": list}));
+    assert!(commands_told(&talk.heard()).is_none());
+    // A window that comes later is told them after what the agent is, and before the conversation.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert_eq!(commands_told(&again), Some(told));
+    assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
+    // They are no part of what the screen of the program says.
+    assert!(!talk.plain().contains("compact"), "{}", talk.plain());
+    // An agent that has none says so, and the window is told that there are none now.
+    talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}));
+    assert_eq!(commands_told(&talk.heard()), Some(Vec::new()));
+}
+
+#[test]
+fn a_change_that_the_agent_refuses_is_undone_and_said() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omps_options());
+    talk.heard();
+    talk.says(chat::Input::Set { id: "mode".into(), value: "plan".into() });
+    assert_eq!(settings_told(&talk.heard())[0].current, "plan");
+    let call = talk.sent.last().unwrap()["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "error": {"code": -32602, "message": "no such mode"}}));
+    let told = talk.heard();
+    assert_eq!(settings_told(&told)[0].current, "default");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("no such mode"))), "{told:?}");
+}
+
+#[test]
+fn the_older_ways_of_saying_modes_and_models_are_changed_the_older_ways() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(json!({
+        "modes": {"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]},
+        "models": {"currentModelId": "a", "availableModels": [{"modelId": "a", "name": "A"}, {"modelId": "b", "name": "B"}]},
+    }));
+    let items = settings_told(&talk.heard());
+    assert_eq!(items.iter().map(|item| (item.id.as_str(), item.current.as_str())).collect::<Vec<_>>(), [("mode", "ask"), ("model", "a")]);
+    talk.says(chat::Input::Set { id: "mode".into(), value: "code".into() });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/set_mode");
+    assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modeId": "code"}));
+    talk.says(chat::Input::Set { id: "model".into(), value: "b".into() });
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/set_model");
+    assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modelId": "b"}));
+    // What the agent says of itself changes them too.
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "ask"}));
+    assert_eq!(settings_told(&talk.heard())[0].current, "ask");
+    // An agent that says nothing has nothing to change, and a window is told nothing of it.
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Settings { .. })));
+}
+
+// ---- what a window is told
+
+fn chatty() -> Options {
+    Options { chat: true, ..options(true) }
+}
+
+impl Talk {
+    /// What a window says, as it reaches the program.
+    fn says(&mut self, input: chat::Input) {
+        let json = serde_json::to_string(&input).expect("JSON");
+        self.ev(Ev::Key(Key::Chat(json)));
+    }
+
+    /// What it was told since it last looked.
+    fn heard(&mut self) -> Vec<chat::Event> {
+        std::mem::take(&mut self.chat)
+    }
+}
+
+fn ask_of(told: &[chat::Event]) -> (u64, chat::AskKind, String, Vec<String>) {
+    told.iter()
+        .rev()
+        .find_map(|event| match event {
+            chat::Event::Ask { id, what, title, offers, .. } => Some((*id, *what, title.clone(), offers.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a question in {told:?}"))
+}
+
+#[test]
+fn a_window_is_told_how_the_conversation_goes() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    let told = talk.heard();
+    assert!(matches!(&told[0], chat::Event::Hello { ready: false, .. }), "{told:?}");
+    assert!(
+        told.iter().any(|event| matches!(event,
+            chat::Event::Hello { ready: true, who, cwd, session } if who == "Fake Agent 1.2" && cwd == "/work/project" && session.as_deref() == Some("s1"))),
+        "{told:?}"
+    );
+    // What it says is a prompt, and the window hears it was taken up.
+    talk.says(chat::Input::Say { text: "fix it".into(), files: vec![] });
+    assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
+    assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "fix it");
+    assert_eq!(talk.heard(), [chat::Event::User { text: "fix it".into(), queued: false, files: vec![] }, chat::Event::Started]);
+    talk.update(said("Looking "));
+    talk.update(said("now."));
+    talk.update(call("t1", "Read main.rs", "read", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    let told = talk.heard();
+    assert_eq!(told[0], chat::Event::Said { text: "Looking ".into(), fresh: false });
+    assert_eq!(told[1], chat::Event::Said { text: "now.".into(), fresh: false });
+    assert!(
+        matches!(&told[2], chat::Event::ToolBegan { id, title, kind } if id == "t1" && title == "Read main.rs" && kind == "read"),
+        "{told:?}"
+    );
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing == "Read main.rs")),
+        "{told:?}"
+    );
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "t1")), "{told:?}");
+    assert!(matches!(told.last(), Some(chat::Event::Done { how: chat::How::Fine, .. })), "{told:?}");
+    // And the screen of the pane has it all the same.
+    assert!(talk.plain().contains("Looking now."), "{}", talk.plain());
+}
+
+#[test]
+fn what_is_not_asked_for_is_not_said_and_what_a_window_says_is_not_heard() {
+    let mut talk = Talk::new(options(true));
+    talk.up();
+    talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
+    talk.says(chat::Input::Resend);
+    talk.update(said("Hi"));
+    assert!(talk.chat.is_empty(), "{:?}", talk.chat);
+    assert!(!talk.sent_methods().contains(&"session/prompt".to_string()));
+    // Not typed either: the screen has nothing of it.
+    assert!(!talk.plain().contains("7701"), "{}", talk.plain());
+}
+
+#[test]
+fn a_permission_is_asked_of_a_window_and_answered_by_it() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run cargo test", "kind": "execute",
+        "status": "pending", "rawInput": {"command": "cargo test"},
+    }));
+    talk.hears(permission_request(40, "t1", &ALLOW_OR_NOT));
+    let told = talk.heard();
+    let (ask, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Permission);
+    assert_eq!(title, "Run cargo test");
+    assert_eq!(offers, ["Allow once", "Always allow", "Reject"]);
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Ask { details, .. }
+            if details.contains(&Detail::Output("$ cargo test".into())))),
+        "{told:?}"
+    );
+    // An answer to something else is not the answer.
+    talk.says(chat::Input::Answer { ask: ask + 7, choice: Some(0) });
+    talk.says(chat::Input::Answer { ask, choice: Some(9) });
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "{:?}", talk.sent);
+    // The offer at 1 is a yes.
+    talk.says(chat::Input::Answer { ask, choice: Some(1) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 40);
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "always"}));
+    assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Always allow".into()), ok: true }]);
+    assert!(talk.asks_is_empty());
+    // The screen of the pane has said so too.
+    assert!(strip_after_erase(&talk.screen).contains("\u{2713} Always allow"), "{}", talk.plain());
+}
+
+#[test]
+fn a_question_let_go_of_is_a_no() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+    talk.up();
+    talk.update(call("t1", "Run it", "execute", "pending"));
+    talk.hears(permission_request(41, "t1", &ALLOW_OR_NOT));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: None });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
+    assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Reject".into()), ok: false }]);
+}
+
+#[test]
+fn questions_come_to_a_window_one_after_the_other_each_with_an_id_of_its_own() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.hears(cursor_asks(50, two_questions()));
+    let (first, what, title, offers) = ask_of(&talk.heard());
+    assert_eq!((what, title.as_str()), (chat::AskKind::Question, "Which mode?"));
+    assert_eq!(offers, ["Agent", "Plan"]);
+    talk.says(chat::Input::Answer { ask: first, choice: Some(1) });
+    let told = talk.heard();
+    assert_eq!(told[0], chat::Event::Answered { id: first, label: Some("Plan".into()), ok: true });
+    let (second, _, title, offers) = ask_of(&told);
+    assert_ne!(first, second);
+    assert_eq!((title.as_str(), offers.as_slice()), ("Run the tests?", ["Yes".to_string(), "No".to_string()].as_slice()));
+    // What was answered before is no more to answer.
+    talk.says(chat::Input::Answer { ask: first, choice: Some(0) });
+    assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
+    talk.says(chat::Input::Answer { ask: second, choice: Some(0) });
+    let answer = talk.sent.last().unwrap();
+    assert_eq!(answer["id"], 50);
+    assert_eq!(
+        answer["result"]["outcome"]["answers"],
+        json!([
+            {"questionId": "mode", "selectedOptionIds": ["plan"]},
+            {"questionId": "tests", "selectedOptionIds": ["yes"]},
+        ])
+    );
+}
+
+#[test]
+fn a_plan_is_a_message_with_the_choices_of_what_to_do_with_it() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 60, "method": "cursor/create_plan", "params": {
+        "toolCallId": "p1", "name": "Tidy up", "overview": "Two small steps.", "plan": "1. Look\n2. Change",
+    }}));
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Said { text, fresh: true }
+            if text.contains("Plan: Tidy up") && text.contains("Two small steps.") && text.contains("2. Change"))),
+        "{told:?}"
+    );
+    let (ask, what, ..) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Plan);
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    assert_eq!(talk.heard(), [chat::Event::Answered { id: ask, label: Some("Plan accepted".into()), ok: true }]);
+    assert_eq!(talk.sent.last().unwrap()["id"], 60);
+}
+
+#[test]
+fn what_is_said_while_it_works_waits_and_is_taken_up_in_its_turn() {
+    let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true, files: vec![] }]);
+    assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 1);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    let told = talk.heard();
+    // One that waited is not told again as said: it is taken up.
+    assert!(matches!(&told[0], chat::Event::Done { how: chat::How::Fine, .. }), "{told:?}");
+    assert_eq!(told[1], chat::Event::Started);
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::User { .. })), "{told:?}");
+    assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 2);
+    assert_eq!(talk.sent.last().unwrap()["params"]["prompt"][0]["text"], "second");
+}
+
+/// The words of each prompt that went to the agent, in the order they went.
+fn prompts_sent(talk: &Talk) -> Vec<String> {
+    talk.sent
+        .iter()
+        .filter(|value| value["method"] == "session/prompt")
+        .map(|value| value["params"]["prompt"][0]["text"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn a_message_that_waits_is_taken_back_and_is_then_never_said_to_the_agent() {
+    let mut talk = Talk::new(Options { prompt: Some("first".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+    talk.heard();
+    // It is the place the window says that is taken back, and the window is told.
+    talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }]);
+    talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+    talk.heard();
+    // The hand was on its way while the one before was taken up: the words find it where it moved to.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    talk.heard();
+    talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }]);
+    // What is not waiting (it is at work, or was taken back already) is nothing to take back.
+    talk.says(chat::Input::Unqueue { at: 0, text: "third".into() });
+    talk.says(chat::Input::Unqueue { at: 0, text: "second".into() });
+    assert!(talk.heard().is_empty());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["first", "second"]);
+}
+
+#[test]
+fn stop_drops_what_waits_instead_of_starting_it_at_once() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
+    talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
+    talk.heard();
+    talk.says(chat::Input::Cancel);
+    let told = talk.heard();
+    assert_eq!(told.iter().filter(|event| **event == chat::Event::Unqueued { at: 0 }).count(), 2, "{told:?}");
+    assert!(talk.sent_methods().contains(&"session/cancel".to_string()), "{:?}", talk.sent_methods());
+    assert!(talk.plain().contains("2 messages that waited were dropped"), "{}", talk.plain());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert!(matches!(told.last(), Some(chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
+    assert!(!told.contains(&chat::Event::Started), "the next one is not begun: {told:?}");
+    assert_eq!(prompts_sent(&talk), ["go"]);
+    // What a window that comes later is told of it leaves nothing waiting.
+    talk.says(chat::Input::Resend);
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert!(!log.items.iter().any(|item| matches!(item, chat::Item::User { queued: true, .. })), "{:?}", log.describe());
+    // The agent is free for what comes next: it is taken up at once.
+    talk.says(chat::Input::Say { text: "after".into(), files: vec![] });
+    assert_eq!(prompts_sent(&talk), ["go", "after"]);
+}
+
+#[test]
+fn it_says_now_and_then_that_it_is_there_and_does_not_keep_what_it_says_so() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.ev(Ev::Tick);
+    assert!(talk.heard().is_empty(), "not yet");
+    talk.later(Duration::from_secs(2));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.heard(), [chat::Event::Beat]);
+    talk.ev(Ev::Tick);
+    assert!(talk.heard().is_empty(), "not again at once");
+    // What is told again to a window that comes later is the conversation, not this.
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert!(matches!(told.first(), Some(chat::Event::Reset)) && !told.contains(&chat::Event::Beat), "{told:?}");
+    // A program that has no window to tell says nothing of the kind.
+    let mut quiet = Talk::new(options(true));
+    quiet.up();
+    quiet.later(Duration::from_secs(5));
+    quiet.ev(Ev::Tick);
+    assert!(quiet.chat.is_empty(), "{:?}", quiet.chat);
+}
+
+#[test]
+fn what_an_agent_numbers_its_tools_by_may_begin_again_in_the_next_turn() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.says(chat::Input::Say { text: "one".into(), files: vec![] });
+    talk.update(call("t1", "Read a", "read", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    talk.heard();
+    talk.says(chat::Input::Say { text: "two".into(), files: vec![] });
+    talk.update(call("t1", "Read b", "read", "in_progress"));
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, title, .. } if id == "t1" && title == "Read b")),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_window_stops_the_agent_and_what_was_asked_is_let_go_of() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.update(call("t1", "Long", "execute", "in_progress"));
+    talk.hears(permission_request(42, "t1", &ALLOW_OR_NOT));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Cancel);
+    assert!(talk.sent_methods().contains(&"session/cancel".to_string()), "{:?}", talk.sent_methods());
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: ask, label: None, ok: false }), "{told:?}");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Working { doing: Some(doing), .. } if doing.starts_with("cancelling"))),
+        "{told:?}"
+    );
+    // What it was in the middle of is not left running, and is not said to have failed: it was stopped.
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: false, stopped: true, .. } if id == "t1")),
+        "{told:?}"
+    );
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    assert!(matches!(talk.heard().last(), Some(chat::Event::Done { how: chat::How::Stopped, .. })));
+}
+
+#[test]
+fn a_window_that_comes_late_is_told_it_all_again() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.update(said("One "));
+    talk.update(said("two."));
+    talk.update(call("t1", "Read", "read", "in_progress"));
+    talk.heard();
+    talk.later(Duration::from_secs(5));
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert_eq!(told[0], chat::Event::Reset);
+    assert!(matches!(&told[1], chat::Event::Hello { ready: true, .. }), "{told:?}");
+    // What came in pieces is one message now.
+    assert!(told.contains(&chat::Event::Said { text: "One two.".into(), fresh: false }), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, .. } if id == "t1")), "{told:?}");
+    // And it is at work still, for as long as it has been.
+    assert!(
+        matches!(told.last(), Some(chat::Event::Working { doing: Some(doing), secs: 5.. }) if doing == "Read"),
+        "{told:?}"
+    );
+    // Replayed on a model, it is what the first window saw.
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.items.iter().any(|item| matches!(item, chat::Item::Said(text) if text == "One two.")));
+}
+
+#[test]
+fn what_is_kept_for_a_window_that_comes_late_is_bounded() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    let piece = "x".repeat(1000);
+    for _ in 0..3000 {
+        talk.update(said(&piece));
+    }
+    // 3 MB of words are kept as a part of 1 MB: with the end of it.
+    assert!(talk.engine.chat.size <= MOST_KEPT + MOST_PIECE + 1000, "{}", talk.engine.chat.size);
+    assert!(talk.engine.chat.kept.iter().all(|event| match event {
+        chat::Event::Said { text, .. } => text.len() <= MOST_PIECE + 1000,
+        _ => true,
+    }));
+    for index in 0..5000 {
+        talk.update(call(&format!("t{index}"), "Step", "read", "in_progress"));
+    }
+    assert!(talk.engine.chat.kept.len() <= MOST_KEPT_EVENTS);
+}
+
+#[test]
+fn an_agent_that_ends_says_so_to_the_window_too() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.ev(Ev::Gone(Some(3)));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+    assert_eq!(told.last(), Some(&chat::Event::Over));
+}
+
+// ---- going back to a session, and files that go along
+
+/// An agent that has said what it can do, and is asked for nothing yet.
+fn up_with(talk: &mut Talk, capabilities: Value) {
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": capabilities,
+        "authMethods": [],
+    }}));
+}
+
+/// What an agent tells of a session it was asked to load.
+fn in_session(talk: &mut Talk, session: &str, update: Value) {
+    talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}}));
+}
+
+fn user_said(id: &str, text: &str) -> Value {
+    json!({"sessionUpdate": "user_message_chunk", "messageId": id, "content": {"type": "text", "text": text}})
+}
+
+#[test]
+fn a_session_that_is_gone_back_to_is_loaded_and_what_was_said_in_it_is_shown_again() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    assert_eq!(talk.sent[1]["method"], "session/load");
+    assert_eq!((&talk.sent[1]["params"]["sessionId"], &talk.sent[1]["params"]["cwd"]), (&json!("sess-9"), &json!("/work/project")));
+    // It tells what was said in it: the user's words in pieces of a message, what it said, what it did.
+    in_session(&mut talk, "sess-9", user_said("m1", "fix the "));
+    in_session(&mut talk, "sess-9", user_said("m1", "build"));
+    in_session(&mut talk, "sess-9", said("Looking."));
+    in_session(&mut talk, "sess-9", call("t1", "Read main.rs", "read", "completed"));
+    in_session(&mut talk, "sess-9", user_said("m2", "thanks"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    let told = talk.heard();
+    let users: Vec<&str> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::User { text, queued: false, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, ["fix the build", "thanks"], "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "Looking.")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolBegan { id, .. } if id == "t1")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{told:?}");
+    // What was done long ago is not what is being done: no turn, and the rail is not told it works.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Working { .. } | chat::Event::Started)), "{told:?}");
+    assert!(talk.told.iter().all(|told| told.state != Some(AgentState::Working)), "{:?}", talk.told);
+    // What is said next goes to that session.
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    let prompt = talk.sent.last().unwrap();
+    assert_eq!((&prompt["method"], &prompt["params"]["sessionId"]), (&json!("session/prompt"), &json!("sess-9")));
+    let screen = talk.plain();
+    assert!(screen.contains("\u{203a} fix the build") && screen.contains("Looking.") && screen.contains("thanks"), "{screen}");
+}
+
+fn waiting_notes(told: &[chat::Event]) -> usize {
+    told.iter()
+        .filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("waiting for the program")))
+        .count()
+}
+
+#[test]
+fn a_session_that_another_program_still_holds_is_asked_for_again_until_it_is_let_go_of() {
+    let held = json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32600, "message": "Invalid request: This Codex session is in use by another Codex client. (thread x already has an active writer)"}});
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(held);
+    // Not the end: it is said that it waits, and nothing was asked yet.
+    assert_eq!(talk.exit, None);
+    assert!(talk.plain().contains("waiting for the program that has this session open"), "{}", talk.plain());
+    // The window is told, so that it does not show a chat that is starting for a minute without a word.
+    let told = talk.heard();
+    assert_eq!(waiting_notes(&told), 1, "{told:?}");
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load"]);
+    // A moment later it is asked for again, with a new id, and now it is let go of.
+    talk.later(Duration::from_millis(500));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load"], "too early");
+    talk.later(HELD_RETRY_AFTER);
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load", "session/load"]);
+    let again = talk.sent.last().unwrap()["id"].as_u64().unwrap();
+    talk.hears(json!({"jsonrpc": "2.0", "id": again, "result": {}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+    assert_eq!(talk.exit, None);
+
+    // One that is held for good is given up on, with what the agent said.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    for id in 2..=u64::from(HELD_RETRIES) + 2 {
+        talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32600, "message": "the session is in use by another client"}}));
+        talk.later(HELD_RETRY_AFTER);
+        talk.ev(Ev::Tick);
+    }
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("no session: the session is in use by another client"), "{}", talk.plain());
+    // It was said once that it waits, and not at every try.
+    let told = talk.heard();
+    assert_eq!(waiting_notes(&told), 1, "{told:?}");
+    // What is another kind of failure is not asked again.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "no such session"}}));
+    assert_eq!(talk.exit, Some(1));
+}
+
+#[test]
+fn a_session_is_resumed_where_it_cannot_be_loaded_and_not_at_all_where_it_can_be_neither() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"sessionCapabilities": {"resume": {}}}));
+    assert_eq!(talk.sent[1]["method"], "session/resume");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "sess-9");
+
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({}));
+    assert_eq!(talk.sent.len(), 1, "{:?}", talk.sent);
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("cannot go back to a session"), "{}", talk.plain());
+}
+
+#[test]
+fn a_session_to_go_back_to_is_named_on_the_command_line() {
+    let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+    let options = parse_args(&words("--resume 0f5c-12ab_9 -- agent"), false, false, 80).unwrap();
+    assert_eq!(options.resume.as_deref(), Some("0f5c-12ab_9"));
+    assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().resume, None);
+    for bad in ["--resume", "--resume a;b -- agent", "--resume $(x) -- agent"] {
+        assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_link() {
+    let dir = std::env::temp_dir().join(format!("cursio-acp-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (picture, note, gone) = (dir.join("shot one.png"), dir.join("note.md"), dir.join("gone.txt"));
+    std::fs::write(&picture, [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::write(&note, "# hello").unwrap();
+    let named = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    let files = vec![named(&picture), named(&note), named(&gone)];
+
+    // An agent that takes pictures is given the picture.
+    let mut talk = Talk::new(chatty());
+    up_with(&mut talk, json!({"promptCapabilities": {"image": true}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    talk.heard();
+    talk.says(chat::Input::Say { text: "what is this".into(), files: files.clone() });
+    let prompt = talk.sent.last().unwrap()["params"]["prompt"].clone();
+    assert_eq!(prompt[0], json!({"type": "text", "text": "what is this"}));
+    assert_eq!((&prompt[1]["type"], &prompt[1]["mimeType"]), (&json!("image"), &json!("image/png")));
+    assert_eq!(prompt[1]["data"], crate::mcp::base64(&[0x89, b'P', b'N', b'G']));
+    assert_eq!((&prompt[2]["type"], &prompt[2]["name"], &prompt[2]["mimeType"]), (&json!("resource_link"), &json!("note.md"), &json!("text/markdown")));
+    assert_eq!(prompt[2]["uri"], format!("file://{}/note.md", dir.display()));
+    // A file that is not there is not sent.
+    assert_eq!(prompt.as_array().unwrap().len(), 3, "{prompt}");
+    // A window is told of it, files and all.
+    let told = talk.heard();
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::User { text, files: sent, .. } if text == "what is this" && sent == &files)),
+        "{told:?}"
+    );
+    assert!(talk.plain().contains("[shot one.png, note.md, gone.txt]"), "{}", talk.plain());
+
+    // An agent that does not is given a link to it, which every agent takes; the address is written out.
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.says(chat::Input::Say { text: String::new(), files: vec![named(&picture)] });
+    let prompt = talk.sent.last().unwrap()["params"]["prompt"].clone();
+    assert_eq!(prompt.as_array().unwrap().len(), 1, "{prompt}");
+    assert_eq!((&prompt[0]["type"], &prompt[0]["mimeType"]), (&json!("resource_link"), &json!("image/png")));
+    assert!(prompt[0]["uri"].as_str().unwrap().ends_with("/shot%20one.png"), "{prompt}");
+    // Nothing at all is not a message.
+    let before = talk.sent.len();
+    talk.says(chat::Input::Say { text: "  ".into(), files: Vec::new() });
+    assert_eq!(talk.sent.len(), before);
+    std::fs::remove_dir_all(&dir).ok();
+}

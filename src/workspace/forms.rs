@@ -1,0 +1,177 @@
+use super::*;
+
+impl Workspace {
+    /// A program in the pane began to tell a conversation, or stopped: the conversation is shown, or the
+    /// screen is back.
+    pub(super) fn chat_changed(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let (has, had) = match self.panes.get(&id) {
+            Some(pane) => (pane.terminal.read(cx).chat().is_some(), pane.chat.is_some()),
+            None => return,
+        };
+        let here = self.tabs.get(self.active).is_some_and(|tab| tab.focused == id);
+        if has && !had {
+            let theme = self.theme;
+            let mono = SharedString::from(self.config.font.family.clone());
+            let terminal = self.panes[&id].terminal.clone();
+            let both = terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|chat| crate::sessions::Product::named(&chat.who).is_some());
+            let local = self.machine.is_none();
+            let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
+            let focused = cx.subscribe(&chat, move |this, _, event: &ChatEvent, cx| match event {
+                ChatEvent::Focused => this.note_focus(id, cx),
+            });
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.chat = Some(chat);
+                // Its screen is Cursio's own program talking; the agent's is one switch away (see `switch_form`).
+                pane.chat_shown = !self.screen_first || both;
+                pane._subscriptions.push(focused);
+            }
+            // The keyboard goes where it will be wanted: to say something to the agent.
+            if here {
+                self.focus_current(window, cx);
+            }
+        } else if !has && had {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.chat = None;
+            }
+            if here {
+                self.focus_current(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The conversation is shown, or the screen of the program: what the pane's two words at the top say.
+    pub(super) fn show_chat(&mut self, id: PaneId, chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        if pane.chat.is_none() || pane.chat_shown == chat {
+            return;
+        }
+        pane.chat_shown = chat;
+        // What was chosen is what the next pane that tells a conversation will show.
+        self.screen_first = !chat;
+        self.touch(cx);
+        self.focus_pane(id, window, cx);
+    }
+
+    /// What the agent of a pane can be switched to, when it can: the ones that are in a form of their own and
+    /// can go back to a session in the other one (see `sessions::Product`).
+    pub(super) fn switch_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
+        use crate::sessions::Product;
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost || terminal.reconnecting {
+            return None;
+        }
+        let (product, from, working) = match terminal.chat() {
+            // A conversation, told by `cursio acp`: its agent is what it says it is.
+            Some(chat) => (Product::named(&chat.who)?, Form::Chat, chat.working.is_some()),
+            // The agent in its own screen: it is the program in front, or says what it is.
+            None => {
+                let product = terminal
+                    .process
+                    .as_deref()
+                    .and_then(Product::named)
+                    .or_else(|| terminal.status.as_ref().and_then(|status| status.agent.as_deref()).and_then(Product::named))?;
+                let busy = terminal
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
+                    || pane.seen.is_some();
+                (product, Form::Terminal, busy)
+            }
+        };
+        Some(Switch {
+            product,
+            from,
+            session: terminal.session().map(str::to_string),
+            working,
+            cwd: terminal.cwd.clone(),
+        })
+    }
+
+    /// What the agent of a pane is turned to by the two words at the top of it, when it has them.
+    pub(super) fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
+        self.switch_of(id, cx).map(|switch| switch.from.other())
+    }
+
+    /// Puts the agent of a pane in its other form: its own screen, or a conversation. It goes back to the session
+    /// it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on
+    /// from it; with no session yet, the other form starts anew. A turn that is going on is broken off, which
+    /// the user is asked once: the same ask again, in a few seconds, does it.
+    pub(super) fn switch_form(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(switch) = self.switch_of(id, cx) else {
+            return;
+        };
+        if switch.working && !self.switching.is_some_and(|(pane, at)| pane == id && at.elapsed() < SWITCH_CONFIRM) {
+            self.switching = Some((id, Instant::now()));
+            self.say_for(
+                id,
+                format!(
+                    "{} is at work. Switch to the {} again to break it off and go on from where it is.",
+                    switch.product.name(),
+                    switch.from.other().word(),
+                ),
+                false,
+                SWITCH_CONFIRM,
+                cx,
+            );
+            return;
+        }
+        self.switching = None;
+        let session = switch.session.as_deref();
+        let command = match switch.from.other() {
+            Form::Chat => switch.product.chat(session),
+            Form::Terminal => switch.product.terminal(session),
+        };
+        let Some(command) = command else {
+            return;
+        };
+        self.replace_pane(id, format!("{command}\r"), switch.cwd, switch.session.clone(), window, cx);
+    }
+
+    /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
+    /// same neighbours, the same mark, and the keyboard where it was. The old one is ended.
+    fn replace_pane(
+        &mut self,
+        id: PaneId,
+        input: String,
+        cwd: Option<PathBuf>,
+        session: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return;
+        };
+        let (mark, project) = match self.panes.get(&id) {
+            Some(pane) => (pane.mark, pane.project.clone()),
+            None => return,
+        };
+        // The old one goes first: a session is not to be in two agents at once.
+        self.drop_pane(id, cx);
+        let new = self.spawn_pane(cwd, Some(input), window, cx);
+        if let Some(created) = self.panes.get_mut(&new) {
+            created.mark = mark;
+            created.project = project;
+            // It goes back to a session that is known, and the pane knows it before the agent says so: the way back
+            // to the other form is there from the first moment.
+            if let Some(session) = session {
+                created.terminal.update(cx, |terminal, _| terminal.resumes(session));
+            }
+        }
+        let tab = &mut self.tabs[ix];
+        tab.root.replace(id, new);
+        if tab.focused == id {
+            tab.focused = new;
+        }
+        self.card_moved(id, new);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+}

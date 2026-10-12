@@ -1,0 +1,156 @@
+use super::*;
+
+// ---- what is asked of it ---------------------------------------------------------------
+
+/// What may be done without asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approve {
+    /// Nothing: every permission is asked of the user.
+    Ask,
+    /// What only looks: reading, searching, fetching, thinking.
+    Read,
+    /// Everything.
+    All,
+}
+
+impl Approve {
+    pub fn parse(word: &str) -> Option<Approve> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ask" | "none" | "never" => Some(Approve::Ask),
+            "read" | "reads" | "safe" => Some(Approve::Read),
+            "all" | "everything" | "yes" => Some(Approve::All),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Options {
+    /// The agent: the program and what it is run with.
+    pub command: Vec<String>,
+    pub cwd: PathBuf,
+    pub approve: Approve,
+    /// What to begin with.
+    pub prompt: Option<String>,
+    /// Answer the prompt and end, with a code that says how it went.
+    pub once: bool,
+    pub auth: Option<String>,
+    /// What it is called, where the agent's own name for itself is not wanted.
+    pub name: Option<String>,
+    /// Show what it thinks as it goes.
+    pub thoughts: bool,
+    /// A person is there: keys one at a time, a line to edit, a list to
+    /// choose from. Without, lines are read and nothing is asked.
+    pub interactive: bool,
+    pub color: bool,
+    pub width: usize,
+    /// Say what happens in words that a window can read (see `chat`), beside
+    /// the screen: for a pane of Cursio, which asks for them by being one.
+    pub chat: bool,
+    /// A session of the agent's to go back to, by the id the agent gave it, instead of beginning one.
+    pub resume: Option<String>,
+}
+
+pub const USAGE: &str = "\
+usage: cursio acp [options] -- AGENT [ARGS…]
+       runs an agent that speaks the Agent Client Protocol, and talks with it
+       here (in a pane of Cursio, it is on the rail like the agents that have a
+       screen of their own, and the window shows the conversation as one:
+       messages, cards for what the agent did, buttons for what it asks. The
+       pane's two words, Chat and Terminal, switch between that and this screen)
+
+  --cwd DIR           the folder it works in (default: this one)
+  --approve WHAT      what it may do without asking: ask (default), read
+                      (looking at things, not changing them), or all
+  --prompt TEXT       what to ask it first
+  --once              with --prompt: answer once and end; the exit code says
+                      whether it went well
+  --auth ID           sign in with this method first (the agent lists them
+                      when it wants one)
+  --name NAME         what it is called on the rail (default: what the agent
+                      says it is called)
+  --thoughts          show what it thinks as it goes
+  --resume ID         go back to a session the agent had (by the id it gave
+                      it), with what was said in it shown again, instead of
+                      beginning one; for the agents that can (`loadSession`)
+  --no-color
+
+  cursio acp -- gemini --experimental-acp
+  cursio acp --approve read --prompt 'what does this folder do?' --once -- AGENT
+";
+
+/// What the command line comes to.
+pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
+    let mut options = Options {
+        command: Vec::new(),
+        cwd: std::env::current_dir().map_err(|error| format!("no folder to work in: {error}"))?,
+        approve: Approve::Ask,
+        prompt: None,
+        once: false,
+        auth: None,
+        name: None,
+        thoughts: false,
+        interactive,
+        color,
+        width,
+        chat: false,
+        resume: None,
+    };
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = |name: &str| -> Result<String, String> {
+            rest.next()
+                .cloned()
+                .ok_or_else(|| format!("{name} wants a value"))
+        };
+        match arg.as_str() {
+            "--" => {
+                options.command = rest.by_ref().cloned().collect();
+                break;
+            }
+            "--cwd" => {
+                let dir = PathBuf::from(value("--cwd")?);
+                options.cwd = std::fs::canonicalize(&dir)
+                    .map_err(|error| format!("{}: {error}", dir.display()))?;
+            }
+            "--approve" => {
+                let word = value("--approve")?;
+                options.approve =
+                    Approve::parse(&word).ok_or_else(|| format!("`{word}` is not one of ask, read, all"))?;
+            }
+            "--prompt" => options.prompt = Some(value("--prompt")?),
+            "--auth" => options.auth = Some(value("--auth")?),
+            "--name" => {
+                let name = value("--name")?;
+                if name.trim().is_empty() {
+                    return Err("--name wants a name".to_string());
+                }
+                options.name = Some(name.trim().to_string());
+            }
+            "--resume" => {
+                let id = value("--resume")?;
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':')) {
+                    return Err(format!("`{id}` is not an id of a session"));
+                }
+                options.resume = Some(id);
+            }
+            "--once" => options.once = true,
+            "--thoughts" => options.thoughts = true,
+            "--no-color" => options.color = false,
+            "-h" | "--help" => return Err(String::new()),
+            flag if flag.starts_with('-') => return Err(format!("no option {flag}")),
+            // The first word that is no option is the agent.
+            _ => {
+                options.command = std::iter::once(arg.clone()).chain(rest.by_ref().cloned()).collect();
+                break;
+            }
+        }
+    }
+    if options.command.is_empty() {
+        return Err("which agent? it follows `--`".to_string());
+    }
+    if options.once && options.prompt.is_none() {
+        return Err("--once is for --prompt: it answers that, and ends".to_string());
+    }
+    Ok(options)
+}

@@ -1,0 +1,341 @@
+use super::*;
+
+impl Engine {
+    // ---- turns
+
+    /// What is done next, when nothing is being done.
+    pub(super) fn next(&mut self, out: &mut Vec<Out>) {
+        if let Some(prompt) = self.opts.prompt.take() {
+            return self.begin_turn(Saying::words(prompt), true, true, out);
+        }
+        // What waited was told of when it was said.
+        if let Some(prompt) = self.queue.pop_front() {
+            return self.begin_turn(prompt, true, false, out);
+        }
+        if self.input_ended && !self.opts.interactive {
+            self.leave(0, out);
+            return;
+        }
+        self.enter(Phase::Idle);
+        if self.opts.interactive {
+            self.draw_prompt(out);
+        }
+    }
+
+    fn draw_prompt(&mut self, out: &mut Vec<Out>) {
+        if self.page.fresh && self.page.last != Block::Nothing {
+            // An empty line between what was said and what is to be.
+            if self.page.last != Block::Prompt {
+                self.put(out, "\n");
+            }
+        }
+        let (shown, column) = self.line.view(self.width.saturating_sub(3));
+        let drawn = format!("\r\x1b[K{}{}\r\x1b[{}C", self.look.bold("\u{203a} "), shown, column + 2);
+        self.put(out, &drawn);
+        self.page.fresh = false;
+        self.page.last = Block::Prompt;
+    }
+
+    fn key_in_idle(&mut self, key: Key, out: &mut Vec<Out>) {
+        match self.line.apply(&key) {
+            Edit::Submit(prompt) => {
+                // The line stays as it was typed, and what follows is below.
+                self.put(out, "\n");
+                self.begin_turn(Saying::words(prompt), false, true, out);
+            }
+            Edit::Changed => self.draw_prompt(out),
+            Edit::End => self.leave(0, out),
+            Edit::Interrupt | Edit::Same => {}
+        }
+    }
+
+    /// `echo`: the prompt is written on the screen (it was not typed there).
+    /// `announce`: a window is told what was said (it was not, as it was said).
+    fn begin_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let id = self.next_id();
+        self.enter(Phase::Turn(id));
+        self.turn_began = self.now;
+        if announce {
+            self.window(out, chat::Event::User { text: prompt.text.clone(), queued: false, files: prompt.files.clone() });
+        }
+        self.window(out, chat::Event::Started);
+        self.cancelling = None;
+        self.cancel_said = false;
+        self.thought_of = false;
+        self.doing = None;
+        self.transcript.began_turn();
+        let attached = if prompt.files.is_empty() {
+            String::new()
+        } else {
+            self.look.dim(&format!("  [{}]", file_names(&prompt.files)))
+        };
+        if echo {
+            let shown = format!("{}{}{attached}", self.look.bold("\u{203a} "), prompt.text.replace('\n', " "));
+            self.line(out, Block::Prompt, &shown);
+        } else {
+            self.page.last = Block::Prompt;
+            if !attached.is_empty() {
+                self.line(out, Block::Prompt, attached.trim_start());
+            }
+        }
+        let content = self.prompt_of(&prompt);
+        out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
+        let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text };
+        self.tell(Told { state: Some(AgentState::Working), task: Some(task), ..Told::default() }, out);
+    }
+
+    pub(super) fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A question that was still asked is asked no more.
+        if let Some(pending) = self.asks.front() {
+            let erase = pending.choice.erase();
+            self.put(out, &erase);
+            self.page.fresh = true;
+        }
+        for pending in std::mem::take(&mut self.asks) {
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
+        let took = self.now.saturating_sub(self.turn_began);
+        let (reason, good) = match &result {
+            Ok(value) => {
+                let reason = text(value, "stopReason").unwrap_or("end_turn").to_string();
+                let good = reason == "end_turn";
+                (reason, good)
+            }
+            Err(_) => ("error".to_string(), false),
+        };
+        let (mark, words, state, said) = match (&result, reason.as_str()) {
+            (Err(failure), _) => (
+                self.look.red("\u{2717}"),
+                format!("it failed: {}", failure.said()),
+                AgentState::Error,
+                failure.said(),
+            ),
+            (_, "end_turn") => {
+                let answer = first_line(self.transcript.answer()).unwrap_or_else(|| "Done".to_string());
+                (self.look.green("\u{2713}"), "done".to_string(), AgentState::Done, answer)
+            }
+            (_, "cancelled") => (
+                self.look.yellow("\u{25a0}"),
+                "cancelled".to_string(),
+                AgentState::Done,
+                "Cancelled".to_string(),
+            ),
+            (_, "refusal") => (
+                self.look.red("\u{2717}"),
+                "it refused".to_string(),
+                AgentState::Error,
+                "It refused".to_string(),
+            ),
+            (_, "max_tokens") => (
+                self.look.yellow("\u{2026}"),
+                "stopped: out of tokens".to_string(),
+                AgentState::Done,
+                "Stopped: out of tokens".to_string(),
+            ),
+            (_, "max_turn_requests") => (
+                self.look.yellow("\u{2026}"),
+                "stopped: too many steps".to_string(),
+                AgentState::Done,
+                "Stopped: too many steps".to_string(),
+            ),
+            (_, other) => (
+                self.look.yellow("\u{b7}"),
+                format!("stopped: {other}"),
+                AgentState::Done,
+                format!("Stopped: {other}"),
+            ),
+        };
+        let how = if good {
+            chat::How::Fine
+        } else if state == AgentState::Error {
+            chat::How::Failed
+        } else {
+            chat::How::Stopped
+        };
+        self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
+        self.begin(out, Block::Footer, true);
+        let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", took_words(took))));
+        self.put(out, &format!("{footer}\n"));
+        self.tell(Told { state: Some(state), message: Some(said), ..Told::default() }, out);
+        self.doing = None;
+        self.cancelling = None;
+        if self.opts.once {
+            self.leave(if good { 0 } else { 1 }, out);
+            return;
+        }
+        self.next(out);
+    }
+
+    /// Ctrl-C: stop what is being done. A second time, leave.
+    pub(super) fn cancel(&mut self, out: &mut Vec<Out>) {
+        // The way to sign in that is asked is no work of the agent's to stop: it is given up.
+        if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. })) {
+            return self.settle(Picked::Dismissed, out);
+        }
+        let Phase::Turn(_) = self.phase else {
+            return;
+        };
+        if self.cancelling.is_some() {
+            self.leave(130, out);
+            return;
+        }
+        self.cancelling = Some(self.now);
+        // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
+        let dropped = self.drop_queue(out);
+        // What was asked of the user is answered: with nothing.
+        if let Some(pending) = self.asks.front() {
+            let erase = pending.choice.erase();
+            self.put(out, &erase);
+            self.page.fresh = true;
+        }
+        for pending in std::mem::take(&mut self.asks) {
+            out.push(Out::Agent(reply(&pending.id, pending.given_up())));
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
+        for draw in self.transcript.cancel_all() {
+            self.window_draws(&draw, true, out);
+        }
+        if let Some(session) = &self.session {
+            out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
+        }
+        self.window_works(out, Some("cancelling\u{2026}".to_string()));
+        let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
+        self.line(out, Block::Tool, &shown);
+        if dropped > 0 {
+            let words = if dropped == 1 { "1 message that waited was dropped".to_string() } else { format!("{dropped} messages that waited were dropped") };
+            let shown = self.look.dim(&format!("  {words}"));
+            self.note(out, &shown);
+        }
+    }
+
+    // ---- the user
+
+    pub(super) fn key(&mut self, key: Key, out: &mut Vec<Out>) {
+        // What a window says is not a key: it does not wait for the list to be
+        // looked at, and is not taken for an answer by being there.
+        if let Key::Chat(json) = &key {
+            return self.window_says(json, out);
+        }
+        if !self.asks.is_empty() {
+            return self.key_in_ask(key, out);
+        }
+        match self.phase {
+            Phase::Idle => self.key_in_idle(key, out),
+            Phase::Turn(_) => {
+                if key == Key::Ctrl('c') {
+                    self.cancel(out);
+                }
+            }
+            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) => {
+                if matches!(key, Key::Ctrl('c') | Key::Ctrl('d')) {
+                    self.leave(130, out);
+                }
+            }
+        }
+    }
+
+    pub(super) fn said(&mut self, line: String, files: Vec<String>, out: &mut Vec<Out>) {
+        if line.trim().is_empty() && files.is_empty() {
+            return;
+        }
+        // A window is told of it as it is said: what has to wait is shown waiting.
+        let waits = self.phase != Phase::Idle;
+        self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
+        let message = Saying { text: line, files };
+        if !waits {
+            self.begin_turn(message, true, false, out);
+        } else {
+            self.queue.push_back(message);
+        }
+    }
+
+    /// What goes to the agent of what the user said: the words, and each file as the agent can take it. A picture
+    /// goes in itself where the agent takes pictures; any other file, and a picture that is too large, goes as a
+    /// link to it, which every agent takes, and the agent opens as it opens any file.
+    fn prompt_of(&self, message: &Saying) -> Value {
+        let mut blocks = Vec::new();
+        if !message.text.trim().is_empty() {
+            blocks.push(json!({"type": "text", "text": message.text}));
+        }
+        for path in &message.files {
+            blocks.extend(self.file_block(path));
+        }
+        if blocks.is_empty() {
+            blocks.push(json!({"type": "text", "text": message.text}));
+        }
+        Value::Array(blocks)
+    }
+
+    fn file_block(&self, path: &str) -> Option<Value> {
+        let file = Path::new(path);
+        let name = file.file_name()?.to_string_lossy().into_owned();
+        let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
+        let mime = mime_of(&name);
+        if let Some(mime) = mime.filter(|mime| mime.starts_with("image/") && self.can_image && size <= MOST_IMAGE)
+            && let Ok(bytes) = std::fs::read(file)
+        {
+            return Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime}));
+        }
+        let mut link = json!({"type": "resource_link", "uri": file_uri(file), "name": name, "size": size});
+        if let Some(mime) = mime {
+            link["mimeType"] = json!(mime);
+        }
+        Some(link)
+    }
+
+    // ---- time
+
+    pub(super) fn tick(&mut self, out: &mut Vec<Out>) {
+        if let Some(at) = self.retry_at
+            && self.now >= at
+        {
+            self.retry_at = None;
+            self.new_session(out);
+        }
+        if self.chat.on && self.now.saturating_sub(self.chat.beat) >= BEAT {
+            self.chat.beat = self.now;
+            // Not kept: it is not of the conversation.
+            out.push(Out::Chat(chat::Event::Beat));
+        }
+        match self.phase {
+            Phase::Init(_) if self.now.saturating_sub(self.since) > START_WITHIN => {
+                self.fatal(
+                    "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
+                    out,
+                );
+            }
+            Phase::Turn(_) => {
+                if let Some(since) = self.cancelling
+                    && !self.cancel_said && self.now.saturating_sub(since) > CANCEL_TAKES {
+                        self.cancel_said = true;
+                        let shown = self.look.dim("  it is not stopping: Ctrl-C again leaves");
+                        self.note(out, &shown);
+                    }
+                if self.opts.interactive && self.asks.is_empty() && self.page.fresh {
+                    let frame = SPIN[(self.now.as_millis() / 120) as usize % SPIN.len()];
+                    let doing = self
+                        .doing
+                        .as_deref()
+                        .map(|doing| cut(doing, self.room().saturating_sub(16)))
+                        .unwrap_or_else(|| "working".to_string());
+                    let secs = took_words(self.now.saturating_sub(self.turn_began));
+                    let shown = self.look.dim(&format!("{frame} {doing} \u{b7} {secs}"));
+                    out.push(Out::Screen(format!("\r\x1b[K{shown}")));
+                    self.spinner = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
+        let words = match code {
+            Some(code) => format!("the agent ended (exit code {code})"),
+            None => "the agent ended".to_string(),
+        };
+        self.fatal(words, out);
+    }
+}

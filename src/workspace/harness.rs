@@ -1,0 +1,333 @@
+use super::*;
+
+impl Workspace {
+    // ---- what the test harness needs ------------------------------------
+
+    /// Types as the input method would: into whatever has the keyboard.
+    pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            palette.update(cx, |palette, cx| palette.type_text(text, window, cx));
+            return;
+        }
+        if let Some(field) = self.renaming.as_ref().map(|renaming| renaming.field.clone()) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // The place a file is looked for in, when the keyboard is there.
+        if let Some(field) = self.files.search.clone()
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // The place a comment on a line of a change is typed in, when the keyboard is there.
+        if let Some(field) = self.files.card.comment_field_here(window, cx) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // The place a session is named in.
+        if let Some(field) = self.files.card.naming_field_here() {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        // The conversation, when that is what is shown, has the field to write to the agent in.
+        if let Some(chat) = pane.chat.clone().filter(|_| pane.shows_chat()) {
+            chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
+            return;
+        }
+        let view = pane.view.clone();
+        if view.update(cx, |view, cx| view.type_into_find(text, window, cx)) {
+            return;
+        }
+        view.update(cx, |view, cx| view.type_input(text, cx));
+    }
+
+    /// Puts files on the message being written in the conversation of the pane in front, as if they were dropped
+    /// there.
+    pub fn attach_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.attach(paths, cx));
+        }
+    }
+
+    /// What the conversation of the pane in front is, for tests: which view is shown, what is written, and a
+    /// line for each thing said.
+    pub fn chat_report(&self, cx: &gpui_kit::App) -> String {
+        let Some(pane) = self.focused_pane() else {
+            return String::new();
+        };
+        let Some(log) = pane.terminal.read(cx).chat() else {
+            return "no conversation\n".to_string();
+        };
+        let mut out = format!(
+            "view: {}\nagent: {} in {}{}\n",
+            if pane.shows_chat() { "chat" } else { "screen" },
+            log.who,
+            log.cwd,
+            if log.ready { "" } else { " (starting)" },
+        );
+        if let Some(chat) = &pane.chat {
+            out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            let attached = chat.read(cx).attached();
+            if !attached.is_empty() {
+                out.push_str(&format!("attached: {attached:?}\n"));
+            }
+            if let Some((rows, at)) = chat.read(cx).offers() {
+                out.push_str(&format!("offers: {rows:?} chosen {at}\n"));
+            }
+        }
+        if !log.commands.is_empty() {
+            out.push_str(&format!("commands: {:?}\n", log.commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>()));
+        }
+        for line in log.describe() {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Rings the bell in the focused pane, as a program would.
+    pub fn ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            self.bell(id, window, cx);
+        }
+    }
+
+    /// Cuts the connection to the session server.
+    pub fn sever(&self) {
+        self.session.sever();
+    }
+
+    pub fn screen_text(&self, cx: &gpui_kit::App) -> String {
+        self.focused_pane()
+            .map(|pane| pane.terminal.read(cx).screen_text())
+            .unwrap_or_default()
+    }
+
+    pub fn selection_text(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.focused_pane()?.terminal.read(cx).selection_text()
+    }
+
+    /// How much of its history each terminal holds, and whether it has let go of most of it: a line
+    /// for each pane, for tests.
+    pub fn history_report(&self, cx: &gpui_kit::App) -> String {
+        let mut out = String::new();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            for id in tab.root.leaves() {
+                if let Some(pane) = self.panes.get(&id) {
+                    let terminal = pane.terminal.read(cx);
+                    out.push_str(&format!(
+                        "tab {ix} pane {id}: {} lines{}\n",
+                        terminal.history(),
+                        if terminal.is_light() { ", let go of" } else { "" }
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// One line per tab and pane, for tests.
+    pub fn describe(&self, cx: &gpui_kit::App) -> String {
+        let mut out = String::new();
+        let tints = self.tab_tints();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            out.push_str(&format!(
+                "{} tab {ix}{}{}{}{}\n",
+                if ix == self.active { ">" } else { " " },
+                if ix == self.active { " (active)" } else { "" },
+                tab.name
+                    .as_ref()
+                    .map(|name| format!(" \"{name}\""))
+                    .unwrap_or_default(),
+                // The colour of its project, when the tabs show colours.
+                tints
+                    .get(ix)
+                    .copied()
+                    .flatten()
+                    .map(|tint| format!(" [colour: {}]", mark::TINTS[tint].0))
+                    .unwrap_or_default(),
+                // The project it was pinned to.
+                tab.pinned
+                    .as_deref()
+                    .map(|root| format!(" [pinned: {}]", projects::name_of(root)))
+                    .unwrap_or_default(),
+            ));
+            for id in tab.root.leaves() {
+                let (heading, link) = self
+                    .panes
+                    .get(&id)
+                    .map(|pane| {
+                        let terminal = pane.terminal.read(cx);
+                        let mut link = if terminal.lost {
+                            " [lost]".to_string()
+                        } else if terminal.reconnecting {
+                            " [reconnecting]".to_string()
+                        } else {
+                            String::new()
+                        };
+                        if let Some(status) = &terminal.status {
+                            link.push_str(&format!(" [{}", status.state.word()));
+                            if let Some(message) = &status.message {
+                                link.push_str(&format!(": {message}"));
+                            }
+                            let helpers = status.subagents.iter().filter(|sub| !sub.done).count();
+                            if helpers > 0 {
+                                link.push_str(&format!(" | {helpers} subagent{}", if helpers == 1 { "" } else { "s" }));
+                            }
+                            link.push(']');
+                        }
+                        if self.suggestion(id).is_some() {
+                            link.push_str(" [looks like an agent]");
+                        }
+                        match self.panes.get(&id).and_then(|pane| pane.seen) {
+                            Some(Seen::Working) => link.push_str(" [seen: working]"),
+                            Some(Seen::Asking) => link.push_str(" [seen: asking]"),
+                            None => {}
+                        }
+                        if let Some(note) = self.panes.get(&id).and_then(|pane| pane.note.as_ref()) {
+                            link.push_str(&format!(" [note{}: {}]", if note.bad { " (trouble)" } else { "" }, note.text));
+                        }
+                        if let Some(hint) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
+                            link.push_str(&format!(" [hint: {hint:?}]"));
+                        }
+                        if let Some(list) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).offer_text()) {
+                            link.push_str(&format!(" [tab menu: {list}]"));
+                        }
+                        if let Some(find) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).find.clone()) {
+                            link.push_str(&format!(" [find: {}]", find.read(cx).describe()));
+                        }
+                        if terminal.is_light() {
+                            link.push_str(&format!(" [light: {} lines held]", terminal.history()));
+                        }
+                        if let Some(mark) = self.panes.get(&id).map(|pane| pane.mark).filter(|mark| !mark.is_empty()) {
+                            link.push_str(&format!(" [mark: {}]", mark.words()));
+                        }
+                        if let Some(project) = self.panes.get(&id).and_then(|pane| pane.project.as_ref()) {
+                            link.push_str(&format!(
+                                " [project: {}{}]",
+                                projects::name_of(&project.root),
+                                project.branch.as_ref().map(|branch| format!(" on {branch}")).unwrap_or_default()
+                            ));
+                        }
+                        (terminal.heading(), link)
+                    })
+                    .unwrap_or_default();
+                out.push_str(&format!(
+                    "    {} pane {id}: {heading}{link}\n",
+                    if id == tab.focused { "*" } else { " " }
+                ));
+            }
+        }
+        // What the strip of tabs shows: where it is, and how far it is moved.
+        let strip = self.tab_scroll.bounds();
+        out.push_str(&format!(
+            "strip: {:.0} {:.0} {:.0} {:.0}, scrolled {:.0}\n",
+            f32::from(strip.origin.x),
+            f32::from(strip.origin.y),
+            f32::from(strip.size.width),
+            f32::from(strip.size.height),
+            -f32::from(self.tab_scroll.offset().x),
+        ));
+        // The projects whose tabs are folded into one chip, and what each chip stands for.
+        for item in self.strip_items() {
+            if let tabs::Item::Folded { root, tabs: members } = item {
+                let asking: usize = members
+                    .iter()
+                    .filter_map(|ix| self.tabs.get(*ix))
+                    .map(|tab| {
+                        tab.root
+                            .leaves()
+                            .iter()
+                            .filter(|pane| {
+                                self.panes.get(pane).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
+                            })
+                            .count()
+                    })
+                    .sum();
+                out.push_str(&format!(
+                    "folded: {} ({} tabs{})\n",
+                    projects::name_of(&root),
+                    members.len(),
+                    if asking > 0 { format!(", {asking} asking") } else { String::new() }
+                ));
+            }
+        }
+        // What the chip in the bar says of the project the pane in front is in.
+        out.push_str(&match self.bar_project() {
+            Some(found) => format!(
+                "bar: projects chip: {}{}\n",
+                projects::name_of(&found.root),
+                found.branch.map(|branch| format!(" on {branch}")).unwrap_or_default()
+            ),
+            None => "bar: projects chip: Projects\n".to_string(),
+        });
+        // What the card of the files is on, and what is wrong when it cannot be.
+        if self.files.open {
+            match &self.files.tree {
+                Some(tree) => out.push_str(&format!(
+                    "files: {}{}{}\n",
+                    tree.root().display(),
+                    tree.branch().map(|branch| format!(" on {branch}")).unwrap_or_default(),
+                    if tree.is_waiting() { " (reading)" } else { "" },
+                )),
+                None => out.push_str("files: no folder\n"),
+            }
+            if let Some(tree) = &self.files.tree
+                && tree.changed() > 0
+            {
+                let rows = tree.changed_rows();
+                let named: Vec<String> = rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        files::Row::Item { entry, .. } => {
+                            Some(format!("{} {}", entry.name, tree.mark_of(&entry.path).map_or("?", files::Mark::letter)))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                out.push_str(&format!(
+                    "files changes: {}{}: {}\n",
+                    tree.changed(),
+                    if self.files.changed_only { " (only them shown)" } else { "" },
+                    named.join(", ")
+                ));
+            }
+            if let Some(trouble) = &self.files.trouble {
+                out.push_str(&format!("files trouble: {}\n", trouble.lines().next().unwrap_or_default()));
+            }
+            self.card_describe(&mut out, cx);
+        }
+        if self.rail_menu {
+            out.push_str("rail menu: open\n");
+        }
+        if let Some(menu) = &self.mark_menu {
+            out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));
+        }
+        if let Some(menu) = &self.pane_menu {
+            let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
+                .into_iter()
+                .map(|(label, _, _, _, enabled)| if enabled { label } else { format!("{label} (not now)") })
+                .collect();
+            out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, items.join(", ")));
+        }
+        if let Some(pick) = &self.pick {
+            let names: Vec<String> = pick
+                .choices
+                .iter()
+                .map(|choice| match &choice.place {
+                    Some(place) => format!("{} ({place})", choice.name),
+                    None => choice.name.clone(),
+                })
+                .collect();
+            out.push_str(&format!("pick: {}: {}\n", pick.send.question(), names.join(", ")));
+        }
+        if let Some(palette) = &self.palette {
+            out.push_str(&palette.read(cx).describe(cx));
+        }
+        out
+    }
+}

@@ -1,0 +1,660 @@
+use super::*;
+
+impl Engine {
+    // ---- permissions
+
+    pub(super) fn permission(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let (ask, draws) = Ask::of(params, &mut self.transcript);
+        for draw in draws {
+            self.show(draw, out);
+        }
+        if let Some(at) = self.opts.approve.allows(&ask) {
+            out.push(Out::Agent(reply(&id, selected(&ask, at))));
+            let shown = format!(
+                "  {} {}",
+                self.look.green("\u{2713}"),
+                self.look.dim(&format!("{} (--approve)", ask.offers[at].name))
+            );
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        if !self.opts.interactive {
+            // Nobody is there to ask. Saying no is the safe answer.
+            let answer = match ask.rejecting() {
+                Some(at) => selected(&ask, at),
+                None => cancelled(),
+            };
+            out.push(Out::Agent(reply(&id, answer)));
+            let shown = format!(
+                "  {} {}",
+                self.look.red("\u{2717}"),
+                self.look.dim(&format!("not allowed: {} (nobody to ask; see --approve)", ask.title))
+            );
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let question = format!("Allow \u{201c}{}\u{201d}?", cut(&ask.title, self.room().saturating_sub(10)));
+        let names = ask.offers.iter().map(|offer| offer.name.clone()).collect();
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice: Choice::new(question, names), what: What::Permission, chat_id, window: None });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    // ---- what Cursor's agent adds to the protocol
+
+    /// `cursor/ask_question`: questions with answers to choose from, put one
+    /// after the other, and what was chosen is sent when they are all
+    /// answered. Where nobody is, they are skipped, and it is told so.
+    pub(super) fn questions(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let queries = queries_of(params);
+        let Some(first) = queries.first() else {
+            let none = json!({"outcome": {"outcome": "skipped", "reason": "there was nothing to choose from"}});
+            out.push(Out::Agent(reply(&id, none)));
+            return;
+        };
+        if !self.opts.interactive {
+            let nobody = json!({"outcome": {"outcome": "skipped", "reason": "nobody is there to ask"}});
+            out.push(Out::Agent(reply(&id, nobody)));
+            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&first.prompt, self.room()))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let call = text(params, "toolCallId").unwrap_or_default();
+        let ask = standing_in(call, &first.prompt);
+        let choice = Choice::new(first.prompt.clone(), first.options.iter().map(|(_, words)| words.clone()).collect());
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice, what: What::Questions { queries, at: 0, answers: Vec::new() }, chat_id, window: None });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    // ---- what agents ask by elicitation
+
+    /// `elicitation/create`: a form for the user to fill in, a field after the other (a choice, some choices, a
+    /// yes or no, a line of text). What was filled in is sent back when all of it is. Where nobody is, the agent
+    /// is told that it was declined.
+    pub(super) fn elicit(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let Some(form) = elicit::form_of(params) else {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            return;
+        };
+        if !self.opts.interactive {
+            out.push(Out::Agent(reply(&id, elicit::declined())));
+            let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
+            let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&what, self.room()))));
+            self.line(out, Block::Tool, &shown);
+            return;
+        }
+        let chat_id = self.next_ask();
+        let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
+        self.asks.push_back(pending);
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told.
+    fn field_pending(
+        &self,
+        id: Value,
+        form: elicit::Form,
+        at: usize,
+        content: serde_json::Map<String, Value>,
+        stage: Stage,
+        chat_id: u64,
+    ) -> Pending {
+        let room = self.room();
+        let field = form.fields[at].clone();
+        let asking = elicit::asking(&form, at);
+        let ask = standing_in("", &asking);
+        // What it asks, a line of it each; and what the field says of itself, dimmed, after.
+        let mut lines: Vec<String> = asking.lines().map(|line| cut(line, room.saturating_sub(4))).collect();
+        if form.fields.len() > 1
+            && let Some(first) = lines.first_mut()
+        {
+            // Which of how many, for a form of more than one field.
+            first.push_str(&format!(" ({}/{})", at + 1, form.fields.len()));
+        }
+        if let Some(note) = field.note.as_deref().and_then(|note| note.lines().find(|line| !line.trim().is_empty())) {
+            lines.push(self.look.dim(&cut(note.trim(), room.saturating_sub(4))));
+        }
+        let question = lines.join("\n");
+        let rows = |options: &[(String, String)]| -> Vec<String> {
+            options
+                .iter()
+                .enumerate()
+                .map(|(at, (_, words))| {
+                    let note = field.notes.get(at).map(String::as_str).unwrap_or_default();
+                    cut(&elicit::worded(words, note), room.saturating_sub(12))
+                })
+                .collect()
+        };
+        let own = field.other.as_ref().map(|(_, words)| words.clone());
+        let base = chat::Shape {
+            head: field.note.clone(),
+            step: (form.fields.len() > 1).then_some((at, form.fields.len())),
+            ..chat::Shape::default()
+        };
+        let line_of = |words: Option<String>| chat::Shape {
+            free: Some(words.unwrap_or_else(|| "Type the answer\u{2026}".to_string())),
+            ..base.clone()
+        };
+        let (mut choice, window) = match &field.kind {
+            Kind::One { options, default } => {
+                let mut shown = rows(options);
+                if let Some(own) = &own {
+                    shown.push(format!("{own}\u{2026}"));
+                }
+                let mut choice = Choice::new(question.clone(), shown);
+                choice.cursor = default.unwrap_or(0);
+                let offers = options.iter().map(|(_, words)| words.clone()).collect();
+                let shape = chat::Shape { notes: field.notes.clone(), pick: *default, free: own.clone(), ..base.clone() };
+                (choice, (offers, shape))
+            }
+            Kind::Many { options } => {
+                let mut shown = rows(options);
+                if let Some(own) = &own {
+                    shown.push(format!("{own}\u{2026}"));
+                }
+                let choice = Choice::some(question.clone(), shown, "Send".to_string());
+                let offers = options.iter().map(|(_, words)| words.clone()).collect();
+                let shape = chat::Shape { notes: field.notes.clone(), multi: true, free: own.clone(), ..base.clone() };
+                (choice, (offers, shape))
+            }
+            Kind::Yes => {
+                let choice = Choice::new(question.clone(), vec![elicit::YES.to_string(), elicit::NO.to_string()]);
+                let shape = chat::Shape { pick: Some(0), ..base.clone() };
+                (choice, (vec![elicit::YES.to_string(), elicit::NO.to_string()], shape))
+            }
+            Kind::Text { default } => {
+                let mut choice = Choice::text(question.clone());
+                if let Some(default) = default {
+                    choice.apply(&Key::Paste(default.clone()));
+                    choice.take_changed();
+                }
+                (choice, (Vec::new(), line_of(None)))
+            }
+            Kind::Number { whole } => {
+                let choice = Choice::text(question.clone());
+                let words = if *whole { "Type a whole number\u{2026}" } else { "Type a number\u{2026}" };
+                (choice, (Vec::new(), line_of(Some(words.to_string()))))
+            }
+        };
+        if stage == Stage::Own {
+            // Words of their own are asked in the place of the list.
+            let words = own.clone().unwrap_or_else(|| "Other".to_string());
+            choice = Choice::text(format!("{question}\n{}", self.look.dim(&cut(&words, room.saturating_sub(4)))));
+        }
+        Pending { id, ask, choice, what: What::Form { form, at, content, stage }, chat_id, window: Some(window) }
+    }
+
+    /// `cursor/create_plan`: the plan is shown, and it is asked whether it is
+    /// accepted. The agent does not go on before it is.
+    pub(super) fn plan(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
+        let name = text(params, "name").unwrap_or("The plan").to_string();
+        if self.chat.on {
+            let mut body = format!("**Plan: {name}**");
+            for part in [text(params, "overview"), text(params, "plan")].into_iter().flatten() {
+                if !part.trim().is_empty() {
+                    body.push_str("\n\n");
+                    body.push_str(part.trim_end());
+                }
+            }
+            self.window(out, chat::Event::Said { text: body, fresh: true });
+        }
+        self.begin(out, Block::Plan, true);
+        let heading = self.look.bold(&format!("Plan: {}", cut(&name, self.room())));
+        self.put(out, &format!("{heading}\n"));
+        if let Some(overview) = text(params, "overview").filter(|overview| !overview.trim().is_empty()) {
+            let shown = self.look.dim(&cut(overview, self.room()));
+            self.put(out, &format!("{shown}\n"));
+        }
+        let room = self.room();
+        let lines: Vec<&str> = text(params, "plan").unwrap_or_default().lines().collect();
+        // A fenced piece of code is said as it is, dimmed; the rest is Markdown.
+        let mut fenced = false;
+        for line in lines.iter().take(MOST_PLAN) {
+            let shown = if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                self.look.dim(&cut(line, room))
+            } else if fenced {
+                self.look.dim(&cut(line, room))
+            } else {
+                self.look.markdown(&cut(line, room))
+            };
+            self.put(out, &format!("  {shown}\n"));
+        }
+        if lines.len() > MOST_PLAN {
+            let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
+            self.put(out, &format!("{more}\n"));
+        }
+        let steps = steps_of(params);
+        if !steps.is_empty() {
+            self.show(Draw::Plan(steps), out);
+        }
+        if !self.opts.interactive {
+            let nobody = json!({"outcome": {"outcome": "rejected", "reason": "nobody is there to accept it"}});
+            out.push(Out::Agent(reply(&id, nobody)));
+            return;
+        }
+        let ask = standing_in(text(params, "toolCallId").unwrap_or_default(), &name);
+        let choice = Choice::new(
+            format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
+            vec!["Accept the plan".to_string(), "Not this plan".to_string()],
+        );
+        let chat_id = self.next_ask();
+        self.asks.push_back(Pending { id, ask, choice, what: What::Plan, chat_id, window: None });
+        if self.asks.len() == 1 {
+            self.draw_ask(out);
+        }
+    }
+
+    /// `cursor/update_todos`: what it means to do, as it is now.
+    pub(super) fn todos(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let steps = steps_of(params);
+        if !steps.is_empty() {
+            self.show(Draw::Plan(steps), out);
+        }
+    }
+
+    /// `cursor/task`: a helper of the agent did something.
+    pub(super) fn helper(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let what = text(params, "description").unwrap_or("a task");
+        let kind = match params.get("subagentType") {
+            Some(Value::String(kind)) => kind.replace('_', " "),
+            Some(other) => text(other, "custom").unwrap_or("helper").to_string(),
+            None => "helper".to_string(),
+        };
+        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("{kind}: {what}"), self.room()));
+        let took = params.get("durationMs").and_then(Value::as_u64);
+        let call = text(params, "toolCallId").unwrap_or(what).to_string();
+        self.window(out, chat::Event::ToolEnded { id: call, title: format!("{kind}: {what}"), ok: true, details: Vec::new(), stopped: false });
+        if let Some(took) = took {
+            shown.push_str(&self.look.dim(&format!("  {}", took_words(Duration::from_millis(took)))));
+        }
+        self.line(out, Block::Tool, &shown);
+        let note = crate::wire::SubagentNote {
+            id: text(params, "toolCallId").unwrap_or(what).to_string(),
+            name: Some(kind),
+            task: Some(what.to_string()),
+            activity: None,
+            done: took.is_some(),
+        };
+        self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+    }
+
+    /// `cursor/generate_image`: a picture was made.
+    pub(super) fn image(&mut self, params: &Value, out: &mut Vec<Out>) {
+        let what = text(params, "description").unwrap_or("a picture");
+        let mut shown = format!("{} {}", self.look.cyan("\u{25b8}"), cut(&format!("picture: {what}"), self.room()));
+        let mut details = Vec::new();
+        if let Some(path) = text(params, "filePath") {
+            shown.push_str(&self.look.dim(&format!("  {path}")));
+            details.push(Detail::File(path.to_string()));
+        }
+        let call = text(params, "toolCallId").unwrap_or(what).to_string();
+        self.window(out, chat::Event::ToolEnded { id: call, title: format!("picture: {what}"), ok: true, details, stopped: false });
+        self.line(out, Block::Tool, &shown);
+    }
+
+    /// Shows the permission that is asked first, and says the agent waits.
+    pub(super) fn draw_ask(&mut self, out: &mut Vec<Out>) {
+        let Some(pending) = self.asks.front() else {
+            return;
+        };
+        let title = pending.ask.title.clone();
+        let call = pending.ask.call.clone();
+        let details: Vec<String> = glance(&pending.ask.details).iter().map(|detail| self.detail(detail)).collect();
+        let lines = pending.choice.lines();
+        let (offers, shape) = match &pending.window {
+            Some((offers, shape)) => (offers.clone(), shape.clone()),
+            None => (pending.choice.options.clone(), chat::Shape::default()),
+        };
+        let asked = chat::Event::Ask {
+            id: pending.chat_id,
+            what: match pending.what {
+                What::Permission => AskKind::Permission,
+                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } => AskKind::Question,
+                What::Plan => AskKind::Plan,
+            },
+            title: title.clone(),
+            details: pending.ask.details.clone(),
+            offers,
+            shape,
+        };
+        let writes = pending.choice.is_text();
+        let room = self.room();
+        let writing = pending.choice.redraw(room);
+        self.window(out, asked);
+        self.transcript.shown_diff_of(&call);
+        self.begin(out, Block::Tool, false);
+        for line in details {
+            self.put(out, &format!("{line}\n"));
+        }
+        // The question stands out; the hint after the list is not to.
+        let last = lines.len() - 1;
+        for (at, line) in lines.iter().enumerate() {
+            let shown = match at {
+                0 => self.look.bold(line),
+                at if at == last => self.look.dim(line),
+                _ => line.clone(),
+            };
+            self.put(out, &format!("{shown}\n"));
+        }
+        if writes {
+            // The line to write on, under the hint.
+            self.put(out, &writing);
+        }
+        let what = first_line(&title).unwrap_or_default();
+        let message = match self.asks.front().map(|pending| &pending.what) {
+            Some(What::Questions { .. } | What::Form { .. } | What::SignIn { .. }) => format!("Question: {what}"),
+            Some(What::Plan) => format!("Plan: {what}"),
+            _ => format!("Permission: {what}"),
+        };
+        self.tell(Told { state: Some(AgentState::Waiting), message: Some(message), ..Told::default() }, out);
+    }
+
+    pub(super) fn key_in_ask(&mut self, key: Key, out: &mut Vec<Out>) {
+        let writes = self.asks.front().is_some_and(|pending| pending.choice.is_text());
+        match key {
+            Key::Ctrl('c') => return self.cancel(out),
+            // A paste is not an answer to a list; into a line of text it goes.
+            Key::Paste(_) if !writes => {
+                self.no_return_until = Some(self.now + PASTE_THEN_RETURN);
+                return;
+            }
+            Key::Enter if self.no_return_until.is_some_and(|until| self.now < until) => return,
+            _ => {}
+        }
+        let room = self.room();
+        let Some(pending) = self.asks.front_mut() else {
+            return;
+        };
+        match pending.choice.apply(&key) {
+            Some(picked) => self.settle(picked, out),
+            None if pending.choice.take_changed() => {
+                let redraw = pending.choice.redraw(room);
+                self.put(out, &redraw);
+            }
+            None => {}
+        }
+    }
+
+    /// The user chose.
+    pub(super) fn settle(&mut self, picked: Picked, out: &mut Vec<Out>) {
+        let Some(pending) = self.asks.pop_front() else {
+            return;
+        };
+        if matches!(pending.what, What::Form { .. }) {
+            return self.settle_form(pending, picked.into(), out);
+        }
+        if matches!(pending.what, What::SignIn { .. }) {
+            return self.settle_sign_in(pending, picked, out);
+        }
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, ask, choice, what, chat_id, window: _ } = pending;
+        // What a window is told of how it was answered.
+        let answered = match (&what, &picked) {
+            (What::Permission, Picked::Option(at)) => (
+                Some(ask.offers[*at].name.clone()),
+                matches!(ask.offers[*at].way, Way::AllowOnce | Way::AllowAlways),
+            ),
+            (What::Permission, Picked::Dismissed) => (ask.rejecting().map(|at| ask.offers[at].name.clone()), false),
+            (What::Questions { queries, at, .. }, Picked::Option(chosen)) => {
+                (Some(queries[*at].options[*chosen].1.clone()), true)
+            }
+            (What::Questions { .. }, Picked::Dismissed) => (None, false),
+            (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
+            (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
+            (What::Plan, Picked::Dismissed) => (None, false),
+            (What::Form { .. } | What::SignIn { .. }, _) => (None, false),
+            (What::Permission, _) | (What::Questions { .. }, _) | (What::Plan, _) => (None, false),
+        };
+        self.window(out, chat::Event::Answered { id: chat_id, label: answered.0, ok: answered.1 });
+        let (answer, shown) = match what {
+            What::Permission => match picked {
+                Picked::Option(at) => {
+                    let offer = &ask.offers[at];
+                    let allowed = matches!(offer.way, Way::AllowOnce | Way::AllowAlways);
+                    let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
+                    (selected(&ask, at), format!("  {mark} {}", offer.name))
+                }
+                Picked::Dismissed | Picked::Text(_) => match ask.rejecting() {
+                    Some(at) => (
+                        selected(&ask, at),
+                        format!("  {} {}", self.look.red("\u{2717}"), ask.offers[at].name),
+                    ),
+                    None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+                },
+            },
+            What::Questions { queries, at, mut answers } => match picked {
+                Picked::Option(chosen) => {
+                    let query = &queries[at];
+                    let (option, words) = &query.options[chosen];
+                    answers.push(json!({"questionId": query.id, "selectedOptionIds": [option]}));
+                    let shown = format!(
+                        "  {} {}",
+                        self.look.green("\u{2713}"),
+                        self.look.dim(&format!("{}: {}", cut(&query.prompt, self.room() / 2), words))
+                    );
+                    if let Some(next) = queries.get(at + 1) {
+                        // The next is asked, and the agent waits for all of them.
+                        let choice = Choice::new(next.prompt.clone(), next.options.iter().map(|(_, words)| words.clone()).collect());
+                        let ask = standing_in(&ask.call, &next.prompt);
+                        self.line(out, Block::Tool, &shown);
+                        let chat_id = self.next_ask();
+                        self.asks.push_front(Pending { id, ask, choice, what: What::Questions { queries, at: at + 1, answers }, chat_id, window: None });
+                        self.draw_ask(out);
+                        return;
+                    }
+                    (json!({"outcome": {"outcome": "answered", "answers": answers}}), shown)
+                }
+                Picked::Dismissed | Picked::Text(_) => (
+                    json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}),
+                    format!("  {}", self.look.dim("\u{b7} not answered")),
+                ),
+            },
+            What::Plan => match picked {
+                Picked::Option(0) => (
+                    json!({"outcome": {"outcome": "accepted"}}),
+                    format!("  {} {}", self.look.green("\u{2713}"), "Plan accepted"),
+                ),
+                Picked::Option(_) => (
+                    json!({"outcome": {"outcome": "rejected", "reason": "the user did not accept it"}}),
+                    format!("  {} {}", self.look.red("\u{2717}"), "Plan not accepted"),
+                ),
+                Picked::Dismissed | Picked::Text(_) => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
+            },
+            // A form is settled where it is (`settle_form`), and a way to sign in (`settle_sign_in`).
+            What::Form { .. } | What::SignIn { .. } => (elicit::cancelled(), String::new()),
+        };
+        let _ = choice;
+        out.push(Out::Agent(reply(&id, answer)));
+        self.line(out, Block::Tool, &shown);
+        self.on_to_the_next_ask(out);
+    }
+
+    /// What is done when a question is answered: the next that waits is asked, or the work goes on.
+    fn on_to_the_next_ask(&mut self, out: &mut Vec<Out>) {
+        if self.asks.is_empty() {
+            let doing = self.doing.clone();
+            self.tell(Told { state: Some(AgentState::Working), activity: doing, ..Told::default() }, out);
+        } else {
+            self.draw_ask(out);
+        }
+    }
+
+    /// The user gave something to the field of a form that was asked: the next field is asked, or all of it is
+    /// sent, or it is asked again when what was given does not do.
+    pub(super) fn settle_form(&mut self, pending: Pending, given: Given, out: &mut Vec<Out>) {
+        let erase = pending.choice.erase();
+        self.put(out, &erase);
+        self.page.fresh = true;
+        let Pending { id, ask, choice, what, chat_id, window } = pending;
+        let What::Form { form, at, mut content, stage } = what else {
+            return;
+        };
+        let field = form.fields[at].clone();
+        let other = field.other.as_ref().map(|(key, _)| key.clone());
+        /// What came of what was given.
+        enum Step {
+            /// The field is filled in, and this is how it is told.
+            Filled(String),
+            /// It is asked as it was: nothing that was given fits it.
+            Same,
+            /// It is asked again, with this typed in.
+            Retry(String),
+            /// It is asked again, in this stage.
+            Again(Stage),
+            /// The form is let go of.
+            GiveUp,
+        }
+        // What is chosen of a list that has any number of rows, put as the words that were chosen.
+        let chosen = |options: &[(String, String)], rows: &[usize]| -> (Vec<Value>, Vec<String>) {
+            let mut seen = Vec::new();
+            let (mut values, mut words) = (Vec::new(), Vec::new());
+            for &row in rows {
+                if row < options.len() && !seen.contains(&row) {
+                    seen.push(row);
+                    values.push(json!(options[row].0));
+                    words.push(options[row].1.clone());
+                }
+            }
+            (values, words)
+        };
+        let step = match (&field.kind, given, stage) {
+            (Kind::Text { .. } | Kind::Number { .. }, Given::Nothing, _) => Step::GiveUp,
+            (_, Given::Nothing, Stage::Own) => Step::Again(Stage::Field),
+            (_, Given::Nothing, _) => Step::GiveUp,
+            (Kind::One { options, .. }, Given::Row(row), _) if row < options.len() => {
+                content.insert(field.key.clone(), json!(options[row].0));
+                Step::Filled(options[row].1.clone())
+            }
+            // The row that is for words of their own: they are asked for.
+            (Kind::One { options, .. }, Given::Row(row), Stage::Field) if field.other.is_some() && row == options.len() => {
+                Step::Again(Stage::Own)
+            }
+            (Kind::One { .. }, Given::Words(words), _) if other.is_some() && !words.trim().is_empty() => {
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                }
+                Step::Filled(words.trim().to_string())
+            }
+            (Kind::Yes, Given::Row(row), _) if row < 2 => {
+                content.insert(field.key.clone(), json!(row == 0));
+                Step::Filled(if row == 0 { elicit::YES } else { elicit::NO }.to_string())
+            }
+            (Kind::Many { options }, Given::Row(row), Stage::Field) if row == options.len() + usize::from(other.is_some()) => {
+                // The row that sends what is marked.
+                let marks = choice.marked().unwrap_or(&[]).to_vec();
+                let rows: Vec<usize> = (0..options.len()).filter(|row| marks.get(*row) == Some(&true)).collect();
+                let (values, words) = chosen(options, &rows);
+                content.insert(field.key.clone(), Value::Array(values));
+                if other.is_some() && marks.get(options.len()) == Some(&true) {
+                    Step::Again(Stage::Own)
+                } else if words.is_empty() {
+                    Step::Filled("nothing".to_string())
+                } else {
+                    Step::Filled(words.join(", "))
+                }
+            }
+            (Kind::Many { options }, Given::Several { rows, words }, _) => {
+                let (values, mut said) = chosen(options, &rows);
+                content.insert(field.key.clone(), Value::Array(values));
+                if let (Some(key), Some(words)) = (&other, words.as_deref().map(str::trim).filter(|words| !words.is_empty())) {
+                    content.insert(key.clone(), json!(words));
+                    said.push(words.to_string());
+                }
+                Step::Filled(if said.is_empty() { "nothing".to_string() } else { said.join(", ") })
+            }
+            (Kind::Many { options }, Given::Words(words), Stage::Own) if other.is_some() && !words.trim().is_empty() => {
+                // What was marked is in, already; words of their own are with it.
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                }
+                let marked: Vec<String> = match content.get(&field.key) {
+                    Some(Value::Array(values)) => values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|value| options.iter().find(|(v, _)| v == value).map(|(_, words)| words.clone()).unwrap_or_else(|| value.to_string()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let mut said = marked;
+                said.push(words.trim().to_string());
+                Step::Filled(said.join(", "))
+            }
+            (Kind::Many { .. }, Given::Words(words), Stage::Field) if other.is_some() && !words.trim().is_empty() => {
+                if let Some(key) = &other {
+                    content.insert(key.clone(), json!(words.trim()));
+                    content.entry(field.key.clone()).or_insert_with(|| json!([]));
+                }
+                Step::Filled(words.trim().to_string())
+            }
+            (Kind::Text { .. }, Given::Words(words), _) if !words.trim().is_empty() => {
+                content.insert(field.key.clone(), json!(words));
+                Step::Filled(words)
+            }
+            (Kind::Number { whole }, Given::Words(words), _) => match elicit::number_of(&words, *whole) {
+                Some(number) => {
+                    content.insert(field.key.clone(), number);
+                    Step::Filled(words.trim().to_string())
+                }
+                None => Step::Retry(words),
+            },
+            _ => Step::Same,
+        };
+        let in_form = |content, stage| What::Form { form: form.clone(), at, content, stage };
+        match step {
+            Step::Same => {
+                self.asks.push_front(Pending { id, ask, choice, what: in_form(content, stage), chat_id, window });
+                self.draw_ask(out);
+            }
+            Step::Retry(words) => {
+                let mut again = self.field_pending(id, form.clone(), at, content, stage, chat_id);
+                again.choice.apply(&Key::Paste(words));
+                again.choice.take_changed();
+                self.asks.push_front(again);
+                self.draw_ask(out);
+            }
+            Step::Again(stage) => {
+                let again = self.field_pending(id, form.clone(), at, content, stage, chat_id);
+                self.asks.push_front(again);
+                self.draw_ask(out);
+            }
+            Step::GiveUp => {
+                self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
+                out.push(Out::Agent(reply(&id, elicit::cancelled())));
+                let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
+                self.line(out, Block::Tool, &shown);
+                self.on_to_the_next_ask(out);
+            }
+            Step::Filled(words) => {
+                self.window(out, chat::Event::Answered { id: chat_id, label: Some(words.clone()), ok: true });
+                let what = first_line(&ask.title).unwrap_or_default();
+                let shown = format!(
+                    "  {} {}",
+                    self.look.green("\u{2713}"),
+                    self.look.dim(&format!("{}: {}", cut(&what, self.room() / 2), cut(&words, self.room() / 2)))
+                );
+                if at + 1 < form.fields.len() {
+                    // The next field is asked, and the agent waits for all of them.
+                    self.line(out, Block::Tool, &shown);
+                    let chat_id = self.next_ask();
+                    let next = self.field_pending(id, form, at + 1, content, Stage::Field, chat_id);
+                    self.asks.push_front(next);
+                    self.draw_ask(out);
+                    return;
+                }
+                out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                self.line(out, Block::Tool, &shown);
+                self.on_to_the_next_ask(out);
+            }
+        }
+    }
+}

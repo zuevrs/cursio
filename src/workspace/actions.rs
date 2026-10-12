@@ -1,0 +1,245 @@
+use super::*;
+
+impl Workspace {
+    // ---- actions ---------------------------------------------------------
+
+    /// Everything the menus, the keys and the palette can ask for.
+    pub(super) fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::NewTab => {
+                let cwd = self.current_directory(cx);
+                self.open_tab(cwd, None, window, cx);
+            }
+            Command::SplitRight => self.split(Axis::Columns, window, cx),
+            Command::SplitDown => self.split(Axis::Rows, window, cx),
+            Command::ClosePane => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let id = tab.focused;
+                    self.close_pane_by_id(id, window, cx);
+                }
+            }
+            Command::CloseTab => self.close_tab_at(self.active, window, cx),
+            Command::RenameTab => self.start_rename(self.active, window, cx),
+            Command::GroupTabs => self.group_tabs(cx),
+            Command::FoldProject => self.fold_front_project(window, cx),
+            Command::UnfoldProjects => self.unfold_all(cx),
+            Command::PinTab => self.pin_front_tab(cx),
+            Command::UnpinTab => self.unpin_front_tab(cx),
+            Command::GoToTab => self.open_tabs(window, cx),
+            Command::AskAgent => self.ask_agent(window, cx),
+            Command::MarkAgent => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let id = tab.focused;
+                    self.open_mark_menu(id, BAR_LEFT + 150.0, window, cx);
+                }
+            }
+            Command::NextAttention => self.next_attention(window, cx),
+            Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
+            Command::PointAtScreen => cx.emit(WorkspaceEvent::PointAtScreen),
+            Command::NextTab => self.step_tab(1, window, cx),
+            Command::PreviousTab => self.step_tab(-1, window, cx),
+            Command::NextPane => self.step_pane(1, window, cx),
+            Command::PreviousPane => self.step_pane(-1, window, cx),
+            Command::EqualizePanes => {
+                if let Some(tab) = self.tabs.get_mut(self.active) {
+                    tab.root.equalize();
+                    self.touch(cx);
+                    cx.notify();
+                }
+            }
+            Command::ToggleAppearance => {
+                let appearance = self.theme.appearance.toggled();
+                self.apply_theme(appearance, window, cx);
+            }
+            Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
+            Command::Smaller => self.apply_font_size(self.font_size - FONT_STEP, cx),
+            Command::ActualSize => self.apply_font_size(self.default_font_size, cx),
+            Command::ClearScreen => {
+                if let Some(pane) = self.focused_pane() {
+                    pane.terminal.read(cx).clear_screen();
+                }
+            }
+            Command::Find => self.open_find(window, cx),
+            Command::FindNext => self.find_step(true, window, cx),
+            Command::FindPrevious => self.find_step(false, window, cx),
+            Command::History => self.open_history(window, cx),
+            Command::Files => self.toggle_files(window, cx),
+            Command::Sessions => self.card_open(card::View::Sessions, window, cx),
+            Command::Changes => self.card_open(card::View::Changes, window, cx),
+            Command::FindFile => self.find_file(window, cx),
+            Command::Projects => self.open_projects(window, cx),
+            Command::OpenSettings => cx.emit(WorkspaceEvent::Settings),
+            Command::OpenWelcome => cx.emit(WorkspaceEvent::Welcome),
+            Command::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
+            Command::ToolsForAgents => cx.emit(WorkspaceEvent::Tools),
+            Command::Quit => cx.emit(WorkspaceEvent::Quit),
+            Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
+        }
+    }
+
+    pub(super) fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NewTab, window, cx);
+    }
+
+    pub(super) fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::CloseTab, window, cx);
+    }
+
+    pub(super) fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::RenameTab, window, cx);
+    }
+
+    pub(super) fn on_close_pane(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ClosePane, window, cx);
+    }
+
+    pub(super) fn on_split_right(&mut self, _: &SplitRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitRight, window, cx);
+    }
+
+    pub(super) fn on_split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitDown, window, cx);
+    }
+
+    pub(super) fn on_next_attention(&mut self, _: &NextAttention, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextAttention, window, cx);
+    }
+
+    pub(super) fn on_next_tab(&mut self, _: &NextTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextTab, window, cx);
+    }
+
+    pub(super) fn on_previous_tab(&mut self, _: &PreviousTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::PreviousTab, window, cx);
+    }
+
+    pub(super) fn on_select_tab(&mut self, action: &SelectTab, window: &mut Window, cx: &mut Context<Self>) {
+        // The tabs are numbered as they are seen: those folded away have no number. The last tab
+        // answers to the highest number, as in browsers.
+        let shown: Vec<usize> = (0..self.tabs.len()).filter(|ix| !self.tab_folded(*ix)).collect();
+        let ix = if action.0 == 8 { shown.last().copied() } else { shown.get(action.0).copied() };
+        if let Some(ix) = ix {
+            self.select_tab_at(ix, window, cx);
+        }
+    }
+
+    pub(super) fn on_next_pane(&mut self, _: &FocusNextPane, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextPane, window, cx);
+    }
+
+    pub(super) fn on_previous_pane(
+        &mut self,
+        _: &FocusPreviousPane,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command(Command::PreviousPane, window, cx);
+    }
+
+    pub(super) fn on_equalize(&mut self, _: &EqualizePanes, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::EqualizePanes, window, cx);
+    }
+
+    pub(super) fn on_toggle_appearance(
+        &mut self,
+        _: &ToggleAppearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_command(Command::ToggleAppearance, window, cx);
+    }
+
+    pub(super) fn on_bigger(&mut self, _: &IncreaseFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Bigger, window, cx);
+    }
+
+    pub(super) fn on_smaller(&mut self, _: &DecreaseFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Smaller, window, cx);
+    }
+
+    pub(super) fn on_reset_size(&mut self, _: &ResetFontSize, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ActualSize, window, cx);
+    }
+
+    pub(super) fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenSettings, window, cx);
+    }
+
+    pub(super) fn on_open_welcome(&mut self, _: &OpenWelcome, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenWelcome, window, cx);
+    }
+
+    pub(super) fn on_open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Find, window, cx);
+    }
+
+    pub(super) fn on_find_next(&mut self, _: &FindNext, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FindNext, window, cx);
+    }
+
+    pub(super) fn on_find_previous(&mut self, _: &FindPrevious, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FindPrevious, window, cx);
+    }
+
+    pub(super) fn on_ask_agent(&mut self, _: &AskAgent, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::AskAgent, window, cx);
+    }
+
+    pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::History, window, cx);
+    }
+
+    pub(super) fn on_toggle_files(&mut self, _: &ToggleFiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Files, window, cx);
+    }
+
+    pub(super) fn on_open_projects(&mut self, _: &OpenProjects, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Projects, window, cx);
+    }
+
+    pub(super) fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FindFile, window, cx);
+    }
+
+    /// Opens the bar for finding text in the focused pane.
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
+            return;
+        };
+        let remembered = self.last_find.clone();
+        view.update(cx, |view, cx| view.open_find(&remembered, window, cx));
+    }
+
+    /// The next match in the focused pane, toward older text or newer; with
+    /// no find bar open, it opens.
+    fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) else {
+            return;
+        };
+        if !view.update(cx, |view, cx| view.find_step(older, cx)) {
+            self.open_find(window, cx);
+        }
+    }
+
+    pub(super) fn on_minimize(&mut self, _: &Minimize, window: &mut Window, _: &mut Context<Self>) {
+        window.minimize_window();
+    }
+
+    pub(super) fn on_zoom(&mut self, _: &Zoom, window: &mut Window, _: &mut Context<Self>) {
+        window.zoom_window();
+    }
+
+    /// Ends the programs this window's server runs, and the app with them.
+    pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
+        self.session.shutdown();
+        // The server needs a moment to hang everything up before the
+        // connection closes.
+        std::thread::sleep(Duration::from_millis(350));
+        if self.persist {
+            // Nothing is left for a layout to come back to.
+            let _ = std::fs::remove_file(crate::config::state_path_for(self.machine.as_deref()));
+            self.persist = false;
+        }
+        cx.quit();
+    }
+}

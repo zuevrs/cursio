@@ -1,0 +1,540 @@
+use super::*;
+
+// ---- what it says ---------------------------------------------------------------------
+
+/// What there is to show of what an agent said.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Draw {
+    /// A piece of what it says; `fresh` when a new message begins with it.
+    Said { text: String, fresh: bool },
+    /// A piece of what it thinks.
+    Thought(String),
+    /// It began something.
+    Began { id: String, title: String, kind: String },
+    /// It ended something.
+    Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
+    /// What it means to do, as it is now.
+    Plan(Vec<Step>),
+    /// What the user said, told again: when a session is gone back to, the agent says what was said in it.
+    Asked(String),
+    /// What a tool printed, as much of it as is kept, when the lines of its `Ended` leave some out: told after it.
+    Output { id: String, lines: Vec<Detail> },
+}
+
+/// A line of what a tool did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    Output(String),
+    File(String),
+    Added(String),
+    Removed(String),
+    /// A line that is the same on both sides, next to a change: what it is in the middle of.
+    Same(String),
+    /// Lines that are the same on both sides, between two changes, and are left out.
+    Skip(usize),
+    More(usize),
+    /// Lines of what a tool printed, between the first of them and the last, that are left out.
+    Left(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub what: String,
+    pub status: StepStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    Pending,
+    Doing,
+    Done,
+}
+
+/// What a tool call is, as far as it was told.
+#[derive(Debug, Clone, Default)]
+pub struct Tool {
+    pub title: String,
+    pub kind: String,
+    status: String,
+    pub(super) content: Vec<Value>,
+    pub(super) input: Option<Value>,
+    /// Whether its diff was already shown, to ask for a permission.
+    diff_shown: bool,
+    ended: bool,
+}
+
+/// The conversation as far as it was told, so that what is said in pieces
+/// can be shown as a whole.
+#[derive(Default)]
+pub struct Transcript {
+    pub(super) tools: HashMap<String, Tool>,
+    plan: Vec<Step>,
+    message: Option<String>,
+    /// What it said since its last step: the answer, if this is the last.
+    said: String,
+    /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole.
+    asked: Option<(Option<String>, String)>,
+}
+
+pub(super) const MOST_DETAIL: usize = 8;
+/// Of what a tool printed, so many lines from its head and so many from its tail are what a card shows: the end of a test
+/// run that failed is looked for as much as its beginning.
+pub(super) const HEAD: usize = 6;
+pub(super) const TAIL: usize = MOST_DETAIL * 2 - HEAD;
+/// What a card can be opened to show of what a tool printed: so many lines from its head and from its tail, and no more
+/// than `MOST_WHOLE` bytes of them as JSON, which a window takes in one event of at most `osc::REPORT_LIMIT`.
+pub(super) const WHOLE_HEAD: usize = 60;
+pub(super) const WHOLE_TAIL: usize = 180;
+const MOST_WHOLE: usize = 48 * 1024;
+/// A message of the user's that is told again is at most so long: what is asked of the agent can be a whole file.
+const MOST_ASKED: usize = 6000;
+/// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
+pub(super) const MOST_PLAN: usize = 40;
+pub(super) const MOST_LINE: usize = 160;
+
+/// A block of content as text.
+fn block_text(content: Option<&Value>) -> String {
+    let Some(content) = content else {
+        return String::new();
+    };
+    match text(content, "type") {
+        Some("text") | None => text(content, "text").unwrap_or_default().to_string(),
+        Some("image") => "[image]".to_string(),
+        Some("audio") => "[audio]".to_string(),
+        Some("resource_link") => {
+            let what = text(content, "name").or_else(|| text(content, "uri")).unwrap_or("link");
+            format!("[{what}]")
+        }
+        Some("resource") => {
+            let resource = content.get("resource").unwrap_or(&Value::Null);
+            resource
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("[{}]", text(resource, "uri").unwrap_or("resource")))
+        }
+        Some(_) => String::new(),
+    }
+}
+
+/// A line cut to what can be shown of it.
+pub(super) fn cut(line: &str, most: usize) -> String {
+    let line = line.trim_end();
+    if line.chars().count() <= most {
+        return line.to_string();
+    }
+    let mut short: String = line.chars().take(most.saturating_sub(1)).collect();
+    short.push('\u{2026}');
+    short
+}
+
+/// What the content of a tool call shows: its words, and the changes of its files, all of them (`cap` is what a card
+/// shows of them).
+pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
+    let mut details = Vec::new();
+    for entry in content {
+        match text(entry, "type") {
+            Some("diff") if diff_shown => {}
+            Some("diff") => {
+                let path = text(entry, "path").unwrap_or("a file");
+                details.push(Detail::File(path.to_string()));
+                details.extend(diff_lines(
+                    text(entry, "oldText").unwrap_or_default(),
+                    text(entry, "newText").unwrap_or_default(),
+                ));
+            }
+            Some("content") => {
+                let said = block_text(entry.get("content"));
+                for line in said.lines().filter(|line| !line.trim().is_empty()) {
+                    details.push(Detail::Output(cut(line, MOST_LINE)));
+                }
+            }
+            _ => {}
+        }
+    }
+    details
+}
+
+/// How many unchanged lines are kept on each side of a change.
+const CONTEXT: usize = 2;
+/// Texts that have more lines than this where they differ are not compared line by line: what is there is shown as gone
+/// and as new.
+const MOST_COMPARED: usize = 400;
+
+/// Two lines are the same unless more than the ends of them differ.
+fn same(a: &str, b: &str) -> bool {
+    a.trim_end() == b.trim_end()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Same,
+    Gone,
+    New,
+}
+
+/// How the lines of two texts go with each other, as the longest run of lines that both have in order says: for each
+/// line, whether it is in both, or only in the old one (gone), or only in the new one.
+fn compare<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(Mark, &'a str)> {
+    let (n, m) = (old.len(), new.len());
+    // How many lines `old[i..]` and `new[j..]` have in common, in order.
+    let mut table = vec![0u32; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[at(i, j)] = if same(old[i], new[j]) {
+                table[at(i + 1, j + 1)] + 1
+            } else {
+                table[at(i + 1, j)].max(table[at(i, j + 1)])
+            };
+        }
+    }
+    let (mut i, mut j, mut lines) = (0, 0, Vec::with_capacity(n.max(m)));
+    while i < n || j < m {
+        if i < n && j < m && same(old[i], new[j]) {
+            lines.push((Mark::Same, old[i]));
+            i += 1;
+            j += 1;
+        } else if j >= m || (i < n && table[at(i + 1, j)] >= table[at(i, j + 1)]) {
+            lines.push((Mark::Gone, old[i]));
+            i += 1;
+        } else {
+            lines.push((Mark::New, new[j]));
+            j += 1;
+        }
+    }
+    lines
+}
+
+/// What differs between two texts: the lines that are gone and the ones that are new, each in its place among the lines
+/// that are the same, of which a few next to a change are kept, and the others are counted.
+pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
+    let old: Vec<&str> = old.lines().collect();
+    let new: Vec<&str> = new.lines().collect();
+    let start = old.iter().zip(&new).take_while(|(a, b)| same(a, b)).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
+    let (gone, fresh) = (&old[start..old.len() - end], &new[start..new.len() - end]);
+    if gone.is_empty() && fresh.is_empty() {
+        return Vec::new();
+    }
+    let mut rows: Vec<(Mark, &str)> = old[..start].iter().map(|line| (Mark::Same, *line)).collect();
+    if gone.len().max(fresh.len()) <= MOST_COMPARED {
+        rows.extend(compare(gone, fresh));
+    } else {
+        rows.extend(gone.iter().map(|line| (Mark::Gone, *line)));
+        rows.extend(fresh.iter().map(|line| (Mark::New, *line)));
+    }
+    rows.extend(old[old.len() - end..].iter().map(|line| (Mark::Same, *line)));
+    let changed = |at: usize| rows.get(at).is_some_and(|(mark, _)| *mark != Mark::Same);
+    let first = rows.iter().position(|(mark, _)| *mark != Mark::Same).unwrap_or(0);
+    let last = rows.iter().rposition(|(mark, _)| *mark != Mark::Same).unwrap_or(0);
+    let mut lines = Vec::new();
+    let mut left_out = 0;
+    for (at, (mark, line)) in rows.iter().enumerate() {
+        let line = cut(line, MOST_LINE);
+        let detail = match mark {
+            Mark::Gone => Detail::Removed(line),
+            Mark::New => Detail::Added(line),
+            Mark::Same => {
+                let near = (at.saturating_sub(CONTEXT)..=at + CONTEXT).any(changed);
+                if !near {
+                    // Between two changes it is counted; beyond the first and the last it is not shown at all.
+                    if at > first && at < last {
+                        left_out += 1;
+                    }
+                    continue;
+                }
+                Detail::Same(line)
+            }
+        };
+        if left_out > 0 {
+            lines.push(Detail::Skip(left_out));
+            left_out = 0;
+        }
+        lines.push(detail);
+    }
+    lines
+}
+
+/// Whether some of the lines are changes to a file.
+fn changes(details: &[Detail]) -> bool {
+    details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)))
+}
+
+/// Few enough lines to be read at a glance. A change to a file is let have more, as it is what is looked for, and is cut
+/// at its end; what was printed is cut in its middle, which is said (`Detail::Left`), and has its first lines and its last.
+pub(super) fn cap(mut details: Vec<Detail>) -> Vec<Detail> {
+    if !changes(&details) {
+        return ends(details, HEAD, TAIL);
+    }
+    let most = MOST_DETAIL * 5;
+    if details.len() > most {
+        let more = details.len() - most;
+        details.truncate(most);
+        details.push(Detail::More(more));
+    }
+    details
+}
+
+/// What `cap` leaves out of the lines: only what was printed, and only when it is more than it keeps.
+pub(super) fn is_cut(details: &[Detail]) -> bool {
+    details.len() > HEAD + TAIL + 1 && !changes(details)
+}
+
+/// The first `head` lines and the last `tail` of them, with how many are between, when there are more. A line that is
+/// left out alone is shown instead: it would take as much room to say that it is not there.
+fn ends(mut lines: Vec<Detail>, head: usize, tail: usize) -> Vec<Detail> {
+    if lines.len() <= head + tail + 1 {
+        return lines;
+    }
+    let left = lines.len() - head - tail;
+    let last = lines.split_off(lines.len() - tail);
+    lines.truncate(head);
+    lines.push(Detail::Left(left));
+    lines.extend(last);
+    lines
+}
+
+/// What a card can be opened to show of what was printed: far more than it shows, and still not all of what a build or a
+/// test run can print. A line that is full of what a terminal is told with is long as JSON, so what is kept is made less
+/// until an event of it is short enough for a window to take.
+pub(super) fn whole_of(printed: &[Detail]) -> Vec<Detail> {
+    let (mut head, mut tail) = (WHOLE_HEAD, WHOLE_TAIL);
+    loop {
+        let whole = ends(printed.to_vec(), head, tail);
+        if (head, tail) == (HEAD, TAIL) || serde_json::to_string(&whole).is_ok_and(|json| json.len() <= MOST_WHOLE) {
+            return whole;
+        }
+        head = (head / 2).max(HEAD);
+        tail = (tail / 2).max(TAIL);
+    }
+}
+
+/// What a terminal shows of the details of a step: what changed or was printed, and not what is around it, as many of
+/// them as can be read at a glance; and how many there are beyond them.
+pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
+    let mut hidden = 0;
+    let mut shown: Vec<Detail> = details
+        .iter()
+        .filter(|detail| match detail {
+            Detail::More(count) => {
+                hidden += count;
+                false
+            }
+            Detail::Same(_) | Detail::Skip(_) => false,
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    // What was printed is cut in its middle already, and the line that says so is not one of those that are counted.
+    let most = MOST_DETAIL * 2 + shown.iter().filter(|detail| matches!(detail, Detail::Left(_))).count();
+    hidden += shown.len().saturating_sub(most);
+    shown.truncate(most);
+    if hidden > 0 {
+        shown.push(Detail::More(hidden));
+    }
+    shown
+}
+
+pub(super) fn command_of(input: &Value) -> Option<String> {
+    let command = input.get("command").or_else(|| input.get("cmd"))?;
+    match command {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(words) => Some(
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        _ => None,
+    }
+}
+
+impl Transcript {
+    /// What a `session/update` is to show.
+    pub fn update(&mut self, update: &Value) -> Vec<Draw> {
+        if text(update, "sessionUpdate") == Some("user_message_chunk") {
+            return self.user_chunk(update);
+        }
+        // What the user said is whole when something else is told.
+        let mut draws = self.whole_asked();
+        draws.extend(self.told(update));
+        draws
+    }
+
+    /// A piece of what the user said, told again.
+    fn user_chunk(&mut self, update: &Value) -> Vec<Draw> {
+        let id = text(update, "messageId").map(str::to_string);
+        // Another message than the one that was told: that one is whole.
+        let mut draws = Vec::new();
+        if self.asked.as_ref().is_some_and(|(was, _)| id.is_some() && was.is_some() && *was != id) {
+            draws = self.whole_asked();
+        }
+        let content = update.get("content");
+        let piece = block_text(content);
+        if piece.is_empty() {
+            return draws;
+        }
+        let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
+        let (_, said) = self.asked.get_or_insert((id, String::new()));
+        // What is not words (a picture, a file) is on a line of its own.
+        if !said.is_empty() && !words {
+            said.push('\n');
+        }
+        said.push_str(&piece);
+        draws
+    }
+
+    /// What the user said, as far as it was told, as one message.
+    pub fn whole_asked(&mut self) -> Vec<Draw> {
+        match self.asked.take() {
+            Some((_, said)) if !said.trim().is_empty() => vec![Draw::Asked(cut(&said, MOST_ASKED))],
+            _ => Vec::new(),
+        }
+    }
+
+    fn told(&mut self, update: &Value) -> Vec<Draw> {
+        match text(update, "sessionUpdate") {
+            Some("agent_message_chunk") => {
+                let piece = block_text(update.get("content"));
+                if piece.is_empty() {
+                    return Vec::new();
+                }
+                let id = text(update, "messageId").map(str::to_string);
+                let fresh = id.is_some() && id != self.message;
+                if id.is_some() {
+                    self.message = id;
+                }
+                if fresh {
+                    self.said.clear();
+                }
+                self.said.push_str(&piece);
+                vec![Draw::Said { text: piece, fresh }]
+            }
+            Some("agent_thought_chunk") => {
+                let piece = block_text(update.get("content"));
+                if piece.is_empty() { Vec::new() } else { vec![Draw::Thought(piece)] }
+            }
+            Some("tool_call") => self.tool_call(update),
+            Some("tool_call_update") => self.tool_call(update),
+            Some("plan") => {
+                let steps: Vec<Step> = update
+                    .get("entries")
+                    .and_then(Value::as_array)
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .map(|entry| Step {
+                                what: text(entry, "content").unwrap_or_default().to_string(),
+                                status: match text(entry, "status") {
+                                    Some("completed") => StepStatus::Done,
+                                    Some("in_progress") => StepStatus::Doing,
+                                    _ => StepStatus::Pending,
+                                },
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if steps == self.plan {
+                    return Vec::new();
+                }
+                self.plan = steps.clone();
+                if steps.is_empty() { Vec::new() } else { vec![Draw::Plan(steps)] }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A tool call, new or told of again: only what it says changes it.
+    pub(super) fn tool_call(&mut self, update: &Value) -> Vec<Draw> {
+        let Some(id) = text(update, "toolCallId") else {
+            return Vec::new();
+        };
+        let mut draws = Vec::new();
+        let new = !self.tools.contains_key(id);
+        let tool = self.tools.entry(id.to_string()).or_default();
+        if let Some(title) = text(update, "title").or_else(|| text(update, "name")) {
+            tool.title = title.to_string();
+        }
+        if let Some(kind) = text(update, "kind") {
+            tool.kind = kind.to_string();
+        }
+        if let Some(status) = text(update, "status") {
+            tool.status = status.to_string();
+        }
+        if let Some(content) = update.get("content").and_then(Value::as_array) {
+            tool.content = content.clone();
+        }
+        if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
+            tool.input = Some(input.clone());
+        }
+        if tool.title.is_empty() {
+            tool.title = "tool call".to_string();
+        }
+        if tool.kind.is_empty() {
+            tool.kind = "other".to_string();
+        }
+        if new {
+            // What it is called on its first mention is what it is shown as.
+            draws.push(Draw::Began { id: id.to_string(), title: tool.title.clone(), kind: tool.kind.clone() });
+        }
+        if matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended {
+            tool.ended = true;
+            let printed = details_of(&tool.content, tool.diff_shown);
+            // What a card leaves out of what was printed can be had by opening it.
+            let whole = is_cut(&printed).then(|| whole_of(&printed));
+            draws.push(Draw::Ended {
+                id: id.to_string(),
+                title: tool.title.clone(),
+                ok: tool.status == "completed",
+                details: cap(printed),
+            });
+            if let Some(lines) = whole {
+                draws.push(Draw::Output { id: id.to_string(), lines });
+            }
+        }
+        draws
+    }
+
+    /// What an agent said since it last did something: what it would say
+    /// of how it went.
+    pub fn answer(&self) -> &str {
+        &self.said
+    }
+
+    /// What changes a call makes were shown, and are not to be again.
+    pub(super) fn shown_diff_of(&mut self, call: &str) {
+        if let Some(tool) = self.tools.get_mut(call) {
+            tool.diff_shown = tool.content.iter().any(|entry| text(entry, "type") == Some("diff"));
+        }
+    }
+
+    /// A step was taken: what was said before it is not the answer.
+    pub(super) fn stepped(&mut self) {
+        self.said.clear();
+    }
+
+    /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
+    /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
+    pub(super) fn began_turn(&mut self) {
+        self.stepped();
+        self.tools.clear();
+    }
+
+    /// Every call that is not ended is, now: a turn was cancelled. Which they
+    /// were is given back, as `Draw::Ended` would have said it.
+    pub(super) fn cancel_all(&mut self) -> Vec<Draw> {
+        let mut ended = Vec::new();
+        for (id, tool) in self.tools.iter_mut() {
+            if !tool.ended {
+                tool.status = "cancelled".to_string();
+                tool.ended = true;
+                ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new() });
+            }
+        }
+        ended
+    }
+}

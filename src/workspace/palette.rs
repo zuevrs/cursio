@@ -1,0 +1,424 @@
+use super::*;
+
+impl Workspace {
+    // ---- the palette -------------------------------------------------------
+
+    pub(super) fn on_toggle_palette(&mut self, _: &TogglePalette, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_palette(window, cx);
+    }
+
+    pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+            return;
+        }
+        let entries = self.palette_entries(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::new(entries, theme, window, cx));
+        self.show_palette(palette, window, cx);
+        self.look_for_agents(cx);
+    }
+
+    /// Puts a palette in front, and hears what is picked in it.
+    pub(super) fn show_palette(&mut self, palette: Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette_events = Some(cx.subscribe_in(
+            &palette,
+            window,
+            |this, _, event: &PaletteEvent, window, cx| match event {
+                PaletteEvent::Dismiss => this.close_palette(window, cx),
+                PaletteEvent::Run { choice, alternate, other } => {
+                    let (choice, alternate, other) = (choice.clone(), *alternate, *other);
+                    this.close_palette(window, cx);
+                    this.run_choice(choice, alternate, other, window, cx);
+                }
+            },
+        ));
+        self.palette = Some(palette);
+        // Two things asking for the keyboard at once is one too many.
+        self.mark_menu = None;
+        cx.notify();
+    }
+
+    // ---- the commands that were run before -------------------------------
+
+    /// Opens the list of the commands that were run in the shell before; the
+    /// key that opens it closes it again.
+    pub(super) fn open_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_history = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_history());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_history {
+            return;
+        }
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        if let Some(name) = self.machine.clone() {
+            // Another computer's: it is asked, and the list fills in when it has answered.
+            let known = self.config.machines.iter().find(|known| known.name == name).cloned();
+            let waiting = format!("Reading the commands from {name}\u{2026}");
+            let palette = cx.new(|cx| Palette::history(&[], waiting, mono, theme, window, cx));
+            self.show_palette(palette.clone(), window, cx);
+            let Some(known) = known else {
+                palette.update(cx, |palette, cx| {
+                    palette.fill_history(&[], format!("{name} is not among the computers of the settings."), cx);
+                });
+                return;
+            };
+            self.remote_history = Some(cx.spawn_in(window, async move |_, cx| {
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move { history::of_machine(&known) })
+                    .await;
+                let (commands, nothing) = match outcome {
+                    Ok((_, commands)) if !commands.is_empty() => (commands, String::new()),
+                    Ok((shell, _)) => (
+                        Vec::new(),
+                        match history::Kind::of(&shell) {
+                            Some(kind) => format!("{name} has kept no command of {} so far.", kind.name()),
+                            None => format!("The commands are read from zsh, bash and fish. {name} has {}.", {
+                                if shell.is_empty() { "none that can be told" } else { shell.as_str() }
+                            }),
+                        },
+                    ),
+                    Err(problem) => (Vec::new(), problem),
+                };
+                palette.update(cx, |palette, cx| palette.fill_history(&commands, nothing, cx));
+            }));
+            return;
+        }
+        let (commands, nothing) = self.past_commands(cx);
+        let palette = cx.new(|cx| Palette::history(&commands, nothing, mono, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// The commands of the shell of the pane in front, on this Mac, the latest
+    /// first, and, when there are none, what to say about it.
+    fn past_commands(&self, cx: &gpui_kit::App) -> (Vec<String>, String) {
+        // The program in front, when it is a shell; else the one that was
+        // started, which is what the pane goes back to.
+        let in_front = self
+            .focused_pane()
+            .and_then(|pane| pane.terminal.read(cx).process.clone())
+            .filter(|process| is_shell(process));
+        let name = in_front.unwrap_or_else(crate::pty::shell_name);
+        let Some(kind) = history::Kind::of(&name) else {
+            return (
+                Vec::new(),
+                format!("The commands are read from zsh, bash and fish. {name} keeps them in its own way."),
+            );
+        };
+        let env = history::Env::current();
+        let Some((path, origin)) = history::locate(kind, &env, &self.config.terminal.history_file) else {
+            return (Vec::new(), format!("There is no home folder to look for the commands of {} in.", kind.name()));
+        };
+        let shown = history::shown(&path, &env);
+        match history::load(kind, &path) {
+            Ok(commands) if !commands.is_empty() => (commands, String::new()),
+            Ok(_) => (Vec::new(), format!("There is nothing in {shown} yet.")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                Vec::new(),
+                match origin {
+                    history::Origin::Named => format!("{shown}, which the settings give for the commands, is not there."),
+                    history::Origin::Startup(from) => format!(
+                        "{} says the commands are in {shown}, and it is not there yet.",
+                        history::shown(&from, &env)
+                    ),
+                    history::Origin::Usual => {
+                        format!("There is no {shown} yet: {} has not kept a command so far.", kind.name())
+                    }
+                },
+            ),
+            Err(error) => (Vec::new(), format!("{shown} could not be read: {error}")),
+        }
+    }
+
+    /// Puts a command that was run before on the command line of the pane in
+    /// front, in place of what was typed there, and runs it only if asked.
+    fn put_on_line(&mut self, command: &str, run: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        // Whatever else is in front (an agent, an editor) is no command line.
+        let at_prompt = pane.terminal.read(cx).process.as_deref().is_none_or(is_shell);
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, _| {
+            if at_prompt {
+                // Ctrl-U: a shell clears the line, as it would to be given
+                // another.
+                terminal.input(&b"\x15"[..]);
+            }
+            terminal.paste(command);
+            if run {
+                terminal.input(&b"\r"[..]);
+            }
+        });
+    }
+
+    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        self.palette_events = None;
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// The tabs, by the names they have, as rows to go to. A tab whose agent
+    /// asks something of the user, or has failed, comes first and says what it
+    /// asks: the list is the inbox too, with the tabs after it in their order.
+    fn tab_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let agents = self.agents(cx);
+        let tints = self.tab_tints();
+        let roots: Vec<Option<&Path>> =
+            self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+        // (asks, where its project first has a tab, the row)
+        let mut rows: Vec<(bool, usize, Entry)> = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let Some(pane) = self.panes.get(&tab.focused) else {
+                continue;
+            };
+            let terminal = pane.terminal.read(cx);
+            let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
+            // With projects to tell apart, a tab says which it is in, and where in it.
+            let tint = tints.get(index).copied().flatten();
+            let folder = match (tint, roots[index]) {
+                (Some(_), Some(root)) => {
+                    let name = projects::name_of(root);
+                    let inside = terminal
+                        .cwd
+                        .as_deref()
+                        .and_then(|cwd| cwd.strip_prefix(root).ok())
+                        .filter(|rest| !rest.as_os_str().is_empty());
+                    Some(match inside {
+                        Some(rest) => format!("{name} \u{b7} {}", rest.display()),
+                        None => name,
+                    })
+                }
+                _ => terminal.short_dir(),
+            };
+            let badges = self.badges(&tab.root.leaves(), &agents);
+            // What is asked of the user, then what failed, then what is at work.
+            let wants = badges
+                .iter()
+                .find(|badge| matches!(badge.look, rail::Look::Waiting))
+                .or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Error)));
+            let working = badges.iter().find(|badge| matches!(badge.look, rail::Look::Working));
+            let detail = match (wants, working) {
+                (Some(badge), _) => Some(badge.said.clone()),
+                (None, Some(badge)) => Some(match &folder {
+                    Some(folder) => format!("{} \u{b7} {folder}", badge.said),
+                    None => badge.said.clone(),
+                }),
+                (None, None) => folder,
+            };
+            let mut entry = Entry::tab(index, &heading, detail.as_deref());
+            if wants.is_some() {
+                entry = entry.asking();
+            } else if let Some(tint) = tint {
+                entry = entry.tinted(mark::TINTS[tint].1);
+            }
+            // The tabs of a project are listed together, where its first tab is.
+            let first = roots[index].map_or(index, |root| roots.iter().position(|other| *other == Some(root)).unwrap_or(index));
+            rows.push((wants.is_some(), first, entry));
+        }
+        // A stable sort: those that ask come first, then the projects one after the
+        // other, and the tabs of each keep their order.
+        rows.sort_by_key(|(asks, first, _)| (!asks, *first));
+        rows.into_iter().map(|(_, _, entry)| entry).collect()
+    }
+
+    /// The list of all the tabs, for when the bar has no room to show them all.
+    pub(super) fn open_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_tabs = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_tabs());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_tabs {
+            return;
+        }
+        let entries = self.tab_entries(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::tabs(entries, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// What the palette lists: the agents that can be started, then what the
+    /// window can do, then the tabs, to go to one by name.
+    fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found)
+            .iter()
+            .map(Entry::agent)
+            .collect();
+        // The agent in this pane, when it has both forms: the other one is a choice away.
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && let Some(switch) = self.switch_of(id, cx)
+        {
+            entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
+        }
+        entries.extend(Command::ALL.iter().map(|command| Entry::command(*command)));
+        // What runs in this pane, when it is not known to be an agent: it may
+        // be told to be one.
+        if let Some(program) = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| self.unknown_program(tab.focused, cx))
+        {
+            entries.push(Entry::teach(&program));
+        }
+        let machines = self.machines.read(cx);
+        for (ix, chip) in machines.chips.iter().enumerate() {
+            if ix != machines.active {
+                entries.push(Entry::machine(&chip.name, chip.host.as_deref(), true));
+            }
+        }
+        for known in machines.unopened() {
+            entries.push(Entry::machine(&known.name, Some(&known.host), false));
+        }
+        entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
+        for rig in self.config.rigs.iter().filter(|rig| !rig.seats.is_empty()) {
+            entries.push(Entry::rig(&rig.name, rig.seats.len(), false));
+            let prefix = format!("{}/", rig.name.to_lowercase());
+            let up = self.tabs.iter().any(|tab| {
+                tab.name
+                    .as_deref()
+                    .is_some_and(|name| name.to_lowercase().starts_with(&prefix))
+            });
+            if up {
+                entries.push(Entry::rig(&rig.name, rig.seats.len(), true));
+            }
+        }
+        if self.tabs.len() > 1 {
+            entries.extend(self.tab_entries(cx));
+        }
+        // The projects, to be found by name; they are below the rest while
+        // nothing is typed. One that a tab of the same name is in is that tab.
+        let named: HashSet<String> = entries
+            .iter()
+            .filter(|entry| matches!(entry.choice, Choice::Tab(_)))
+            .map(|entry| entry.title.to_lowercase())
+            .collect();
+        entries.extend(
+            self.project_entries(cx)
+                .into_iter()
+                .filter(|(entry, open)| !(*open && named.contains(&entry.title.to_lowercase())))
+                .map(|(entry, _)| entry),
+        );
+        entries
+    }
+
+    /// Asks the user's shell which agents are installed, once. The files in
+    /// the usual places were checked at the start; this catches what only a
+    /// login shell knows about (version managers, profile scripts).
+    fn look_for_agents(&mut self, cx: &mut Context<Self>) {
+        if self.scanned {
+            return;
+        }
+        self.scanned = true;
+        let binaries: Vec<String> = self
+            .candidates
+            .iter()
+            .flat_map(|agent| agent.programs().into_iter().map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        self._scan = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { agents::ask_login_shell(&binaries) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let before = this.found.len();
+                this.found.extend(found);
+                if this.found.len() != before {
+                    this.refresh_palette(cx);
+                }
+            });
+        }));
+    }
+
+    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.clone() {
+            let entries = self.palette_entries(cx);
+            palette.update(cx, |palette, cx| palette.set_entries(entries, cx));
+        }
+    }
+
+    fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match choice {
+            Choice::Command(command) => self.run_command(command, window, cx),
+            // The other form of an agent that has two, when that is asked for and there is one.
+            Choice::Agent(agent) => {
+                let agent = if other { agent.other_form().unwrap_or(agent) } else { agent };
+                self.launch_agent(&agent, alternate, window, cx)
+            }
+            Choice::Tab(index) => self.select_tab_at(index, window, cx),
+            Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
+            Choice::Rig { name, down } => self.run_rig(name, down, cx),
+            Choice::Teach(program) => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.teach(&program, id, cx);
+                }
+            }
+            Choice::Switch { .. } => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.switch_form(id, window, cx);
+                }
+            }
+            Choice::History(command) => self.put_on_line(&command, alternate, cx),
+            Choice::Project(root) => self.open_project(root, alternate, window, cx),
+            Choice::Setup(setup) => {
+                // Cursio's own command, in a tab of its own: what it says, and
+                // what it changed in the settings of the agents, is there to
+                // be read and scrolled back.
+                let cwd = self.current_directory(cx);
+                self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
+            }
+        }
+    }
+
+    /// Starts or ends a rig the way a person would from a terminal: by the
+    /// command line that does it. What it starts comes up as tabs, and in the
+    /// rail, through the session server; what goes wrong is told.
+    fn run_rig(&mut self, name: String, down: bool, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let ran = cx
+                .background_executor()
+                .spawn(async move {
+                    let exe = std::env::current_exe()?;
+                    std::process::Command::new(exe)
+                        .args(["rig", if down { "down" } else { "up" }, &name])
+                        .stdin(std::process::Stdio::null())
+                        .output()
+                })
+                .await;
+            let problem = match ran {
+                Ok(output) if output.status.success() => {
+                    // Seats that did not start say so on the way, with a good
+                    // exit status only when every one did.
+                    None
+                }
+                Ok(output) => {
+                    let said = String::from_utf8_lossy(&output.stderr);
+                    let said: Vec<&str> = said.lines().filter(|line| !line.trim().is_empty()).take(3).collect();
+                    Some(if said.is_empty() { "the rig did not start".to_string() } else { said.join("\n") })
+                }
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(problem) = problem {
+                let _ = this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Tell(problem)));
+            }
+        })
+        .detach();
+    }
+
+    /// Starts an agent where the user is: in a tab of its own, or beside the
+    /// current pane. The command is typed into the new shell, so it runs
+    /// with the PATH of an ordinary terminal, and the pane stays a shell when
+    /// the agent ends.
+    fn launch_agent(&mut self, agent: &Agent, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let input = format!("{}\r", agent.command);
+        if beside && !self.tabs.is_empty() {
+            self.split_with(Axis::Columns, Some(input), window, cx);
+        } else {
+            let cwd = self.current_directory(cx);
+            self.open_tab(cwd, Some(input), window, cx);
+        }
+    }
+}

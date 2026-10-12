@@ -1,0 +1,543 @@
+use super::*;
+
+impl Workspace {
+    pub(super) fn bell(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.attend(id, Kind::Bell, None, None, window, cx);
+        let in_view = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.root.contains(id));
+        if in_view && self.config.terminal.visual_bell {
+            self.flash(id, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- telling the user ----------------------------------------------------
+
+    /// Whether the user is looking at this pane right now.
+    fn watched(&self, id: PaneId, window: &Window) -> bool {
+        notify::window_active(window)
+            && self.in_front
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|tab| tab.focused == id)
+    }
+
+    pub(super) fn is_agent(&self, process: &str) -> bool {
+        self.candidates.iter().any(|agent| agent.binaries().contains(&process))
+    }
+
+    /// What a program is called when something is said about it: an agent
+    /// by its name, anything else as it was started.
+    pub(super) fn program_name(&self, program: &str) -> String {
+        self.candidates
+            .iter()
+            .find(|agent| agent.binaries().contains(&program))
+            .map_or_else(|| program.to_string(), |agent| agents::plain(&agent.name).to_string())
+    }
+
+    // ---- agents that are not known by name -----------------------------------
+
+    /// The program in front of a pane, when it could be an agent that Cursio
+    /// does not know by name: not a shell, not an agent that is followed
+    /// already, and a name that can be written in the config.
+    pub(super) fn unknown_program(&self, id: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost {
+            return None;
+        }
+        let program = terminal.process.as_deref()?;
+        (!is_shell(program) && !self.is_agent(program) && agent_sense::teachable(program))
+            .then(|| program.to_string())
+    }
+
+    /// Looks at what the programs in the panes show, to tell an agent that is
+    /// not known by name. It only ever suggests.
+    fn look_for_unknown_agents(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        for id in ids {
+            let program = self.unknown_program(id, cx).filter(|program| {
+                !agent_sense::never(program) && !self.not_agents.contains(program)
+            });
+            let Some(pane) = self.panes.get_mut(&id) else {
+                continue;
+            };
+            let terminal = pane.terminal.clone();
+            // An agent that says what it is needs no guessing at, and a
+            // command that is over in a moment is not one.
+            let program = program.filter(|_| {
+                let terminal = terminal.read(cx);
+                terminal.status.is_none() && terminal.running_for().is_some_and(|ran| ran >= SENSE_AFTER)
+            });
+            changed |= pane.sense.look(program.as_deref(), || terminal.read(cx).screen_text());
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// The program of a pane that looks like an agent Cursio could follow,
+    /// when the user has not said no.
+    pub(super) fn suggestion(&self, id: PaneId) -> Option<String> {
+        let program = self.panes.get(&id)?.sense.seems()?;
+        (!self.not_agents.contains(program) && !self.is_agent(program)).then(|| program.to_string())
+    }
+
+    /// The user said that a program is an agent: it is written in the config,
+    /// where the agents to follow are, and followed from then on.
+    pub(super) fn teach(&mut self, program: &str, id: PaneId, cx: &mut Context<Self>) {
+        let name = agents::title_of(program);
+        match config_edit::save(&[Change::AddProgram(program.to_string())]) {
+            Ok(_) => {
+                cx.emit(WorkspaceEvent::ConfigChanged);
+                self.say(id, format!("Tracking {name}"), false, cx);
+            }
+            Err(error) => {
+                eprintln!("cursio: {error}");
+                self.say(id, "Could not save to the config".to_string(), true, cx);
+            }
+        }
+    }
+
+    /// The user said that a program is no agent, whatever it looks like.
+    pub(super) fn not_an_agent(&mut self, program: &str, cx: &mut Context<Self>) {
+        self.not_agents.insert(program.to_string());
+        cx.notify();
+    }
+
+    /// What a pane is called when something is said about it: the name of
+    /// its tab, else the agent it runs, else what the tab would say.
+    fn pane_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+        if let Some(name) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.root.contains(id))
+            .and_then(|tab| tab.name.clone())
+        {
+            return name;
+        }
+        let Some(pane) = self.panes.get(&id) else {
+            return "Terminal".to_string();
+        };
+        let terminal = pane.terminal.read(cx);
+        match terminal.process.as_deref() {
+            Some(process) if !is_shell(process) => self.program_name(process),
+            _ => terminal.heading(),
+        }
+    }
+
+    /// The words of a notification about a pane.
+    fn note(
+        &self,
+        id: PaneId,
+        kind: Kind,
+        title: Option<String>,
+        text: Option<String>,
+        cx: &gpui_kit::App,
+    ) -> Note {
+        let title = title.unwrap_or_else(|| self.pane_name(id, cx));
+        let title = match &self.machine {
+            Some(machine) => format!("{machine} \u{b7} {title}"),
+            None => title,
+        };
+        let folder = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).folder());
+        let with_folder = |text: String| match &folder {
+            Some(folder) => format!("{text} \u{b7} {folder}"),
+            None => text,
+        };
+        let body = match (kind, text) {
+            (Kind::Message, Some(text)) => text,
+            (Kind::Bell, _) => with_folder("Needs your attention".to_string()),
+            (Kind::Waiting, Some(text)) => with_folder(text),
+            (Kind::Waiting, None) => with_folder("Waiting for you".to_string()),
+            (Kind::Failed, Some(text)) => with_folder(text),
+            (Kind::Failed, None) => with_folder("Stopped with an error".to_string()),
+            (Kind::Finished, Some(text)) => with_folder(text),
+            (_, text) => text.unwrap_or_default(),
+        };
+        Note {
+            machine: self.machine.clone(),
+            pane: id,
+            kind,
+            title,
+            body,
+        }
+    }
+
+    /// Something happened in a pane that wants a look. If nobody is watching
+    /// it, it is marked; if the window is away, the system is told as well.
+    pub(super) fn attend(
+        &mut self,
+        id: PaneId,
+        kind: Kind,
+        title: Option<String>,
+        text: Option<String>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.watched(id, window) {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+            }
+            self.report_attention(cx);
+        }
+        let settings = &self.config.notifications;
+        let wanted = settings.enabled
+            && match kind {
+                Kind::Bell => settings.bell,
+                Kind::Message => settings.programs,
+                Kind::Finished | Kind::Waiting | Kind::Failed => true,
+            };
+        if wanted && !notify::window_active(window) {
+            let note = self.note(id, kind, title, text, cx);
+            cx.emit(WorkspaceEvent::Notify(note));
+        }
+        cx.notify();
+    }
+
+    /// An agent in a pane said how it is (see `hooks`). Waiting, done and
+    /// failing want a look; going on with the work does not.
+    pub(super) fn status_changed(
+        &mut self,
+        id: PaneId,
+        _was: Option<AgentState>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(status) = self
+            .panes
+            .get(&id)
+            .and_then(|pane| pane.terminal.read(cx).status.clone())
+        else {
+            cx.notify();
+            return;
+        };
+        match status.state {
+            AgentState::Waiting => {
+                self.attend(id, Kind::Waiting, None, status.message, window, cx);
+            }
+            AgentState::Done => {
+                let text = status.message.unwrap_or_else(|| "Done".to_string());
+                self.attend(id, Kind::Finished, None, Some(text), window, cx);
+            }
+            AgentState::Error => {
+                self.attend(id, Kind::Failed, None, status.message, window, cx);
+            }
+            AgentState::Working => {
+                // Answered, or on to the next thing: nothing is wanted now.
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.attention = false;
+                }
+                self.report_attention(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The program that was in the foreground ended.
+    pub(super) fn finished(
+        &mut self,
+        id: PaneId,
+        program: &str,
+        took: Duration,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = &self.config.notifications;
+        if !settings.enabled
+            || settings.finished_after == 0
+            || took < Duration::from_secs(settings.finished_after)
+        {
+            return;
+        }
+        let text = format!("Finished after {}", notify::how_long(took));
+        let title = self.program_name(program);
+        self.attend(id, Kind::Finished, Some(title), Some(text), window, cx);
+    }
+
+    /// Starts looking, now and then, for agents that have gone quiet.
+    pub(super) fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let idle = self.config.notifications.agent_idle;
+        let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
+        self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(every).await;
+                let looked = this.update_in(cx, |this, window, cx| this.look_for_quiet(window, cx));
+                if looked.is_err() {
+                    break;
+                }
+            }
+        }));
+        let mut news = self.session.news();
+        self._news = Some(cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(news) = news.next().await {
+                if this
+                    .update_in(cx, |this, window, cx| this.on_news(news, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Something happened to the panes that this window did not do: the
+    /// command line started one, named one, or closed one.
+    fn on_news(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
+        match news {
+            News::Appeared(info) => self.adopt(&info, window, cx),
+            News::Named { pane, name } => {
+                if let Some(tab) = self
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| matches!(tab.root, Node::Leaf(only) if only == pane))
+                {
+                    tab.name = name;
+                    self.touch(cx);
+                    cx.notify();
+                }
+            }
+            News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
+        }
+    }
+
+    /// A pane that was started from outside gets a tab of its own, behind
+    /// the one in front: whoever started it did not ask for the window.
+    fn adopt(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panes.contains_key(&info.id) {
+            return;
+        }
+        if info.exited == Some(0) {
+            self.session.request(&Request::Close { pane: info.id });
+            return;
+        }
+        let pane = self.attach_pane(info, window, cx);
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(Tab {
+            id,
+            root: Node::Leaf(pane),
+            focused: pane,
+            name: info.name.clone(),
+            pinned: None,
+        });
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// An agent that worked for a while and has stopped printing is done, or
+    /// waiting for an answer.
+    fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.tune_history(cx);
+        self.look_for_unknown_agents(cx);
+        if self.look_at_silent_agents(cx) {
+            cx.notify();
+        }
+        for id in std::mem::take(&mut self.asked) {
+            if self.panes.contains_key(&id) {
+                self.attend(id, Kind::Waiting, None, None, window, cx);
+            }
+        }
+        // An agent that said it was at work, and went silent, was stopped.
+        let at_work: Vec<Entity<Terminal>> = self
+            .panes
+            .values()
+            .filter(|pane| pane.terminal.read(cx).status.is_some())
+            .map(|pane| pane.terminal.clone())
+            .collect();
+        for terminal in at_work {
+            terminal.update(cx, |terminal, cx| terminal.forget_stale(STALE_WORK, cx));
+        }
+        let settings = &self.config.notifications;
+        if !settings.enabled || settings.agent_idle == 0 {
+            return;
+        }
+        let quiet = Duration::from_secs(settings.agent_idle);
+        let work = quiet.min(Duration::from_secs(3));
+        let agents: Vec<(PaneId, Entity<Terminal>)> = self
+            .panes
+            .iter()
+            .filter(|(_, pane)| {
+                let terminal = pane.terminal.read(cx);
+                // An agent that says how it is needs no guessing at.
+                terminal.status.is_none()
+                    && terminal
+                        .process
+                        .as_deref()
+                        .is_some_and(|process| self.is_agent(process))
+            })
+            .map(|(id, pane)| (*id, pane.terminal.clone()))
+            .collect();
+        for (id, terminal) in agents {
+            if terminal.update(cx, |terminal, _| terminal.went_quiet(quiet, work)) {
+                self.attend(id, Kind::Waiting, None, None, window, cx);
+            }
+        }
+    }
+
+    /// What a pane wants of the user, if anything: lower is more pressing. An
+    /// agent that waits comes first, then one that failed, then whatever
+    /// else rang or finished and has not been looked at.
+    fn urgency(&self, id: PaneId, cx: &gpui_kit::App) -> Option<u8> {
+        let pane = self.panes.get(&id)?;
+        match pane.terminal.read(cx).status.as_ref().map(|status| status.state) {
+            Some(AgentState::Waiting) => Some(0),
+            Some(AgentState::Error) => Some(1),
+            _ => pane.attention.then_some(2),
+        }
+    }
+
+    /// Goes to the next pane that wants a look, the most pressing first and
+    /// the nearest after the tab in front among equals.
+    pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tabs.len();
+        if count == 0 {
+            return;
+        }
+        let mut best: Option<(u8, usize, PaneId)> = None;
+        // Starting after this tab, round to this one, which comes last.
+        for step in 1..=count {
+            let ix = (self.active + step) % count;
+            for id in self.tabs[ix].root.leaves() {
+                // The pane in front, which the user is looking at, is not
+                // what is wanted; another pane of its tab may be.
+                if ix == self.active && id == self.tabs[ix].focused {
+                    continue;
+                }
+                if let Some(urgency) = self.urgency(id, cx)
+                    && best.is_none_or(|(most, _, _)| urgency < most) {
+                        best = Some((urgency, step, id));
+                    }
+            }
+        }
+        if let Some((_, _, id)) = best {
+            self.reveal(id, window, cx);
+        }
+    }
+
+    /// Brings a pane in front of the user, as when its notification is
+    /// clicked.
+    pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return false;
+        };
+        self.active = ix;
+        self.tabs[ix].focused = id;
+        self.scroll_to_tab(ix);
+        self.drag = None;
+        if let Some(pane) = self.panes.get_mut(&id) {
+            pane.attention = false;
+        }
+        self.report_attention(cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+        true
+    }
+
+    /// Lights the pane up for a moment, so that a bell is not missed by
+    /// someone with the sound off. A pane that is still flashing from the
+    /// last bell is left to finish: a program ringing in a loop must not
+    /// strobe.
+    pub fn flash(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        if pane.flash.is_some() {
+            return;
+        }
+        self.flashes += 1;
+        let flash = self.flashes;
+        pane.flash = Some(flash);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(pane) = this.panes.get_mut(&id)
+                    && pane.flash == Some(flash) {
+                        pane.flash = None;
+                        cx.notify();
+                    }
+            });
+        })
+        .detach();
+    }
+
+    /// Says, for a moment, that something was copied: with a copy that
+    /// happens on its own, a person would not know otherwise.
+    pub(super) fn note_copy(&mut self, id: PaneId, chars: usize, cx: &mut Context<Self>) {
+        let mut said = if chars > 1 { format!("Copied {chars} characters") } else { "Copied".to_string() };
+        // Something worth copying is often something to ask about: the first
+        // few times, with an agent to ask, the note says how.
+        if chars >= ASK_HINT_FROM
+            && self.ask_hints < ASK_HINTS
+            && let Some(asked) = match self.who(cx).0 {
+                Who::Here(name) | Who::One(name) => Some(name),
+                Who::Many => Some("an agent".to_string()),
+                Who::Nobody => None,
+            }
+        {
+            self.ask_hints += 1;
+            said.push_str(&format!(" \u{b7} \u{21e7}\u{2318}A asks {asked}"));
+            self.say_for(id, said, false, SETTLED, cx);
+            return;
+        }
+        self.say(id, said, false, cx);
+    }
+
+    /// Says something in the corner of a pane, for a moment.
+    pub(super) fn say(&mut self, id: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
+        self.say_for(id, text, bad, NOTED, cx);
+    }
+
+    /// Says something about the whole window, in the corner of the pane that
+    /// has the keyboard: that the settings were taken up, or what is wrong
+    /// with them.
+    pub fn say_here(&mut self, text: String, bad: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return;
+        };
+        self.say_for(id, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
+    }
+
+    pub(super) fn say_for(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else {
+            return;
+        };
+        self.notes += 1;
+        let which = self.notes;
+        pane.note = Some(PaneNote { id: which, text, bad, lasts });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(lasts).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(pane) = this.panes.get_mut(&id)
+                    && pane.note.as_ref().is_some_and(|now| now.id == which)
+                {
+                    pane.note = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn pane_exited(&mut self, id: PaneId, code: i32, window: &mut Window, cx: &mut Context<Self>) {
+        // A shell that dies at once has something to say; leave it on screen.
+        let young = self
+            .panes
+            .get(&id)
+            .is_some_and(|pane| pane.started.elapsed() < Duration::from_secs(2));
+        if code != 0 && young {
+            cx.notify();
+            return;
+        }
+        self.close_pane_by_id(id, window, cx);
+    }
+}

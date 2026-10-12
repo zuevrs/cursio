@@ -1,0 +1,538 @@
+use super::*;
+
+impl Workspace {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        appearance: Appearance,
+        config: Config,
+        session: Session,
+        state: State,
+        machine: Option<String>,
+        machines: Entity<Machines>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let default_font_size = config.font.size.clamp(FONT_MIN, FONT_MAX);
+        let font_size = if session.persistent() {
+            state
+                .font_size
+                .map_or(default_font_size, |size| size.clamp(FONT_MIN, FONT_MAX))
+        } else {
+            default_font_size
+        };
+        let persist = session.persistent();
+        let appearance_chosen = persist && state.appearance.is_some();
+        let theme = Theme::new(appearance);
+        session.set_palette(&theme.term);
+
+        let mut subscriptions = Vec::new();
+        // Whatever ends the program, the arrangement is written down first.
+        subscriptions.push(cx.on_app_quit({
+            move |this: &mut Workspace, cx: &mut Context<Workspace>| {
+                this.save_now(cx);
+                async {}
+            }
+        }));
+        // The chips in the bar change when the machines do.
+        subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
+
+        let candidates = agents::candidates(&config);
+        let binaries: Vec<&str> = candidates.iter().flat_map(Agent::programs).collect();
+        let found = agents::installed(&binaries, &agents::search_dirs());
+
+        let extras = Extras {
+            machines: state.machines.clone(),
+            machine: state.machine.clone(),
+            style: state.style,
+            fullscreen: state.fullscreen,
+            rail_side: state.rail_side,
+            rail_at: state.rail_at,
+        };
+        let history = history::Cache::new(history_place(&config, machine.as_deref()));
+        let far = far_of(&config, machine.as_deref());
+        let mut workspace = Workspace {
+            theme,
+            tabs: Vec::new(),
+            active: 0,
+            panes: HashMap::new(),
+            next_tab: 1,
+            session,
+            config,
+            default_font_size,
+            font_size,
+            machine,
+            machines,
+            far,
+            history,
+            in_front: true,
+            extras,
+            reported_attention: 0,
+            layout: Layout::default(),
+            drag: None,
+            tab_scroll: ScrollHandle::new(),
+            folded: state.folded.iter().cloned().collect(),
+            strip_seen: (0.0, 0, false),
+            strip_settling: false,
+            arrived: None,
+            spare: Rc::default(),
+            files: FilesPanel {
+                open: state.files,
+                width: state.files_width,
+                card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
+                ..FilesPanel::default()
+            },
+            projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
+            files_menu: None,
+            files_menu_focus: None,
+            pane_menu: None,
+            pane_menu_focus: None,
+            pick: None,
+            pick_focus: cx.focus_handle(),
+            ask_hints: 0,
+            peek_focus: cx.focus_handle(),
+            persist,
+            screen_first: persist && state.screen_first,
+            switching: None,
+            appearance_chosen,
+            save_task: None,
+            last_saved: String::new(),
+            window_state: state.window,
+            renaming: None,
+            flashes: 0,
+            notes: 0,
+            not_agents: HashSet::new(),
+            rail_info: RailInfo::default(),
+            rail_menu: false,
+            mark_menu: None,
+            mark_focus: cx.focus_handle(),
+            standings: HashMap::new(),
+            looking_there: None,
+            asked: Vec::new(),
+            last_find: String::new(),
+            palette: None,
+            palette_events: None,
+            candidates,
+            found,
+            scanned: false,
+            _scan: None,
+            _quiet: None,
+            _news: None,
+            remote_history: None,
+            _subscriptions: subscriptions,
+        };
+        workspace.restore(&state, window, cx);
+        workspace.start_listening(window, cx);
+        workspace
+    }
+
+    /// Puts the window back as it was: the panes the server kept, in the
+    /// arrangement that was saved. When the server is new (the machine was
+    /// restarted), the arrangement comes back with fresh shells in the same
+    /// folders.
+    fn restore(&mut self, state: &State, window: &mut Window, cx: &mut Context<Self>) {
+        let live: HashMap<u32, PaneInfo> = self
+            .session
+            .panes()
+            .iter()
+            .map(|info| (info.id, info.clone()))
+            .collect();
+        let same_server = self.persist && state.server_id == self.session.server_id();
+        let mut shown: HashSet<u32> = HashSet::new();
+
+        let saved: &[TabState] = if self.persist { &state.tabs } else { &[] };
+        for tab in saved {
+            // What the user marked the panes with goes to the panes they are now.
+            let mut marked: Vec<(PaneId, Mark)> = Vec::new();
+            let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
+                let made = if same_server {
+                    // The program carries on where it was: attach to it. One
+                    // that has ended quietly while we were away is let go.
+                    let info = live.get(&pane)?;
+                    if info.exited == Some(0) {
+                        return None;
+                    }
+                    shown.insert(pane);
+                    self.attach_pane(info, window, cx)
+                } else {
+                    self.spawn_pane(cwd.map(PathBuf::from), None, window, cx)
+                };
+                if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
+                    marked.push((made, mark));
+                }
+                Some(made)
+            };
+            let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
+                continue;
+            };
+            for (id, mark) in marked {
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.mark = mark;
+                }
+            }
+            let focused = if same_server { tab.focused } else { 0 };
+            let focused = if root.contains(focused) {
+                focused
+            } else {
+                root.leaves()[0]
+            };
+            let id = self.next_tab;
+            self.next_tab += 1;
+            self.tabs.push(Tab {
+                id,
+                root,
+                focused,
+                name: tab.name.clone(),
+                pinned: tab.pinned.as_ref().map(PathBuf::from),
+            });
+        }
+        self.active = state.active.min(self.tabs.len().saturating_sub(1));
+
+        // Panes the server runs that no tab shows: each gets one.
+        let mut strays: Vec<&PaneInfo> = live
+            .values()
+            .filter(|info| !shown.contains(&info.id))
+            .collect();
+        strays.sort_by_key(|info| info.id);
+        for info in strays {
+            if info.exited == Some(0) {
+                self.session.request(&Request::Close { pane: info.id });
+                continue;
+            }
+            let pane = self.attach_pane(info, window, cx);
+            let id = self.next_tab;
+            self.next_tab += 1;
+            self.tabs.push(Tab {
+                id,
+                root: Node::Leaf(pane),
+                focused: pane,
+                name: info.name.clone(),
+                pinned: None,
+            });
+        }
+
+        if self.tabs.is_empty() {
+            self.open_tab(start_directory(), None, window, cx);
+        } else {
+            self.focus_current(window, cx);
+            self.scroll_to_tab(self.active);
+        }
+        self.touch(cx);
+    }
+
+    // ---- panes and tabs --------------------------------------------------
+
+    pub(super) fn spawn_pane(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
+        let id = self.session.new_pane_id();
+        let session = self.session.clone();
+        let palette = self.theme.term;
+        let scrollback = self.config.terminal.scrollback;
+        let history_at_once = self.config.terminal.history_at_once;
+        let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
+        let terminal = cx.new(|cx| {
+            let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
+            terminal.history_at_once = history_at_once;
+            terminal.tsp = tsp;
+            terminal
+        });
+        self.add_pane(id, terminal, window, cx)
+    }
+
+    /// A pane the server was already running.
+    pub(super) fn attach_pane(&mut self, info: &PaneInfo, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
+        let session = self.session.clone();
+        let palette = self.theme.term;
+        let terminal = cx.new(|cx| Terminal::attach(&session, info, palette, cx));
+        let id = self.add_pane(info.id, terminal, window, cx);
+        // What an agent said while there was no window to hear it is still
+        // news.
+        if info.status.is_some()
+            && let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+            }
+        id
+    }
+
+    fn add_pane(
+        &mut self,
+        id: PaneId,
+        terminal: Entity<Terminal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
+        let theme = self.theme;
+        let font_size = px(self.font_size);
+        let family = SharedString::from(self.config.font.family.clone());
+        let option_as_meta = self.config.terminal.option_as_meta;
+        let copy_on_select = self.config.terminal.copy_on_select;
+        let suggest = self.config.terminal.suggest;
+        // The list of what Tab offers is the shell's, asked on this Mac: a pane
+        // on another computer has its own Tab, unless that computer tells of its own.
+        let tab_menu = self.config.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
+        let far = self.far.clone();
+        let history = self.history.clone();
+        let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
+        view.update(cx, |view, _| {
+            view.font_family = family;
+            view.option_as_meta = option_as_meta;
+            view.copy_on_select = copy_on_select;
+            view.suggest = suggest;
+            view.tab_menu = tab_menu;
+            view.far = far;
+            view.history = Some(history);
+        });
+        let subscriptions = vec![
+            cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
+                match event {
+                    TerminalEvent::Title => {
+                        // What runs in it, or the folder it is in, is
+                        // different: the project may be.
+                        this.projects.at = None;
+                        // The folder is part of what is saved.
+                        this.touch(cx);
+                        cx.notify();
+                    }
+                    TerminalEvent::Bell => this.bell(id, window, cx),
+                    TerminalEvent::Notice(notice) => this.attend(
+                        id,
+                        Kind::Message,
+                        notice.title.clone(),
+                        Some(notice.body.clone()),
+                        window,
+                        cx,
+                    ),
+                    TerminalEvent::Finished { program, took } => {
+                        this.finished(id, program, *took, window, cx)
+                    }
+                    TerminalEvent::Exited(code) => this.pane_exited(id, *code, window, cx),
+                    TerminalEvent::Status { was } => this.status_changed(id, *was, window, cx),
+                    // Something to show, and the rail and the header are
+                    // told that it changed.
+                    TerminalEvent::Subagents => cx.notify(),
+                    TerminalEvent::Chat => this.chat_changed(id, window, cx),
+                }
+            }),
+            cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
+                match event {
+                    TerminalViewEvent::Focused => this.note_focus(id, cx),
+                    TerminalViewEvent::Typed => {
+                        if let Some(pane) = this.panes.get(&id) {
+                            pane.terminal.update(cx, |terminal, cx| terminal.acknowledge(cx));
+                        }
+                    }
+                    TerminalViewEvent::FindClosed(query) => {
+                        if !query.is_empty() {
+                            this.last_find = query.clone();
+                        }
+                    }
+                    TerminalViewEvent::Copied(chars) => this.note_copy(id, *chars, cx),
+                    TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
+                }
+            }),
+        ];
+        self.panes.insert(
+            id,
+            Pane {
+                view,
+                chat: None,
+                chat_shown: true,
+                terminal,
+                started: Instant::now(),
+                attention: false,
+                flash: None,
+                note: None,
+                sense: Sense::default(),
+                hidden_since: None,
+                seen: None,
+                mark: Mark::default(),
+                project: None,
+                _subscriptions: subscriptions,
+            },
+        );
+        id
+    }
+
+    pub(super) fn open_tab(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A tab stands with the tabs of its project, when it has one.
+        let project = match (&cwd, &self.machine) {
+            (Some(dir), None) => projects::find(dir, crate::procinfo::home().as_deref()),
+            _ => None,
+        };
+        let at = {
+            let others: Vec<Option<&Path>> =
+                self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+            tabs::place_for(&others, project.as_ref().map(|found| found.root.as_path()))
+        };
+        let pane = self.spawn_pane(cwd, input, window, cx);
+        // Known from the start, not when the folders are next looked at: its colour is there at once.
+        if let Some(created) = self.panes.get_mut(&pane) {
+            created.project = project;
+        }
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.insert(
+            at,
+            Tab {
+                id,
+                root: Node::Leaf(pane),
+                focused: pane,
+                name: None,
+                pinned: None,
+            },
+        );
+        self.active = at;
+        self.arrived = Some(id);
+        self.scroll_to_tab(self.active);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Ends a pane's program and forgets the pane.
+    pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
+        if let Some(pane) = self.panes.remove(&id) {
+            pane.terminal.read(cx).close();
+        }
+    }
+
+    /// The directory a new pane should start in: where the focused one is.
+    pub(super) fn current_directory(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let tab = self.tabs.get(self.active)?;
+        self.panes
+            .get(&tab.focused)?
+            .terminal
+            .read(cx)
+            .cwd
+            .clone()
+            .or_else(start_directory)
+    }
+
+    /// Types words that were dictated into the pane the keyboard is in. They
+    /// are not run unless `send` says Return follows.
+    pub fn dictate(&mut self, words: &str, send: bool, cx: &mut Context<Self>) {
+        let Some(pane) = self.focused_pane() else {
+            return;
+        };
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            // A space after, so that the next words do not run into these.
+            if send {
+                terminal.paste(words);
+                terminal.input(&b"\r"[..]);
+            } else {
+                terminal.paste(&format!("{words} "));
+            }
+            // Dictating is answering whatever the program asked.
+            terminal.acknowledge(cx);
+        });
+    }
+
+    /// Types text into the pane the keyboard is in, as a paste would, with a
+    /// space after it for what follows. It is not an answer to what the
+    /// program asked, and does not say it is. Whether there was a pane to type
+    /// into is told.
+    pub fn paste_into_focused(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.focused_pane() else {
+            return false;
+        };
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.paste(&format!("{text} ")));
+        true
+    }
+
+    pub(super) fn focused_pane(&self) -> Option<&Pane> {
+        let tab = self.tabs.get(self.active)?;
+        self.panes.get(&tab.focused)
+    }
+
+    /// Moves the keyboard to the focused pane of the current tab.
+    pub(super) fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.focused_pane() {
+            let focus = pane.focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        // What is in front now has its history back at once.
+        self.tune_history(cx);
+    }
+
+    /// Has the terminals of tabs that were in the background for a while let
+    /// go of most of their history (a wide terminal's ten thousand lines are
+    /// tens of megabytes, and the server holds them as well), and gives it
+    /// back to the ones that are in front.
+    pub(super) fn tune_history(&mut self, cx: &mut Context<Self>) {
+        let shown = self.tabs.get(self.active).map(|tab| tab.root.leaves()).unwrap_or_default();
+        let after = light_after();
+        let now = Instant::now();
+        let mut let_go = false;
+        for (id, pane) in self.panes.iter_mut() {
+            if shown.contains(id) {
+                pane.hidden_since = None;
+                pane.terminal.update(cx, |terminal, _| terminal.restore());
+            } else {
+                let since = *pane.hidden_since.get_or_insert(now);
+                if now.duration_since(since) >= after {
+                    let_go |= pane.terminal.update(cx, |terminal, _| terminal.lighten());
+                }
+            }
+        }
+        if let_go {
+            crate::memory::give_back();
+        }
+    }
+
+    /// Notices which pane the keyboard is really in: a click focuses a
+    /// terminal on its own, and focus events are not delivered to a window
+    /// that is not the active one.
+    pub(super) fn sync_focus(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return false;
+        };
+        // Whatever rang is in front of the user now.
+        if notify::window_active(window) && self.in_front
+            && let Some(pane) = self.panes.get_mut(&tab.focused) {
+                pane.attention = false;
+            }
+        let focused = tab.root.leaves().into_iter().find(|id| {
+            self.panes
+                .get(id)
+                .is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
+        });
+        match focused {
+            Some(id) if self.tabs[self.active].focused != id => {
+                self.tabs[self.active].focused = id;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn note_focus(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.root.contains(id))
+            && tab.focused != id {
+                tab.focused = id;
+                self.touch(cx);
+                cx.notify();
+            }
+    }
+
+    pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get_mut(self.active)
+            && tab.root.contains(id) {
+                tab.focused = id;
+            }
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+}
