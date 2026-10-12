@@ -86,6 +86,7 @@ impl Workspace {
         if let Some(field) = self.files.card.field() {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
+        self.task_dress(cx);
         theme::apply_component_theme(&theme, cx);
         crate::controls::tune(cx);
         #[cfg(target_os = "macos")]

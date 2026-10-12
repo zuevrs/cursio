@@ -81,6 +81,8 @@ impl Workspace {
             // Written in the config, as the settings do it: every machine takes it up.
             Command::VerticalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Vertical))),
             Command::HorizontalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Horizontal))),
+            Command::NewTask => self.open_new_task(window, cx),
+            Command::ArchiveTask => self.open_archive_task(window, cx),
         }
     }
 

@@ -114,6 +114,11 @@ pub enum Command {
     HorizontalTabs,
     /// The sessions of every project, to go back to one by what it was about.
     GoToSession,
+    /// A git worktree of its own for a piece of work, and an agent started in it: a form asks for the name, the agent and
+    /// the branch to start from.
+    NewTask,
+    /// The worktree of the task that the tab in front is in, taken away when nothing would be lost (shown only in one).
+    ArchiveTask,
 }
 
 impl Command {
@@ -166,6 +171,8 @@ impl Command {
         Command::Quit,
         Command::QuitAndEnd,
         Command::GoToSession,
+        Command::NewTask,
+        Command::ArchiveTask,
     ];
 
     pub fn title(self) -> &'static str {
@@ -218,6 +225,8 @@ impl Command {
             Command::VerticalTabs => "Switch to Vertical Tabs",
             Command::HorizontalTabs => "Switch to Horizontal Tabs",
             Command::GoToSession => "Go to a Session",
+            Command::NewTask => "New Task...",
+            Command::ArchiveTask => "Archive Task",
         }
     }
 
@@ -268,6 +277,8 @@ impl Command {
             | Command::AnswerAgents
             | Command::VerticalTabs
             | Command::HorizontalTabs
+            | Command::NewTask
+            | Command::ArchiveTask
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -342,6 +353,10 @@ impl Command {
             Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
             Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
             Command::GoToSession => "chat conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
+            Command::NewTask => {
+                "worktree task branch new git agent parallel own folder checkout feature isolated work start session separate"
+            }
+            Command::ArchiveTask => "worktree task branch archive remove delete finish done clean up close git merged folder end",
         }
     }
 }
@@ -2379,6 +2394,26 @@ mod tests {
         assert_eq!(first("scheme").as_deref(), Some("Change Theme..."));
         assert_eq!(first("translucent").as_deref(), Some("Toggle Translucent Window"));
         assert_eq!(first("blur").as_deref(), Some("Toggle Translucent Window"));
+    }
+
+    #[test]
+    fn a_task_is_found_by_worktree_task_branch_and_new_and_has_no_key_of_its_own() {
+        assert_eq!(Command::NewTask.title(), "New Task...");
+        assert_eq!(Command::ArchiveTask.title(), "Archive Task");
+        assert!(Command::ALL.contains(&Command::NewTask) && Command::ALL.contains(&Command::ArchiveTask));
+        assert!(Command::NewTask.shortcut().is_none() && Command::ArchiveTask.shortcut().is_none());
+        assert!(!Command::NewTask.opens_a_list() && !Command::ArchiveTask.opens_a_list());
+        for word in ["worktree", "task", "branch", "new"] {
+            let hits = |command: Command| command.title().to_lowercase().split(' ').chain(command.keywords().split(' ')).any(|have| have == word);
+            assert!(hits(Command::NewTask), "{word}");
+        }
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        for query in ["worktree", "new task", "task", "branch"] {
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "New Task..."), "{query}");
+        }
+        assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
+        assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
+        assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
     }
 
     #[test]

@@ -118,6 +118,7 @@ impl Workspace {
             palette: None,
             palette_events: None,
             goto: goto::Goto::new(&state.goto_recent),
+            task: None,
             candidates,
             found,
             scanned: false,
