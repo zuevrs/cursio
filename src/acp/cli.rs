@@ -1,9 +1,18 @@
 use super::*;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 // ---- the world -------------------------------------------------------------------------------
 
 /// The agent, for what ends this to end it too.
 pub(super) static AGENT: AtomicI32 = AtomicI32::new(0);
+/// The program of a sign-in that is run at the terminal, while one is: it is of the group of this program, so it is
+/// told alone.
+static LOGIN: AtomicI32 = AtomicI32::new(0);
+/// Whether the keys are lent to a sign-in that is run at the terminal, and whether the thread that reads them has let
+/// go of them: what the person types then is the sign-in's.
+static KEYS_LENT: AtomicBool = AtomicBool::new(false);
+static KEYS_FREE: AtomicBool = AtomicBool::new(false);
 
 pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     ttyio::restore_now();
@@ -15,17 +24,38 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
             libc::kill(-agent, libc::SIGTERM);
         }
     }
+    let login = LOGIN.load(Ordering::Relaxed);
+    if login > 0 {
+        // SAFETY: as above.
+        unsafe {
+            libc::kill(login, libc::SIGTERM);
+        }
+    }
     // SAFETY: as above.
     unsafe { libc::_exit(128 + signal) };
 }
+
+/// What a signal that the terminal sends to the sign-in (Ctrl-C, there) is met with here, for as long as one runs: nothing.
+/// It is not for this program, and it is not left ignored, for a program that is run would be left ignoring it too.
+extern "C" fn left_to_the_login(_: libc::c_int) {}
 
 fn keys_in(tx: mpsc::Sender<Ev>) {
     let mut decoder = Decoder::default();
     let mut buffer = [0_u8; 4096];
     loop {
+        // Lent to a sign-in, the keys are not read: not one of them is this program's.
+        if KEYS_LENT.load(Ordering::Acquire) {
+            KEYS_FREE.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if KEYS_FREE.swap(false, Ordering::AcqRel) {
+            // What was half a key then is nothing now.
+            decoder = Decoder::default();
+        }
         // A key that is half there is waited for a moment, and is then what
-        // it was: Escape, alone.
-        let wait = if decoder.waiting() { 40 } else { -1 };
+        // it was: Escape, alone. Where none is, it is looked again whether the keys are lent.
+        let wait = if decoder.waiting() { 40 } else { 100 };
         let mut watch = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
         // SAFETY: polls and reads a descriptor into a buffer of our own.
         let ready = unsafe { libc::poll(&mut watch, 1, wait) };
@@ -96,58 +126,67 @@ pub fn command(args: &[String]) -> i32 {
     run(options)
 }
 
-fn run(mut options: Options) -> i32 {
-    let raw = if options.interactive { ttyio::Raw::on(0) } else { None };
-    options.interactive = raw.is_some();
-    let interactive = options.interactive;
-    // In a pane of Cursio, which may show the conversation in its own way.
-    options.chat = interactive && chat::window_may_hear();
+/// An agent that runs: what is said to it, and what ends it.
+struct Agent {
+    pid: i32,
+    to: std::process::ChildStdin,
+    /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
+    retired: Arc<AtomicBool>,
+    /// Set when it was waited for: there is nothing left of it to end.
+    reaped: Arc<AtomicBool>,
+}
 
-    // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
-    // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
-    let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
-    let program = command[0].clone();
-    let mut child = match Command::new(&program)
+impl Agent {
+    /// Lets go of it, as a connection that was and is not the one that goes on: what it says from now on is not heard, it
+    /// is asked to end, and it is made to if it does not.
+    fn retire(self) {
+        self.retired.store(true, Ordering::Release);
+        let Agent { pid, to, reaped, .. } = self;
+        drop(to);
+        // SAFETY: signals the agent's group, which is ours to end.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            if !reaped.load(Ordering::Acquire) {
+                // SAFETY: as above.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
+        });
+    }
+}
+
+/// Runs the agent, and says what it says as events: its messages, what it writes on its error output, and its end.
+fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io::Result<Agent> {
+    let mut child = Command::new(&command[0])
         .args(&command[1..])
-        .envs(agent_env(&program, |name| std::env::var_os(name).is_some()))
-        .current_dir(&options.cwd)
+        .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            drop(raw);
-            eprintln!("cursio: acp: cannot run {program}: {error}");
-            return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
-        }
-    };
-    let agent = child.id() as i32;
-    AGENT.store(agent, Ordering::Relaxed);
-    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
-        // SAFETY: the handler only calls what is safe in one.
-        unsafe {
-            libc::signal(signal, ended_by as *const () as libc::sighandler_t);
-        }
-    }
-
-    let (tx, rx) = mpsc::channel::<Ev>();
-    let mut to_agent = child.stdin.take().expect("piped");
+        .spawn()?;
+    let pid = child.id() as i32;
+    let to = child.stdin.take().expect("piped");
     let from_agent = child.stdout.take().expect("piped");
     let errors = child.stderr.take().expect("piped");
+    let retired = Arc::new(AtomicBool::new(false));
+    let reaped = Arc::new(AtomicBool::new(false));
 
-    let log_tx = tx.clone();
+    let (log_tx, log_retired) = (tx.clone(), retired.clone());
     let log = std::thread::spawn(move || {
         for line in BufReader::new(errors).lines() {
             let Ok(line) = line else { break };
-            if log_tx.send(Ev::Log(line)).is_err() {
+            if !log_retired.load(Ordering::Acquire) && log_tx.send(Ev::Log(line)).is_err() {
                 break;
             }
         }
     });
-    let says_tx = tx.clone();
+    let (says_tx, says_retired, says_reaped) = (tx.clone(), retired.clone(), reaped.clone());
     std::thread::spawn(move || {
         for line in BufReader::new(from_agent).lines() {
             let Ok(line) = line else { break };
@@ -155,7 +194,7 @@ fn run(mut options: Options) -> i32 {
                 Some(message) => Ev::Agent(message),
                 None => Ev::Noise(line),
             };
-            if says_tx.send(ev).is_err() {
+            if !says_retired.load(Ordering::Acquire) && says_tx.send(ev).is_err() {
                 return;
             }
         }
@@ -165,8 +204,96 @@ fn run(mut options: Options) -> i32 {
             std::thread::sleep(Duration::from_millis(10));
         }
         let code = child.wait().ok().and_then(|status| status.code());
-        let _ = says_tx.send(Ev::Gone(code));
+        says_reaped.store(true, Ordering::Release);
+        if !says_retired.load(Ordering::Acquire) {
+            let _ = says_tx.send(Ev::Gone(code));
+        }
     });
+    Ok(Agent { pid, to, retired, reaped })
+}
+
+/// Runs the agent's own program at this terminal, with what a way of signing in adds to it, for the person to go through,
+/// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
+/// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program.
+fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+    let Some(program) = command.first() else {
+        return Err("there is no program to run".to_string());
+    };
+    let mut run = Command::new(program);
+    run.args(&command[1..]).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    for (name, value) in env {
+        run.env(name, value);
+    }
+    // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
+    unsafe {
+        libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
+    }
+    let result = match run.spawn() {
+        Ok(mut child) => {
+            LOGIN.store(child.id() as i32, Ordering::Relaxed);
+            let status = child.wait();
+            LOGIN.store(0, Ordering::Relaxed);
+            match status {
+                Ok(status) if status.success() => Ok(()),
+                Ok(status) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
+                Err(error) => Err(format!("cannot wait for {program}: {error}")),
+            }
+        }
+        Err(error) => Err(format!("cannot run {program}: {error}")),
+    };
+    // SAFETY: as above.
+    unsafe {
+        libc::signal(libc::SIGINT, ended_by as *const () as libc::sighandler_t);
+        libc::signal(libc::SIGQUIT, libc::SIG_DFL);
+    }
+    result
+}
+
+/// Lends the keys, and waits (a moment at most) until the thread that reads them has let go.
+fn lend_keys() {
+    KEYS_LENT.store(true, Ordering::Release);
+    for _ in 0..50 {
+        if KEYS_FREE.load(Ordering::Acquire) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn take_keys_back() {
+    KEYS_LENT.store(false, Ordering::Release);
+}
+
+fn run(mut options: Options) -> i32 {
+    let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
+    options.interactive = raw.is_some();
+    let interactive = options.interactive;
+    // In a pane of Cursio, which may show the conversation in its own way.
+    options.chat = interactive && chat::window_may_hear();
+
+    // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
+    // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
+    let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
+    // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
+    let (configured, cwd) = (options.command.clone(), options.cwd.clone());
+    let (tx, rx) = mpsc::channel::<Ev>();
+    let mut agent = match start_agent(&command, &cwd, &tx) {
+        Ok(agent) => agent,
+        Err(error) => {
+            drop(raw);
+            let program = &command[0];
+            eprintln!("cursio: acp: cannot run {program}: {error}");
+            return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
+        }
+    };
+    AGENT.store(agent.pid, Ordering::Relaxed);
+    for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+        // SAFETY: the handler only calls what is safe in one.
+        unsafe {
+            libc::signal(signal, ended_by as *const () as libc::sighandler_t);
+        }
+    }
 
     if interactive {
         let tx = tx.clone();
@@ -210,6 +337,7 @@ fn run(mut options: Options) -> i32 {
     let mut engine = Engine::new(options);
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let code = 'talk: loop {
+        let mut login = None;
         for out in outs.drain(..) {
             match out {
                 Out::Screen(text) => {
@@ -217,9 +345,9 @@ fn run(mut options: Options) -> i32 {
                     let _ = stdout.flush();
                 }
                 Out::Agent(line) => {
-                    let _ = to_agent.write_all(line.as_bytes());
-                    let _ = to_agent.write_all(b"\n");
-                    let _ = to_agent.flush();
+                    let _ = agent.to.write_all(line.as_bytes());
+                    let _ = agent.to.write_all(b"\n");
+                    let _ = agent.to.flush();
                 }
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
@@ -229,7 +357,47 @@ fn run(mut options: Options) -> i32 {
                     let _ = stdout.flush();
                 }
                 Out::Exit(code) => break 'talk code,
+                // The last of what is said at a time: all of it before is written by now.
+                Out::Login { args, env } => login = Some((args, env)),
             }
+        }
+        if let Some((args, env)) = login {
+            // The terminal is the sign-in's while it goes on: in the mode it was before this program made the keys raw, with
+            // no key read here, and nothing written.
+            let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
+            let _ = stdout.flush();
+            lend_keys();
+            drop(raw.take());
+            let mut result = sign_in_here(&configured, &cwd, &args, &env);
+            // What the program did to the terminal is undone, and the keys are this program's again.
+            ttyio::restore_now();
+            raw = ttyio::Raw::on(0);
+            take_keys_back();
+            let _ = stdout.write_all(format!("\x1b[0m\x1b[?25h{}", ttyio::PASTE_ON).as_bytes());
+            let _ = stdout.flush();
+            if result.is_ok() {
+                // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
+                match start_agent(&command, &cwd, &tx) {
+                    Ok(fresh) => {
+                        std::mem::replace(&mut agent, fresh).retire();
+                        AGENT.store(agent.pid, Ordering::Relaxed);
+                        // What the old one said, and the ticks that went by, are not for what begins now; the size of the
+                        // terminal and the end of the keys are, and are said again.
+                        let mut kept = Vec::new();
+                        while let Ok(ev) = rx.try_recv() {
+                            if matches!(ev, Ev::Resize(_) | Ev::InputEnd) {
+                                kept.push(ev);
+                            }
+                        }
+                        for ev in kept {
+                            let _ = tx.send(ev);
+                        }
+                    }
+                    Err(error) => result = Err(format!("cannot run {}: {error}", command[0])),
+                }
+            }
+            outs = engine.on(Ev::LoginDone(result), started.elapsed());
+            continue;
         }
         let Ok(ev) = rx.recv() else {
             break 1;
@@ -246,10 +414,11 @@ fn run(mut options: Options) -> i32 {
         let _ = stdout.flush();
     }
     drop(raw);
-    drop(to_agent);
+    let Agent { pid, to, .. } = agent;
+    drop(to);
     // SAFETY: signals the agent's group, which is ours to end.
     unsafe {
-        libc::kill(-agent, libc::SIGTERM);
+        libc::kill(-pid, libc::SIGTERM);
     }
     let until = Instant::now() + Duration::from_secs(1);
     let mut gone = false;
@@ -266,7 +435,7 @@ fn run(mut options: Options) -> i32 {
     if !gone {
         // SAFETY: as above.
         unsafe {
-            libc::kill(-agent, libc::SIGKILL);
+            libc::kill(-pid, libc::SIGKILL);
         }
     }
     drop(told_tx);

@@ -39,6 +39,16 @@ impl Workspace {
             if here {
                 self.focus_current(window, cx);
             }
+        } else if has && had {
+            // The agent's own sign-in goes on at the terminal of the pane, or is over: the screen is what is shown for it,
+            // and the conversation is back after. It is not a choice of the user, so it is not what the next pane shows.
+            let signing_in = self.panes[&id].terminal.read(cx).signing_in();
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.chat_shown = !signing_in;
+            }
+            if here {
+                self.focus_current(window, cx);
+            }
         }
         cx.notify();
     }

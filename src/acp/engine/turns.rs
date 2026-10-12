@@ -235,7 +235,7 @@ impl Engine {
                     self.cancel(out);
                 }
             }
-            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) => {
+            Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login => {
                 if matches!(key, Key::Ctrl('c') | Key::Ctrl('d')) {
                     self.leave(130, out);
                 }
@@ -301,7 +301,8 @@ impl Engine {
             self.retry_at = None;
             self.new_session(out);
         }
-        if self.chat.on && self.now.saturating_sub(self.chat.beat) >= BEAT {
+        // Nothing is written while the terminal is somebody else's: not even what a window does not show.
+        if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) >= BEAT {
             self.chat.beat = self.now;
             // Not kept: it is not of the conversation.
             out.push(Out::Chat(chat::Event::Beat));

@@ -29,6 +29,8 @@ struct Talk {
     told: Vec<Told>,
     chat: Vec<chat::Event>,
     exit: Option<i32>,
+    /// The sign-ins it asked to have run at the terminal, with the arguments and the variables that each adds.
+    logins: Vec<(Vec<String>, Vec<(String, String)>)>,
 }
 
 impl Talk {
@@ -41,6 +43,7 @@ impl Talk {
             told: Vec::new(),
             chat: Vec::new(),
             exit: None,
+            logins: Vec::new(),
         }
     }
 
@@ -53,6 +56,7 @@ impl Talk {
                 Out::Told(told) => self.told.push(told),
                 Out::Chat(event) => self.chat.push(event),
                 Out::Exit(code) => self.exit = Some(code),
+                Out::Login { args, env } => self.logins.push((args, env)),
             }
         }
     }
@@ -1259,6 +1263,208 @@ fn an_agent_that_wants_signing_in_offers_the_ways_to_a_person_who_is_there() {
     talk.hears(wants(2));
     assert_eq!(talk.exit, Some(1));
     assert!(!talk.sent_methods().contains(&"authenticate".to_string()));
+}
+
+// ---- signing in at a terminal
+
+/// What `initialize` says of an agent whose way to sign in is to run its own program, as pi's is, and of one it does itself.
+fn pi_hello(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "pi", "title": "pi"},
+        "authMethods": [
+            {"id": "pi_terminal_login", "name": "Launch pi in the terminal", "description": "Start pi to configure API keys or login",
+             "type": "terminal", "args": ["--terminal-login"], "env": {"PI_X": "1"}},
+            {"id": "key", "name": "API key"},
+        ],
+    }})
+}
+
+/// What `session/new` says of an agent that is not signed in.
+fn wants_signing_in(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}})
+}
+
+/// The id of the last thing that was sent: what its answer is told by.
+fn last_id(talk: &Talk) -> u64 {
+    talk.sent.last().unwrap()["id"].as_u64().unwrap()
+}
+
+const BY_HAND: &str = "sign in with --auth: pi_terminal_login (Launch pi in the terminal), key (API key); or by hand: `PI_X=1 /opt/fake/agent --acp --terminal-login`";
+
+#[test]
+fn a_way_that_is_a_terminal_is_never_the_agents_to_sign_in_by() {
+    // Asked for by `--auth` where nobody is at a terminal: not gone through, and not sent to the agent either.
+    let mut talk = Talk::new(Options { auth: Some("pi_terminal_login".into()), ..options(false) });
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    assert_eq!(talk.sent_methods(), ["initialize"]);
+    assert!(talk.logins.is_empty());
+    assert_eq!(talk.exit, Some(1));
+    let screen = talk.plain();
+    assert!(screen.contains("Launch pi in the terminal wants a person at a terminal"), "{screen}");
+    assert!(screen.contains("or by hand: `PI_X=1 /opt/fake/agent --acp --terminal-login`"), "{screen}");
+
+    // Where a person is, it is gone through at the terminal, and still not sent to the agent.
+    let mut talk = Talk::new(Options { auth: Some("pi_terminal_login".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    assert_eq!(talk.sent_methods(), ["initialize"]);
+    assert_eq!(talk.logins, [(vec!["--terminal-login".to_string()], vec![("PI_X".to_string(), "1".to_string())])]);
+    // It was not asked for from a list, so a sign-in that fails is the end, with how to do it by hand.
+    talk.ev(Ev::LoginDone(Err("it ended with exit code 1".into())));
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains(&format!("signing in failed: it ended with exit code 1; {BY_HAND}")), "{}", talk.plain());
+    // One that works is not gone through twice: the agent is greeted again, and the session follows.
+    let mut talk = Talk::new(Options { auth: Some("pi_terminal_login".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent_methods(), ["initialize", "initialize"]);
+    talk.hears(pi_hello(last_id(&talk)));
+    assert_eq!(talk.sent_methods(), ["initialize", "initialize", "session/new"]);
+    assert_eq!(talk.logins.len(), 1);
+}
+
+#[test]
+fn every_way_is_offered_as_the_agent_names_it_with_what_it_says_of_it() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let told = talk.heard();
+    let (_, what, title, offers) = ask_of(&told);
+    assert_eq!(what, chat::AskKind::Question);
+    assert!(title.starts_with("Sign in to pi"), "{title}");
+    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    // What it says is under the name in a window (the way that says nothing has nothing), and after it on the screen.
+    let notes = told.iter().rev().find_map(|event| match event {
+        chat::Event::Ask { shape, .. } => Some(shape.notes.clone()),
+        _ => None,
+    });
+    assert_eq!(notes, Some(vec!["Start pi to configure API keys or login".to_string(), String::new()]));
+    let screen = talk.plain();
+    assert!(screen.contains("Launch pi in the terminal") && screen.contains("Start pi to configure API keys"), "{screen}");
+
+    // The agent of Cursor names one way and says what is to be done first: that is shown too, with no word of Cursor in it.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "authMethods": [{"id": "cursor_login", "name": "Cursor Login", "description": "Run 'agent login' first"}],
+    }}));
+    talk.hears(wants_signing_in(2));
+    let told = talk.heard();
+    let (.., offers) = ask_of(&told);
+    assert_eq!(offers, ["Cursor Login"]);
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Ask { shape, .. } if shape.notes == ["Run 'agent login' first"])),
+        "{told:?}"
+    );
+    assert!(talk.plain().contains("Run 'agent login' first"), "{}", talk.plain());
+
+    // Where none of them says anything, there are no notes: the card is what it was.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "authMethods": [{"id": "key", "name": "API key"}]}}));
+    talk.hears(wants_signing_in(2));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Ask { shape, .. } if shape.notes.is_empty())));
+}
+
+#[test]
+fn choosing_the_terminal_way_runs_the_agents_program_there_and_begins_again_once_signed_in() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    // A sign-in that nobody waits for ending is nothing.
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    assert!(talk.logins.is_empty());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    // The agent is not asked to sign in: the way is run here, with what it adds, and the window is told to show the screen.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert_eq!(talk.logins, [(vec!["--terminal-login".to_string()], vec![("PI_X".to_string(), "1".to_string())])]);
+    let told = talk.heard();
+    let at = |wanted: &chat::Event| told.iter().position(|event| event == wanted);
+    assert!(at(&chat::Event::Login { on: true }) > at(&chat::Event::Answered { id: ask, label: Some("Launch pi in the terminal".into()), ok: true }), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("Signing in with Launch pi in the terminal"))), "{told:?}");
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+    // While it goes on nothing is written to the terminal, and nothing is said to the window: not even a beat.
+    let written = talk.screen.len();
+    talk.later(Duration::from_secs(120));
+    talk.ev(Ev::Tick);
+    assert_eq!((talk.screen.len(), talk.exit, talk.heard().len()), (written, None, 0));
+
+    // It ended well: the agent that was is not the one that is signed in, so it is greeted again, and the session follows.
+    talk.ev(Ev::LoginDone(Ok(())));
+    assert!(talk.heard().contains(&chat::Event::Login { on: false }));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "initialize"]);
+    assert_eq!(talk.sent.last().unwrap()["params"]["clientInfo"]["name"], "cursio");
+    assert!(talk.plain().contains("signed in: Launch pi in the terminal"), "{}", talk.plain());
+    assert_eq!(talk.told.last().unwrap().activity.as_deref(), Some("Signing in\u{2026}"));
+    talk.hears(pi_hello(last_id(&talk)));
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+    talk.hears(json!({"jsonrpc": "2.0", "id": last_id(&talk), "result": {"sessionId": "s2"}}));
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session, .. } if session.as_deref() == Some("s2"))));
+    assert_eq!((talk.exit, talk.told.last().unwrap().state), (None, None));
+    // Not asked again, and only once: the way is not run a second time.
+    assert_eq!(talk.logins.len(), 1);
+    assert!(talk.asks_is_empty());
+}
+
+#[test]
+fn a_terminal_sign_in_that_does_not_end_well_is_said_with_how_to_do_it_by_hand_and_is_asked_again() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    talk.heard();
+    talk.ev(Ev::LoginDone(Err("it ended with exit code 1".into())));
+    assert_eq!(talk.exit, None);
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Login { on: false }), "{told:?}");
+    assert!(
+        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text == &format!("signing in failed: it ended with exit code 1; {BY_HAND}"))),
+        "{told:?}"
+    );
+    // The ways are asked again, what went wrong with them, and the agent is not begun again.
+    let (again, _, _, offers) = ask_of(&told);
+    assert_ne!(again, ask);
+    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+    assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
+    // Another way is the agent's own, and goes the way it did before: it is asked to sign itself in.
+    talk.says(chat::Input::Answer { ask: again, choice: Some(1) });
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((&sent["method"], &sent["params"]["methodId"]), (&json!("authenticate"), &json!("key")));
+    // Given up, it ends with the same words.
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(pi_hello(1));
+    talk.hears(wants_signing_in(2));
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+    talk.ev(Ev::LoginDone(Err("it was ended by signal 2 (interrupt)".into())));
+    let (again, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask: again, choice: None });
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains(&format!("signing in failed: it was ended by signal 2 (interrupt); {BY_HAND}")), "{}", talk.plain());
+    assert_eq!(talk.logins.len(), 1);
+}
+
+#[test]
+fn an_agent_that_wants_signing_in_and_offers_no_way_says_to_start_it_by_hand() {
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "dsh"}, "authMethods": []}}));
+    talk.hears(wants_signing_in(2));
+    assert_eq!(talk.exit, Some(1));
+    assert!(talk.plain().contains("no session: Authentication required; dsh wants you signed in and offers no way: start it by hand"), "{}", talk.plain());
+    assert!(talk.logins.is_empty());
 }
 
 #[test]

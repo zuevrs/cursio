@@ -24,6 +24,9 @@ pub enum Ev {
     InputEnd,
     Tick,
     Resize(usize),
+    /// The sign-in that was run at the terminal (`Out::Login`) ended: well, or with the words of how it did not. Where it
+    /// went well, the connection to the agent is a new one, which has to be begun.
+    LoginDone(Result<(), String>),
 }
 
 /// What the engine would have done.
@@ -39,6 +42,10 @@ pub enum Out {
     Chat(chat::Event),
     /// End, with this code.
     Exit(i32),
+    /// Run the agent's own program at this terminal, for the person to sign in with, and tell how it ended (`Ev::LoginDone`):
+    /// the program it is run with, and these arguments after them, and these variables set. Nothing is written to the
+    /// terminal, and no key is read from it, while it goes on.
+    Login { args: Vec<String>, env: Vec<(String, String)> },
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell
@@ -121,6 +128,8 @@ enum Phase {
     Idle,
     /// A prompt, with this id, is being worked on.
     Turn(u64),
+    /// The agent's own sign-in is run at the terminal, and its end is waited for.
+    Login,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,9 +195,8 @@ enum What {
     /// A form that the agent asks to have filled in (`elicitation/create`), a field after the other: the field that
     /// is asked, and what was filled in of those before.
     Form { form: elicit::Form, at: usize, content: serde_json::Map<String, Value>, stage: Stage },
-    /// The way to sign in to an agent that wants it, of those it offers (their ids and names); and what is said if
-    /// none is chosen.
-    SignIn { methods: Vec<(String, String)>, words: String },
+    /// The way to sign in to an agent that wants it, of those it offers; and what is said if none is chosen.
+    SignIn { methods: Vec<AuthMethod>, words: String },
 }
 
 /// How far the user is in filling in a field.
@@ -440,7 +448,11 @@ pub struct Engine {
     since: Duration,
     session: Option<String>,
     who: String,
+    /// The ways to sign in that the agent offers, by id and name: what is said of the others when one that the agent signs
+    /// itself in by fails.
     methods: Vec<(String, String)>,
+    /// The same ways, with all that the agent says of each: what the person is offered, and what is run for a terminal one.
+    ways: Vec<AuthMethod>,
     transcript: Transcript,
     line: Line,
     pub(super) asks: VecDeque<Pending>,
@@ -486,6 +498,15 @@ pub struct Engine {
     signed_in: bool,
     /// The title the agent gave the session, that the pane was called by (see `learn_title`).
     titled: Option<String>,
+    /// The way that is gone through at the terminal, while it is.
+    signing: Option<Signing>,
+}
+
+/// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
+/// at again if the sign-in ends badly and the ways are asked again).
+struct Signing {
+    name: String,
+    before: Phase,
 }
 
 impl Engine {
@@ -508,6 +529,7 @@ impl Engine {
             session: None,
             who,
             methods: Vec::new(),
+            ways: Vec::new(),
             transcript: Transcript::default(),
             line: Line::default(),
             asks: VecDeque::new(),
@@ -539,6 +561,7 @@ impl Engine {
             retries: 0,
             signed_in: false,
             titled: None,
+            signing: None,
         }
     }
 
@@ -567,6 +590,7 @@ impl Engine {
             }
             Ev::Tick => self.tick(&mut out),
             Ev::Resize(width) => self.width = width,
+            Ev::LoginDone(result) => self.login_over(result, &mut out),
         }
         out
     }
@@ -675,7 +699,7 @@ impl Engine {
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
-            chat::Event::Reset => {}
+            chat::Event::Reset | chat::Event::Login { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.keep(&event);

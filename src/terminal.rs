@@ -350,7 +350,13 @@ impl Terminal {
                     self.sent = None;
                     // So may what the conversation said: it is asked for again, if there is one.
                     if self.chat_hearing.reconnected() {
-                        self.write(chat::input_command(&chat::Input::Resend).into_bytes());
+                        if self.signing_in() {
+                            // What reads the keys now is the sign-in, not the conversation's program: it is asked when it
+                            // next speaks, which is when the sign-in is over.
+                            self.chat_hearing.ask_when_it_speaks();
+                        } else {
+                            self.write(chat::input_command(&chat::Input::Resend).into_bytes());
+                        }
                     }
                 }
                 Incoming::Lost => {
@@ -379,10 +385,17 @@ impl Terminal {
             chat::Next::Take => {}
         }
         let begins = self.chat.is_none();
+        let was_signing_in = self.signing_in();
         self.chat.get_or_insert_with(ChatLog::default).apply(event);
-        if begins {
+        if begins || was_signing_in != self.signing_in() {
             cx.emit(TerminalEvent::Chat);
         }
+    }
+
+    /// Whether the agent's own sign-in goes on at the screen of the pane (see `chat::Event::Login`): what the keys type
+    /// is then for it, and the screen is what is to be shown.
+    pub fn signing_in(&self) -> bool {
+        self.chat.as_ref().is_some_and(|chat| chat.login)
     }
 
     /// The conversation, when a program in the pane tells it.
@@ -411,6 +424,10 @@ impl Terminal {
     /// Says something to the program that tells the conversation: a message
     /// for the agent, the answer to what it asked, that it is to stop.
     pub fn send_chat(&self, input: &chat::Input) {
+        // While the agent's sign-in goes on, what reads the keys is the sign-in: it is not to be typed into it.
+        if self.signing_in() {
+            return;
+        }
         self.write(chat::input_command(input).into_bytes());
     }
 
