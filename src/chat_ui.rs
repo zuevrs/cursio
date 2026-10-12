@@ -3012,12 +3012,14 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
     let key = format!("thought-{ix}");
     let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
     let toggle = view.clone();
+    // Hangs out to the left by the room that it has round its words, as the line of a run and a tool do (see `fold_row`).
     let header = div()
         .id(("thought", ix))
         .flex()
         .items_center()
         .gap(px(S2))
         .px(px(S2))
+        .ml(px(-S2))
         .py(px(S1))
         .rounded(px(CARD))
         .cursor_pointer()
@@ -3041,7 +3043,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
         .when(open, |this| {
             this.child(
                 div()
-                    .pl(px(S2 + 16.0 + S2))
+                    .pl(px(16.0 + S2))
                     .text_size(px(CODE))
                     .text_color(dim)
                     .line_height(relative(PROSE_LINE))
@@ -3144,7 +3146,10 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
             )
         });
     let header = named(header, move || format!("chat-tool-{ix}"));
-    let mut card = div().w_full().flex().flex_col().child(header);
+    // The header has room round its picture and words for the fill that comes when it is pointed at, and the card hangs out to the left
+    // by as much (and is as wide as the room is, not wider on the right), so that the picture is at the edge of the rows and the lines
+    // that it opens to are in line with it.
+    let mut card = div().flex().flex_col().ml(px(-S2)).child(header);
     // Where it has more to show than is shown (a change of many lines, or an output that was cut), it has a way to all of it, and back.
     let (kept, left) = if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() };
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
@@ -3189,12 +3194,15 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
         None => fold_words(&kinds.iter().map(String::as_str).collect::<Vec<_>>()),
     };
     let toggle = view.clone();
+    // The line has room round its words for the fill that comes when it is pointed at, and hangs out to the left by as much, so that
+    // its words start where the words of the answer and the face over them start.
     let line = div()
         .id(("fold", ix))
         .flex()
         .items_center()
         .gap(px(S1))
         .px(px(S2))
+        .ml(px(-S2))
         .py(px(S1))
         .rounded(px(CARD))
         .cursor_pointer()
