@@ -139,23 +139,25 @@ impl Workspace {
             // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
             // place of this one, and goes on from the session.
             .when(has_chat || switch_to.is_some(), |this| {
+                // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
+                let choose = |want: Form| {
+                    cx.listener(move |this, _: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
+                        Some(to) if to == want => this.switch_form(id, window, cx),
+                        Some(_) => {}
+                        None => this.show_chat(id, want == Form::Chat, window, cx),
+                    })
+                };
                 this.child(
-                    div().flex_none().child(
-                        TabBar::new(("pane-view", id))
-                            .segmented()
-                            .with_size(Size::XSmall)
-                            .selected_index(if shows_chat { 0 } else { 1 })
-                            .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                                let want = if *ix == 0 { Form::Chat } else { Form::Terminal };
-                                match this.form_to_switch_to(id, cx) {
-                                    Some(to) if to == want => this.switch_form(id, window, cx),
-                                    Some(_) => {}
-                                    None => this.show_chat(id, want == Form::Chat, window, cx),
-                                }
-                            }))
-                            .child(probe::named(ViewTab::new().label("Chat"), move || format!("pane-chat-{id}")))
-                            .child(probe::named(ViewTab::new().label("Terminal"), move || format!("pane-screen-{id}"))),
-                    ),
+                    widgets::segments()
+                        .bg(theme.chip)
+                        .child(probe::named(
+                            widgets::segment(("pane-view-chat", id), "Chat", shows_chat, theme).h(px(22.0)).on_click(choose(Form::Chat)),
+                            move || format!("pane-chat-{id}"),
+                        ))
+                        .child(probe::named(
+                            widgets::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme).h(px(22.0)).on_click(choose(Form::Terminal)),
+                            move || format!("pane-screen-{id}"),
+                        )),
                 )
             })
             .when_some(branch, |this, branch| {

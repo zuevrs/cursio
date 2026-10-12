@@ -55,9 +55,7 @@ use crate::view::{TerminalView, TerminalViewEvent};
 use crate::widgets;
 use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tab::{Tab as ViewTab, TabBar};
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
-use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
