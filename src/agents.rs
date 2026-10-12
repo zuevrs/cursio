@@ -36,8 +36,9 @@ macro_rules! acp {
 /// An agent that has both forms is one entry, started in the form that is asked for (a chat for the ones in
 /// `acp_agents`, and for omp, which speaks ACP itself, unless `own_screen_agents` says otherwise; in its own screen
 /// for the rest). The entry that is marked ACP is the other form of the one before it: it is the entry's twin,
-/// which Alt-Enter in the palette starts, and which the agent in a pane is switched to. Claude Code and Codex are
-/// chats through the adapters that the registry names (they need `npx`, and use the sign-in the agent already has).
+/// which Alt-Enter in the palette starts, and which the agent in a pane is switched to. Claude Code, Codex and pi are
+/// chats through the adapters that the registry names (they need `npx`, and use the sign-in the agent already has; pi's
+/// runs the `pi` that is installed, see `ADAPTED`).
 ///
 /// What is not installed is not offered.
 const KNOWN: &[(&str, &str)] = &[
@@ -94,6 +95,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp")),
     ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp")),
     ("omp (ACP)", acp!("omp", "omp acp")),
+    ("pi (ACP)", acp!("pi", "npx -y pi-acp")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
     ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),
@@ -262,11 +264,20 @@ pub fn both_ways() -> Vec<&'static str> {
     KNOWN.iter().filter_map(|(name, _)| own_screen_of(name)).collect()
 }
 
+/// The agents whose chat is only an adapter that runs the agent's own program (`pi-acp` runs the `pi` that is
+/// installed, where the adapters of Claude Code and Codex bring theirs): without that program there is nothing for it
+/// to talk to, and `npx`, which is on most computers, is no sign that the agent is. They are offered where their own
+/// program is, in either form.
+const ADAPTED: &[&str] = &["pi"];
+
 /// The program that has to be installed for an agent to be started over ACP:
 /// mostly the one of its own screen, and not always (`vibe-acp`).
 pub fn needs_over_acp(name: &str) -> Option<&'static str> {
-    let twin = format!("{name} (ACP)");
-    KNOWN.iter().find(|(known, _)| *known == twin).and_then(|(_, command)| needs_of(command))
+    let own = |name: &str| KNOWN.iter().find(|(known, _)| *known == name).and_then(|(_, command)| needs_of(command));
+    if ADAPTED.contains(&name) {
+        return own(name);
+    }
+    own(&format!("{name} (ACP)"))
 }
 
 /// The agents that are started as a chat unless the config says otherwise: omp speaks ACP itself, and is worked
@@ -363,6 +374,9 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
         .filter_map(|agent| {
             if agent.listed {
                 return Some(agent.clone());
+            }
+            if ADAPTED.contains(&agent.name.as_str()) && !agent.binaries().iter().all(|program| found.contains(*program)) {
+                return None;
             }
             match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
                 (true, true) => Some(agent.clone()),
@@ -737,7 +751,7 @@ mod tests {
         assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp"));
         assert_eq!((by("Claude Code").programs(), by("Codex").programs()), (vec!["claude", "npx"], vec!["codex", "npx"]));
         // The chat is the same as the one that a session is gone back to as, but for the session.
-        for (product, name) in [(Product::Claude, "Claude Code"), (Product::Codex, "Codex"), (Product::Omp, "omp")] {
+        for (product, name) in [(Product::Claude, "Claude Code"), (Product::Codex, "Codex"), (Product::Omp, "omp"), (Product::Pi, "pi")] {
             let chat = product.chat(None).expect("a chat");
             let own_chat = [Some(by(name).command.as_str()), by(name).twin.as_deref()]
                 .into_iter()
@@ -776,7 +790,43 @@ mod tests {
         // And the other form is what a key away starts.
         let other = by("omp").other_form().unwrap();
         assert_eq!((form_of(&other.command), other.twin.as_deref()), (Form::Chat, Some("omp")));
-        assert_eq!(by("pi").other_form(), None, "an agent that has one form has no other");
+        assert_eq!(by("Aider").other_form(), None, "an agent that has one form has no other");
+    }
+
+    #[test]
+    fn pi_is_a_screen_that_has_a_chat_through_pi_acp_and_is_only_offered_where_pi_is() {
+        let agents = candidates(&Config::default());
+        let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
+        // Its own screen first; the chat is the twin, which the adapter of the ACP registry runs, and says pi.
+        assert_eq!((pi.command.as_str(), pi.shown().as_str()), ("pi", "Terminal  \u{b7}  pi"));
+        assert_eq!(pi.twin.as_deref().and_then(acp_command_of), Some("npx -y pi-acp"));
+        assert!(pi.twin.as_deref().is_some_and(|twin| twin.contains("--name \"pi\"")), "{:?}", pi.twin);
+        assert_eq!((pi.programs(), pi.binaries()), (vec!["pi", "npx"], vec!["pi"]));
+        let chat = pi.other_form().unwrap();
+        assert_eq!((form_of(&chat.command), chat.shown().as_str()), (Form::Chat, "Chat  \u{b7}  npx -y pi-acp"));
+        assert_eq!(chat.twin.as_deref(), Some("pi"));
+        // It is the chat that a session of pi is gone back to as.
+        assert_eq!(Product::Pi.chat(None).as_deref(), Some(chat.command.as_str()));
+        assert_eq!(Product::named("pi"), Some(Product::Pi));
+        // `npx` is on most computers and pi on few: with `npx` alone it is not offered, with pi alone it is, in its own
+        // screen, and with both it is one entry that has both.
+        let offered = |programs: &[&str], agents: &[Agent]| {
+            let found: HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
+            available(agents, &found).into_iter().find(|agent| agent.name == "pi")
+        };
+        assert_eq!(offered(&["npx"], &agents), None);
+        assert_eq!(offered(&["claude", "codex", "npx", "omp"], &agents), None);
+        let screen = offered(&["pi"], &agents).unwrap();
+        assert_eq!((screen.command.as_str(), screen.twin), ("pi", None));
+        let both = offered(&["pi", "npx"], &agents).unwrap();
+        assert_eq!((both.command.as_str(), both.twin.as_deref().map(form_of)), ("pi", Some(Form::Chat)));
+        // Asked for as a chat: that, where `npx` is as well, and else its own screen.
+        let asked = candidates(&Config::parse("acp_agents = [\"pi\"]").unwrap());
+        let screen = offered(&["pi"], &asked).unwrap();
+        assert_eq!((screen.command.as_str(), screen.twin), ("pi", None));
+        let chat = offered(&["pi", "npx"], &asked).unwrap();
+        assert_eq!((form_of(&chat.command), chat.twin.as_deref()), (Form::Chat, Some("pi")));
+        assert_eq!(offered(&["npx"], &asked), None);
     }
 
     #[test]
@@ -852,8 +902,10 @@ mod tests {
         assert_eq!(acp_command_of(&gemini.command), Some("gemini --acp"));
         assert_eq!(gemini.needs(), Some("gemini"));
         // The ones that are not are shown as they are, by the form they are started in.
+        let aider = agents.iter().find(|agent| agent.name == "Aider").unwrap();
+        assert_eq!(aider.shown(), "Terminal  \u{b7}  aider");
         let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
-        assert_eq!(pi.shown(), "Terminal  \u{b7}  pi");
+        assert_eq!(pi.shown(), "Chat  \u{b7}  npx -y pi-acp");
         assert_eq!(acp_command_of("claude --resume"), None);
         assert_eq!(acp_command_of("cursio acp --"), None);
         assert_eq!(acp_command_of("cursio ps -- x"), None);
@@ -902,15 +954,17 @@ mod tests {
             let twin = format!("{name} (ACP)");
             assert!(KNOWN.iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
         }
-        // dsh has no screen of its own to be run in; omp, Claude Code and Codex are as the others are.
+        // dsh has no screen of its own to be run in; omp, Claude Code, Codex and pi are as the others are.
         assert!(!both.contains(&"dsh"));
-        for yes in ["omp", "Claude Code", "Codex"] {
+        for yes in ["omp", "Claude Code", "Codex", "pi"] {
             assert!(both.contains(&yes), "{yes}");
         }
         // What has to be installed is what the ACP form runs.
         assert_eq!(needs_over_acp("Gemini CLI"), Some("gemini"));
         assert_eq!(needs_over_acp("Mistral Vibe"), Some("vibe-acp"));
         assert_eq!(needs_over_acp("Claude Code"), Some("npx"));
+        // The adapter of pi runs pi, which is what there has to be: `npx` says nothing of it.
+        assert_eq!(needs_over_acp("pi"), Some("pi"));
         assert!(both_ways().iter().all(|name| needs_over_acp(name).is_some()));
         assert!(starts_as_chat(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));
         assert!(!starts_as_chat(&Config::default(), "Gemini CLI"));

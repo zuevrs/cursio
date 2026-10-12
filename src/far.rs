@@ -887,19 +887,29 @@ mod tests {
             id: 5,
             seen: Some(disk::Seen::Diff { text: "@@".into() }),
             counts: HashMap::from([("a.rs".to_string(), crate::diff::Count { added: 3, removed: 1, binary: false })]),
-            earlier: vec![crate::sessions::Told {
-                product: crate::sessions::Product::Omp,
-                id: "ab-1".into(),
-                title: "fix it".into(),
-                cwd: "/work/app".into(),
-                secs_ago: 90,
-            }],
+            earlier: vec![
+                crate::sessions::Told {
+                    product: crate::sessions::Product::Omp,
+                    id: "ab-1".into(),
+                    title: "fix it".into(),
+                    cwd: "/work/app".into(),
+                    secs_ago: 90,
+                },
+                crate::sessions::Told {
+                    product: crate::sessions::Product::Pi,
+                    id: "pi-1".into(),
+                    title: "and pi's".into(),
+                    cwd: "/work/app".into(),
+                    secs_ago: 120,
+                },
+            ],
             ..Told::default()
         };
         let line = serde_json::to_string(&told).unwrap();
         assert!(line.contains(r#""seen":{"how":"diff","text":"@@"}"#), "{line}");
         assert!(line.contains(r#""counts":{"a.rs":{"added":3,"removed":1,"binary":false}}"#), "{line}");
         assert!(line.contains(r#""product":"omp""#) && line.contains(r#""secs_ago":90"#), "{line}");
+        assert!(line.contains(r#""product":"pi","id":"pi-1""#) && line.contains(r#""secs_ago":120"#), "{line}");
         assert_eq!(serde_json::from_str::<Told>(&line).unwrap(), told);
         // What the sessions used, asked of a computer and told by how long ago; an answer without it (from a
         // Cursio that is older and did not know to say it) is no trouble to read, and a question that has no
