@@ -51,6 +51,7 @@ mod remote;
 mod rigs;
 mod runs;
 mod schedule;
+mod schedule_cmd;
 mod scheduler;
 mod screen;
 mod server;
@@ -243,6 +244,10 @@ usage: cursio                 open the window
                               the files of a project as they were at the start and the
                               end of each turn of an agent, what a turn changed, and
                               a turn's edits taken back (cursio checkpoint --help)
+       cursio schedule list|run|history|enable|disable|check [--machine NAME]
+                              runs that start by themselves, on a time or an event,
+                              kept by the session server (`[[schedule]]` in the
+                              config; cursio schedule --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -307,6 +312,9 @@ fn main() {
         Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
         Some("worktree") => {
             std::process::exit(on_machine("worktree", &rest()).unwrap_or_else(|| worktree::command(&rest())))
+        }
+        Some("schedule") => {
+            std::process::exit(on_machine("schedule", &rest()).unwrap_or_else(|| schedule_cmd::command(&rest())))
         }
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))

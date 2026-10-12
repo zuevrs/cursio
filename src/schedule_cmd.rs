@@ -1,0 +1,320 @@
+//! `cursio schedule`: the schedules of the config, when each runs next, what each did, and a way to start one now or to
+//! switch one off. With `--machine NAME` it is the same on another computer (`main.rs` runs it there).
+
+use crate::config::{self, Config, ScheduleConfig};
+use crate::config_edit::{self, Change, Setting};
+use crate::control::Args;
+use crate::runs::{self, Run, Status};
+use crate::schedule::{self, Spec};
+use crate::scheduler::span;
+use crate::server::{self, Line};
+use crate::wire::{Reply, Request};
+use crate::zone::{Unix, Zone};
+
+const USAGE: &str = "\
+usage: cursio schedule list [--json]
+           the schedules of the config, when each runs next, and how it last went
+       cursio schedule run NAME
+           start a run now, as if it were due (also one that is off)
+       cursio schedule history [NAME] [--json] [-n COUNT]
+           what the runs did, newest first (the last 20 by default)
+       cursio schedule enable|disable NAME
+           switch a schedule on or off in the config, keeping the rest of the file as it is
+       cursio schedule check \"SPEC\" [--tz ZONE]
+           read a `when`, and say when it would run next (the next five times)
+       any of them: --machine NAME, on another computer
+
+A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
+`weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,
+`on agent_done \"rig/seat\"`), and what it starts: a `rig`, or an `agent` or a `command` with
+a `project`. The session server keeps them: it must be running (it stays up while a schedule
+is on). `cursio doctor` says what is wrong with the ones that cannot run.
+";
+
+pub fn command(args: &[String]) -> i32 {
+    let result = match args.first().map(String::as_str) {
+        None => {
+            eprint!("{USAGE}");
+            return 2;
+        }
+        Some("--help" | "-h" | "help") => {
+            print!("{USAGE}");
+            return 0;
+        }
+        Some("list") => list(&args[1..]),
+        Some("run") => run(&args[1..]),
+        Some("history") => history(&args[1..]),
+        Some("enable") => switch(&args[1..], true),
+        Some("disable") => switch(&args[1..], false),
+        Some("check") => check(&args[1..]),
+        Some(other) => Err(format!("`{other}` is not something to do with schedules\n\n{USAGE}")),
+    };
+    match result {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            1
+        }
+    }
+}
+
+fn unix_now() -> Unix {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
+}
+
+/// The config, with what is wrong in it said on the way.
+fn read_config() -> Config {
+    let (config, problem) = Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    for problem in &config.schedules.problems {
+        eprintln!("cursio: {problem}");
+    }
+    config
+}
+
+/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more.
+fn table(rows: &[Vec<String>]) -> String {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let widths: Vec<usize> =
+        (0..columns).map(|column| rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.chars().count()).max().unwrap_or(0)).collect();
+    let mut out = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (column, cell) in row.iter().enumerate() {
+            line.push_str(cell);
+            if column + 1 < row.len() {
+                line.push_str(&" ".repeat(widths[column] - cell.chars().count() + 2));
+            }
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// When a schedule is next due, from when it last ran as the session server finds it: what it missed while it was off
+/// is due now.
+fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) -> Option<Unix> {
+    let spec = schedule.spec().ok()?;
+    let zone = schedule.zone().ok()?;
+    let last = history
+        .iter()
+        .filter(|run| run.schedule == schedule.name && (run.why == "schedule" || run.why == "catch-up"))
+        .map(|run| run.started)
+        .max();
+    schedule::next_after(&spec, last.unwrap_or(now), &zone)
+}
+
+fn last_run<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
+    history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id)
+}
+
+fn stamp(at: Unix) -> String {
+    Zone::local().show(at)
+}
+
+/// How a run went, in a few words.
+fn went(run: &Run, now: Unix) -> String {
+    match run.finished {
+        Some(end) if run.status != Status::Skipped => format!("{}, {} ({} long)", run.status.word(), stamp(run.started), span(end - run.started)),
+        Some(_) => format!("{}, {}", run.status.word(), stamp(run.started)),
+        None => format!("{}, since {} ({})", run.status.word(), stamp(run.started), span(now - run.started)),
+    }
+}
+
+fn list(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let config = read_config();
+    let history = runs::load(&runs::path());
+    let now = unix_now();
+    let mut rows = vec![vec!["NAME".to_string(), "WHEN".into(), "NEXT".into(), "LAST".into()]];
+    let mut json = Vec::new();
+    for schedule in &config.schedules.list {
+        let event = schedule.spec().is_ok_and(|spec| spec.is_event());
+        let due = (schedule.enabled && !event).then(|| next_due(schedule, &history, now)).flatten();
+        let next = match (schedule.enabled, event, due) {
+            (false, _, _) => "off".to_string(),
+            (_, true, _) => "when it happens".to_string(),
+            (_, _, Some(due)) if due <= now => "due now".to_string(),
+            (_, _, Some(due)) => format!("{} (in {})", schedule.zone().map_or_else(|_| stamp(due), |zone| zone.show(due)), span(due - now)),
+            _ => "never".to_string(),
+        };
+        let last = last_run(&history, &schedule.name);
+        rows.push(vec![
+            schedule.name.clone(),
+            schedule.when.clone(),
+            next.clone(),
+            last.map_or("-".to_string(), |run| went(run, now)),
+        ]);
+        json.push(serde_json::json!({
+            "name": schedule.name,
+            "when": schedule.when,
+            "tz": schedule.tz,
+            "enabled": schedule.enabled,
+            "next": due,
+            "next_text": next,
+            "last": last,
+        }));
+    }
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&json).map_err(|error| error.to_string())?);
+        return Ok(0);
+    }
+    if config.schedules.list.is_empty() {
+        println!("no schedules: add a [[schedule]] to {} (see `cursio schedule --help`)", config::config_path().display());
+        return Ok(0);
+    }
+    print!("{}", table(&rows));
+    if matches!(server::probe(), server::Probe::NotRunning) {
+        println!("\nthe session server is not running: schedules start only while it does (any pane started in Cursio starts it)");
+    }
+    Ok(0)
+}
+
+fn run(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [name] = args.words.as_slice() else {
+        return Err("which schedule? `cursio schedule run NAME`".to_string());
+    };
+    let mut line = Line::open(true).map_err(|error| format!("no session server to run it ({error})"))?;
+    match line.call(&Request::RunSchedule { name: name.clone() }).map_err(|error| error.to_string())? {
+        Reply::Text { text, .. } => {
+            println!("{text}");
+            Ok(0)
+        }
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the session server answered something else".to_string()),
+    }
+}
+
+/// One line of the history.
+fn history_line(run: &Run, now: Unix) -> String {
+    let took = match run.finished {
+        Some(end) => span(end - run.started),
+        None => format!("{} so far", span(now - run.started)),
+    };
+    let note = run.note.as_deref().map(|note| format!("  {}", note.lines().next().unwrap_or(""))).unwrap_or_default();
+    format!("{:>4}  {:<20} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
+}
+
+fn history(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &["-n"])?;
+    let count = match args.option(&["-n"]) {
+        Some(text) => text.parse::<usize>().map_err(|_| format!("-n wants a number, not {text}"))?,
+        None => 20,
+    };
+    let wanted = args.words.first().map(|name| name.trim().to_lowercase());
+    let mut history = runs::load(&runs::path());
+    history.retain(|run| wanted.as_ref().is_none_or(|name| run.schedule.to_lowercase() == *name));
+    history.reverse();
+    history.truncate(count);
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&history).map_err(|error| error.to_string())?);
+        return Ok(0);
+    }
+    if history.is_empty() {
+        println!("no runs yet");
+        return Ok(0);
+    }
+    let now = unix_now();
+    for run in &history {
+        println!("{}", history_line(run, now));
+    }
+    Ok(0)
+}
+
+fn switch(rest: &[String], on: bool) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &[])?;
+    let [name] = args.words.as_slice() else {
+        return Err(format!("which schedule? `cursio schedule {} NAME`", if on { "enable" } else { "disable" }));
+    };
+    let change = Change::SetInEntry { array: "schedule", name: name.clone(), key: "enabled", value: Setting::Bool(on) };
+    config_edit::save(&[change])?;
+    println!("{name}: {} (the session server reads the config again by itself, within a second)", if on { "on" } else { "off" });
+    Ok(0)
+}
+
+/// The next times a `when` comes, a line each.
+fn times(spec: &Spec, zone: &Zone, now: Unix, count: usize) -> Vec<String> {
+    schedule::upcoming(spec, now, zone, count).into_iter().map(|at| format!("{}  (in {})", zone.show(at), span(at - now))).collect()
+}
+
+fn check(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &[], &["--tz"])?;
+    if args.words.is_empty() {
+        return Err("what to check? `cursio schedule check \"weekdays 18:30\"`".to_string());
+    }
+    let text = args.words.join(" ");
+    let spec = match Spec::parse(&text) {
+        Ok(spec) => spec,
+        Err(error) => {
+            eprintln!("cursio: that is not a schedule:\n{}", error.pointed(&text));
+            return Ok(1);
+        }
+    };
+    let zone = match args.option(&["--tz"]) {
+        Some(name) => Zone::named(name)?,
+        None => Zone::local(),
+    };
+    if spec.is_event() {
+        println!("{text}: runs when it happens, and not at a time");
+        return Ok(0);
+    }
+    println!("{text}, in {}:", zone.name());
+    for line in times(&spec, &zone, unix_now(), 5) {
+        println!("  {line}");
+    }
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs::Seat;
+
+    fn run(id: u64, status: Status, note: Option<&str>) -> Run {
+        Run {
+            id,
+            schedule: "nightly".into(),
+            started: 1_760_000_000,
+            finished: status.over().then_some(1_760_000_042),
+            status,
+            why: "schedule".into(),
+            seats: vec![Seat { pane: 1 << 20, name: "nightly-1/run".into(), machine: None, watch: true }],
+            note: note.map(str::to_string),
+            read: false,
+        }
+    }
+
+    #[test]
+    fn columns_are_lined_up_and_the_last_is_left_alone() {
+        let rows = vec![
+            vec!["NAME".to_string(), "WHEN".into(), "LAST".into()],
+            vec!["nightly".to_string(), "daily 03:00".into(), "done".into()],
+            vec!["a".to_string(), "every 5m".into(), "-".into()],
+        ];
+        assert_eq!(table(&rows), "NAME     WHEN         LAST\nnightly  daily 03:00  done\na        every 5m     -\n");
+    }
+
+    #[test]
+    fn a_line_of_history_says_what_the_run_did() {
+        let line = history_line(&run(12, Status::Failed, Some("no seat came up\nsecond line")), 1_760_000_100);
+        assert!(line.starts_with(&format!("  12  {:<20} failed ", "nightly")), "{line}");
+        assert!(line.contains("42s") && line.ends_with("schedule  no seat came up"), "{line}");
+        let going = history_line(&run(13, Status::Running, None), 1_760_000_100);
+        assert!(going.contains("1m so far"), "{going}");
+    }
+
+    #[test]
+    fn the_next_times_of_a_when_are_told_in_its_zone() {
+        let spec = Spec::parse("daily 09:00").unwrap();
+        let zone = Zone::fixed("MSK", 3 * 3600);
+        let lines = times(&spec, &zone, 1_760_000_000, 3);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("Fri 2025-10-10 09:00 +03:00"), "{lines:?}");
+        assert!(lines[0].ends_with("(in 21h 6m)"), "{lines:?}");
+        assert!(lines[2].starts_with("Sun 2025-10-12 09:00 +03:00"), "{lines:?}");
+    }
+}

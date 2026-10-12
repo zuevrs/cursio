@@ -61,6 +61,9 @@ pub enum Change {
     /// Sets `chat_tools` to this level, but only where chats are given tools already (it is not `none`): what is off stays
     /// off, and what is on follows what the Tools page chooses.
     FollowTools(&'static str),
+    /// In the `[[array]]` entry whose `name` is `name` (however its words are separated), sets `key`: a schedule is
+    /// switched off, or on, where it is written, with what is said around it left as it is.
+    SetInEntry { array: &'static str, name: String, key: &'static str, value: Setting },
 }
 
 /// The shortcuts that work from anywhere.
@@ -370,6 +373,38 @@ fn add_entry(doc: &mut DocumentMut, array: &str, fields: &[(&str, String)]) -> R
     Ok(())
 }
 
+/// Sets `key` in the entry of the list of tables `array` that is called `name`. The words of a name may be separated by
+/// a space or a dash, as `config` makes them one word.
+fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value: Value) -> Result<(), String> {
+    let word = |text: &str| text.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase();
+    let wanted = word(name);
+    let table = match doc.as_table_mut().get_mut(array) {
+        Some(Item::ArrayOfTables(tables)) => tables.iter_mut().find(|table| {
+            table.get("name").and_then(Item::as_str).is_some_and(|one| word(one) == wanted)
+        }),
+        _ => None,
+    };
+    let Some(table) = table else {
+        return Err(format!("no [[{array}]] in the config is called {name}"));
+    };
+    match table.get_mut(key) {
+        // What is said after the old value on its line (a comment) stays.
+        Some(old) => {
+            let mut value = value;
+            if let Some(before) = old.as_value() {
+                *value.decor_mut() = before.decor().clone();
+            }
+            *old = Item::Value(value);
+        }
+        None => {
+            let mut value = value;
+            value.decor_mut().set_prefix(" ");
+            table.insert(key, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
 /// Takes the entries out of the list of tables `array` whose `key` is `value`.
 /// A list with none left is taken out too, as if none had ever been.
 fn remove_entries(doc: &mut DocumentMut, array: &str, key: &str, value: &str) {
@@ -527,6 +562,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
                     set(&mut doc, "", "chat_tools", Value::from(*level))?;
                 }
             }
+            Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
         }
     }
     let mut after = doc.to_string();
@@ -1068,5 +1104,20 @@ mod tests {
         assert!(!config.notifications.bell && !config.notifications.programs);
         assert_eq!(config.notifications.finished_after, 30);
         assert_eq!(config.notifications.agent_idle, 0);
+    }
+
+    #[test]
+    fn a_schedule_is_switched_off_where_it_is_written_and_nothing_else_moves() {
+        let text = "# mine\n[[schedule]]\nname = \"nightly\"\nwhen = \"daily 03:00\"\ncommand = \"make\"\nenabled = true # on\n\n[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n";
+        let off = |name: &str, on: bool| Change::SetInEntry { array: "schedule", name: name.into(), key: "enabled", value: Setting::Bool(on) };
+        let after = apply(text, &[off("Nightly", false)]).unwrap();
+        assert_eq!(after, text.replace("enabled = true # on", "enabled = false # on"), "the comment on its line stays");
+        // A key that is not there yet is added to its entry only.
+        let after = apply(text, &[off("tests", false)]).unwrap();
+        let config = Config::parse(&after).unwrap();
+        assert_eq!(config.schedules.list.iter().map(|one| one.enabled).collect::<Vec<_>>(), [true, false]);
+        assert!(after.starts_with("# mine\n"));
+        let error = apply(text, &[off("nope", false)]).unwrap_err();
+        assert!(error.contains("no [[schedule]] in the config is called nope"), "{error}");
     }
 }
