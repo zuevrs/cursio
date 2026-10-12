@@ -1300,6 +1300,9 @@ pub struct State {
     /// How wide that panel was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_width: Option<f32>,
+    /// What was picked in the one search lately (see `palette::goto::Recent`), the latest first: a key for each, not a thing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub goto_recent: Vec<String>,
 }
 
 impl State {
@@ -1731,6 +1734,7 @@ mod tests {
             sidebar_activity: true,
             sessions: true,
             sessions_width: Some(280.0),
+            goto_recent: vec!["cmd:Split Right".into(), "file:/Users/me/code/app/src/main.rs".into()],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);

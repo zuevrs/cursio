@@ -16,8 +16,14 @@ use gpui_kit::{
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
     div, point, px, svg,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub mod goto;
+
+use goto::{Kind, Narrow};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
@@ -106,6 +112,8 @@ pub enum Command {
     VerticalTabs,
     /// The tabs in a strip along the top, as they were.
     HorizontalTabs,
+    /// The sessions of every project, to go back to one by what it was about.
+    GoToSession,
 }
 
 impl Command {
@@ -157,6 +165,7 @@ impl Command {
         Command::ToolsForAgents,
         Command::Quit,
         Command::QuitAndEnd,
+        Command::GoToSession,
     ];
 
     pub fn title(self) -> &'static str {
@@ -208,6 +217,7 @@ impl Command {
             Command::ShowAllTabs => "Show All Tabs",
             Command::VerticalTabs => "Switch to Vertical Tabs",
             Command::HorizontalTabs => "Switch to Horizontal Tabs",
+            Command::GoToSession => "Go to a Session",
         }
     }
 
@@ -238,6 +248,8 @@ impl Command {
             Command::FindFile => "⇧⌘B",
             Command::Projects => "⌘O",
             Command::ShowAllTabs => "⇧⌘\\",
+            Command::GoToTab => "⇧⌘O",
+            Command::GoToSession => "⇧⌘S",
             Command::Sessions
             | Command::Changes
             | Command::RenameTab
@@ -246,7 +258,6 @@ impl Command {
             | Command::UnfoldProjects
             | Command::PinTab
             | Command::UnpinTab
-            | Command::GoToTab
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -267,7 +278,12 @@ impl Command {
     pub fn opens_a_list(self) -> bool {
         matches!(
             self,
-            Command::ChangeTheme | Command::GoToTab | Command::History | Command::FindFile | Command::Projects
+            Command::ChangeTheme
+                | Command::GoToTab
+                | Command::GoToSession
+                | Command::History
+                | Command::FindFile
+                | Command::Projects
         )
     }
 
@@ -288,7 +304,7 @@ impl Command {
             Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",
-            Command::GoToTab => "list tabs switch find open jump inbox needs you asks waiting projects",
+            Command::GoToTab => "list tabs switch find open jump inbox needs you asks waiting projects quickly",
             Command::AskAgent => "selected selection text paste send explain error output question ask agent claude codex line prompt highlight",
             Command::NextPane => "focus switch forward",
             Command::PreviousPane => "focus switch back",
@@ -325,6 +341,7 @@ impl Command {
             }
             Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
             Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
+            Command::GoToSession => "chat conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
         }
     }
 }
@@ -400,6 +417,46 @@ pub enum Choice {
     Switch { chat: bool },
     /// Dress the window in the scheme with this id.
     Scheme(&'static str),
+    /// Go back to this session of an agent: what the card's row of it does.
+    Session(crate::sessions::Past),
+    /// A file of the project: its name goes on the line of the pane.
+    File(PathBuf),
+    /// The rest of a group that was cut: the list is narrowed to that kind of thing, for what was typed.
+    More { narrow: Narrow, count: usize },
+    /// A prefix, as the help lists them: it is typed in the field.
+    Prefix(Narrow),
+}
+
+impl Choice {
+    /// What kind of thing it is, for the groups and the prefixes; none for what is not found by the one search.
+    fn kind(&self) -> Option<Kind> {
+        Some(match self {
+            Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
+            Choice::Command(_) | Choice::Teach(_) => Kind::Command,
+            Choice::Tab(_) => Kind::Tab,
+            Choice::Machine(_) => Kind::Computer,
+            Choice::Setup(_) | Choice::Rig { .. } => Kind::Setup,
+            Choice::Project(_) => Kind::Project,
+            Choice::Session(_) => Kind::Session,
+            Choice::File(_) => Kind::File,
+            Choice::History(_) => Kind::History,
+            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) => return None,
+        })
+    }
+
+    /// What it is remembered by once it is picked (see `goto::Recent`): only what still means something the next time. A tab is a
+    /// place in this window as it is now, and a computer or a rig is gone to the window's state: they are not kept.
+    pub fn key(&self) -> Option<String> {
+        Some(match self {
+            Choice::Command(command) => format!("cmd:{}", command.title()),
+            Choice::Agent(agent) => format!("agent:{}", agent.command),
+            Choice::Session(past) => format!("session:{}", crate::sessions::name_key(past.product, &past.id)),
+            Choice::File(path) => format!("file:{}", path.display()),
+            Choice::History(command) => format!("history:{command}"),
+            Choice::Project(root) => format!("project:{}", root.display()),
+            _ => return None,
+        })
+    }
 }
 
 /// What a row says at its right edge besides its keys.
@@ -426,6 +483,8 @@ pub struct Entry {
     pub tint: Option<u32>,
     /// A mode it switches that is on, or the value it changes.
     pub show: Show,
+    /// What ⇧↵ copies: the thing as text, when it has one.
+    pub copy: Option<String>,
 }
 
 impl Entry {
@@ -438,6 +497,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -450,6 +510,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: Some(agent.command.clone()),
         }
     }
 
@@ -464,6 +525,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -484,6 +546,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -497,6 +560,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -509,6 +573,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -523,6 +588,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -536,6 +602,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 
@@ -549,6 +616,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: Some(command.to_string()),
         }
     }
 
@@ -571,7 +639,79 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: Some(root.display().to_string()),
         }
+    }
+
+    /// A session of an agent that can be gone back to: what it was called, and a quiet line of whose it is, where, and how long ago.
+    pub fn session(past: &crate::sessions::Past, title: &str, project: &str, ago: &str) -> Entry {
+        Entry {
+            choice: Choice::Session(past.clone()),
+            title: title.to_string(),
+            detail: Some(format!("{} \u{b7} {project} \u{b7} {ago}", past.product.name())),
+            keywords: format!("session resume chat conversation {} {project} {}", past.product.key(), past.cwd.display()),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: past.product.resume(&past.id),
+        }
+    }
+
+    /// A file of the project: its name, and the folders it is in, quietly. `dir` is empty for a file in the root.
+    pub fn file(path: &Path, dir: &str) -> Entry {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        Entry {
+            choice: Choice::File(path.to_path_buf()),
+            title: name,
+            detail: (!dir.is_empty()).then(|| dir.to_string()),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(path.display().to_string()),
+        }
+    }
+
+    /// The rest of a group that was cut: choosing it narrows the list to that kind of thing.
+    pub fn more(kind: Kind, count: usize) -> Entry {
+        let narrow = kind.narrow();
+        Entry {
+            choice: Choice::More { narrow, count },
+            title: goto::more_title(kind, count),
+            detail: narrow.prefix().map(|prefix| format!("type {prefix} to look only in {}", narrow.name().to_lowercase())),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// A prefix, as the help lists them: what it narrows to, and what for.
+    pub fn prefix(narrow: Narrow) -> Entry {
+        Entry {
+            choice: Choice::Prefix(narrow),
+            title: narrow.name().to_string(),
+            detail: Some(narrow.about().to_string()),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// Words it is also found by.
+    pub fn knowing(mut self, words: &str) -> Entry {
+        self.keywords.push(' ');
+        self.keywords.push_str(words);
+        self
+    }
+
+    /// What ⇧↵ copies.
+    pub fn copying(mut self, text: &str) -> Entry {
+        self.copy = Some(text.to_string());
+        self
     }
 
     /// It asks something of the user.
@@ -601,14 +741,14 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
         }
     }
 }
 
 pub enum PaletteEvent {
-    /// A row was picked. `alternate` is the second way of running it: for an
-    /// agent, beside the current pane instead of in a tab of its own. `other` is for an agent that has two forms (a
-    /// chat and its own screen): the one that is not the first.
+    /// A row was picked. `alternate` is the second way of running it: for an agent, beside the current pane instead of in a tab of its
+    /// own. `other` is for an agent that has two forms (a chat and its own screen): the one that is not the first.
     Run { choice: Choice, alternate: bool, other: bool },
     Dismiss,
     /// The chosen row is a scheme, and the window is to wear it while it is: nothing is kept until it is run.
@@ -625,14 +765,45 @@ struct Past {
     mono: SharedString,
 }
 
+/// What the one search looks through besides the entries it is given: more than is worth making into entries.
+#[derive(Clone, Default)]
+pub struct Sources {
+    /// The files of the project, by their paths from its root; and the root.
+    pub files: Arc<Vec<String>>,
+    pub root: Option<PathBuf>,
+    /// Why there are no files, when there are none (or that they are being read).
+    pub no_files: String,
+    /// The commands that were run in the shell, newest first; and why there are none, when there are none.
+    pub history: Arc<Vec<String>>,
+    pub no_history: String,
+}
+
+/// What the window gives the one search to begin with.
+pub struct Go {
+    pub entries: Vec<Entry>,
+    pub sources: Sources,
+    /// What was picked lately, by `Choice::key`, the latest first.
+    pub recent: Vec<String>,
+    /// What is typed from the start: a prefix, when it is opened narrowed.
+    pub query: String,
+    /// The face the commands are written in.
+    pub mono: SharedString,
+}
+
+/// What the palette that is the one search has besides its entries.
+struct One {
+    sources: Sources,
+    recent: Vec<String>,
+}
+
 pub struct Palette {
     field: Entity<Field>,
     entries: Vec<Entry>,
-    hits: Vec<Hit>,
+    rows: Vec<Row>,
     selected: usize,
     /// The list of the component library that draws the rows that are in sight, and scrolls them.
     list: Entity<ListState<Rows>>,
-    /// The rows are to be made again from the hits, and the list is to be taken to the row that is chosen,
+    /// The rows are to be made again from `rows`, and the list is to be taken to the row that is chosen,
     /// the next time it is drawn.
     remake: bool,
     reveal: bool,
@@ -645,24 +816,57 @@ pub struct Palette {
     tabs: bool,
     /// Set when the entries are the schemes of colour: which one the window is in, to be ticked.
     themes: Option<&'static str>,
-    /// Something is typed: the rows are the matches, best first, and not the groups they come in.
-    typed: bool,
+    /// Set when this is the one search: the prefixes narrow it, and it looks through more than its entries.
+    one: Option<One>,
+    /// What the list is narrowed to by the prefix that is typed.
+    narrow: Narrow,
     /// How many headings the rows have under them.
     groups: usize,
     _subscription: Subscription,
 }
 
-/// An entry that matches the query.
+/// An entry that matches the query: its place among the entries, and which characters of its title matched, to be shown.
 #[derive(Clone, Debug)]
 struct Hit {
     entry: usize,
-    /// Which characters of the title matched, to be shown.
     matched: Vec<usize>,
 }
 
+/// A row of the list: what it is, which letters of its title and of its second line are what was typed, and the heading of the
+/// group it stands in.
+#[derive(Clone, Debug)]
+struct Row {
+    entry: Entry,
+    matched: Vec<usize>,
+    matched_detail: Vec<usize>,
+    /// Empty when the list is not in groups.
+    group: &'static str,
+}
+
+impl Row {
+    fn plain(entry: Entry) -> Row {
+        Row { entry, matched: Vec::new(), matched_detail: Vec::new(), group: "" }
+    }
+
+    fn grouped(entry: Entry, group: &'static str) -> Row {
+        Row { group, ..Row::plain(entry) }
+    }
+}
+
 impl Palette {
-    pub fn new(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Search commands, agents and tabs", None, None, theme, window, cx)
+    /// The one search: what can be gone to, started or done, in one list. It looks through `go.sources` as well, and narrows to a
+    /// kind of thing by the first character typed (see `goto::split`).
+    pub fn new(go: Go, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Go { entries, sources, recent, query, mono } = go;
+        let mut palette =
+            Self::build(entries, "Go to a tab, session, file or command", None, None, theme, window, cx);
+        palette.one = Some(One { sources, recent });
+        palette.list.update(cx, |list, _| list.delegate_mut().mono = Some(mono));
+        if !query.is_empty() {
+            palette.field.update(cx, |field, cx| field.preset(&query, window, cx));
+        }
+        palette.rank_with(&query);
+        palette
     }
 
     /// A palette of the projects that were worked in lately, the latest
@@ -683,7 +887,7 @@ impl Palette {
     pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut palette = Self::build(entries, "Select Theme...", None, None, theme, window, cx);
         palette.themes = Some(current);
-        if let Some(at) = palette.hits.iter().position(|hit| palette.entries[hit.entry].choice == Choice::Scheme(current)) {
+        if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Scheme(current)) {
             palette.selected = at;
         }
         palette
@@ -730,7 +934,7 @@ impl Palette {
         let mut palette = Palette {
             field,
             entries,
-            hits: Vec::new(),
+            rows: Vec::new(),
             selected: 0,
             list,
             remake: true,
@@ -740,7 +944,8 @@ impl Palette {
             note,
             tabs: false,
             themes: None,
-            typed: false,
+            one: None,
+            narrow: Narrow::All,
             groups: 0,
             _subscription: subscription,
         };
@@ -764,6 +969,20 @@ impl Palette {
         self.tabs
     }
 
+    /// Whether this is the one search.
+    pub fn is_one(&self) -> bool {
+        self.one.is_some()
+    }
+
+    /// What the one search is narrowed to by what is typed.
+    pub fn narrowed(&self) -> Narrow {
+        self.narrow
+    }
+
+    /// The search is narrowed to this: what was typed is replaced by its prefix.
+    pub fn narrow_to(&mut self, narrow: Narrow, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_query(&narrow.prefix().map(String::from).unwrap_or_default(), window, cx);
+    }
 
     /// The commands that were being fetched have come (or there are none, and
     /// `nothing` says why).
@@ -776,9 +995,22 @@ impl Palette {
         self.refilter(cx);
     }
 
+    /// The files and the commands have come, or are others now; what was typed stays.
+    pub fn set_sources(&mut self, sources: Sources, cx: &mut Context<Self>) {
+        let Some(one) = &mut self.one else {
+            return;
+        };
+        one.sources = sources;
+        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
+        self.rank_with(&self.query(cx));
+        self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or(0);
+        self.keep_selected_in_view();
+        cx.notify();
+    }
+
     /// What it lists and which row is chosen, for tests.
     pub fn describe(&self, cx: &gpui_kit::App) -> String {
-        let count = self.hits.len();
+        let count = self.rows.len();
         let mut out = format!(
             "palette: {}, query {:?}, {count} result{}\n",
             if self.past.is_some() {
@@ -795,16 +1027,30 @@ impl Palette {
             self.query(cx),
             if count == 1 { "" } else { "s" },
         );
+        if self.narrow != Narrow::All {
+            out.push_str(&format!("  narrowed: {}\n", self.narrow.name()));
+        }
         if self.entries.is_empty()
             && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
         {
             out.push_str(&format!("  nothing: {nothing}\n"));
         }
-        for (ix, hit) in self.hits.iter().enumerate().take(ROWS) {
-            let entry = &self.entries[hit.entry];
+        let shown = if self.one.is_some() { DESCRIBED } else { ROWS };
+        let mut last = "";
+        // The row the keys are on is told even when it is further down than the first screenful of the one search.
+        let told = self.rows.iter().enumerate().filter(|(ix, _)| *ix < shown || (self.one.is_some() && *ix == self.selected));
+        for (ix, row) in told {
+            if !row.group.is_empty() && row.group != last {
+                out.push_str(&format!("  == {}\n", row.group));
+            }
+            last = row.group;
+            let entry = &row.entry;
             // What starts an agent is told too: it is the way it is started that is looked at.
             let how = match (&entry.choice, &entry.detail) {
-                (Choice::Agent(_) | Choice::Tab(_), Some(detail)) => format!("  [{detail}]"),
+                (
+                    Choice::Agent(_) | Choice::Tab(_) | Choice::Session(_) | Choice::File(_) | Choice::Prefix(_),
+                    Some(detail),
+                ) => format!("  [{detail}]"),
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
                 _ => String::new(),
             };
@@ -830,23 +1076,28 @@ impl Palette {
 
     /// Swaps the list, as when more agents were found; what was typed stays.
     pub fn set_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let chosen = self.hits.get(self.selected).map(|hit| self.entries[hit.entry].choice.clone());
+        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
         self.entries = entries;
-        self.rank();
+        self.rank_with(&self.query(cx));
         if let Some(chosen) = chosen
-            && let Some(at) = self
-                .hits
-                .iter()
-                .position(|hit| self.entries[hit.entry].choice == chosen)
-            {
-                self.selected = at;
-            }
+            && let Some(at) = self.rows.iter().position(|row| row.entry.choice == chosen)
+        {
+            self.selected = at;
+        }
         self.keep_selected_in_view();
         cx.notify();
     }
 
     fn query(&self, cx: &gpui_kit::App) -> String {
         self.field.read(cx).text().to_string()
+    }
+
+    /// What is typed is replaced, and the list follows.
+    fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.preset(text, window, cx));
+        // A click on a row that narrows the list leaves the palette open: the keyboard goes back to what is typed.
+        self.focus_handle(cx).focus(window, cx);
+        self.refilter(cx);
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -862,7 +1113,7 @@ impl Palette {
         if self.themes.is_none() {
             return;
         }
-        if let Some(Choice::Scheme(id)) = self.hits.get(self.selected).map(|hit| &self.entries[hit.entry].choice) {
+        if let Some(Choice::Scheme(id)) = self.rows.get(self.selected).map(|row| &row.entry.choice) {
             cx.emit(PaletteEvent::Preview(id));
         }
     }
@@ -871,15 +1122,19 @@ impl Palette {
         self.rank_with("");
     }
 
+    /// The rows for what is typed: the one search cuts the query into a prefix and words, and looks where they say; any other
+    /// palette lists its entries, the best match first.
     fn rank_with(&mut self, query: &str) {
-        self.hits = rank(&self.entries, query);
-        self.typed = !query.trim().is_empty();
+        let (narrow, rest) = if self.one.is_some() { goto::split(query) } else { (Narrow::All, query) };
+        self.narrow = narrow;
+        self.rows = match &self.one {
+            Some(one) => search(&self.entries, one, narrow, rest),
+            None => rank(&self.entries, query)
+                .into_iter()
+                .map(|hit| Row { matched: hit.matched, ..Row::plain(self.entries[hit.entry].clone()) })
+                .collect(),
+        };
         self.remake = true;
-    }
-
-    /// The rows come under headings: nothing is typed, and the palette lists everything, not one kind of thing.
-    fn grouped(&self) -> bool {
-        !self.typed && self.past.is_none() && self.note.is_none() && !self.tabs && self.themes.is_none()
     }
 
     /// How wide the card is: for the longest title of any row, and so the same whatever is typed.
@@ -890,28 +1145,30 @@ impl Palette {
 
     /// The chosen row is one of the rows, and the list is taken to it when it is next drawn.
     fn keep_selected_in_view(&mut self) {
-        if self.selected >= self.hits.len() {
-            self.selected = self.hits.len().saturating_sub(1);
+        if self.selected >= self.rows.len() {
+            self.selected = self.rows.len().saturating_sub(1);
         }
         self.reveal = true;
     }
 
     /// The rows as the list is given them: everything that is drawn of a row, ready.
     fn lines(&self) -> Vec<Line> {
-        let grouped = self.grouped();
         let mut last = "";
-        self.hits
+        let mut counts: HashMap<&'static str, usize> = HashMap::new();
+        self.rows
             .iter()
-            .map(|hit| {
-                let entry = &self.entries[hit.entry];
-                let name = group_of(&entry.choice);
-                let group = (grouped && !name.is_empty() && name != last).then_some(name);
-                last = name;
+            .map(|row| {
+                let entry = &row.entry;
+                let group = (!row.group.is_empty() && row.group != last).then_some(row.group);
+                last = row.group;
                 let trailing = match &entry.choice {
                     Choice::Command(command) => command_trailing(*command, &entry.show),
                     Choice::Agent(agent) => Trailing::Agent(agent.twin.as_deref().map(crate::agents::form_of)),
                     Choice::History(_) => Trailing::History,
                     Choice::Project(_) => Trailing::Project,
+                    Choice::Session(_) => Trailing::Session,
+                    Choice::File(_) => Trailing::File,
+                    Choice::Prefix(narrow) => Trailing::Prefix(narrow.prefix().unwrap_or(' ')),
                     Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
                     Choice::Scheme(id) => Trailing::Scheme {
                         family: schemes::find(id).map_or("", |scheme| scheme.family.name()),
@@ -922,24 +1179,27 @@ impl Palette {
                 Line {
                     group,
                     title: SharedString::from(entry.title.clone()),
-                    ranges: highlight_ranges(&entry.title, &hit.matched),
+                    ranges: highlight_ranges(&entry.title, &row.matched),
                     detail: entry.detail.clone().map(SharedString::from),
+                    detail_ranges: entry.detail.as_deref().map(|detail| highlight_ranges(detail, &row.matched_detail)).unwrap_or_default(),
                     icon: icon_for(&entry.choice),
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
-                    agent: matches!(entry.choice, Choice::Agent(_)),
+                    agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_)),
+                    mono: matches!(entry.choice, Choice::History(_)),
                     swatch: match &entry.choice {
                         Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
                         _ => None,
                     },
                     trailing,
+                    probe: probe_name(&entry.choice, &mut counts),
                 }
             })
             .collect()
     }
 
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let count = self.hits.len() as isize;
+        let count = self.rows.len() as isize;
         if count == 0 {
             return;
         }
@@ -950,7 +1210,7 @@ impl Palette {
     }
 
     fn page(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let count = self.hits.len() as isize;
+        let count = self.rows.len() as isize;
         if count == 0 {
             return;
         }
@@ -960,19 +1220,39 @@ impl Palette {
         cx.notify();
     }
 
-    fn run(&mut self, at: usize, alternate: bool, other: bool, cx: &mut Context<Self>) {
-        if let Some(hit) = self.hits.get(at) {
-            let choice = self.entries[hit.entry].choice.clone();
-            cx.emit(PaletteEvent::Run { choice, alternate, other });
+    fn run(&mut self, at: usize, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(choice) = self.rows.get(at).map(|row| row.entry.choice.clone()) else {
+            return;
+        };
+        match choice {
+            // What stands for the rest of a group, and a prefix in the help, are not run: they narrow the search, for what is typed.
+            Choice::More { narrow, .. } => {
+                let kept = goto::split(&self.query(cx)).1.to_string();
+                self.set_query(&format!("{}{kept}", narrow.prefix().map(String::from).unwrap_or_default()), window, cx);
+            }
+            Choice::Prefix(narrow) => self.narrow_to(narrow, window, cx),
+            choice => cx.emit(PaletteEvent::Run { choice, alternate, other }),
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// ⇧↵: what the row stands for is copied as text, and the palette goes; a row that has no text to copy is run.
+    fn copy(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match self.rows.get(at).and_then(|row| row.entry.copy.clone()) {
+            Some(text) => {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                cx.emit(PaletteEvent::Dismiss);
+            }
+            None => self.run(at, false, false, window, cx),
+        }
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let m = &keystroke.modifiers;
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
             ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
-            ("enter", _, platform, _) => self.run(self.selected, platform, m.alt, cx),
+            ("enter", _, false, true) => self.copy(self.selected, window, cx),
+            ("enter", _, platform, _) => self.run(self.selected, platform, m.alt, window, cx),
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
             ("tab", _, _, false) => self.step(1, cx),
@@ -985,48 +1265,250 @@ impl Palette {
     }
 }
 
+/// How many rows `describe` tells of the one search: its list is in groups, and the first screenful of them is more than eight.
+const DESCRIBED: usize = 16;
+
+// ---- the one search ------------------------------------------------------------------------------------------------
+
+/// How many of what was picked lately stand first in the list when nothing is typed.
+const RECENT_SHOWN: usize = 5;
+
+fn cand(entry: &Entry) -> goto::Cand<'_> {
+    goto::Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }
+}
+
+/// Which characters of a title are what was typed, for the letters that are drawn in the accent.
+fn title_marks(query: &str, title: &str) -> Vec<usize> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    fuzzy(query, title).map(|(_, at)| at).unwrap_or_default()
+}
+
+/// Which characters of the name of a file, and of the folders it is in, are what was typed: those of the name when it was the name
+/// that matched, else those along the whole path.
+fn path_marks(query: &str, rel: &str, by_name: bool) -> (Vec<usize>, Vec<usize>) {
+    if query.trim().is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let cut = rel.rfind('/').map_or(0, |slash| slash + 1);
+    let (dir, name) = rel.split_at(cut);
+    if by_name {
+        return (title_marks(query, name), Vec::new());
+    }
+    let Some((_, places)) = fuzzy(query, rel) else {
+        return (Vec::new(), Vec::new());
+    };
+    let dir_chars = dir.chars().count();
+    // The slash that ends the folders is not shown.
+    let in_dir = places.iter().copied().filter(|place| place + 1 < dir_chars).collect();
+    let in_name = places.iter().filter(|place| **place >= dir_chars).map(|place| place - dir_chars).collect();
+    (in_name, in_dir)
+}
+
+/// The places of the entries that are of a kind that `wanted` says yes to.
+fn entries_where(entries: &[Entry], wanted: impl Fn(Kind) -> bool) -> Vec<usize> {
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.choice.kind().is_some_and(&wanted))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+fn row_for(entry: &Entry, found: &goto::Match, query: &str, group: &'static str) -> Row {
+    let matched = if found.in_title { title_marks(query, &entry.title) } else { Vec::new() };
+    Row { entry: entry.clone(), matched, matched_detail: Vec::new(), group }
+}
+
+fn file_row(sources: &Sources, rel: &str, found: &goto::Match, query: &str, group: &'static str) -> Row {
+    let root = sources.root.as_deref();
+    let path = root.map_or_else(|| PathBuf::from(rel), |root| root.join(rel));
+    let dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let (matched, matched_detail) = path_marks(query, rel, found.in_title);
+    Row { entry: Entry::file(&path, dir), matched, matched_detail, group }
+}
+
+fn history_row(command: &str, query: &str, group: &'static str) -> Row {
+    Row { entry: Entry::history(command), matched: title_marks(query, command), matched_detail: Vec::new(), group }
+}
+
+/// The folder a file is in, as a person would say it, for a file that is not one of the project's.
+fn parent_shown(path: &Path) -> String {
+    path.parent().map(|dir| crate::projects::shown(dir, crate::procinfo::home().as_deref())).unwrap_or_default()
+}
+
+/// The entry that a key stands for, when it is still there: what the list has, a file that exists, a command that was run.
+fn recalled(entries: &[Entry], key: &str) -> Option<Entry> {
+    match key.split_once(':')? {
+        ("file", path) => {
+            let path = Path::new(path);
+            path.is_file().then(|| Entry::file(path, &parent_shown(path)))
+        }
+        ("history", command) => Some(Entry::history(command)),
+        _ => entries.iter().find(|entry| entry.choice.key().as_deref() == Some(key)).cloned(),
+    }
+}
+
+/// The rows for what is typed, and what narrows it.
+fn search(entries: &[Entry], one: &One, narrow: Narrow, rest: &str) -> Vec<Row> {
+    if narrow == Narrow::Help {
+        return Narrow::PREFIXED.iter().map(|narrow| Row::plain(Entry::prefix(*narrow))).collect();
+    }
+    match (narrow, rest.trim().is_empty()) {
+        (Narrow::All, true) => at_hand(entries, one),
+        (Narrow::All, false) => across(entries, one, rest),
+        (narrow, true) => all_of(entries, one, narrow),
+        (narrow, false) => within(entries, one, narrow, rest),
+    }
+}
+
+/// Nothing typed: what was picked lately; then what is at hand (the tabs, the latest sessions); then the groups as they were. A group
+/// that is cut says so in its last row. The files and the history are not listed: there are too many, and they are looked for.
+fn at_hand(entries: &[Entry], one: &One) -> Vec<Row> {
+    let recent: Vec<Entry> = one.recent.iter().filter_map(|key| recalled(entries, key)).take(RECENT_SHOWN).collect();
+    let shown: Vec<String> = recent.iter().filter_map(|entry| entry.choice.key()).collect();
+    let mut rows: Vec<Row> = recent.into_iter().map(|entry| Row::grouped(entry, "Recent")).collect();
+    for kind in goto::EMPTY_ORDER {
+        // What stands in the recent ones is not shown twice.
+        let own: Vec<&Entry> = entries
+            .iter()
+            .filter(|entry| entry.choice.kind() == Some(kind))
+            .filter(|entry| !entry.choice.key().is_some_and(|key| shown.contains(&key)))
+            .collect();
+        let most = goto::most_rows(kind, goto::How::Empty);
+        rows.extend(own.iter().take(most).map(|entry| Row::grouped((*entry).clone(), kind.heading())));
+        if own.len() > most {
+            rows.push(Row::grouped(Entry::more(kind, own.len() - most), kind.heading()));
+        }
+    }
+    rows
+}
+
+/// Words typed, no prefix: every kind looks, and the groups come by their best match, each with its best three and a row for the rest.
+fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
+    let most = goto::most_rows(Kind::Agent, goto::How::Typed);
+    // What was picked lately is first among the entries, so that of two that match as well it is the one that wins.
+    let lately = |entry: &Entry| {
+        entry.choice.key().and_then(|key| one.recent.iter().position(|kept| *kept == key)).unwrap_or(usize::MAX)
+    };
+    // The kind, how well its best row matched, the rows, how many more it has.
+    let mut groups: Vec<(Kind, i32, Vec<Row>, usize)> = Vec::new();
+    for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session] {
+        let mut at = entries_where(entries, |own| own == kind);
+        at.sort_by_key(|&place| lately(&entries[place]));
+        let ranked = goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most);
+        if let Some(first) = ranked.best.first() {
+            let rows = ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, kind.heading())).collect();
+            groups.push((kind, first.score, rows, ranked.total - ranked.best.len()));
+        }
+    }
+    let files = goto::rank_paths(query, &one.sources.files, most);
+    if let Some(first) = files.best.first() {
+        let rows = files
+            .best
+            .iter()
+            .map(|found| file_row(&one.sources, &one.sources.files[found.at], found, query, Kind::File.heading()))
+            .collect();
+        groups.push((Kind::File, first.score, rows, files.total - files.best.len()));
+    }
+    let lines = goto::rank_lines(query, &one.sources.history, most);
+    if let Some(first) = lines.best.first() {
+        let rows = lines.best.iter().map(|found| history_row(&one.sources.history[found.at], query, Kind::History.heading())).collect();
+        groups.push((Kind::History, first.score, rows, lines.total - lines.best.len()));
+    }
+    let mut tops: Vec<(Kind, i32)> = groups.iter().map(|(kind, top, ..)| (*kind, *top)).collect();
+    goto::order_groups(&mut tops);
+    let mut rows = Vec::new();
+    for (kind, _) in tops {
+        if let Some(group) = groups.iter_mut().find(|group| group.0 == kind) {
+            rows.append(&mut group.2);
+            if group.3 > 0 {
+                rows.push(Row::grouped(Entry::more(kind, group.3), kind.heading()));
+            }
+        }
+    }
+    rows
+}
+
+/// A prefix and nothing after it: all there is of that kind. The files are those that were picked before: the rest of them are looked
+/// for, not listed.
+fn all_of(entries: &[Entry], one: &One, narrow: Narrow) -> Vec<Row> {
+    match narrow {
+        Narrow::Files => one
+            .recent
+            .iter()
+            .filter(|key| key.starts_with("file:"))
+            .filter_map(|key| recalled(entries, key))
+            .map(Row::plain)
+            .collect(),
+        Narrow::History => {
+            one.sources.history.iter().take(goto::NARROWED_MOST).map(|command| Row::plain(Entry::history(command))).collect()
+        }
+        // Sessions, which are what is gone back to, before the agents, which are started.
+        Narrow::Agents => {
+            let mut at = entries_where(entries, |kind| narrow.wants(kind));
+            at.sort_by_key(|place| entries[*place].choice.kind() != Some(Kind::Session));
+            at.into_iter().map(|place| Row::plain(entries[place].clone())).collect()
+        }
+        _ => entries_where(entries, |kind| narrow.wants(kind)).into_iter().map(|at| Row::plain(entries[at].clone())).collect(),
+    }
+}
+
+/// A prefix and words: the best of that kind, flat, up to a screenful of screens.
+fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row> {
+    let most = goto::NARROWED_MOST;
+    match narrow {
+        Narrow::Files => goto::rank_paths(query, &one.sources.files, most)
+            .best
+            .iter()
+            .map(|found| file_row(&one.sources, &one.sources.files[found.at], found, query, ""))
+            .collect(),
+        Narrow::History => goto::rank_lines(query, &one.sources.history, most)
+            .best
+            .iter()
+            .map(|found| history_row(&one.sources.history[found.at], query, ""))
+            .collect(),
+        _ => {
+            let at = entries_where(entries, |kind| narrow.wants(kind));
+            goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most)
+                .best
+                .iter()
+                .map(|found| row_for(&entries[at[found.at]], found, query, ""))
+                .collect()
+        }
+    }
+}
+
+/// What a row is called by in scripts (`ctl palette-session-0`): its kind, and its place among the rows of that kind.
+fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> String {
+    let kind = match choice {
+        Choice::More { narrow, .. } => return format!("palette-more-{}", narrow.slug()),
+        Choice::Prefix(narrow) => return format!("palette-prefix-{}", narrow.slug()),
+        Choice::Scheme(_) => "scheme",
+        other => other.kind().map_or("row", Kind::slug),
+    };
+    let place = counts.entry(kind).or_insert(0);
+    let name = format!("palette-{kind}-{place}");
+    *place += 1;
+    name
+}
+
 /// Entries that match the query, best first. With nothing typed, all of them
 /// in the order given.
 ///
 /// A title that the query follows closely comes first, then a word of the
 /// keywords or of the second line that the query begins, and last a title in
 /// which the letters are only scattered: those are found, but never above a
-/// better kind of match.
+/// better kind of match (see `goto::rank`).
 fn rank(entries: &[Entry], query: &str) -> Vec<Hit> {
-    let mut scored: Vec<(i32, usize, Vec<usize>)> = Vec::new();
-    for (index, entry) in entries.iter().enumerate() {
-        if query.trim().is_empty() {
-            scored.push((0, index, Vec::new()));
-            continue;
-        }
-        let mut best: Option<(i32, Vec<usize>)> = None;
-        let mut consider = |score: i32, matched: Vec<usize>| {
-            if best.as_ref().is_none_or(|(top, _)| score > *top) {
-                best = Some((score, matched));
-            }
-        };
-        if let Some((score, matched)) = fuzzy(query, &entry.title) {
-            if firm(&entry.title, &matched) {
-                consider(200 + score, matched);
-            } else {
-                consider(score.clamp(1, 80), matched);
-            }
-        }
-        if let Some(score) = loose(query, &entry.keywords) {
-            consider(100 + score, Vec::new());
-        }
-        if let Some(score) = entry.detail.as_deref().and_then(|text| loose(query, text)) {
-            consider(90 + score, Vec::new());
-        }
-        if let Some((score, matched)) = best {
-            scored.push((score, index, matched));
-        }
-    }
-    // The sort is stable: equally good matches stay in the order given.
-    scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
-    scored
-        .into_iter()
-        .map(|(_, entry, matched)| Hit { entry, matched })
+    goto::rank(query, entries.iter().map(cand), usize::MAX)
+        .best
+        .iter()
+        .map(|found| Hit {
+            entry: found.at,
+            matched: if found.in_title { title_marks(query, &entries[found.at].title) } else { Vec::new() },
+        })
         .collect()
 }
 
@@ -1157,20 +1639,6 @@ fn fit_width(longest: usize, mono: bool) -> f32 {
     (longest as f32 * letter + 236.0).clamp(MIN_WIDTH, MAX_WIDTH)
 }
 
-/// The heading of the group a row stands in while the rows come as they are listed. Nothing for those that are not listed in
-/// groups (the commands that were run, the schemes).
-fn group_of(choice: &Choice) -> &'static str {
-    match choice {
-        Choice::Agent(_) | Choice::Switch { .. } => "Agents",
-        Choice::Command(_) | Choice::Teach(_) => "Commands",
-        Choice::Tab(_) => "Tabs",
-        Choice::Machine(_) => "Computers",
-        Choice::Setup(_) | Choice::Rig { .. } => "Setup and rigs",
-        Choice::Project(_) => "Projects",
-        Choice::History(_) | Choice::Scheme(_) => "",
-    }
-}
-
 /// What stands at the right of a command's row: a check when its mode is on, what it is set to, its keys, a chevron when it
 /// opens a list. Nothing when it has none of these.
 fn command_trailing(command: Command, show: &Show) -> Trailing {
@@ -1217,6 +1685,10 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Project(_) => assets::FOLDER,
         // A scheme is drawn as its colours (`Swatch`), not with an icon.
         Choice::Scheme(_) => assets::ZAP,
+        Choice::Session(past) => crate::mark::auto_logo(past.product.key()).unwrap_or(assets::BOT),
+        Choice::File(_) => assets::FILE,
+        Choice::More { .. } => assets::CHEVRON_RIGHT,
+        Choice::Prefix(_) => assets::SEARCH,
     }
 }
 
@@ -1251,15 +1723,21 @@ struct Line {
     /// Which pieces of the title are what was typed, as byte ranges.
     ranges: Vec<Range<usize>>,
     detail: Option<SharedString>,
+    /// Which pieces of the second line are what was typed (the folders of a file).
+    detail_ranges: Vec<Range<usize>>,
     icon: &'static str,
     /// It asks something of the user.
     urgent: bool,
     /// The colour of its project.
     tint: Option<Hsla>,
     agent: bool,
+    /// The title is a command line: written in the font of the terminal.
+    mono: bool,
     /// What stands in place of the icon, for a scheme: how it looks.
     swatch: Option<Swatch>,
     trailing: Trailing,
+    /// What a script calls it by.
+    probe: String,
 }
 
 /// A scheme in little: its ground, and the colours it is known by.
@@ -1308,6 +1786,10 @@ enum Trailing {
     Agent(Option<Form>),
     History,
     Project,
+    Session,
+    File,
+    /// What a prefix is typed as.
+    Prefix(char),
     Tab(usize),
     /// A scheme: its family, in words, and a tick when it is the one in use.
     Scheme { family: &'static str, current: bool },
@@ -1402,6 +1884,23 @@ impl ListDelegate for Rows {
                 )
             })
             .collect::<Vec<_>>();
+        let detail_highlights = line
+            .detail_ranges
+            .iter()
+            .cloned()
+            .map(|range| {
+                (
+                    range,
+                    HighlightStyle {
+                        color: Some(if chosen { theme.on_fill } else { theme.accent }),
+                        font_weight: Some(gpui_kit::FontWeight::BOLD),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        // Only a command line is written in the font of the terminal.
+        let mono = if line.mono { self.mono.clone() } else { None };
         let hints = |hints: Vec<(&'static str, &'static str)>| {
             let mut row = div().flex().items_center().gap(px(controls::XS)).text_size(px(11.5)).text_color(quiet);
             for (keys, what) in hints {
@@ -1441,8 +1940,15 @@ impl ListDelegate for Rows {
                 }
                 Some(hints(keys))
             }
-            Trailing::History if chosen => Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run")])),
+            Trailing::History if chosen => {
+                Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run"), ("\u{21e7}\u{21b5}", "copy")]))
+            }
             Trailing::Project if chosen => Some(hints(vec![("\u{21b5}", "go there"), ("\u{2318}\u{21b5}", "new tab")])),
+            Trailing::Session if chosen => {
+                Some(hints(vec![("\u{21b5}", "resume"), ("\u{2318}\u{21b5}", "split"), ("\u{21e7}\u{21b5}", "copy")]))
+            }
+            Trailing::File if chosen => Some(hints(vec![("\u{21b5}", "mention"), ("\u{21e7}\u{21b5}", "copy")])),
+            Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
             Trailing::Tab(index) => Some(controls::keys_over(&format!("\u{2318}{}", index + 1), cap_ink, cap_fill).into_any_element()),
             Trailing::Scheme { family, current } => Some(
                 div()
@@ -1511,8 +2017,8 @@ impl ListDelegate for Rows {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .when_some(self.mono.clone(), |title, mono| title.font_family(mono).text_size(px(13.0)))
-                            .when(self.mono.is_none(), |title| title.text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM))
+                            .when_some(mono.clone(), |title, mono| title.font_family(mono).text_size(px(13.0)))
+                            .when(mono.is_none(), |title| title.text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM))
                             .text_color(ink)
                             .child(StyledText::new(line.title.clone()).with_highlights(highlights)),
                     )
@@ -1526,11 +2032,12 @@ impl ListDelegate for Rows {
                                 .text_ellipsis()
                                 .text_size(px(12.0))
                                 .text_color(quiet)
-                                .child(detail),
+                                .child(StyledText::new(detail).with_highlights(detail_highlights)),
                         )
                     }),
             )
             .when_some(trailing, |row, trailing| row.child(div().flex_none().child(trailing)));
+        let content = probe::named(content, || line.probe.clone());
         Some(
             ListItem::new(("palette-row", row))
                 .h(px(ROW_HEIGHT))
@@ -1562,9 +2069,9 @@ impl ListDelegate for Rows {
     }
 
     /// A row was clicked: it is run, the second way when the second key was down.
-    fn confirm(&mut self, secondary: bool, _: &mut Window, cx: &mut Context<ListState<Self>>) {
+    fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
         let row = self.selected;
-        self.palette.update(cx, |palette, cx| palette.run(row, secondary, false, cx)).ok();
+        self.palette.update(cx, |palette, cx| palette.run(row, secondary, false, window, cx)).ok();
     }
 }
 
@@ -1572,6 +2079,58 @@ impl Palette {
     /// The field is emptied, and the rows are all of them again.
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| field.clear(window, cx));
+    }
+}
+
+impl Palette {
+    /// What is said when there is nothing to list, and what to try: no commands at all, nothing like the query, or, in the one
+    /// search, where it looked.
+    fn empty_words(&self, cx: &gpui_kit::App) -> (String, Option<String>) {
+        if self.entries.is_empty() {
+            if let Some(past) = &self.past {
+                return (past.nothing.clone(), None);
+            }
+            if let Some(note) = &self.note {
+                return (note.clone(), None);
+            }
+        }
+        let Some(one) = &self.one else {
+            return ("Nothing matches".to_string(), None);
+        };
+        let typed = !goto::split(&self.query(cx)).1.trim().is_empty();
+        match self.narrow {
+            Narrow::Files if one.sources.files.is_empty() => (one.sources.no_files.clone(), None),
+            Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
+            Narrow::Files if !typed => (
+                format!("{} files in this project", one.sources.files.len()),
+                Some("Type part of a name or of its folder".to_string()),
+            ),
+            Narrow::All => (
+                "Nothing matches".to_string(),
+                Some("Try / for files, ! for the commands you ran, ? for what the prefixes are".to_string()),
+            ),
+            narrow => (format!("Nothing in {} matches", narrow.name().to_lowercase()), None),
+        }
+    }
+
+    /// What the keys do with the row that is chosen, for the line at the foot: the first key, the second one when it does
+    /// something else, and whether the third copies.
+    fn footer_words(&self) -> (&'static str, Option<&'static str>, bool) {
+        let Some(row) = self.rows.get(self.selected) else {
+            return ("run", None, false);
+        };
+        let (enter, alt) = match &row.entry.choice {
+            Choice::Tab(_) => ("go to", None),
+            Choice::Session(_) => ("resume", Some("split")),
+            Choice::File(_) => ("mention", None),
+            Choice::History(_) => ("on the line", Some("run")),
+            Choice::Agent(_) => ("new tab", Some("split")),
+            Choice::Project(_) => ("go there", Some("new tab")),
+            Choice::More { .. } => ("show all", None),
+            Choice::Prefix(_) => ("use it", None),
+            _ => ("run", None),
+        };
+        (enter, alt, row.entry.copy.is_some())
     }
 }
 
@@ -1591,7 +2150,7 @@ impl Render for Palette {
                 cx.notify();
             });
         }
-        let (selected, any) = (self.selected, !self.hits.is_empty());
+        let (selected, any) = (self.selected, !self.rows.is_empty());
         self.list.update(cx, |list, cx| {
             let rows = list.delegate_mut();
             rows.theme = theme;
@@ -1608,19 +2167,24 @@ impl Render for Palette {
                 list.scroll_to_item(at, ScrollStrategy::Nearest, window, cx)
             });
         }
-        let empty = self.hits.is_empty();
-        // Why there is nothing: no commands at all, or none like the query.
-        let nothing = match (&self.past, &self.note) {
-            (Some(past), _) if self.entries.is_empty() => past.nothing.clone(),
-            (None, Some(note)) if self.entries.is_empty() => note.clone(),
-            _ => "Nothing matches".to_string(),
-        };
+        let empty = self.rows.is_empty();
+        // Why there is nothing: no commands at all, or none like the query; and what to try.
+        let (nothing, try_this) = self.empty_words(cx);
         let past = self.past.is_some();
         let themes = self.themes.is_some();
         let typed = !self.query(cx).is_empty();
+        // What the field says it is for besides what is typed: the scheme picker, or what a prefix narrowed the search to.
+        let chip = if themes {
+            Some("Theme")
+        } else if self.narrow != Narrow::All {
+            Some(self.narrow.name())
+        } else {
+            None
+        };
+        let (enter, alt, copy) = self.footer_words();
         let list = div()
             .id("palette-list")
-            .h(px(list_height(self.hits.len(), self.groups)))
+            .h(px(list_height(self.rows.len(), self.groups)))
             .child(List::new(&self.list).py(px(controls::SM)));
 
         div()
@@ -1677,8 +2241,8 @@ impl Render for Palette {
                                     .flex_none()
                                     .text_color(theme.text_faint),
                             )
-                            .when(themes, |row| {
-                                row.child(
+                            .when_some(chip, |row, chip| {
+                                row.child(probe::named(
                                     div()
                                         .h(px(24.0))
                                         .px(px(controls::SM))
@@ -1690,8 +2254,9 @@ impl Render for Palette {
                                         .text_size(px(12.5))
                                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                                         .text_color(theme.text)
-                                        .child("Theme"),
-                                )
+                                        .child(chip),
+                                    || "palette-chip".to_string(),
+                                ))
                             })
                             .child(div().flex_1().min_w_0().child(self.field.clone()))
                             .when(typed, |row| {
@@ -1717,7 +2282,10 @@ impl Render for Palette {
                                 .gap(px(controls::SM))
                                 .text_center()
                                 .child(svg().path(assets::SEARCH).size(px(controls::LG)).flex_none().text_color(theme.text_faint))
-                                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(nothing))),
+                                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(nothing)))
+                                .when_some(try_this, |card, words| {
+                                    card.child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(words)))
+                                }),
                         )
                     })
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
@@ -1731,11 +2299,13 @@ impl Render for Palette {
                             .text_size(px(11.0))
                             .text_color(theme.text_faint)
                             .child(hint("↑↓", "select", theme))
-                            .child(hint("↵", if themes { "keep" } else if past { "on the line" } else { "run" }, theme))
+                            .child(hint("↵", if themes { "keep" } else if past { "on the line" } else { enter }, theme))
                             .when(past, |hints| hints.child(hint("⌘↵", "run", theme)))
+                            .when_some(alt.filter(|_| !past && !themes), |hints, alt| hints.child(hint("⌘↵", alt, theme)))
+                            .when(copy && !past && !themes, |hints| hints.child(hint("⇧↵", "copy", theme)))
                             .child(hint("esc", if themes { "put it back" } else { "close" }, theme))
                             .child(div().flex_1())
-                            .child(SharedString::from(match self.hits.len() {
+                            .child(SharedString::from(match self.rows.len() {
                                 1 => "1 result".to_string(),
                                 count => format!("{count} results"),
                             })),
@@ -2042,12 +2612,15 @@ mod tests {
             title: SharedString::from("row"),
             ranges: Vec::new(),
             detail: None,
+            detail_ranges: Vec::new(),
             icon: assets::ZAP,
             urgent: false,
             tint: None,
             agent: false,
+            mono: false,
             swatch: None,
             trailing: Trailing::None,
+            probe: String::new(),
         }
     }
 
@@ -2081,8 +2654,10 @@ mod tests {
     #[test]
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
-        assert_eq!(lists.len(), 5);
-        for command in [Command::GoToTab, Command::History, Command::FindFile, Command::Projects, Command::ChangeTheme] {
+        assert_eq!(lists.len(), 6);
+        for command in
+            [Command::GoToTab, Command::GoToSession, Command::History, Command::FindFile, Command::Projects, Command::ChangeTheme]
+        {
             assert!(lists.contains(&command), "{command:?}");
         }
     }
@@ -2100,14 +2675,213 @@ mod tests {
             Choice::Rig { name: "r".into(), down: false },
             Choice::Project(PathBuf::from("/p")),
         ];
-        let names: Vec<&str> = kinds.iter().map(group_of).collect();
+        let names: Vec<&str> = kinds.iter().map(|choice| choice.kind().map_or("", Kind::heading)).collect();
         assert_eq!(
             names,
             ["Agents", "Agents", "Commands", "Commands", "Tabs", "Computers", "Setup and rigs", "Setup and rigs", "Projects"]
         );
-        // What is not listed in groups has no heading.
-        assert_eq!(group_of(&Choice::History("ls".into())), "");
-        assert_eq!(group_of(&Choice::Scheme("cursio-dark")), "");
+        // What the one search looks through has its groups too; a scheme is in none.
+        assert_eq!(Choice::History("ls".into()).kind().map(Kind::heading), Some("History"));
+        assert_eq!(Choice::File(PathBuf::from("/f")).kind().map(Kind::heading), Some("Files"));
+        assert_eq!(Choice::Scheme("cursio-dark").kind(), None);
+    }
+
+    // ---- the one search ----
+
+    fn a_session(id: &str, title: &str) -> Entry {
+        let past = crate::sessions::Past {
+            product: crate::sessions::Product::Claude,
+            id: id.to_string(),
+            title: title.to_string(),
+            cwd: PathBuf::from("/work/api"),
+            at: std::time::SystemTime::UNIX_EPOCH,
+            file: None,
+        };
+        Entry::session(&past, title, "api", "3d")
+    }
+
+    /// Entries of every kind but files and history, and the sources of those.
+    fn the_things() -> (Vec<Entry>, One) {
+        let agent =
+            |name: &str| Entry::agent(&Agent { twin: None, name: name.into(), command: name.to_lowercase(), listed: false });
+        let mut entries = vec![
+            agent("Claude Code"),
+            agent("Codex"),
+            Entry::command(Command::NewTab),
+            Entry::command(Command::SplitRight),
+        ];
+        for ix in 0..6 {
+            entries.push(Entry::tab(ix, &format!("build {ix}"), Some("api")));
+        }
+        entries.push(Entry::tab(6, "notes", Some("docs")));
+        entries.push(a_session("s1", "fix the build"));
+        entries.push(a_session("s2", "write the docs"));
+        let one = One {
+            sources: Sources {
+                files: Arc::new(["src/build.rs", "src/card.rs", "docs/build.md", "README.md"].map(String::from).to_vec()),
+                root: Some(PathBuf::from("/work/api")),
+                history: Arc::new(["cargo build --release", "git status", "cargo test"].map(String::from).to_vec()),
+                ..Sources::default()
+            },
+            recent: Vec::new(),
+        };
+        (entries, one)
+    }
+
+    fn titles_of(rows: &[Row]) -> Vec<String> {
+        rows.iter().map(|row| row.entry.title.clone()).collect()
+    }
+
+    fn groups_of(rows: &[Row]) -> Vec<&'static str> {
+        let mut groups = Vec::new();
+        for row in rows {
+            if groups.last() != Some(&row.group) {
+                groups.push(row.group);
+            }
+        }
+        groups
+    }
+
+    #[test]
+    fn nothing_typed_lists_what_is_recent_then_the_tabs_and_sessions_at_hand_then_the_old_groups() {
+        let (entries, mut one) = the_things();
+        let rows = search(&entries, &one, Narrow::All, "");
+        assert_eq!(groups_of(&rows), ["Tabs", "Sessions", "Agents", "Commands"]);
+        // Four tabs, and a row that says how many are not shown.
+        let tabs: Vec<&Row> = rows.iter().filter(|row| row.group == "Tabs").collect();
+        assert_eq!(tabs.len(), 5);
+        assert_eq!(tabs[4].entry.title, "3 more tabs");
+        assert!(matches!(tabs[4].entry.choice, Choice::More { narrow: Narrow::Tabs, count: 3 }));
+        // The files and the history are looked for, not listed.
+        assert!(!rows.iter().any(|row| matches!(row.entry.choice, Choice::File(_) | Choice::History(_))));
+        // What was picked lately stands first, and is not shown twice; a file that is gone is skipped.
+        let session_key = a_session("s2", "").choice.key().expect("a session has a key");
+        one.recent = vec![session_key, Entry::command(Command::SplitRight).choice.key().unwrap(), "file:/gone/away.rs".to_string()];
+        let rows = search(&entries, &one, Narrow::All, "");
+        assert_eq!(groups_of(&rows)[0], "Recent");
+        assert_eq!(titles_of(&rows)[..2], ["write the docs", Command::SplitRight.title()]);
+        assert_eq!(titles_of(&rows).iter().filter(|title| *title == "write the docs").count(), 1);
+        assert_eq!(rows.iter().filter(|row| row.group == "Recent").count(), 2);
+    }
+
+    #[test]
+    fn a_typed_query_has_each_group_show_its_best_three_and_a_row_for_the_rest() {
+        let (entries, one) = the_things();
+        let rows = search(&entries, &one, Narrow::All, "build");
+        let in_group = |name: &str| rows.iter().filter(|row| row.group == name).count();
+        // Six tabs match: three and "3 more tabs".
+        assert_eq!(in_group("Tabs"), 4);
+        let more = rows.iter().find(|row| row.group == "Tabs" && matches!(row.entry.choice, Choice::More { .. })).unwrap();
+        assert_eq!(more.entry.title, "3 more tabs");
+        // One session, two files, one command that was run.
+        assert_eq!((in_group("Sessions"), in_group("Files"), in_group("History")), (1, 2, 1));
+        assert_eq!(in_group("Agents") + in_group("Commands"), 0);
+        // The letters that matched in a title are marked.
+        let tab = rows.iter().find(|row| row.entry.title == "build 0").unwrap();
+        assert_eq!(tab.matched, [0, 1, 2, 3, 4]);
+        // The group with the better match is first: a name that begins as typed beats letters that are scattered.
+        let rows = search(&entries, &one, Narrow::All, "card");
+        assert_eq!(groups_of(&rows), ["Files", "History"]);
+        assert_eq!(rows[0].entry.title, "card.rs");
+    }
+
+    #[test]
+    fn a_prefix_narrows_the_list_to_one_kind_and_the_list_is_flat() {
+        let (entries, one) = the_things();
+        let (narrow, rest) = goto::split("/build");
+        let rows = search(&entries, &one, narrow, rest);
+        assert_eq!(titles_of(&rows), ["build.rs", "build.md"]);
+        assert!(rows.iter().all(|row| row.group.is_empty()));
+        // A file says the folders it is in, and their letters are marked when it was they that matched.
+        assert_eq!(rows[1].entry.detail.as_deref(), Some("docs"));
+        let by_folder = search(&entries, &one, Narrow::Files, "docs");
+        assert_eq!(titles_of(&by_folder), ["build.md"]);
+        assert!(!by_folder[0].matched_detail.is_empty());
+        // `#` alone is all the tabs; `@` alone is the sessions, then the agents; `!` alone is the history, as it was given.
+        assert_eq!(search(&entries, &one, Narrow::Tabs, "").len(), 7);
+        assert_eq!(titles_of(&search(&entries, &one, Narrow::Agents, "")), ["fix the build", "write the docs", "Claude Code", "Codex"]);
+        assert_eq!(titles_of(&search(&entries, &one, Narrow::History, "")), ["cargo build --release", "git status", "cargo test"]);
+        // `/` alone: only what was picked before; nothing was.
+        assert!(search(&entries, &one, Narrow::Files, "").is_empty());
+        // `>` is what can be done, and a tab is not.
+        let commands = search(&entries, &one, Narrow::Commands, "");
+        assert_eq!(titles_of(&commands), [Command::NewTab.title(), Command::SplitRight.title()]);
+        assert!(search(&entries, &one, Narrow::Commands, "build").is_empty());
+    }
+
+    #[test]
+    fn a_question_mark_lists_the_prefixes() {
+        let (entries, one) = the_things();
+        let (narrow, rest) = goto::split("?");
+        let rows = search(&entries, &one, narrow, rest);
+        assert_eq!(rows.len(), Narrow::PREFIXED.len());
+        assert!(rows.iter().all(|row| matches!(row.entry.choice, Choice::Prefix(_))));
+        assert!(rows.iter().all(|row| row.entry.detail.as_deref().is_some_and(|about| !about.is_empty())));
+    }
+
+    #[test]
+    fn what_is_picked_is_remembered_by_a_key_that_still_means_something_later() {
+        let (entries, _) = the_things();
+        assert_eq!(Entry::command(Command::NewTab).choice.key(), Some(format!("cmd:{}", Command::NewTab.title())));
+        // A tab is a place in this window as it is now; a scheme, a computer and a prefix are not looked for again.
+        assert_eq!(Choice::Tab(2).key(), None);
+        assert_eq!(Choice::Machine("m".into()).key(), None);
+        assert_eq!(Choice::Scheme("dark").key(), None);
+        assert_eq!(Choice::Prefix(Narrow::Files).key(), None);
+        assert_eq!(Choice::File(PathBuf::from("/a/b.rs")).key().as_deref(), Some("file:/a/b.rs"));
+        // A key finds its row again among the entries.
+        for entry in &entries {
+            if let Some(key) = entry.choice.key() {
+                assert_eq!(recalled(&entries, &key).map(|found| found.title), Some(entry.title.clone()), "{key}");
+            }
+        }
+        assert_eq!(recalled(&entries, "history:ls -la").map(|found| found.title).as_deref(), Some("ls -la"));
+        assert!(recalled(&entries, "file:/no/such/file.rs").is_none());
+        assert!(recalled(&entries, "cmd:Nothing like it").is_none());
+    }
+
+    #[test]
+    fn the_new_kinds_of_row_say_what_they_are() {
+        let session = a_session("abc", "fix the build");
+        assert_eq!(session.detail, Some(format!("{} \u{b7} api \u{b7} 3d", crate::sessions::Product::Claude.name())));
+        assert_eq!(session.copy, crate::sessions::Product::Claude.resume("abc"));
+        let file = Entry::file(Path::new("/work/api/src/card.rs"), "src");
+        assert_eq!((file.title.as_str(), file.detail.as_deref()), ("card.rs", Some("src")));
+        assert_eq!(file.copy.as_deref(), Some("/work/api/src/card.rs"));
+        assert_eq!(Entry::file(Path::new("/work/api/README.md"), "").detail, None);
+        let more = Entry::more(Kind::File, 124);
+        assert_eq!(more.title, "124 more files");
+        assert_eq!(more.detail.as_deref(), Some("type / to look only in files"));
+        assert!(matches!(more.choice, Choice::More { narrow: Narrow::Files, count: 124 }));
+        assert_eq!(Entry::prefix(Narrow::History).title, "History");
+        // A tab is found by what is in it too.
+        assert!(Entry::tab(0, "shell", None).knowing("cargo build").keywords.contains("cargo build"));
+        assert_eq!(Entry::history("ls -la").copy.as_deref(), Some("ls -la"));
+    }
+
+    #[test]
+    fn the_letters_that_matched_are_marked_in_a_file_name_and_in_the_folders_it_is_in() {
+        assert_eq!(path_marks("card", "src/card.rs", true), (vec![0, 1, 2, 3], Vec::new()));
+        let (in_name, in_dir) = path_marks("srcard", "src/card.rs", false);
+        assert!(!in_name.is_empty() && !in_dir.is_empty());
+        assert!(in_dir.iter().all(|place| *place < 3), "the slash is not marked: {in_dir:?}");
+        assert!(in_name.iter().all(|place| *place < "card.rs".len()));
+        assert_eq!(path_marks("", "src/card.rs", false), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn every_kind_of_row_has_a_name_for_scripts() {
+        let mut counts = HashMap::new();
+        assert_eq!(probe_name(&Choice::Tab(0), &mut counts), "palette-tab-0");
+        assert_eq!(probe_name(&Choice::Tab(1), &mut counts), "palette-tab-1");
+        assert_eq!(probe_name(&a_session("s", "t").choice, &mut counts), "palette-session-0");
+        assert_eq!(probe_name(&Choice::File(PathBuf::from("/a")), &mut counts), "palette-file-0");
+        assert_eq!(probe_name(&Choice::History("ls".into()), &mut counts), "palette-history-0");
+        assert_eq!(probe_name(&Choice::Command(Command::NewTab), &mut counts), "palette-command-0");
+        assert_eq!(probe_name(&Choice::Project(PathBuf::from("/p")), &mut counts), "palette-project-0");
+        assert_eq!(probe_name(&Choice::Scheme("dark"), &mut counts), "palette-scheme-0");
+        assert_eq!(probe_name(&Choice::More { narrow: Narrow::Files, count: 3 }, &mut counts), "palette-more-files");
+        assert_eq!(probe_name(&Choice::Prefix(Narrow::Tabs), &mut counts), "palette-prefix-tabs");
     }
 
     #[test]

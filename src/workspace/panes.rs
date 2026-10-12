@@ -117,6 +117,7 @@ impl Workspace {
             overview: None,
             palette: None,
             palette_events: None,
+            goto: goto::Goto::new(&state.goto_recent),
             candidates,
             found,
             scanned: false,
@@ -478,6 +479,9 @@ impl Workspace {
         if let Some(pane) = self.focused_pane() {
             let focus = pane.focus_handle(cx);
             window.focus(&focus, cx);
+        }
+        if let Some(tab) = self.tabs.get(self.active) {
+            self.goto.visit(tab.id);
         }
         // What is in front now has its history back at once.
         self.tune_history(cx);
