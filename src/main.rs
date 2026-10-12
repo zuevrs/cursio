@@ -18,6 +18,7 @@ mod acp;
 mod agent_sense;
 mod agents;
 mod ask;
+mod asked;
 mod browser;
 mod chat;
 mod codex_bridge;

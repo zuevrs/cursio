@@ -222,7 +222,7 @@ fn is_cursio(word: &str) -> bool {
 
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's
 /// own command line.
-fn acp_command_of(command: &str) -> Option<&str> {
+pub fn acp_command_of(command: &str) -> Option<&str> {
     let mut words = command.split_whitespace().skip_while(|word| is_assignment(word));
     if !is_cursio(words.next()?) || words.next() != Some("acp") {
         return None;

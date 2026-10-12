@@ -3,9 +3,9 @@ use super::*;
 // ---- the world -------------------------------------------------------------------------------
 
 /// The agent, for what ends this to end it too.
-static AGENT: AtomicI32 = AtomicI32::new(0);
+pub(super) static AGENT: AtomicI32 = AtomicI32::new(0);
 
-extern "C" fn ended_by(signal: libc::c_int) {
+pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     ttyio::restore_now();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
@@ -90,6 +90,9 @@ pub fn command(args: &[String]) -> i32 {
             return 2;
         }
     };
+    if options.list {
+        return super::list::run(options);
+    }
     run(options)
 }
 

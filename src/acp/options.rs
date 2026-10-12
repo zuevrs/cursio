@@ -49,6 +49,8 @@ pub struct Options {
     pub chat: bool,
     /// A session of the agent's to go back to, by the id the agent gave it, instead of beginning one.
     pub resume: Option<String>,
+    /// Ask the agent which sessions it has in the folder, say them as one JSON array, and end (see `list`).
+    pub list: bool,
 }
 
 pub const USAGE: &str = "\
@@ -73,6 +75,12 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --resume ID         go back to a session the agent had (by the id it gave
                       it), with what was said in it shown again, instead of
                       beginning one; for the agents that can (`loadSession`)
+  --list              ask the agent which sessions it has in the folder (--cwd),
+                      for the agents that can say (`session/list`), and print
+                      them as one JSON array on the standard output: sessionId,
+                      cwd, title and updatedAt as the agent gave them, and
+                      resume (the method that goes back to it); then end the
+                      agent. An empty array has its reason on the error output
   --no-color
 
   cursio acp -- gemini --experimental-acp
@@ -95,6 +103,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         width,
         chat: false,
         resume: None,
+        list: false,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -135,6 +144,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 options.resume = Some(id);
             }
             "--once" => options.once = true,
+            "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
@@ -148,6 +158,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     if options.command.is_empty() {
         return Err("which agent? it follows `--`".to_string());
+    }
+    if options.list && (options.prompt.is_some() || options.once || options.resume.is_some()) {
+        return Err("--list only asks which sessions there are: it takes no --prompt, --once or --resume".to_string());
     }
     if options.once && options.prompt.is_none() {
         return Err("--once is for --prompt: it answers that, and ends".to_string());
