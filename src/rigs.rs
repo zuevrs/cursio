@@ -50,6 +50,8 @@ pub fn expand(path: &str, home: Option<&Path>) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub name: String,
+    /// What the seat is called in its rig: the pane's name is made of it, and so is the seat's worktree.
+    pub seat: String,
     pub cwd: Option<String>,
     pub run: Option<String>,
     pub prompt: Option<String>,
@@ -70,6 +72,7 @@ pub fn plan(rig: &RigConfig, here: Option<&str>, home: Option<&Path>) -> Vec<Pla
             let there = machine.is_some();
             Plan {
                 name: pane_name(&rig.name, &seat.name),
+                seat: seat.name.clone(),
                 cwd: seat
                     .cwd
                     .as_deref()
@@ -201,16 +204,24 @@ struct Place {
 }
 
 /// The computers of a rig, each reached the first time it is needed.
-struct Places<'a> {
+pub struct Places<'a> {
     config: &'a Config,
     /// Whether this computer's session server is started if it is not running.
     start: bool,
+    /// The socket of this computer's session server, when it is not the one `cursio` finds by itself: the server
+    /// that runs a schedule talks to itself, and a test to the one it made.
+    local: Option<PathBuf>,
     list: Vec<Place>,
 }
 
 impl<'a> Places<'a> {
     fn new(config: &'a Config, start: bool) -> Places<'a> {
-        Places { config, start, list: Vec::new() }
+        Places { config, start, local: None, list: Vec::new() }
+    }
+
+    /// The computers of a rig, this one's server being the one that listens at `socket`.
+    pub fn at(config: &'a Config, socket: PathBuf) -> Places<'a> {
+        Places { config, start: false, local: Some(socket), list: Vec::new() }
     }
 
     fn get(&mut self, machine: Option<&str>) -> &mut Place {
@@ -220,7 +231,15 @@ impl<'a> Places<'a> {
         }
         let found = machine.map(|name| control::find_machine(self.config, name));
         let (machine, mut line) = match found {
-            None => (None, control::connect_to(None, self.start)),
+            None => match &self.local {
+                Some(socket) => (
+                    None,
+                    std::os::unix::net::UnixStream::connect(socket)
+                        .and_then(Line::over)
+                        .map_err(|error| format!("the session server: {error}")),
+                ),
+                None => (None, control::connect_to(None, self.start)),
+            },
             Some(Ok(machine)) => {
                 let line = control::connect_to(Some(&machine), true);
                 (Some(machine), line)
@@ -373,21 +392,67 @@ fn up(config: &Config, rest: &[String]) -> Result<i32, String> {
     }
     let here = std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned());
     let plans = plan(rig, here.as_deref(), procinfo::home().as_deref());
+    check_plans(config, rig, &plans)?;
+    let mut places = Places::new(config, true);
+    let mut say = |line: String| println!("{line}");
+    let mut warn = |line: String| eprintln!("cursio: {line}");
+    let (_, asked, mut failed) = bring_up(&mut places, rig, &plans, &mut say, &mut warn);
+    // Every seat is started before any is waited for: they come up together.
+    if !args.flag(&["--no-prompt"]) {
+        failed |= say_prompts(&mut places, asked, &mut warn);
+    }
+    Ok(i32::from(failed))
+}
+
+/// What must hold before anything of a rig is started: a prompt has a program to be said to, and every seat is on a
+/// machine that is set up.
+pub fn check_plans(config: &Config, rig: &RigConfig, plans: &[Plan]) -> Result<(), String> {
     if let Some(bad) = plans.iter().find(|plan| plan.run.is_none() && plan.prompt.is_some()) {
         return Err(format!("{} has a prompt but nothing to run (`run = \"claude\"`)", bad.name));
     }
     // Nothing is started on a machine that is not one of the config's.
-    check_machines(config, rig)?;
-    let mut places = Places::new(config, true);
+    check_machines(config, rig)
+}
+
+/// A seat that is up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Up {
+    pub name: String,
+    pub machine: Option<String>,
+    pub pane: u32,
+    /// Made now, and not found up already.
+    pub started: bool,
+}
+
+/// What a seat is to be asked, once its agent has come up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub name: String,
+    pub machine: Option<String>,
+    pub pane: u32,
+    pub prompt: String,
+}
+
+/// Starts the seats that are not up: a worktree when the seat has one, then the pane, named and started with its
+/// program typed in. What is said goes to `say`, what went wrong to `warn`, a line each. The seats that are up, the
+/// prompts still to be said (see `say_prompts`), and whether any seat failed.
+pub fn bring_up(
+    places: &mut Places,
+    rig: &RigConfig,
+    plans: &[Plan],
+    say: &mut dyn FnMut(String),
+    warn: &mut dyn FnMut(String),
+) -> (Vec<Up>, Vec<Ask>, bool) {
     let mut failed = false;
+    let mut ups = Vec::new();
     let mut asked = Vec::new();
-    for plan in &plans {
+    for plan in plans {
         let place = places.get(plan.machine.as_deref());
         let Place { machine, line, panes, .. } = place;
         let line = match line {
             Ok(line) => line,
             Err(error) => {
-                eprintln!("cursio: {}: {error}", plan.name);
+                warn(format!("{}: {error}", plan.name));
                 failed = true;
                 continue;
             }
@@ -398,28 +463,27 @@ fn up(config: &Config, rest: &[String]) -> Result<i32, String> {
                 && pane.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&plan.name))
         });
         if let Some(pane) = up {
-            println!("{:<24} already up (pane {}){on}", plan.name, pane.id);
+            say(format!("{:<24} already up (pane {}){on}", plan.name, pane.id));
+            ups.push(Up { name: plan.name.clone(), machine: plan.machine.clone(), pane: pane.id, started: false });
             continue;
         }
-        let seat = rig.seats.iter().find(|seat| plan.name == pane_name(&rig.name, &seat.name));
-        let seat_name = seat.map_or("seat", |seat| seat.name.as_str());
         let cwd = match (&plan.cwd, plan.worktree) {
             (Some(cwd), true) => {
                 let made = match machine {
-                    Some(machine) => remote_worktree(machine, &rig.name, seat_name, cwd),
-                    None => ensure_worktree(Path::new(cwd), &rig.name, seat_name).map(|path| path.to_string_lossy().into_owned()),
+                    Some(machine) => remote_worktree(machine, &rig.name, &plan.seat, cwd),
+                    None => ensure_worktree(Path::new(cwd), &rig.name, &plan.seat).map(|path| path.to_string_lossy().into_owned()),
                 };
                 match made {
                     Ok(path) => Some(path),
                     Err(error) => {
-                        eprintln!("cursio: {}: {error}", plan.name);
+                        warn(format!("{}: {error}", plan.name));
                         failed = true;
                         continue;
                     }
                 }
             }
             (None, true) => {
-                eprintln!("cursio: {}: a worktree needs a folder (cwd)", plan.name);
+                warn(format!("{}: a worktree needs a folder (cwd)", plan.name));
                 failed = true;
                 continue;
             }
@@ -435,29 +499,35 @@ fn up(config: &Config, rest: &[String]) -> Result<i32, String> {
         );
         match launched {
             Ok(pane) => {
-                println!("{:<24} pane {pane}{on}  {}", plan.name, plan.run.as_deref().unwrap_or("shell"));
-                if let (Some(prompt), false) = (&plan.prompt, args.flag(&["--no-prompt"])) {
-                    asked.push((plan.name.clone(), plan.machine.clone(), pane, prompt.clone()));
+                say(format!("{:<24} pane {pane}{on}  {}", plan.name, plan.run.as_deref().unwrap_or("shell")));
+                ups.push(Up { name: plan.name.clone(), machine: plan.machine.clone(), pane, started: true });
+                if let Some(prompt) = &plan.prompt {
+                    asked.push(Ask { name: plan.name.clone(), machine: plan.machine.clone(), pane, prompt: prompt.clone() });
                 }
             }
             Err(error) => {
-                eprintln!("cursio: {}: {error}", plan.name);
+                warn(format!("{}: {error}", plan.name));
                 failed = true;
             }
         }
     }
-    // Every seat is started before any is waited for: they come up together.
-    for (name, machine, pane, prompt) in asked {
+    (ups, asked, failed)
+}
+
+/// Says each seat its prompt once its agent is up, one after the other. Whether any could not be said.
+pub fn say_prompts(places: &mut Places, asked: Vec<Ask>, warn: &mut dyn FnMut(String)) -> bool {
+    let mut failed = false;
+    for Ask { name, machine, pane, prompt } in asked {
         let Ok(line) = &mut places.get(machine.as_deref()).line else {
             continue;
         };
         let said = control::wait_until_up(line, pane).and_then(|()| control::say(line, pane, &prompt, true));
         if let Err(error) = said {
-            eprintln!("cursio: {name}: {error}");
+            warn(format!("{name}: {error}"));
             failed = true;
         }
     }
-    Ok(i32::from(failed))
+    failed
 }
 
 fn down(config: &Config, rest: &[String]) -> Result<i32, String> {
