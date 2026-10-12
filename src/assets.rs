@@ -65,16 +65,14 @@ pub const SETTINGS: &str = "cursio/settings.svg";
 pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
 pub const CHAT: &str = "cursio/chat.svg";
-pub const CLIP: &str = "cursio/clip.svg";
 pub const EYE: &str = "cursio/eye.svg";
 pub const MORE: &str = "cursio/more.svg";
 
 /// What a tool call is, by its kind in the conversation (see `chat_ui::kind_icon`): the page of a fetch, a thought, any other
-/// tool, and a stack for several of them folded into one line.
+/// tool.
 pub const GLOBE: &str = "cursio/globe.svg";
 pub const THINK: &str = "cursio/think.svg";
 pub const WRENCH: &str = "cursio/wrench.svg";
-pub const STACK: &str = "cursio/stack.svg";
 /// A filled square: what the send button becomes while the agent is at work, to stop it.
 pub const SQUARE: &str = "cursio/square.svg";
 /// The card's own: a play (go back to a session), a branch, and the looks of the files by what they are.
@@ -418,7 +416,7 @@ mod tests {
 
     #[test]
     fn the_icons_that_say_what_a_tool_is_are_there() {
-        for path in [GLOBE, THINK, WRENCH, STACK, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
+        for path in [GLOBE, THINK, WRENCH, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
     }
