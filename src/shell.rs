@@ -2153,7 +2153,6 @@ impl Shell {
             "dismiss" => Some(RailEvent::Dismiss),
             "continue" => card.map(RailEvent::Continue),
             "forget" => card.map(RailEvent::Forget),
-            "cursio" => Some(RailEvent::ShowCursio),
             // The pointer comes onto the rail, or goes off it.
             "hover" => Some(RailEvent::Hover(text.trim() != "off")),
             _ => None,
@@ -2264,10 +2263,6 @@ impl Shell {
                 let urgent = rail::Tally::of(&self.rail_agents(cx)).urgent();
                 self.rail.dismiss(urgent);
                 self.rail_card = None;
-            }
-            RailEvent::ShowCursio => {
-                self.rail_card = None;
-                self.show(window, cx);
             }
             RailEvent::SetUp(key) => {
                 if let Some(workspace) = self.workspace_of(&key.0) {

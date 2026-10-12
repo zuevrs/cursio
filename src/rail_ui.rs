@@ -11,7 +11,7 @@ use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
 use crate::rail::{
-    self, ACTIVITY, Agent, BUTTON, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, GAP, HEADER,
+    self, ACTIVITY, Agent, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOTER, HEADER,
     HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY,
     SECTION, Show, Side, Silence, TAIL_LINE, TAIL_PAD, TOOLS, Tally,
 };
@@ -62,8 +62,6 @@ pub enum RailEvent {
     Clear(Key),
     Flip,
     Dismiss,
-    /// The round button: bring Cursio's window.
-    ShowCursio,
     /// The pointer is on the rail, or is not: the shell looks for it now and
     /// then, and a test tells it. The notch the rail shrinks to opens for it.
     Hover(bool),
@@ -496,7 +494,6 @@ impl Render for Pill {
         let agents = state.agents.clone();
         let open = state.card.as_ref().map(|card| card.agent.key.clone());
         let (tucked, side) = (state.tucked, state.side);
-        let tally = Tally::of(&agents);
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
         let clock = self.since.elapsed();
@@ -515,47 +512,6 @@ impl Render for Pill {
             // The notch lies against the edge, and its window has no margin there.
             return root.relative().overflow_hidden().child(notch(&agents, side, theme, clock));
         }
-
-        let top = div()
-            .id("cursio")
-            .relative()
-            .size(px(BUTTON as f32))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .border_1()
-            .border_color(theme.card_border)
-            .bg(theme.card)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover))
-            .active(|style| style.bg(theme.pill_active))
-            .on_click({
-                let pill = pill.clone();
-                move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::ShowCursio, cx)
-            })
-            .child(glyph(assets::CURSIO, 20.0, theme.text))
-            .when(tally.urgent() > 0, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top(px(-3.0))
-                        .right(px(-3.0))
-                        .min_w(px(17.0))
-                        .h(px(17.0))
-                        .px(px(4.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(tone(Look::Waiting, &theme))
-                        .text_size(px(10.5))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(white())
-                        .child(SharedString::from(tally.urgent().to_string())),
-                )
-            });
 
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
@@ -628,16 +584,7 @@ impl Render for Pill {
             })
             .child(tools);
 
-        root.p(px(PAD as f32)).child(
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(GAP as f32))
-                .child(top)
-                .child(capsule),
-        )
+        root.p(px(PAD as f32)).child(div().size_full().flex().flex_col().items_center().child(capsule))
     }
 }
 
@@ -1514,36 +1461,20 @@ pub struct Host {
     dark: bool,
 }
 
-/// The shapes of the pill's glass, for `n` agents.
+/// The shapes of the pill's glass, for `n` agents: one capsule, as the circles are in.
 pub fn pill_shapes(n: usize) -> Vec<Shape> {
-    vec![
-        Shape {
-            x: PAD + (PILL_WIDTH - BUTTON) / 2.0,
-            y: PAD,
-            w: BUTTON,
-            h: BUTTON,
-            radius: BUTTON / 2.0,
-        },
-        Shape {
-            x: PAD,
-            y: PAD + BUTTON + GAP,
-            w: PILL_WIDTH,
-            h: rail::pill_height(n),
-            radius: PILL_WIDTH / 2.0,
-        },
-    ]
+    vec![Shape { x: PAD, y: PAD, w: PILL_WIDTH, h: rail::pill_height(n), radius: PILL_WIDTH / 2.0 }]
 }
 
 /// The shapes of the glass of the notch the pill shrinks to, for `n` agents.
-/// There are as many as the pill has, lying on one another, so that when the
-/// rail grows and shrinks the glass runs from the one to the other.
+/// There are as many as the pill has (one), so that when the rail grows and
+/// shrinks the glass runs from the one to the other.
 pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
     let (x, y) = rail::notch_glass(side);
     // A capsule of which the half at the edge is outside the window, which is
     // the end of the screen: it is flat there, and round where it faces in.
     let r = rail::NOTCH / 2.0;
-    let glass = Shape { x, y, w: rail::NOTCH + r, h: rail::notch_height(n), radius: r };
-    vec![glass, glass]
+    vec![Shape { x, y, w: rail::NOTCH + r, h: rail::notch_height(n), radius: r }]
 }
 
 /// The shape of the card's glass, in a window of this size.
@@ -2040,5 +1971,72 @@ impl Host {
 
     pub fn card_frame(&self) -> Option<Frame> {
         self.card.as_ref().map(|panel| panel.at.borrow().frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(pane: u32, look: Look) -> Agent {
+        Agent {
+            key: (None, pane),
+            name: "Claude Code".to_string(),
+            seat: None,
+            place: None,
+            look,
+            message: None,
+            task: None,
+            activity: None,
+            for_secs: 0,
+            guessed: false,
+            silence: None,
+            subagents: Vec::new(),
+            mark: crate::mark::Mark::default(),
+            outside: None,
+        }
+    }
+
+    fn screen() -> Frame {
+        Frame { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    }
+
+    #[test]
+    fn the_pills_glass_is_one_capsule_that_fills_its_window_but_for_the_margins() {
+        for n in [0, 1, 3, 5, 8, 30] {
+            let agents: Vec<Agent> = (0..n).map(|ix| agent(ix as u32, Look::Working)).collect();
+            let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false);
+            assert!(card.is_none());
+            let [glass] = pill.shapes[..] else { panic!("{n}: {:?}", pill.shapes) };
+            // Nothing is above it: the window is its height and the margin on either side.
+            assert_eq!((glass.x, glass.y), (PAD, PAD), "{n}");
+            assert_eq!((glass.w, glass.h), (PILL_WIDTH, rail::pill_height(n)), "{n}");
+            assert_eq!((pill.frame.w, pill.frame.h), (glass.w + 2.0 * PAD, glass.h + 2.0 * PAD), "{n}");
+            assert_eq!(glass.radius, PILL_WIDTH / 2.0, "{n}");
+        }
+    }
+
+    #[test]
+    fn the_glass_runs_from_the_pill_to_the_notch_and_back_shape_to_shape() {
+        let agents = [agent(1, Look::Working), agent(2, Look::Waiting), agent(3, Look::Idle)];
+        for side in [Side::Left, Side::Right] {
+            let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+            assert_eq!(pill.shapes.len(), notch.shapes.len(), "{side:?}");
+            // Level with each other in the middle of the edge, so that the glass shrinks towards the middle.
+            assert!((pill.frame.y + pill.frame.h / 2.0 - (notch.frame.y + notch.frame.h / 2.0)).abs() < 0.01, "{side:?}");
+        }
+    }
+
+    #[test]
+    fn a_card_is_level_with_its_circle_in_the_pill_that_has_no_button_above_it() {
+        let agents = [agent(1, Look::Working), agent(2, Look::Waiting)];
+        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None };
+        let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&asked), false);
+        let card = card.expect("the card of an agent that is in the pill");
+        let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + DOT_GAP + DOT / 2.0);
+        assert_eq!(rail::dot_level(pill.frame, 1), centre);
+        // In the middle of a tall screen nothing holds the card back: its middle is on the circle's.
+        assert!((card.frame.y + card.frame.h / 2.0 - centre).abs() < 1.0, "{:?} {centre}", card.frame);
     }
 }
