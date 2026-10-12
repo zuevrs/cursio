@@ -130,7 +130,7 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(12.5))
+                    .text_size(px(13.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if focused { theme.text } else { theme.text_dim })
                     .child(SharedString::from(heading)),
@@ -306,8 +306,9 @@ impl Workspace {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(12.0))
-                    .text_color(if said_message.is_some() && exited.is_none() && !lost {
+                    .text_size(px(12.5))
+                    // The path is the name's other half, as bright as the name is dim or bright: both follow the focus.
+                    .text_color(if (said_message.is_some() && exited.is_none() && !lost) || focused {
                         theme.text_dim
                     } else {
                         theme.text_faint
@@ -338,7 +339,7 @@ impl Workspace {
             .bg(theme.card)
             .border_1()
             .border_color(if focused && multiple {
-                theme.card_focus_border
+                theme.pane_focus
             } else {
                 theme.card_border
             })
