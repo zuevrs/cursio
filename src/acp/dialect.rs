@@ -1,0 +1,330 @@
+use super::*;
+
+// ---- what a tool's result says of a command ---------------------------------------------------
+//
+// Agents do not agree on where a command's output and its exit code are. Most say the output in `content` and the code nowhere;
+// OpenCode and omp say both in `rawOutput`, each in a shape of its own, and omp puts an echo of the command and notices of its own
+// in `content` too. Each shape is read here by what is in it and not by who sent it (a wrapper has another name), into what a row
+// shows: the content to print, and the code the command ended with.
+
+/// The code of an internal error, which is what omp answers a prompt with when nothing is signed in.
+pub(super) const INTERNAL_ERROR: i64 = -32603;
+
+/// What a finished tool call shows of itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Shown {
+    /// What it printed and changed, as `details_of` reads it: its `content`, but for the echo and the notices that omp puts around
+    /// a command's output, and with the output that OpenCode and the shared words give, where `content` has none.
+    pub content: Vec<Value>,
+    /// The code the command ended with, where the update says one. Zero is given where it is known; none where it is not.
+    pub exit: Option<i32>,
+}
+
+/// The words of a block of `content` that says text.
+fn words_of(block: &Value) -> Option<&str> {
+    if text(block, "type") != Some("content") {
+        return None;
+    }
+    let inner = block.get("content")?;
+    if text(inner, "type") == Some("text") { text(inner, "text") } else { None }
+}
+
+fn text_block(words: &str) -> Value {
+    json!({"type": "content", "content": {"type": "text", "text": words}})
+}
+
+/// Whether some of the blocks have anything to read in them.
+fn has_words(content: &[Value]) -> bool {
+    content.iter().any(|block| text(block, "type") == Some("content") && !block_text(block.get("content")).trim().is_empty())
+}
+
+/// A whole number that an exit code can be: what is written `2.0` is 2.
+fn whole(value: &Value) -> Option<i32> {
+    let number = value.as_i64().or_else(|| value.as_f64().filter(|number| number.fract() == 0.0).map(|number| number as i64))?;
+    i32::try_from(number).ok()
+}
+
+/// Whether the result is in the words that agents share (`stdout`, `exitCode`, ...): it is then as its agent said it.
+fn shared(raw: &Value) -> bool {
+    ["exitCode", "exit_code", "stdout", "stderr", "output_for_prompt"].iter().any(|key| raw.get(key).is_some())
+        || raw.get("signal").is_some_and(|signal| !signal.is_null())
+        || raw.get("timed_out") == Some(&Value::Bool(true))
+}
+
+/// The code a command ended with, as any of the agents says it: `exitCode` or `exit_code`, OpenCode's `metadata.exit` (null while
+/// it is not over), omp's `details.exitCode`.
+fn exit_of(raw: &Value) -> Option<i32> {
+    ["exitCode", "exit_code"]
+        .iter()
+        .find_map(|key| raw.get(key).and_then(whole))
+        .or_else(|| raw.get("metadata").and_then(|metadata| metadata.get("exit")).and_then(whole))
+        .or_else(|| raw.get("details").and_then(|details| details.get("exitCode")).and_then(whole))
+}
+
+/// What a command printed, as the result says it where `content` does not: what the shared words call its two outputs, else what
+/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`.
+fn output_of(raw: &Value) -> Option<String> {
+    let written: Vec<&str> = ["stdout", "stderr"].iter().filter_map(|key| some(text(raw, key))).collect();
+    if !written.is_empty() {
+        return Some(written.join("\n"));
+    }
+    some(text(raw, "output_for_prompt"))
+        .or_else(|| some(text(raw, "output")))
+        .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "output"))))
+        .map(str::to_string)
+}
+
+/// Words that have something in them.
+fn some(words: Option<&str>) -> Option<&str> {
+    words.filter(|words| !words.trim().is_empty())
+}
+
+/// What omp wrote behind a command's output: the line of how it exited (where the result says the same code, so that output that
+/// only looks like it is left alone) and the line of how long it took (omp times what it runs in the foreground).
+fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
+    let mut rest = printed;
+    loop {
+        if let Some(code) = exit
+            && let Some(before) = rest.strip_suffix(&format!("\n\nCommand exited with code {code}"))
+        {
+            rest = before;
+        } else if timed && let Some(before) = before_wall_time(rest) {
+            rest = before;
+        } else {
+            return rest.to_string();
+        }
+    }
+}
+
+/// The text up to a closing `\n\nWall time: 0.4 seconds`, if it has one.
+fn before_wall_time(printed: &str) -> Option<&str> {
+    const MARK: &str = "\n\nWall time: ";
+    let at = printed.rfind(MARK)?;
+    let number = printed[at + MARK.len()..].strip_suffix(" seconds")?;
+    let (whole, fraction) = match number.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (number, None),
+    };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    (digits(whole) && fraction.is_none_or(digits)).then(|| &printed[..at])
+}
+
+/// omp says a command in `content` as an echo of it (`$ ./run`) and then what it printed; the same text is in `rawOutput.content`,
+/// with the code in `rawOutput.details`, where a zero is left out. The echo and the notices are not what it printed.
+fn omp(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> Option<Shown> {
+    let echo = content.first().and_then(words_of).filter(|echo| echo.starts_with("$ "))?;
+    let results: Vec<&str> =
+        raw.get("content")?.as_array()?.iter().filter(|block| text(block, "type") == Some("text")).filter_map(|block| text(block, "text")).collect();
+    // A result that begins with "$ " itself has no echo before it, and one in the shared words is as its agent said it.
+    if results.contains(&echo) || shared(raw) {
+        return None;
+    }
+    let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
+    let exit = detail("exitCode").and_then(whole);
+    let timed = detail("wallTimeMs").and_then(Value::as_f64).is_some_and(|millis| millis >= 0.0);
+    let printed = without_notices(&results.join("\n"), exit, timed);
+    // What else came with it stays; its own text is the one block that has what was printed.
+    let mut kept: Vec<Value> = content[1..].iter().filter(|block| words_of(block).is_none_or(|words| !results.contains(&words))).cloned().collect();
+    if !printed.trim().is_empty() {
+        kept.push(text_block(&printed));
+    }
+    // A command that ran to its end in the foreground and says no code ended with 0. One that is still at it, was cut short, was
+    // left running or is no process (a service that was started) says nothing of how it ended.
+    let ended = status == "completed"
+        && timed
+        && detail("timedOut") != Some(&Value::Bool(true))
+        && detail("signal").is_none_or(Value::is_null)
+        && detail("async").is_none()
+        && detail("service").is_none()
+        && input.and_then(|input| input.get("async")) != Some(&Value::Bool(true));
+    Some(Shown { content: kept, exit: exit.or(ended.then_some(0)) })
+}
+
+/// What a tool call shows of itself, when it is over: its `content` (that of the call, as far as it was told), `raw_output` and
+/// `input` as the agent said them, and its `status`. A result that fits no shape is shown as its `content` says it, and has no code.
+pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Shown {
+    let Some(raw) = raw_output.filter(|raw| raw.is_object()) else {
+        return Shown { content: content.to_vec(), exit: None };
+    };
+    if let Some(shown) = omp(content, raw, input, status) {
+        return shown;
+    }
+    let mut shown = Shown { content: content.to_vec(), exit: exit_of(raw) };
+    if !has_words(content)
+        && let Some(printed) = output_of(raw)
+    {
+        shown.content.push(text_block(&printed));
+    }
+    shown
+}
+
+/// The words with which omp, when nothing is signed in, begins what it says is wrong with a prompt (in `data.details` of an
+/// internal error): no model is chosen, or the provider of the one that is has no key.
+const SIGNED_OUT: [&str; 2] = ["No model selected.\n\nUse /login", "No API key found for "];
+
+/// Whether an agent's refusal of a prompt says that nothing is signed in (omp's way of saying it).
+pub(super) fn signed_out(failure: &Failure) -> bool {
+    failure.code == INTERNAL_ERROR
+        && failure
+            .data
+            .as_ref()
+            .and_then(|data| text(data, "details"))
+            .is_some_and(|details| SIGNED_OUT.iter().any(|prefix| details.starts_with(prefix)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(words: &str) -> Value {
+        text_block(words)
+    }
+
+    fn words(shown: &Shown) -> Vec<String> {
+        shown.content.iter().filter_map(|block| words_of(block).map(str::to_string)).collect()
+    }
+
+    /// An omp command as it comes: the echo and the result in `content`, and the result with its details in `rawOutput`.
+    fn omp_command(status: &str, text: &str, details: Value, input: Option<Value>) -> Shown {
+        let content = [block("$ ./run"), block(text)];
+        let raw = json!({"content": [{"type": "text", "text": text}], "details": details});
+        shown_of(&content, Some(&raw), input.as_ref(), status)
+    }
+
+    #[test]
+    fn a_result_of_no_known_shape_is_shown_as_its_content_says_it() {
+        let content = [block("file body")];
+        let unchanged = Shown { content: content.to_vec(), exit: None };
+        assert_eq!(shown_of(&content, None, None, "completed"), unchanged);
+        for raw in [json!("a string"), json!([1, 2]), json!(null), json!({"something": "else"}), json!({"content": [{"type": "text", "text": "file body"}], "details": {}})] {
+            assert_eq!(shown_of(&content, Some(&raw), None, "completed"), unchanged, "{raw}");
+        }
+        // Where there is no content, the words that no agent said are not made up.
+        assert_eq!(shown_of(&[], Some(&json!({"something": "else"})), None, "completed"), Shown::default());
+    }
+
+    #[test]
+    fn omp_has_its_echo_and_its_notices_taken_away_and_its_code_read_from_the_details() {
+        let shown = omp_command("failed", "hi\n\nCommand exited with code 3", json!({"exitCode": 3}), None);
+        assert_eq!((words(&shown), shown.exit), (vec!["hi".to_string()], Some(3)));
+        // How long it took is a notice too, in front of the code or behind it, and only where the update has its time.
+        let both = omp_command("failed", "hi\n\nWall time: 0.4 seconds\n\nCommand exited with code 2", json!({"exitCode": 2, "wallTimeMs": 400}), None);
+        assert_eq!((words(&both), both.exit), (vec!["hi".to_string()], Some(2)));
+        let other = omp_command("failed", "hi\n\nCommand exited with code 2\n\nWall time: 12 seconds", json!({"exitCode": 2, "wallTimeMs": 12000}), None);
+        assert_eq!(words(&other), ["hi"]);
+        let untimed = omp_command("failed", "hi\n\nWall time: 0.4 seconds", json!({"exitCode": 2}), None);
+        assert_eq!(words(&untimed), ["hi\n\nWall time: 0.4 seconds"]);
+        // Several lines are kept as they are, and what else came in `content` besides the echo and the result stays.
+        let raw = json!({"content": [{"type": "text", "text": "a\nb"}], "details": {"wallTimeMs": 5}});
+        let diff = json!({"type": "diff", "path": "x.rs", "oldText": "a", "newText": "b"});
+        let shown = shown_of(&[block("$ ls"), diff.clone(), block("a\nb")], Some(&raw), None, "completed");
+        assert_eq!(shown.content, [diff, block("a\nb")]);
+    }
+
+    #[test]
+    fn a_zero_is_given_for_a_command_that_ran_to_its_end_and_only_for_that() {
+        for details in [json!({"wallTimeMs": 12}), json!({"wallTimeMs": 0, "signal": null})] {
+            assert_eq!(omp_command("completed", "ok", details.clone(), None).exit, Some(0), "{details}");
+        }
+        // Not for one that is at it, timed out, was killed, runs in the background, or has no timing at all.
+        let nothing = [
+            omp_command("in_progress", "ok", json!({"wallTimeMs": 12}), None),
+            omp_command("completed", "ok", json!({"wallTimeMs": 12, "timedOut": true}), None),
+            omp_command("completed", "ok", json!({"wallTimeMs": 12, "signal": "SIGTERM"}), None),
+            omp_command("completed", "ok", json!({"wallTimeMs": 12, "async": {"jobId": "job-1"}}), None),
+            omp_command("completed", "ok", json!({"wallTimeMs": 12}), Some(json!({"command": "./run", "async": true}))),
+            omp_command("completed", "ok", json!({}), None),
+            omp_command("completed", "ok", json!({"signal": null}), None),
+            omp_command("completed", "ok", json!(null), None),
+        ];
+        for shown in nothing {
+            assert_eq!((words(&shown), shown.exit), (vec!["ok".to_string()], None));
+        }
+        // A service that was started is no process that ended, with a time or without.
+        for timing in [json!({}), json!({"wallTimeMs": 12})] {
+            let mut details = timing;
+            details["service"] = json!({"name": "web", "state": "running", "ready": true, "pid": 123});
+            let shown = omp_command("completed", "web: running pid=123 ready", details, None);
+            assert_eq!((words(&shown), shown.exit), (vec!["web: running pid=123 ready".to_string()], None));
+        }
+    }
+
+    #[test]
+    fn a_notice_of_omp_that_its_details_do_not_confirm_is_output_like_any_other() {
+        for code in [0, 3] {
+            let output = format!("done\n\nCommand exited with code {code}");
+            let shown = omp_command("completed", &output, json!({"wallTimeMs": 12}), None);
+            assert_eq!((words(&shown), shown.exit), (vec![output.clone()], Some(0)), "{code}");
+        }
+        // A result that begins with "$ " itself has no echo before it.
+        let content = [block("$ 5.00")];
+        let raw = json!({"content": [{"type": "text", "text": "$ 5.00"}], "details": {}});
+        assert_eq!(shown_of(&content, Some(&raw), None, "completed"), Shown { content: content.to_vec(), exit: None });
+    }
+
+    #[test]
+    fn a_result_in_the_words_agents_share_is_left_as_it_is_and_its_code_is_read() {
+        for (extra, exit) in [
+            (json!({"exitCode": 3}), Some(3)),
+            (json!({"exit_code": 4}), Some(4)),
+            (json!({"stdout": "original"}), None),
+            (json!({"stderr": "error"}), None),
+            (json!({"output_for_prompt": "original"}), None),
+            (json!({"signal": "SIGTERM"}), None),
+            (json!({"timed_out": true}), None),
+        ] {
+            let mut raw = json!({"content": [{"type": "text", "text": "ok"}], "details": {"wallTimeMs": 12}});
+            for (key, value) in extra.as_object().unwrap() {
+                raw[key] = value.clone();
+            }
+            let content = [block("$ ./run"), block("ok")];
+            let shown = shown_of(&content, Some(&raw), None, "completed");
+            assert_eq!(shown, Shown { content: content.to_vec(), exit }, "{extra}");
+        }
+    }
+
+    #[test]
+    fn opencode_says_the_code_in_its_metadata_and_the_output_beside_it() {
+        let raw = json!({"output": "boom", "metadata": {"exit": 1, "output": "boom (cut)"}});
+        // With no output in `content`, what it printed is `output`.
+        let shown = shown_of(&[], Some(&raw), None, "completed");
+        assert_eq!((words(&shown), shown.exit), (vec!["boom".to_string()], Some(1)));
+        // With some, it is not said twice.
+        let content = [block("boom")];
+        let shown = shown_of(&content, Some(&raw), None, "completed");
+        assert_eq!(shown, Shown { content: content.to_vec(), exit: Some(1) });
+        // Its `metadata.output` stands in for an `output` that is not there, and a code that is null is none.
+        let raw = json!({"metadata": {"exit": null, "output": "still going"}});
+        let shown = shown_of(&[], Some(&raw), None, "in_progress");
+        assert_eq!((words(&shown), shown.exit), (vec!["still going".to_string()], None));
+        // A code of 0 is known, and is not the same as none.
+        assert_eq!(shown_of(&[], Some(&json!({"output": "fine", "metadata": {"exit": 0}})), None, "completed").exit, Some(0));
+    }
+
+    #[test]
+    fn the_shared_words_give_the_output_and_the_code_where_content_says_none() {
+        let raw = json!({"stdout": "out\n", "stderr": "err", "exit_code": 2});
+        let shown = shown_of(&[], Some(&raw), None, "failed");
+        assert_eq!((words(&shown), shown.exit), (vec!["out\n\nerr".to_string()], Some(2)));
+        let raw = json!({"output_for_prompt": "for the model", "exitCode": 2.0});
+        let shown = shown_of(&[], Some(&raw), None, "failed");
+        assert_eq!((words(&shown), shown.exit), (vec!["for the model".to_string()], Some(2)));
+        // The shared words come before OpenCode's, and what is not a whole number that fits is no code.
+        assert_eq!(shown_of(&[], Some(&json!({"exitCode": 5, "metadata": {"exit": 1}})), None, "failed").exit, Some(5));
+        for odd in [json!("2"), json!(2.5), json!(1e12), json!(true), json!(null)] {
+            assert_eq!(shown_of(&[], Some(&json!({"exitCode": odd})), None, "failed").exit, None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_signed_in_when_omp_says_so() {
+        let failure = |code: i64, data: Option<Value>| Failure { code, message: "Internal error".into(), data };
+        for details in ["No model selected.\n\nUse /login to sign in.", "No API key found for anthropic.\n\nUse /login or set a key."] {
+            assert!(signed_out(&failure(INTERNAL_ERROR, Some(json!({"details": details})))), "{details}");
+        }
+        assert!(!signed_out(&failure(INTERNAL_ERROR, None)));
+        assert!(!signed_out(&failure(INTERNAL_ERROR, Some(json!({"details": "the model is overloaded"})))));
+        assert!(!signed_out(&failure(INTERNAL_ERROR, Some(json!("No API key found for x")))));
+        assert!(!signed_out(&failure(-32000, Some(json!({"details": "No API key found for x"})))));
+    }
+}

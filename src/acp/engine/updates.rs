@@ -114,11 +114,34 @@ impl Engine {
                 self.learn_usage(update, out);
                 return;
             }
+            Some("session_info_update") => {
+                self.learn_title(update, out);
+                return;
+            }
             _ => {}
         }
         for draw in self.transcript.update(update) {
             self.show(draw, out);
         }
+    }
+
+    /// The agent names the session (`session_info_update`): a pane of Cursio is called that, as it is by the title that any
+    /// program sets (the pane's header and its tab say it), unless the owner named the agent himself (`--name`). A title that
+    /// is left out is not changed, and one that is taken away (null, or nothing) gives the pane the agent's own name again.
+    fn learn_title(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.chat.on || self.opts.name.is_some() {
+            return;
+        }
+        let Some(said) = update.get("title") else {
+            return;
+        };
+        // One line without control characters: a stranger's words are not to end the title early and say more to the terminal.
+        let title = said.as_str().and_then(crate::wire::tidy_message);
+        if title == self.titled {
+            return;
+        }
+        out.push(Out::Screen(format!("\x1b]2;{}\x07", title.as_deref().unwrap_or_default())));
+        self.titled = title;
     }
 
     pub(super) fn show(&mut self, draw: Draw, out: &mut Vec<Out>) {
@@ -215,6 +238,7 @@ impl Engine {
             Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged lines"))),
             Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
             Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
+            Detail::Exit(code) => format!("    {}", self.look.red(&format!("exit {code}"))),
         }
     }
 }

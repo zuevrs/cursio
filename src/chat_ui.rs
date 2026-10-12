@@ -1573,14 +1573,17 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     let edits = tool.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     // How many lines it changed, when all of them are in sight.
     let counts = change_counts(&tool.details);
-    let open = !tool.details.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
+    // How a command ended is said in the header, where it is seen without opening the card; the card has the lines.
+    let exit = exit_of(&tool.details);
+    let lines = lines_of(&tool.details);
+    let open = !lines.is_empty() && view.read_with(cx, |this, _| this.is_open(&key, edits)).unwrap_or(edits);
     let mark: AnyElement = match tool.state {
         ToolState::Running => widgets::breathing(widgets::dot(theme.accent, 7.0), ("tool-dot", ix)),
         ToolState::Done => glyph(assets::CHECK, 12.0, theme.ok).into_any_element(),
         ToolState::Failed => glyph(assets::CLOSE, 12.0, theme.danger).into_any_element(),
         ToolState::Stopped => glyph(assets::STOP, 10.0, theme.text_faint).into_any_element(),
     };
-    let more = tool.details.len();
+    let more = lines.len();
     let toggle = view.clone();
     let header = div()
         .id(("tool", ix))
@@ -1614,6 +1617,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                 .child(SharedString::from(tool.title.clone())),
         )
         .when_some(counts, |this, counts| this.child(counts_chip(counts, theme, mono)))
+        .when_some(exit, |this, code| this.child(exit_chip(code, ix, theme, mono)))
         .when(!edits && tool.kind != "other" && !tool.kind.is_empty(), |this| {
             this.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tool.kind.clone())))
         })
@@ -1635,7 +1639,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     let can_open = !tool.whole.is_empty();
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open {
-        card = card.child(if all { details_most(&tool.whole, usize::MAX, theme, mono) } else { details(&tool.details, theme, mono) });
+        card = card.child(if all { details_most(&tool.whole, usize::MAX, theme, mono) } else { details(lines, theme, mono) });
     }
     card = card.children(all_control(tool, ix, open && can_open, all, theme, view));
     card.into_any_element()
@@ -1652,6 +1656,35 @@ fn change_counts(lines: &[Detail]) -> Option<(usize, usize)> {
             _ => (added, removed),
         })
     })
+}
+
+/// How a command ended, when it was not with 0: the last of what a tool told of what it did (see `Detail::Exit`).
+fn exit_of(details: &[Detail]) -> Option<i32> {
+    match details.last() {
+        Some(Detail::Exit(code)) => Some(*code),
+        _ => None,
+    }
+}
+
+/// What a card shows of what a tool did: all of it but how it ended, which is the header's.
+fn lines_of(details: &[Detail]) -> &[Detail] {
+    match details.split_last() {
+        Some((Detail::Exit(_), lines)) => lines,
+        _ => details,
+    }
+}
+
+/// `exit 2`, in the colour of an error. A script finds it by `chat-tool-exit-` and the row.
+fn exit_chip(code: i32, ix: usize, theme: Theme, mono: &SharedString) -> Div {
+    named(
+        div()
+            .flex_none()
+            .text_size(px(11.0))
+            .font_family(mono.clone())
+            .text_color(theme.danger)
+            .child(SharedString::from(format!("exit {code}"))),
+        move || format!("chat-tool-exit-{ix}"),
+    )
 }
 
 /// `+3 −2`, in the colours of the lines it counts.
@@ -1693,6 +1726,7 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
                 Detail::Skip(count) => ("\u{2026}", format!("{count} unchanged lines"), theme.text_faint, None),
                 Detail::More(count) => ("\u{2026}", format!("{count} more lines"), theme.text_faint, None),
                 Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), theme.text_faint, None),
+                Detail::Exit(code) => (" ", format!("exit {code}"), theme.danger, None),
             };
             div()
                 .w_full()
