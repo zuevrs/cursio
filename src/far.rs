@@ -13,6 +13,7 @@
 //! to end and begin again, and a program that is older says so by not knowing
 //! the word.
 
+use crate::asked;
 use crate::complete;
 use crate::config::MachineConfig;
 use crate::disk;
@@ -82,6 +83,19 @@ pub enum Question {
     },
     /// Where home is: `home`.
     Home,
+    /// Which agents of the chat list the far end can ask about their sessions, by name, as its own card would: `askers`.
+    /// A Cursio that is older does not know the word, and says so.
+    Askers,
+    /// The sessions that one agent says it has in a folder, the newest first, as `cursio acp --list` prints them:
+    /// `listed`, or why there are none (`error`). The agent is told by its name, which the far end finds in its own table;
+    /// a command is never given. `click`: the question is a click's, which gives the agent the longer time, and is the
+    /// only one that may start an agent that a package runner would fetch.
+    AskedSessions {
+        dir: String,
+        agent: String,
+        #[serde(default)]
+        click: bool,
+    },
 }
 
 /// A question and what it is to be answered by.
@@ -135,6 +149,10 @@ pub struct Told {
     pub earlier: Vec<crate::sessions::Told>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used: Vec<crate::sessions::UsedTold>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub askers: Vec<asked::AskerTold>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed: Vec<crate::acp::Listed>,
 }
 
 impl Told {
@@ -157,7 +175,14 @@ fn home() -> Option<String> {
 }
 
 /// What the far end answers to a question, from what is on this computer.
+#[cfg(test)]
 pub fn answer(question: &Question) -> Told {
+    answer_in(question, &asked::Place::here)
+}
+
+/// What the far end answers to a question, from what is on this computer, and from `place` for the questions about
+/// agents (it is asked for only by those: it is this computer's config and path, but for a test).
+pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told {
     let mut told = Told::default();
     match question {
         Question::Root { dir } => {
@@ -197,6 +222,11 @@ pub fn answer(question: &Question) -> Told {
             let within = (*days > 0).then(|| Duration::from_secs(u64::from(*days) * 86_400));
             told.used = crate::sessions::used_here(&roots, (*most).min(MOST_EARLIER), within);
         }
+        Question::Askers => told.askers = place().askers_told(),
+        Question::AskedSessions { dir, agent, click } => match place().ask(dir, agent, *click) {
+            Ok(listed) => told.listed = listed,
+            Err(why) => told.error = Some(why),
+        },
         Question::Complete { dir, line, shell } => {
             let kind = shell.as_deref().and_then(crate::history::Kind::of).unwrap_or(crate::history::Kind::Zsh);
             // The aliases of the user's own zsh are asked for once, as they are
@@ -226,6 +256,15 @@ const MOST_ROOTS: usize = 16;
 /// the order they were asked, for a long one (every file of a project) should
 /// not keep a short one waiting.
 pub fn serve(input: impl Read, output: impl Write + Send + 'static) -> io::Result<()> {
+    serve_in(input, output, Arc::new(asked::Place::here))
+}
+
+/// `serve`, with the place that the questions about agents are answered from (see `answer_in`).
+pub fn serve_in(
+    input: impl Read,
+    output: impl Write + Send + 'static,
+    place: Arc<dyn Fn() -> asked::Place + Send + Sync>,
+) -> io::Result<()> {
     let output = Arc::new(Mutex::new(output));
     let say = {
         let output = output.clone();
@@ -263,8 +302,9 @@ pub fn serve(input: impl Read, output: impl Write + Send + 'static) -> io::Resul
         };
         let reply = {
             let say = say.clone();
+            let place = place.clone();
             move || {
-                let mut told = answer(&asked.question);
+                let mut told = answer_in(&asked.question, &*place);
                 told.id = asked.id;
                 say(&told);
             }
@@ -445,11 +485,17 @@ impl Far {
 
     /// Asks, and waits for the answer. Not for the thread of the window.
     pub fn ask(&self, question: Question) -> Result<Told, String> {
+        self.ask_within(question, PATIENCE)
+    }
+
+    /// Asks, and waits so long for the answer: for a question that is to take longer than the rest (an agent that is
+    /// run there is given a minute and more).
+    pub fn ask_within(&self, question: Question, patience: Duration) -> Result<Told, String> {
         let (tx, rx) = mpsc::channel();
         self.send(question, move |told| {
             let _ = tx.send(told);
         });
-        match rx.recv_timeout(PATIENCE) {
+        match rx.recv_timeout(patience) {
             Ok(told) => told,
             Err(RecvTimeoutError::Timeout) => Err(format!("{} did not answer", self.host)),
             Err(RecvTimeoutError::Disconnected) => Err("the connection was lost".to_string()),
@@ -664,6 +710,12 @@ fn connect_to(dial: &Dial, host: &str) -> Result<Connected, String> {
     }
 }
 
+/// Whether an error that was told is the far end saying it does not know the question, which an older Cursio does
+/// (`explained` says it in words, and that is it as well).
+pub fn is_older(error: &str) -> bool {
+    error.contains("does not know that question") || error.contains("older than this one")
+}
+
 /// What an answer that is an error says, in words for a person: a Cursio that
 /// does not know the question is an older one.
 pub fn explained(error: &str, host: &str) -> String {
@@ -793,14 +845,20 @@ mod tests {
     /// A far end in this process, joined to the window's side by sockets, with
     /// `banner` said first as a login would. `dials` counts the connections.
     fn there(banner: &'static str, dials: Arc<AtomicUsize>) -> Dial {
+        there_in(banner, dials, Arc::new(asked::Place::here))
+    }
+
+    /// The same, with the agents that the far end can ask about being those of `place`.
+    fn there_in(banner: &'static str, dials: Arc<AtomicUsize>, place: Arc<dyn Fn() -> asked::Place + Send + Sync>) -> Dial {
         Arc::new(move || {
             dials.fetch_add(1, Ordering::SeqCst);
             let (window_in, far_in) = UnixStream::pair()?;
             let (far_out, window_out) = UnixStream::pair()?;
             let mut talk = far_out.try_clone()?;
+            let place = place.clone();
             std::thread::spawn(move || {
                 let _ = talk.write_all(banner.as_bytes());
-                let _ = serve(far_in, far_out);
+                let _ = serve_in(far_in, far_out, place);
             });
             let hangs = window_in.try_clone()?;
             let hangs_too = window_out.try_clone()?;
@@ -1235,5 +1293,135 @@ mod tests {
         assert!(told.iter().any(|told| told.id == 5 && told.error.as_deref().is_some_and(|error| error.contains("does not know"))));
         assert!(told.iter().any(|told| told.id == 6 && told.home.is_some()));
         drop(window);
+    }
+
+    /// This computer as the far end of a test: the agents of the table, the programs that are said to be on it, and a
+    /// Cursio (a program that says what it is told to) that does the asking.
+    fn placed(programs: &[&str], exe: PathBuf) -> Arc<dyn Fn() -> asked::Place + Send + Sync> {
+        let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
+        Arc::new(move || asked::Place {
+            candidates: crate::agents::candidates(&crate::config::Config::default()),
+            found: found.clone(),
+            exe: exe.clone(),
+        })
+    }
+
+    #[test]
+    fn the_questions_about_agents_go_as_lines_and_come_back_as_what_the_agents_listed() {
+        let askers = Asked { id: 11, question: Question::Askers };
+        assert_eq!(serde_json::to_string(&askers).unwrap(), r#"{"id":11,"op":"askers"}"#);
+        let sessions = Asked {
+            id: 12,
+            question: Question::AskedSessions { dir: "/work/app".into(), agent: "Cursor Agent".into(), click: false },
+        };
+        assert_eq!(
+            serde_json::to_string(&sessions).unwrap(),
+            r#"{"id":12,"op":"asked_sessions","dir":"/work/app","agent":"Cursor Agent","click":false}"#
+        );
+        assert_eq!(serde_json::from_str::<Asked>(&serde_json::to_string(&sessions).unwrap()).unwrap(), sessions);
+        // A click says so, and a question that does not say is not one.
+        let click: Asked = serde_json::from_str(r#"{"id":13,"op":"asked_sessions","dir":"/a","agent":"Codex","click":true}"#).unwrap();
+        assert_eq!(click.question, Question::AskedSessions { dir: "/a".into(), agent: "Codex".into(), click: true });
+        let plain: Asked = serde_json::from_str(r#"{"id":14,"op":"asked_sessions","dir":"/a","agent":"dsh"}"#).unwrap();
+        assert_eq!(plain.question, Question::AskedSessions { dir: "/a".into(), agent: "dsh".into(), click: false });
+        // The answers: the agents that can be asked, and the sessions as `cursio acp --list` prints them.
+        let told = Told {
+            id: 12,
+            askers: vec![asked::AskerTold {
+                name: "dsh".into(),
+                chat: "\"$CURSIO_BIN\" acp --name \"dsh\" -- dsh --profile acp".into(),
+                on_click: false,
+            }],
+            listed: vec![crate::acp::Listed {
+                session_id: "s1".into(),
+                cwd: "/work/app".into(),
+                title: Some("Fix it".into()),
+                updated_at: Some("2025-10-29T14:22:15Z".into()),
+                resume: "session/load".into(),
+            }],
+            ..Told::default()
+        };
+        let line = serde_json::to_string(&told).unwrap();
+        assert!(line.contains(r#""askers":[{"name":"dsh","chat":"\"$CURSIO_BIN\" acp --name \"dsh\" -- dsh --profile acp","on_click":false}]"#), "{line}");
+        assert!(
+            line.contains(r#""listed":[{"sessionId":"s1","cwd":"/work/app","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"}]"#),
+            "{line}"
+        );
+        assert_eq!(serde_json::from_str::<Told>(&line).unwrap(), told);
+        // Nothing is said of what there is none of, and an answer from a Cursio that did not know to say it reads as none.
+        let empty = serde_json::to_string(&Told::default()).unwrap();
+        assert!(!empty.contains("askers") && !empty.contains("listed"), "{empty}");
+        let old = serde_json::from_str::<Told>(r#"{"id":9}"#).unwrap();
+        assert!(old.askers.is_empty() && old.listed.is_empty());
+    }
+
+    #[test]
+    fn a_window_asks_a_computer_which_agents_it_can_ask_and_what_they_listed_and_keeps_it_as_that_computers() {
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let root = text_of(&folder);
+        let exe = asked::stand_in_cursio(
+            "far-two",
+            &format!(
+                r#"echo '[{{"sessionId":"s1","cwd":"{root}","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"}},{{"sessionId":"s2","cwd":"{root}/src","resume":"session/resume"}},{{"sessionId":"bad id","cwd":"{root}","resume":"session/load"}}]'"#
+            ),
+        );
+        let dials = Arc::new(AtomicUsize::new(0));
+        let far = Far::over(
+            "macbox".into(),
+            Duration::from_millis(50),
+            there_in("Welcome to macbox\n", dials.clone(), placed(&["cursor-agent", "npx"], exe)),
+        );
+        // Which agents it can ask, as its own card would: those that are there, and a click for the ones npx would fetch.
+        let told = far.ask(Question::Askers).unwrap();
+        let names: Vec<(&str, bool)> = told.askers.iter().map(|one| (one.name.as_str(), one.on_click)).collect();
+        assert_eq!(names, [("Claude Code", true), ("Codex", true), ("Cursor Agent", false)], "{told:?}");
+        // What one of them listed, as it came from the program there, and what is no session that can be gone back to is not one.
+        let ask = |agent: &str, click: bool| {
+            far.ask_within(
+                Question::AskedSessions { dir: root.clone(), agent: agent.into(), click },
+                Duration::from_secs(20),
+            )
+        };
+        let listed = ask("Cursor Agent", false).unwrap().listed;
+        assert_eq!(listed.len(), 3, "the far end passes on what its program printed");
+        // An agent is told by its name: one that is no name of the table, and one whose program is not there, are answered
+        // with why, and a package runner is not asked to fetch what a click did not ask for.
+        assert!(ask("Nobody", false).unwrap_err().contains("does not know an agent called Nobody"));
+        assert!(ask("dsh", false).unwrap_err().contains("dsh, which dsh needs, is not on this computer"));
+        assert!(ask("Claude Code", false).unwrap_err().contains("package runner"));
+        assert_eq!(ask("Claude Code", true).unwrap().listed.len(), 3, "a click does");
+        // The window keeps what it was told as the answer of that computer (by its name), without the session that cannot be
+        // gone back to, and says nothing of this Mac's own.
+        let data = std::env::temp_dir().join(format!("cursio-far-asked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let cursor = asked::askers_told(&told.askers).into_iter().find(|asker| asker.name == "Cursor Agent").unwrap();
+        let cache = asked::refresh_far(&data, "macbox", &far, &folder, &cursor, asked::WITHIN_AUTO).expect("answered");
+        assert_eq!((cache.agent.as_str(), cache.machine.as_deref(), cache.sessions.len()), ("Cursor Agent", Some("macbox"), 2));
+        assert_eq!((cache.sessions[0].title.as_deref(), cache.sessions[0].at), (Some("Fix it"), Some(1_761_747_735)));
+        assert_eq!((cache.sessions[1].title.clone(), cache.sessions[1].agent.as_str()), (None, "Cursor Agent"));
+        assert_eq!(asked::load(&data, Some("macbox"), "Cursor Agent", &folder), Some(cache));
+        assert_eq!(asked::load(&data, None, "Cursor Agent", &folder), None);
+        assert_eq!(asked::load(&data, Some("other"), "Cursor Agent", &folder), None);
+        // What the far end cannot say is the reason here, and what was kept stays.
+        let dsh = asked::Asker { name: "dsh".into(), chat: String::new(), argv: vec!["dsh".into()], on_click: false };
+        let refused = asked::refresh_far(&data, "macbox", &far, &folder, &dsh, asked::WITHIN_AUTO).unwrap_err();
+        assert!(refused.contains("is not on this computer"), "{refused}");
+        assert_eq!(asked::load(&data, Some("macbox"), "dsh", &folder), None);
+        assert_eq!(dials.load(Ordering::SeqCst), 1, "one connection did it all");
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_cursio_that_does_not_know_the_word_is_an_older_one_and_the_other_troubles_are_not() {
+        // What an older far end says to a question it was never taught (it is the line that `serve` answers with).
+        let told: Told = serde_json::from_str(r#"{"id":3,"error":"this program does not know that question"}"#).unwrap();
+        let said = told.error.unwrap();
+        assert!(is_older(&said));
+        // …and as it is said in words for a person.
+        assert!(is_older(&explained(&said, "macmini")));
+        assert!(is_older(&trouble_of("cursio: unknown option --far", "macmini")));
+        for other in ["macmini did not answer", "the connection was lost", "me@macmini: Permission denied (publickey).", "it wants you signed in"] {
+            assert!(!is_older(other), "{other}");
+        }
     }
 }

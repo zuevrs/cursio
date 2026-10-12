@@ -9,6 +9,7 @@
 
 use crate::acp::{self, Listed};
 use crate::agents::{self, Agent, Form};
+use crate::far::{self, Far, Question};
 use crate::sessions::Product;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -76,6 +77,10 @@ fn said_of(listed: Listed) -> Said {
 pub struct Cache {
     pub agent: String,
     pub root: String,
+    /// The computer it was asked of, when that is not this one (by the name the config gives it): what two computers say
+    /// of a folder of the same name is not one answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     /// Seconds since 1970 when it answered.
     pub when: u64,
     pub sessions: Vec<Said>,
@@ -196,9 +201,9 @@ pub fn askers(candidates: &[Agent], found: &HashSet<String>) -> Vec<Asker> {
 
 // ---- what is kept -----------------------------------------------------------------------------------
 
-/// What an agent and a project are called in a file name: the letters and digits of the agent, and a hash of both, so that
-/// two that differ in what was left out do not share a file.
-fn file_name(agent: &str, root: &Path) -> String {
+/// What an agent and a project are called in a file name: the letters and digits of the agent, and a hash of both (and of
+/// the computer, when it is another one), so that two that differ in what was left out do not share a file.
+fn file_name(machine: Option<&str>, agent: &str, root: &Path) -> String {
     let letters: String = agent
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
@@ -207,21 +212,26 @@ fn file_name(agent: &str, root: &Path) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    let hash = crate::sha256::hex(format!("{agent}\n{}", root.display()).as_bytes());
+    // What this computer kept before computers were told apart is named as it was.
+    let hash = match machine {
+        None => crate::sha256::hex(format!("{agent}\n{}", root.display()).as_bytes()),
+        Some(machine) => crate::sha256::hex(format!("machine:{machine}\n{agent}\n{}", root.display()).as_bytes()),
+    };
     format!("{}-{}.json", letters.chars().take(24).collect::<String>(), &hash[..12])
 }
 
-/// Where what an agent answered about a project is kept, in the folder of what Cursio remembers.
-pub fn cache_file(dir: &Path, agent: &str, root: &Path) -> PathBuf {
-    dir.join("asked").join(file_name(agent, root))
+/// Where what an agent answered about a project is kept, in the folder of what Cursio remembers: of the computer
+/// that is not this one, when `machine` names one.
+pub fn cache_file(dir: &Path, machine: Option<&str>, agent: &str, root: &Path) -> PathBuf {
+    dir.join("asked").join(file_name(machine, agent, root))
 }
 
 /// What was kept of an agent's answer about a project, if it was and can be read.
-pub fn load(dir: &Path, agent: &str, root: &Path) -> Option<Cache> {
+pub fn load(dir: &Path, machine: Option<&str>, agent: &str, root: &Path) -> Option<Cache> {
     let mut bytes = Vec::new();
-    std::fs::File::open(cache_file(dir, agent, root)).ok()?.take(MOST_KEPT).read_to_end(&mut bytes).ok()?;
+    std::fs::File::open(cache_file(dir, machine, agent, root)).ok()?.take(MOST_KEPT).read_to_end(&mut bytes).ok()?;
     let mut cache: Cache = serde_json::from_slice(&bytes).ok()?;
-    if cache.agent != agent || Path::new(&cache.root) != root {
+    if cache.agent != agent || Path::new(&cache.root) != root || cache.machine.as_deref() != machine {
         return None;
     }
     for session in &mut cache.sessions {
@@ -232,7 +242,7 @@ pub fn load(dir: &Path, agent: &str, root: &Path) -> Option<Cache> {
 
 /// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half.
 pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
-    let file = cache_file(dir, &cache.agent, Path::new(&cache.root));
+    let file = cache_file(dir, cache.machine.as_deref(), &cache.agent, Path::new(&cache.root));
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -268,7 +278,7 @@ pub fn command_for(exe: &Path, root: &Path, argv: &[String]) -> Command {
 
 /// Runs the command, and ends it when it takes longer than `within`: `cursio acp --list` is told to end (it ends the agent,
 /// which it started in a group of its own), and what is still there a moment later is killed.
-fn ask_with(mut command: Command, within: Duration) -> Result<Vec<Said>, String> {
+fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let mut child = command.spawn().map_err(|error| format!("cannot run it: {error}"))?;
     let pid = child.id() as i32;
@@ -324,20 +334,169 @@ fn ask_with(mut command: Command, within: Duration) -> Result<Vec<Said>, String>
     {
         return Err(why);
     }
-    Ok(listed.into_iter().map(said_of).collect())
+    Ok(listed)
+}
+
+fn ask_with(command: Command, within: Duration) -> Result<Vec<Said>, String> {
+    run_list(command, within).map(|listed| listed.into_iter().map(said_of).collect())
+}
+
+/// Keeps what an agent said, for the project, as the answer of `machine` (none: this computer). What went wrong is the
+/// error, and what was kept stays as it was.
+fn keep(dir: &Path, machine: Option<&str>, root: &Path, asker: &Asker, said: Result<Vec<Said>, String>) -> Result<Cache, String> {
+    let mut sessions = said?;
+    for session in &mut sessions {
+        session.agent = asker.name.clone();
+    }
+    let machine = machine.map(str::to_string);
+    let cache = Cache { agent: asker.name.clone(), root: root.to_string_lossy().into_owned(), machine, when: unix_now(), sessions };
+    // An answer that cannot be kept is shown all the same: it is asked again the next time.
+    let _ = save(dir, &cache);
+    Ok(cache)
 }
 
 /// Asks the agent which sessions it has in the project, by running the command (`command_for`), and keeps what it says in
 /// `dir`. What went wrong is the error, and what was kept stays as it was.
 pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
-    let mut sessions = ask_with(command, within)?;
-    for session in &mut sessions {
-        session.agent = asker.name.clone();
+    keep(dir, None, root, asker, ask_with(command, within))
+}
+
+// ---- asking on another computer ----------------------------------------------------------------------
+
+/// What the far end is given beyond what it asked for: the time it needs to end what it started, and to say so.
+const SLACK: Duration = Duration::from_secs(15);
+
+/// An agent that a computer can be asked about, as it tells it: the name the chat list has for it, the command line that
+/// one of its panes runs for a chat with it (what a session is gone back to with), and whether only a click asks it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskerTold {
+    pub name: String,
+    pub chat: String,
+    #[serde(default)]
+    pub on_click: bool,
+}
+
+/// The most agents that are taken from what a computer tells of the ones it can ask.
+const MOST_ASKERS: usize = 64;
+
+/// The agents that another computer said it can ask, as askers: only those with a chat command that is Cursio's own
+/// (`cursio acp ... -- the agent`), which is what a session is gone back to with, there.
+pub fn askers_told(told: &[AskerTold]) -> Vec<Asker> {
+    let mut askers: Vec<Asker> = Vec::new();
+    for one in told {
+        let Some(argv) = agents::acp_command_of(&one.chat).and_then(words_of) else { continue };
+        if one.name.trim().is_empty() || askers.iter().any(|known| known.name == one.name) || askers.len() >= MOST_ASKERS {
+            continue;
+        }
+        askers.push(Asker { name: one.name.clone(), chat: one.chat.clone(), argv, on_click: one.on_click });
     }
-    let cache = Cache { agent: asker.name.clone(), root: root.to_string_lossy().into_owned(), when: unix_now(), sessions };
-    // An answer that cannot be kept is shown all the same: it is asked again the next time.
-    let _ = save(dir, &cache);
-    Ok(cache)
+    askers
+}
+
+/// A session that another computer told of, as far as it is believed: an id that `--resume` takes, a folder that is a full
+/// path, and a title that is one line. The program there made it so (it is `cursio acp --list`); one that is not that
+/// program is not taken at its word.
+fn believed(mut listed: Listed) -> Option<Listed> {
+    if !acp::usable_id(&listed.session_id) || !listed.cwd.starts_with('/') {
+        return None;
+    }
+    listed.title = listed.title.and_then(|title| {
+        let line = title.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then(|| line.chars().take(160).collect())
+    });
+    Some(listed)
+}
+
+/// Asks another computer's agent which sessions it has in the project, over the connection to that computer (it runs
+/// `cursio acp --list` there, see `Place::ask`), and keeps what it says in `dir` as the answer of `machine`. `within` is
+/// what the agent is given there (`WITHIN_AUTO`, or `WITHIN_CLICK` for a click). What went wrong is the error.
+pub fn refresh_far(dir: &Path, machine: &str, far: &Far, root: &Path, asker: &Asker, within: Duration) -> Result<Cache, String> {
+    let question = Question::AskedSessions { dir: far::text_of(root), agent: asker.name.clone(), click: within > WITHIN_AUTO };
+    let said = far
+        .ask_within(question, within + SLACK)
+        .map_err(|why| far::explained(&why, far.host()))
+        .map(|told| told.listed.into_iter().filter_map(believed).take(MOST_ANSWERED).map(said_of).collect());
+    keep(dir, Some(machine), root, asker, said)
+}
+
+/// The most sessions that are taken from what a computer tells of one agent (`cursio acp --list` keeps this many).
+const MOST_ANSWERED: usize = 100;
+
+/// What a computer knows of itself, to answer for its agents: its chat list, the programs that are on it, and the Cursio
+/// that does the asking (this one).
+pub struct Place {
+    pub candidates: Vec<Agent>,
+    pub found: HashSet<String>,
+    pub exe: PathBuf,
+}
+
+/// Which of the programs that the chat list needs are on this computer: where a terminal would look, and what its login
+/// shell adds (version managers). The login shell is a slow thing to start, so it is asked once for as long as this runs.
+fn found_here(candidates: &[Agent]) -> HashSet<String> {
+    static FOUND: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let programs: Vec<String> = candidates.iter().flat_map(|agent| agent.programs().into_iter().map(str::to_string).collect::<Vec<_>>()).collect();
+            let words: Vec<&str> = programs.iter().map(String::as_str).collect();
+            let mut found = agents::installed(&words, &agents::search_dirs());
+            found.extend(agents::ask_login_shell(&programs));
+            found
+        })
+        .clone()
+}
+
+impl Place {
+    /// This computer: its own config says which agents there are, and its own path where they are.
+    pub fn here() -> Place {
+        let candidates = agents::candidates(&crate::config::Config::load().0);
+        let found = found_here(&candidates);
+        Place { candidates, found, exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("cursio")) }
+    }
+
+    /// The agents that can be asked here, as the card of this computer would ask them.
+    pub fn askers_told(&self) -> Vec<AskerTold> {
+        askers(&self.candidates, &self.found)
+            .into_iter()
+            .map(|asker| AskerTold { name: asker.name, chat: asker.chat, on_click: asker.on_click })
+            .collect()
+    }
+
+    /// What the agent of this name says it has in the folder. The agent is known by its name, from the table of this
+    /// Cursio (and the config here), and never by a command that is given: a name that is not there, or whose program is
+    /// not, is answered and nothing is run. The same bounds as for the agents of this computer's own card apply, and
+    /// `cursio acp --list` does the asking and the sanitising. Sessions are told in the folder as it was asked about,
+    /// where the agent said it through a link.
+    pub fn ask(&self, dir: &str, name: &str, click: bool) -> Result<Vec<Listed>, String> {
+        let root = Path::new(dir);
+        if !root.is_absolute() || !root.is_dir() {
+            return Err(format!("{dir} is not a folder on this computer"));
+        }
+        let Some(agent) = self.candidates.iter().find(|agent| agent.name == name) else {
+            return Err(format!("this Cursio does not know an agent called {name}"));
+        };
+        let Some(asker) = askers(&self.candidates, &self.found).into_iter().find(|asker| asker.name == name) else {
+            return Err(match agent.programs().into_iter().find(|program| !self.found.contains(*program)) {
+                Some(program) => format!("{program}, which {name} needs, is not on this computer"),
+                None => format!("{name} is not asked about its sessions on this computer"),
+            });
+        };
+        if asker.on_click && !click {
+            return Err(format!("{name} is run by a package runner, which would fetch it: it is asked when a click says so"));
+        }
+        let within = if click { WITHIN_CLICK } else { WITHIN_AUTO };
+        let mut listed = run_list(command_for(&self.exe, root, &asker.argv), within)?;
+        if let Ok(real) = root.canonicalize()
+            && real != root
+        {
+            for session in &mut listed {
+                if let Ok(rest) = Path::new(&session.cwd).strip_prefix(&real) {
+                    let told = if rest.as_os_str().is_empty() { root.to_path_buf() } else { root.join(rest) };
+                    session.cwd = told.to_string_lossy().into_owned();
+                }
+            }
+        }
+        Ok(listed)
+    }
 }
 
 // ---- showing -------------------------------------------------------------------------------------------
@@ -372,6 +531,27 @@ pub fn resume_command(chat: &str, id: &str) -> Option<String> {
     Some(format!("{before} --resume {id} -- {after}"))
 }
 
+/// A program that stands in for the Cursio that does the asking, for the tests here and in `far`: it is given what
+/// `command_for` gives, and says `script`.
+#[cfg(test)]
+pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("cursio-asked-place-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cursio");
+    std::fs::write(&path, format!("#!/bin/sh\n[ -n \"$CURSIO_WARM\" ] && exit 0\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A program that was just written is refused ("text file busy") while another thread forks: it is run once, to no
+    // effect, until it runs.
+    for _ in 0..200 {
+        match Command::new(&path).env("CURSIO_WARM", "1").output() {
+            Err(error) if error.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(Duration::from_millis(10)),
+            _ => break,
+        }
+    }
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,7 +570,7 @@ mod tests {
     }
 
     fn cache(agent: &str, when: u64, sessions: Vec<Said>) -> Cache {
-        Cache { agent: agent.into(), root: "/work/app".into(), when, sessions }
+        Cache { agent: agent.into(), root: "/work/app".into(), machine: None, when, sessions }
     }
 
     #[test]
@@ -475,15 +655,16 @@ mod tests {
         let kept = Cache {
             agent: "Cursor Agent".into(),
             root: "/work/app".into(),
+            machine: None,
             when: 1_000,
             sessions: vec![
                 Said { title: Some("Fix the parser".into()), ..said("", "s1", "/work/app", Some(500)) },
                 said("", "s2", "/work/app/src", None),
             ],
         };
-        assert_eq!(load(&dir, "Cursor Agent", root), None, "nothing is kept yet");
+        assert_eq!(load(&dir, None, "Cursor Agent", root), None, "nothing is kept yet");
         save(&dir, &kept).expect("saved");
-        let read = load(&dir, "Cursor Agent", root).expect("read back");
+        let read = load(&dir, None, "Cursor Agent", root).expect("read back");
         assert_eq!(read.when, 1_000);
         assert_eq!(read.sessions.len(), 2);
         assert!(read.sessions.iter().all(|session| session.agent == "Cursor Agent"), "the agent is put in what is read");
@@ -491,15 +672,15 @@ mod tests {
         assert_eq!(read.sessions[1].title, None);
         assert_eq!(read.sessions[1].at, None);
         // Another agent or another project has a file of its own.
-        assert_eq!(load(&dir, "dsh", root), None);
-        assert_eq!(load(&dir, "Cursor Agent", Path::new("/work/other")), None);
-        assert_ne!(cache_file(&dir, "Cursor Agent", root), cache_file(&dir, "Cursor Agent", Path::new("/work/other")));
-        assert_ne!(cache_file(&dir, "Cursor Agent", root), cache_file(&dir, "Cursor-Agent!", root), "names that differ only in what is left out do not meet");
+        assert_eq!(load(&dir, None, "dsh", root), None);
+        assert_eq!(load(&dir, None, "Cursor Agent", Path::new("/work/other")), None);
+        assert_ne!(cache_file(&dir, None, "Cursor Agent", root), cache_file(&dir, None, "Cursor Agent", Path::new("/work/other")));
+        assert_ne!(cache_file(&dir, None, "Cursor Agent", root), cache_file(&dir, None, "Cursor-Agent!", root), "names that differ only in what is left out do not meet");
         // The file is small, and one that is not what it should be is no answer.
-        let file = cache_file(&dir, "Cursor Agent", root);
+        let file = cache_file(&dir, None, "Cursor Agent", root);
         assert!(std::fs::metadata(&file).unwrap().len() < 1000);
         std::fs::write(&file, "{ not json").unwrap();
-        assert_eq!(load(&dir, "Cursor Agent", root), None);
+        assert_eq!(load(&dir, None, "Cursor Agent", root), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -610,19 +791,173 @@ mod tests {
         assert_eq!(answered.sessions.len(), 1);
         assert_eq!(answered.sessions[0].agent, "Fake");
         // It is kept: what is read back is what was answered.
-        assert_eq!(load(&dir, "Fake", root), Some(answered.clone()));
+        assert_eq!(load(&dir, None, "Fake", root), Some(answered.clone()));
         // Asked again, and it cannot say: the error is told, and the file is as it was.
         let failed = refresh(&dir, says("echo '[]'; echo 'cursio: acp --list: it wants you signed in' >&2"), root, &asker, Duration::from_secs(20));
         assert_eq!(failed, Err("it wants you signed in".to_string()));
-        assert_eq!(load(&dir, "Fake", root), Some(answered.clone()));
+        assert_eq!(load(&dir, None, "Fake", root), Some(answered.clone()));
         // Asked again, and there are none: that is the answer, and it is kept.
         let none = refresh(&dir, says("echo '[]'"), root, &asker, Duration::from_secs(20)).expect("an answer");
         assert!(none.sessions.is_empty());
-        assert!(load(&dir, "Fake", root).expect("kept").sessions.is_empty());
+        assert!(load(&dir, None, "Fake", root).expect("kept").sessions.is_empty());
         // The command that asks is `cursio acp --list` for the folder, with the agent's words after the `--`.
         let command = command_for(Path::new("/opt/cursio"), root, &["fake".to_string(), "--acp".to_string()]);
         let words: Vec<String> = command.get_args().map(|word| word.to_string_lossy().into_owned()).collect();
         assert_eq!(words, ["acp", "--list", "--cwd", "/work/app", "--", "fake", "--acp"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_another_computer_answered_is_kept_under_its_own_name_and_never_meets_this_ones() {
+        let dir = std::env::temp_dir().join(format!("cursio-asked-machine-{}-{}", std::process::id(), unix_now()));
+        let root = Path::new("/work/app");
+        let theirs = Cache {
+            machine: Some("macmini".into()),
+            sessions: vec![Said { title: Some("Theirs".into()), ..said("", "m1", "/work/app", Some(500)) }],
+            ..cache("Cursor Agent", 1_000, Vec::new())
+        };
+        let ours = Cache { sessions: vec![said("", "o1", "/work/app", Some(900))], ..cache("Cursor Agent", 2_000, Vec::new()) };
+        save(&dir, &theirs).expect("saved");
+        save(&dir, &ours).expect("saved");
+        // The same agent and the same folder, and three files that never meet.
+        let read_theirs = load(&dir, Some("macmini"), "Cursor Agent", root).expect("theirs");
+        assert_eq!((read_theirs.when, read_theirs.sessions[0].id.as_str()), (1_000, "m1"));
+        assert_eq!(read_theirs.machine.as_deref(), Some("macmini"));
+        let read_ours = load(&dir, None, "Cursor Agent", root).expect("ours");
+        assert_eq!((read_ours.when, read_ours.sessions[0].id.as_str(), read_ours.machine), (2_000, "o1", None));
+        assert_eq!(load(&dir, Some("other"), "Cursor Agent", root), None, "another computer has said nothing");
+        let files = [
+            cache_file(&dir, None, "Cursor Agent", root),
+            cache_file(&dir, Some("macmini"), "Cursor Agent", root),
+            cache_file(&dir, Some("other"), "Cursor Agent", root),
+        ];
+        assert!(files[0] != files[1] && files[1] != files[2] && files[0] != files[2], "{files:?}");
+        // What this computer kept before it was told apart from the others is still found where it was.
+        let before = crate::sha256::hex("Cursor Agent\n/work/app".as_bytes());
+        assert!(files[0].to_string_lossy().ends_with(&format!("cursor-agent-{}.json", &before[..12])), "{:?}", files[0]);
+        // A file of one computer that is put in the place of another's is not believed.
+        std::fs::copy(&files[1], &files[2]).unwrap();
+        assert_eq!(load(&dir, Some("other"), "Cursor Agent", root), None);
+        std::fs::copy(&files[1], &files[0]).unwrap();
+        assert_eq!(load(&dir, None, "Cursor Agent", root), None);
+        // How old each is, is its own: this one is due, the other is not.
+        assert!(due(load(&dir, Some("macmini"), "Cursor Agent", root).as_ref(), 1_000 + EVERY.as_secs()));
+        assert!(!due(Some(&Cache { machine: Some("macmini".into()), ..cache("Cursor Agent", 1_000, Vec::new()) }), 1_000 + EVERY.as_secs() - 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const TWO: &str = r#"echo '[{"sessionId":"s1","cwd":"@ROOT@","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"@ROOT@/src","resume":"session/resume"}]'"#;
+
+    fn place(programs: &[&str], exe: PathBuf) -> Place {
+        Place { candidates: agents::candidates(&Config::default()), found: found(programs), exe }
+    }
+
+    #[test]
+    fn a_computer_asked_about_an_agent_knows_it_by_name_and_runs_nothing_for_what_is_not_there() {
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let root = folder.to_string_lossy().into_owned();
+        let ran = std::env::temp_dir().join(format!("cursio-asked-ran-{}", std::process::id()));
+        let _ = std::fs::remove_file(&ran);
+        // A Cursio that notes that it was run at all.
+        let noting = stand_in_cursio("noting", &format!("echo run >> {}; echo '[]'", ran.display()));
+        let here = place(&["cursor-agent", "npx", "claude"], noting);
+        let told = here.askers_told();
+        let names: Vec<&str> = told.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(names, ["Claude Code", "Codex", "Cursor Agent"], "{told:?}");
+        assert!(told.iter().filter(|one| one.on_click).map(|one| one.name.as_str()).eq(["Claude Code", "Codex"]), "{told:?}");
+        assert_eq!(told[2].chat, "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp");
+        // A name that is in no table is no agent; one that is, and whose program is not there, is not run either.
+        let unknown = here.ask(&root, "Nobody", false).unwrap_err();
+        assert!(unknown.contains("does not know an agent called Nobody"), "{unknown}");
+        let missing = here.ask(&root, "dsh", false).unwrap_err();
+        assert!(missing.contains("dsh, which dsh needs, is not on this computer"), "{missing}");
+        // A folder is a full path of a folder that is there.
+        assert!(here.ask("relative/dir", "Cursor Agent", false).unwrap_err().contains("is not a folder"));
+        assert!(here.ask("/no/such/folder/anywhere", "Cursor Agent", false).unwrap_err().contains("is not a folder"));
+        // What a package runner would fetch is for a click to ask.
+        let fetched = here.ask(&root, "Claude Code", false).unwrap_err();
+        assert!(fetched.contains("package runner") && fetched.contains("click"), "{fetched}");
+        assert!(!ran.exists(), "nothing was run for any of them");
+        // A name that is a command is not a name.
+        assert!(here.ask(&root, "cursor-agent acp; touch /tmp/x", false).is_err());
+        assert!(!ran.exists());
+        // The one that is there is run, once, and has none to tell: that is an answer.
+        assert_eq!(here.ask(&root, "Cursor Agent", false), Ok(Vec::new()));
+        assert_eq!(std::fs::read_to_string(&ran).unwrap().lines().count(), 1);
+        let _ = std::fs::remove_file(&ran);
+    }
+
+    #[test]
+    fn a_computer_tells_the_sessions_the_agent_listed_and_why_when_there_are_none_or_it_is_not_a_list() {
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let root = folder.to_string_lossy().into_owned();
+        let two = stand_in_cursio("two", &TWO.replace("@ROOT@", &root));
+        let told = place(&["cursor-agent"], two).ask(&root, "Cursor Agent", false).expect("two sessions");
+        assert_eq!(told.len(), 2);
+        assert_eq!((told[0].session_id.as_str(), told[0].title.as_deref(), told[0].resume.as_str()), ("s1", Some("Fix it"), "session/load"));
+        assert_eq!((told[1].cwd.as_str(), told[1].title.clone()), (format!("{root}/src").as_str(), None));
+        // What is not a list, and what ended badly, and what is no answer for a reason, say so.
+        let garbage = place(&["cursor-agent"], stand_in_cursio("garbage", "echo 'Welcome! I am an agent.'"));
+        assert!(garbage.ask(&root, "Cursor Agent", false).unwrap_err().contains("not a list of sessions"));
+        let broke = place(&["cursor-agent"], stand_in_cursio("broke", "echo 'cursio: acp: cannot run cursor-agent: not found' >&2; exit 127"));
+        assert_eq!(broke.ask(&root, "Cursor Agent", false), Err("cursio: acp: cannot run cursor-agent: not found".to_string()));
+        let wants = place(&["cursor-agent"], stand_in_cursio("wants", "echo '[]'; echo 'cursio: acp --list: it wants you signed in: Authentication required' >&2"));
+        assert_eq!(wants.ask(&root, "Cursor Agent", false), Err("it wants you signed in: Authentication required".to_string()));
+        // A click runs the agent that a package runner fetches, as it is asked to.
+        let fetched = place(&["npx", "claude"], stand_in_cursio("fetched", &TWO.replace("@ROOT@", &root)));
+        assert_eq!(fetched.ask(&root, "Claude Code", true).expect("by a click").len(), 2);
+    }
+
+    #[test]
+    fn a_session_that_the_agent_said_in_a_folder_through_a_link_is_told_in_the_folder_that_was_asked_about() {
+        let real = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
+        let link = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-asked-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&real);
+        let _ = std::fs::remove_file(&link);
+        std::fs::create_dir_all(real.join("src")).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let said = stand_in_cursio("linked", &TWO.replace("@ROOT@", &real.to_string_lossy()));
+        let told = place(&["cursor-agent"], said).ask(&link.to_string_lossy(), "Cursor Agent", false).expect("two sessions");
+        let cwds: Vec<&str> = told.iter().map(|one| one.cwd.as_str()).collect();
+        assert_eq!(cwds, [link.to_string_lossy().as_ref(), link.join("src").to_string_lossy().as_ref()]);
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_dir_all(&real);
+    }
+
+    #[test]
+    fn the_agents_that_a_computer_said_it_can_ask_are_taken_when_their_chat_command_is_cursios_own() {
+        let one = |name: &str, chat: &str, on_click: bool| AskerTold { name: name.into(), chat: chat.into(), on_click };
+        let told = vec![
+            one("Cursor Agent", "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp", false),
+            one("Codex", "\"$CURSIO_BIN\" acp --name \"Codex\" -- npx -y @agentclientprotocol/codex-acp", true),
+            // Twice, nothing, and a command that is not Cursio's chat at all: not taken.
+            one("Cursor Agent", "\"$CURSIO_BIN\" acp --name \"Cursor Agent\" -- cursor-agent acp", false),
+            one("", "\"$CURSIO_BIN\" acp -- x", false),
+            one("Evil", "rm -rf ~", false),
+            one("Shelly", "\"$CURSIO_BIN\" acp --name \"Shelly\" -- shelly | cat", false),
+        ];
+        let askers = askers_told(&told);
+        let names: Vec<(&str, bool)> = askers.iter().map(|asker| (asker.name.as_str(), asker.on_click)).collect();
+        assert_eq!(names, [("Cursor Agent", false), ("Codex", true)]);
+        assert_eq!(askers[0].argv, ["cursor-agent", "acp"]);
+        assert_eq!(resume_command(&askers[0].chat, "abc-1").as_deref(), Some("\"$CURSIO_BIN\" acp --name \"Cursor Agent\" --resume abc-1 -- cursor-agent acp"));
+    }
+
+    #[test]
+    fn what_a_computer_tells_of_a_session_is_believed_as_far_as_it_could_be_resumed_and_shown() {
+        let listed = |id: &str, cwd: &str, title: Option<&str>| Listed {
+            session_id: id.into(),
+            cwd: cwd.into(),
+            title: title.map(str::to_string),
+            updated_at: None,
+            resume: "session/load".into(),
+        };
+        assert!(believed(listed("a b", "/work/app", None)).is_none(), "an id that --resume would not take");
+        assert!(believed(listed("$(x)", "/work/app", None)).is_none());
+        assert!(believed(listed("s1", "work/app", None)).is_none(), "a folder that is no full path");
+        assert_eq!(believed(listed("s1", "/work/app", Some("  two\nlines\u{7}here  "))).unwrap().title.as_deref(), Some("two lines here"));
+        assert_eq!(believed(listed("s1", "/work/app", Some(" \n "))).unwrap().title, None);
+        let long = "x".repeat(500);
+        assert_eq!(believed(listed("s1", "/work/app", Some(&long))).unwrap().title.map(|title| title.chars().count()), Some(160));
     }
 }
