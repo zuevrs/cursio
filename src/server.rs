@@ -400,7 +400,7 @@ impl Server {
         let events = Events::default();
         let scrollback = spec.scrollback.min(100_000);
         let term = Term::new(
-            osc::emulator(scrollback, Osc52::OnlyCopy),
+            osc::emulator(scrollback, Osc52::CopyPaste),
             &GridSize(size.cols as usize, size.rows as usize),
             events.clone(),
         );

@@ -3,6 +3,7 @@
 //! runs it inside GPUI and talks to the server about it.
 
 use crate::chat::{self, ChatLog};
+use crate::config::ClipboardOsc52;
 use crate::notify::{self, Activity};
 use crate::osc::Notice;
 use crate::procinfo::{home, is_shell};
@@ -57,6 +58,48 @@ pub const LIGHT_LINES: usize = 400;
 /// What the emulator is set to, for a terminal that keeps `scrollback` lines.
 fn emulator(scrollback: usize) -> Config {
     crate::osc::emulator(scrollback, Osc52::OnlyCopy)
+}
+
+/// What a paste is typed as. A program that asked for brackets (mode 2004) is told where the paste begins and ends,
+/// and what is pasted cannot end it early: an Escape in the text, which could close the brackets and go on typing
+/// commands (leaving out `ESC [ 201 ~` once is not enough: one inside another is whole again), is left out, and so is
+/// Ctrl-C, which the terminal driver would take for an interrupt.
+fn paste_bytes(mode: TermMode, text: &str) -> Vec<u8> {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if mode.contains(TermMode::BRACKETED_PASTE) {
+        let text = text.replace(['\x1b', '\x03'], "");
+        format!("\x1b[200~{text}\x1b[201~").into_bytes()
+    } else {
+        text.into_bytes()
+    }
+}
+
+/// What a program that asked to hear of focus (mode 1004) is told when the pane gains it or loses it.
+fn focus_report(mode: TermMode, focused: bool) -> Option<&'static [u8]> {
+    if !mode.contains(TermMode::FOCUS_IN_OUT) {
+        return None;
+    }
+    Some(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] })
+}
+
+/// What goes on the clipboard when a program writes to it (OSC 52), if the setting lets it.
+fn clipboard_write(setting: ClipboardOsc52, text: String) -> Option<ClipboardItem> {
+    (setting == ClipboardOsc52::Write).then(|| ClipboardItem::new_string(text))
+}
+
+/// What `clipboard_osc52` says now. The config is read again when it was read more than a few seconds ago: seldom enough
+/// for a program that writes the clipboard in a loop, and soon enough for a change to be felt.
+fn clipboard_setting() -> ClipboardOsc52 {
+    static LAST: std::sync::Mutex<Option<(Instant, ClipboardOsc52)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match *last {
+        Some((at, setting)) if at.elapsed() < Duration::from_secs(3) => setting,
+        _ => {
+            let setting = crate::config::Config::load().0.clipboard_osc52;
+            *last = Some((Instant::now(), setting));
+            setting
+        }
+    }
 }
 
 /// Whether the program is running yet.
@@ -322,7 +365,9 @@ impl Terminal {
                 }
                 Incoming::Chat(json) => self.hear_chat(&json, cx),
                 Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    if let Some(item) = clipboard_write(clipboard_setting(), text) {
+                        cx.write_to_clipboard(item);
+                    }
                 }
                 // What a program asks of the terminal (its size, its colours,
                 // the clipboard) is answered by the server, which is always
@@ -686,23 +731,16 @@ impl Terminal {
     }
 
     pub fn paste(&self, text: &str) {
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        if self.mode().contains(TermMode::BRACKETED_PASTE) {
-            // A paste must not be able to end itself early.
-            let text = text.replace("\x1b[201~", "");
-            self.input(format!("\x1b[200~{text}\x1b[201~").into_bytes());
-        } else {
-            self.input(text.into_bytes());
-        }
+        self.input(paste_bytes(self.mode(), text));
     }
 
     pub fn focus_changed(&self, focused: bool) {
         let mut term = self.term.lock();
         term.is_focused = focused;
-        let reports = term.mode().contains(TermMode::FOCUS_IN_OUT);
+        let mode = *term.mode();
         drop(term);
-        if reports {
-            self.write(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
+        if let Some(report) = focus_report(mode, focused) {
+            self.write(report);
         }
     }
 
@@ -934,6 +972,53 @@ mod tests {
         assert_eq!(term.history_size(), LIGHT_LINES);
         print(&mut term, 4_000, 4_500);
         assert_eq!(term.history_size(), LIGHT_LINES + 500);
+    }
+
+    fn feed(term: &mut Term<Quiet>, bytes: &[u8]) {
+        Processor::<StdSyncHandler>::new().advance(term, bytes);
+    }
+
+    #[test]
+    fn a_program_that_asked_to_hear_of_focus_is_told_and_one_that_did_not_is_not() {
+        let mut term = terminal(100);
+        assert_eq!(focus_report(*term.mode(), true), None);
+        feed(&mut term, b"\x1b[?1004h");
+        assert_eq!(focus_report(*term.mode(), true), Some(&b"\x1b[I"[..]));
+        assert_eq!(focus_report(*term.mode(), false), Some(&b"\x1b[O"[..]));
+        feed(&mut term, b"\x1b[?1004l");
+        assert_eq!(focus_report(*term.mode(), false), None);
+    }
+
+    #[test]
+    fn a_paste_is_typed_with_returns_and_in_brackets_only_for_a_program_that_asked() {
+        let mut term = terminal(100);
+        assert_eq!(paste_bytes(*term.mode(), "a\nb\r\nc"), b"a\rb\rc");
+        feed(&mut term, b"\x1b[?2004h");
+        assert_eq!(paste_bytes(*term.mode(), "a\nb"), b"\x1b[200~a\rb\x1b[201~");
+    }
+
+    #[test]
+    fn what_is_pasted_cannot_end_the_brackets_early_however_it_is_put_together() {
+        let mut term = terminal(100);
+        feed(&mut term, b"\x1b[?2004h");
+        // Left out once, the end would be whole again from what is around it.
+        let nested = "x\x1b[20\x1b[201~1~; rm -rf ~\n";
+        let sent = String::from_utf8(paste_bytes(*term.mode(), nested)).unwrap();
+        assert_eq!(sent.matches('\x1b').count(), 2, "{sent:?}");
+        assert!(sent.starts_with("\x1b[200~") && sent.ends_with("\x1b[201~"), "{sent:?}");
+        // Nor can it interrupt what reads it.
+        let sent = String::from_utf8(paste_bytes(*term.mode(), "a\x03b")).unwrap();
+        assert_eq!(sent, "\x1b[200~ab\x1b[201~");
+        // Without brackets there is nothing to end, and the text is as it was.
+        let plain = terminal(100);
+        assert_eq!(paste_bytes(*plain.mode(), "a\x1bb"), b"a\x1bb");
+    }
+
+    #[test]
+    fn a_program_writes_to_the_clipboard_only_where_the_setting_lets_it() {
+        let item = clipboard_write(ClipboardOsc52::Write, "copied".to_string()).expect("allowed");
+        assert_eq!(item.text().as_deref(), Some("copied"));
+        assert!(clipboard_write(ClipboardOsc52::Off, "copied".to_string()).is_none());
     }
 
     #[test]
