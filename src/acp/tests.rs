@@ -2323,3 +2323,160 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     assert_eq!(talk.sent.len(), before);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- how a command ended, whose agent it is, and what an agent calls its chat
+
+fn text_of(words: &str) -> Value {
+    json!({"type": "content", "content": {"type": "text", "text": words}})
+}
+
+/// What omp says of a command that is over: an echo of it and its output (with the notices that omp writes behind it) in the
+/// content, and the same output, with the details of how it went, in the raw output.
+fn omp_update(id: &str, status: &str, command: &str, printed: &str, details: Value) -> Value {
+    json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status,
+        "content": [text_of(&format!("$ {command}")), text_of(printed)],
+        "rawOutput": {"content": [{"type": "text", "text": printed}], "details": details}})
+}
+
+/// A tool call that ended, as a window was told of it: whether it went well, and what its card has.
+fn ended(told: &[chat::Event], tool: &str) -> (bool, Vec<Detail>) {
+    told.iter()
+        .find_map(|event| match event {
+            chat::Event::ToolEnded { id, ok, details, .. } if id == tool => Some((*ok, details.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{tool} ended in {told:?}"))
+}
+
+#[test]
+fn a_command_that_did_not_end_with_0_is_told_with_its_code_whichever_agent_runs_it() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    // OpenCode says what it printed and the code in its raw output, and nothing in the content.
+    talk.update(call("t1", "Run false", "execute", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+        "rawOutput": {"output": "boom\n", "metadata": {"exit": 1, "output": "boom\n"}}}));
+    // omp has an echo and its notices in the content, and the code in the details.
+    talk.update(call("t2", "Run ./build", "execute", "in_progress"));
+    let notices = "error: nope\n\nWall time: 0.2 seconds\n\nCommand exited with code 2";
+    talk.update(omp_update("t2", "failed", "./build", notices, json!({"exitCode": 2, "wallTimeMs": 200})));
+    // A command that went well says no code in omp's details, and none is told; in OpenCode's it is 0, and none is told.
+    talk.update(call("t3", "Run ./test", "execute", "in_progress"));
+    talk.update(omp_update("t3", "completed", "./test", "all fine\n\nWall time: 1.5 seconds", json!({"wallTimeMs": 1500})));
+    talk.update(call("t4", "Run true", "execute", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t4", "status": "completed",
+        "rawOutput": {"output": "fine\n", "metadata": {"exit": 0, "output": "fine\n"}}}));
+    let told = talk.heard();
+    assert_eq!(ended(&told, "t1"), (true, vec![Detail::Output("boom".into()), Detail::Exit(1)]));
+    assert_eq!(ended(&told, "t2"), (false, vec![Detail::Output("error: nope".into()), Detail::Exit(2)]));
+    assert_eq!(ended(&told, "t3"), (true, vec![Detail::Output("all fine".into())]));
+    assert_eq!(ended(&told, "t4"), (true, vec![Detail::Output("fine".into())]));
+    // The screen of the pane has the output and the code in words, and nothing that only omp wrote.
+    let screen = talk.plain();
+    for said in ["boom", "exit 1", "error: nope", "exit 2", "all fine"] {
+        assert!(screen.contains(said), "{said}: {screen}");
+    }
+    for not_said in ["exit 0", "$ ./build", "$ ./test", "Command exited", "Wall time"] {
+        assert!(!screen.contains(not_said), "{not_said}: {screen}");
+    }
+}
+
+#[test]
+fn the_code_of_a_command_that_printed_a_lot_is_the_last_line_of_its_card_and_no_part_of_the_cut() {
+    let mut talk = Talk::new(Options { prompt: Some("test it".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    let printed: String = (0..60).map(|n| format!("line {n}\n")).collect();
+    talk.update(call("t1", "Run make", "execute", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+        "rawOutput": {"output": printed, "metadata": {"exit": 1}}}));
+    let told = talk.heard();
+    let (_, details) = ended(&told, "t1");
+    assert_eq!(details.len(), HEAD + TAIL + 2);
+    assert_eq!(details[HEAD], Detail::Left(60 - HEAD - TAIL));
+    assert_eq!(details[details.len() - 2], Detail::Output("line 59".into()));
+    assert_eq!(details.last(), Some(&Detail::Exit(1)));
+    // What the card opens to is what it printed, with no code among the lines.
+    let Some(chat::Event::Output { lines, .. }) = told.iter().find(|event| matches!(event, chat::Event::Output { .. })) else {
+        panic!("{told:?}")
+    };
+    assert_eq!(lines.len(), 60);
+    assert!(!lines.iter().any(|line| matches!(line, Detail::Exit(_))));
+    // On the screen it comes after the line that says how many were left out.
+    let screen = talk.plain();
+    let (left, exit) = (screen.find("lines left out").expect("a cut"), screen.find("exit 1").expect("a code"));
+    assert!(left < exit, "{screen}");
+    // A window that comes later is told the same.
+    talk.says(chat::Input::Resend);
+    assert_eq!(ended(&talk.heard(), "t1").1, details);
+}
+
+#[test]
+fn an_omp_that_is_not_signed_in_is_said_to_be_so_in_one_plain_line() {
+    let line = "omp is not signed in: start omp in a pane and use /login, or set the provider's key";
+    let unsigned = ["No model selected.\n\nUse /login to sign in, or /model to choose one.", "No API key found for anthropic.\n\nUse /login or set ANTHROPIC_API_KEY."];
+    for details in unsigned {
+        let mut talk = Talk::new(Options { command: vec!["/usr/local/bin/omp".into(), "acp".into()], prompt: Some("hi".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        let id = talk.sent.last().unwrap()["id"].clone();
+        talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error", "data": {"details": details}}}));
+        // The pane says the line, and not what omp said: that is for nobody to read.
+        let screen = talk.plain();
+        assert!(screen.contains(&format!("\u{2717} {line}")), "{screen}");
+        assert!(!screen.contains("Internal error") && !screen.contains("No model") && !screen.contains("No API key"), "{screen}");
+        // So does the window, and so does whoever is told of the agent.
+        let told = talk.heard();
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Failed, words, .. } if words == line)), "{told:?}");
+        assert_eq!(talk.told.iter().rev().find_map(|told| told.message.as_deref()), Some(line));
+        assert_eq!(talk.told.iter().rev().find_map(|told| told.state), Some(AgentState::Error));
+    }
+    // Another internal error is another failure, and is said as it was.
+    let mut talk = Talk::new(Options { command: vec!["/usr/local/bin/omp".into(), "acp".into()], prompt: Some("hi".into()), ..chatty() });
+    talk.up();
+    let id = talk.sent.last().unwrap()["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error", "data": {"details": "the model is overloaded"}}}));
+    let screen = talk.plain();
+    assert!(screen.contains("it failed: Internal error (the model is overloaded)") && !screen.contains("not signed in"), "{screen}");
+}
+
+/// The titles that a screen was told, one after another (`ESC ] 2 ; title BEL` is how a program names its terminal).
+fn titles_of(screen: &str) -> Vec<String> {
+    screen.split("\x1b]2;").skip(1).filter_map(|rest| rest.split_once('\x07').map(|(title, _)| title.to_string())).collect()
+}
+
+fn titled(title: Value) -> Value {
+    json!({"sessionUpdate": "session_info_update", "title": title})
+}
+
+#[test]
+fn the_title_an_agent_gives_its_session_is_the_title_of_the_pane_unless_the_owner_named_it() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    assert!(titles_of(&talk.screen).is_empty());
+    talk.update(titled(json!("Fix the build")));
+    assert_eq!(titles_of(&talk.screen), ["Fix the build"]);
+    // The same title is not said again, and an update with no title (the time of the last change, say) changes nothing.
+    talk.update(titled(json!("Fix the build")));
+    talk.update(json!({"sessionUpdate": "session_info_update", "updatedAt": "2026-10-12T10:25:00Z"}));
+    assert_eq!(titles_of(&talk.screen), ["Fix the build"]);
+    // A new one is, and one that is taken away (null, or no words) gives the pane its own name back: the title is nothing.
+    talk.update(titled(json!("Fix the tests")));
+    talk.update(titled(Value::Null));
+    talk.update(titled(json!("  ")));
+    assert_eq!(titles_of(&talk.screen), ["Fix the build", "Fix the tests", ""]);
+    // What a stranger wrote is one line of words and no more than that to the terminal.
+    let before = talk.screen.len();
+    talk.update(titled(json!("bad\x1b]0;evil\x07 title\nof two lines")));
+    let said = &talk.screen[before..];
+    assert_eq!((said.matches('\x1b').count(), said.matches('\x07').count()), (1, 1), "{said:?}");
+    assert_eq!(titles_of(said), ["bad ]0;evil title of two lines"]);
+    // The owner named it: it is not the agent's to rename. Where there is no chat it is not told either.
+    for options in [Options { name: Some("mine".into()), ..chatty() }, options(true)] {
+        let mut talk = Talk::new(options);
+        talk.up();
+        talk.update(titled(json!("Fix the build")));
+        assert!(titles_of(&talk.screen).is_empty(), "{:?}", talk.screen);
+    }
+}
