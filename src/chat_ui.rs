@@ -38,7 +38,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardEntry, ClipboardItem, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
-    StyleRefinement, Subscription, WeakEntity, Window, div, px, relative, rems,
+    HighlightStyle, StyleRefinement, Subscription, WeakEntity, Window, div, px, relative, rems,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -2198,7 +2198,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
                 user_row(text, files, place, ix, theme, view)
             }
-            Item::Said(text) => said_row(text, ix, theme),
+            Item::Said(text) => said_row(text, ix, theme, mono),
             Item::Thought(text) => thought_row(text, ix, theme, view, cx),
             Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
@@ -2452,28 +2452,6 @@ fn seconds(secs: u64) -> String {
     }
 }
 
-/// How the Markdown of the conversation is set. The library's own typography changed in 0.7.3: paragraphs are 0.75 rem apart
-/// where they were 1, a heading takes its size from the text, a code block has a border and more room, a table's cell more
-/// padding and a table's text is a fifteenth smaller. What its hooks can put back is put back, so that taking a newer
-/// library does not restyle the chat; what they cannot (the room around a heading, the markers and the gaps of a list,
-/// inline code, how a table shares its width) is the library's now.
-fn prose_style() -> TextViewStyle {
-    TextViewStyle::default()
-        .paragraph_gap(rems(1.))
-        // The sizes that headings had, which are of 14 px whatever the size of the text around them is.
-        .heading_font_size(|level, base| match level {
-            1 => rems(2.),
-            2 => rems(1.5),
-            3 => rems(1.25),
-            4 => rems(1.125),
-            _ => rems(1.),
-        }.to_pixels(base))
-        // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
-        .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
-        // As it was: 8 px across, 4 up and down, and the size of the prose.
-        .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
-}
-
 /// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
 fn worked_words(secs: u64) -> String {
     match secs {
@@ -2492,22 +2470,330 @@ fn clock_words(at: SystemTime, offset: i64) -> String {
     format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
 }
 
-/// What the agent says: Markdown, with a way to copy the code in it, that shows where the pointer is. What it said in a
-/// turn is copied from the end of the turn (see `footer_row`).
-fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
+// ---- what the agent says ----------------------------------------------------------------------
+
+/// A part of what the agent said, as it is set. The library sets Markdown well enough for paragraphs, tables and rules, and not
+/// well enough for what is looked at most: a heading that is more than bold, a list that stands in from the text with its markers
+/// quiet, a quotation with its bar, a block of code with a head and a line that does not wrap. So the text is cut into these parts,
+/// the library sets the paragraphs of each and the rest is set here.
+#[derive(Clone, Debug, PartialEq)]
+enum Block {
+    /// Paragraphs, and whatever else the library sets.
+    Prose(String),
+    /// A heading of this level (1 to 6).
+    Heading(u8, String),
+    /// Lines of code between fences, with the language that the opening fence names (empty when it names none).
+    Code { lang: String, code: String },
+    /// A quotation, without the marks that make it one.
+    Quote(String),
+    /// A list: each of its items, one after the other, whatever the depth.
+    List(Vec<Bullet>),
+}
+
+/// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
+/// what it says, which may go on over lines.
+#[derive(Clone, Debug, PartialEq)]
+struct Bullet {
+    depth: usize,
+    marker: String,
+    text: String,
+}
+
+/// The fence that a line opens, and the language it names: three or more backticks or tildes, with spaces before them.
+fn fence_open(line: &str) -> Option<(String, String)> {
+    let line = line.trim_start_matches(' ');
+    let mark = line.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
+    let length = line.chars().take_while(|ch| *ch == mark).count();
+    if length < 3 {
+        return None;
+    }
+    let rest = &line[length..];
+    // A backtick fence has no backtick in what it says of the language (that would be a span of code on a line).
+    if mark == '`' && rest.contains('`') {
+        return None;
+    }
+    Some((mark.to_string().repeat(length), rest.split_whitespace().next().unwrap_or_default().to_string()))
+}
+
+/// Whether the line ends the block of code that the fence opened: the same mark, at least as many, and nothing after it.
+fn fence_close(line: &str, fence: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && line.len() >= fence.len() && line.chars().all(|ch| Some(ch) == fence.chars().next())
+}
+
+/// The level and the words of a heading that stands on a line (`## Words`), without the hashes at either end.
+fn heading_of(line: &str) -> Option<(u8, String)> {
+    let line = line.trim_start_matches(' ');
+    let level = line.chars().take_while(|ch| *ch == '#').count();
+    let rest = line[level..].strip_prefix(' ')?;
+    ((1..=6).contains(&level) && !rest.trim().is_empty()).then(|| (level as u8, rest.trim().trim_end_matches('#').trim_end().to_string()))
+}
+
+/// How many spaces a line begins with, and what is after them.
+fn indented(line: &str) -> (usize, &str) {
+    let rest = line.trim_start_matches(' ');
+    (line.len() - rest.len(), rest)
+}
+
+/// The marker of a list item and its words, when the line is one: `-`, `*` or `+`, or a number and `.` or `)`, and a space.
+fn item_of(line: &str) -> Option<(String, &str)> {
+    let (_, rest) = indented(line);
+    let bullet = |mark: char| rest.strip_prefix(mark).and_then(|after| after.strip_prefix(' ')).map(|words| ("\u{2022}".to_string(), words));
+    if let Some(found) = bullet('-').or_else(|| bullet('*')).or_else(|| bullet('+')) {
+        return Some(found);
+    }
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if (1..=9).contains(&digits) {
+        let (number, after) = rest.split_at(digits);
+        let mark = after.chars().next().filter(|ch| matches!(ch, '.' | ')'))?;
+        let words = after[1..].strip_prefix(' ')?;
+        return Some((format!("{number}{mark}"), words));
+    }
+    None
+}
+
+/// The words of a line of a quotation, without its mark; none when the line is not one.
+fn quoted(line: &str) -> Option<&str> {
+    let (spaces, rest) = indented(line);
+    let after = rest.strip_prefix('>').filter(|_| spaces <= 3)?;
+    Some(after.strip_prefix(' ').unwrap_or(after))
+}
+
+/// What the agent said, cut into the parts that are set one way each (see `Block`). A block of code that is not closed (it is still
+/// being said) goes to the end of the text.
+fn blocks(text: &str) -> Vec<Block> {
+    fn flush(prose: &mut Vec<&str>, out: &mut Vec<Block>) {
+        let joined = prose.join("\n");
+        if !joined.trim().is_empty() {
+            out.push(Block::Prose(joined.trim_matches('\n').to_string()));
+        }
+        prose.clear();
+    }
+    let mut out = Vec::new();
+    let mut prose: Vec<&str> = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if let Some((fence, lang)) = fence_open(line) {
+            flush(&mut prose, &mut out);
+            let mut code = Vec::new();
+            for next in lines.by_ref() {
+                if fence_close(next, &fence) {
+                    break;
+                }
+                code.push(next);
+            }
+            out.push(Block::Code { lang, code: code.join("\n") });
+        } else if let Some((level, words)) = heading_of(line) {
+            flush(&mut prose, &mut out);
+            out.push(Block::Heading(level, words));
+        } else if let Some(first) = quoted(line) {
+            flush(&mut prose, &mut out);
+            let mut quote = vec![first];
+            while let Some(more) = lines.peek().and_then(|next| quoted(next)) {
+                quote.push(more);
+                lines.next();
+            }
+            out.push(Block::Quote(quote.join("\n")));
+        } else if item_of(line).is_some() {
+            flush(&mut prose, &mut out);
+            let mut bullets: Vec<Bullet> = Vec::new();
+            let mut stops: Vec<usize> = Vec::new();
+            let mut next = Some(line);
+            while let Some(line) = next {
+                let (spaces, rest) = indented(line);
+                if let Some((marker, words)) = item_of(line) {
+                    while stops.last().is_some_and(|last| *last > spaces) {
+                        stops.pop();
+                    }
+                    if stops.last() != Some(&spaces) {
+                        stops.push(spaces);
+                    }
+                    let depth = stops.len() - 1;
+                    let marker = if depth > 0 && marker == "\u{2022}" { "\u{25e6}".to_string() } else { marker };
+                    bullets.push(Bullet { depth, marker, text: words.trim().to_string() });
+                } else if let Some(last) = bullets.last_mut() {
+                    // What goes on under an item, in a little, is more of it.
+                    last.text.push('\n');
+                    last.text.push_str(rest.trim_end());
+                }
+                // The list goes on while there are items, and lines in a little under them, with blank lines between: it ends at a line
+                // that is neither, and at a fence or a heading, which are blocks of their own.
+                next = None;
+                let mut ahead = lines.clone();
+                let mut blanks = 0;
+                while ahead.peek().is_some_and(|line| line.trim().is_empty()) {
+                    ahead.next();
+                    blanks += 1;
+                }
+                if let Some(candidate) = ahead.peek().copied() {
+                    let (spaces, rest) = indented(candidate);
+                    let goes_on = (item_of(candidate).is_some() || spaces >= 2) && fence_open(candidate).is_none() && heading_of(candidate).is_none() && !rest.is_empty();
+                    if goes_on {
+                        for _ in 0..blanks {
+                            lines.next();
+                        }
+                        next = lines.next();
+                    }
+                }
+            }
+            out.push(Block::List(bullets));
+        } else {
+            prose.push(line);
+        }
+    }
+    flush(&mut prose, &mut out);
+    out
+}
+
+/// How the library sets the paragraphs that are left to it: a gap of ten points between them, a hierarchy of headings where there are
+/// some in what is left to it (the ones that stand alone are cut out and set here), the code that stands in a line as a chip a little
+/// smaller than the words round it. The library's own typography changed in 0.7.3; what is not chosen here is put back as it was
+/// (a code block the library still sets, a table's cell), so that taking a newer library does not restyle the chat. What no hook
+/// reaches (the markers and the gaps of a list, how a table shares its width) is the library's now.
+fn prose_style(theme: Theme) -> TextViewStyle {
+    TextViewStyle::default()
+        .paragraph_gap(rems(10.0 / 16.0))
+        .heading_font_size(|level, _| px(heading_size(level)))
+        .inline_code(HighlightStyle {
+            color: Some(theme.text),
+            background_color: Some(mix(pane(theme), theme.text, 0.12)),
+            font_weight: Some(FontWeight::NORMAL),
+            ..Default::default()
+        })
+        // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
+        .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
+        // As it was: 8 px across, 4 up and down, and the size of the prose.
+        .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+}
+
+/// How big a heading of this level is: a step for each level, as far as the words that it stands over.
+fn heading_size(level: u8) -> f32 {
+    match level {
+        1 => 20.0,
+        2 => 17.0,
+        3 => 15.5,
+        _ => PROSE,
+    }
+}
+
+/// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
+/// (see `footer_row`); a block of code has a way to copy itself.
+fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElement {
+    let parts = blocks(text);
     div()
         .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
-        .child(TextView::markdown(("said", ix), text.to_string()).style(prose_style()).code_block_actions(move |block, _, _| {
-            let code = block.code();
-            let mut hasher = DefaultHasher::new();
-            code.hash(&mut hasher);
-            Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish())))
-                .value(code)
-                .tooltip("Copy the code")
+        .children(parts.into_iter().enumerate().map(|(at, block)| {
+            let id = ix * 1000 + at.min(999);
+            match block {
+                Block::Prose(words) => prose_view(("said", id), words, theme).into_any_element(),
+                Block::Heading(level, words) => div()
+                    .w_full()
+                    .when(at > 0, |this| this.mt(px(S2)))
+                    .text_size(px(heading_size(level)))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(relative(1.3))
+                    .child(prose_view(("said-head", id), words, theme))
+                    .into_any_element(),
+                Block::Quote(words) => div()
+                    .w_full()
+                    .pl(px(S3))
+                    .border_l_2()
+                    .border_color(mix(pane(theme), theme.text, 0.3))
+                    .text_color(dim(theme))
+                    .child(prose_view(("said-quote", id), words, theme))
+                    .into_any_element(),
+                Block::List(bullets) => list_view(bullets, id, theme),
+                Block::Code { lang, code } => code_view(&lang, &code, id, theme, mono),
+            }
         }))
+        .into_any_element()
+}
+
+/// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
+fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> TextView {
+    let ix = id.1;
+    TextView::markdown(id, words).style(prose_style(theme)).code_block_actions(move |block, _, _| {
+        let code = block.code();
+        let mut hasher = DefaultHasher::new();
+        code.hash(&mut hasher);
+        Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+    })
+}
+
+/// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
+fn list_view(bullets: Vec<Bullet>, id: usize, theme: Theme) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(S1))
+        .children(bullets.into_iter().enumerate().map(|(at, bullet)| {
+            div()
+                .w_full()
+                .flex()
+                .gap(px(S1))
+                .pl(px(S2 + bullet.depth as f32 * S4))
+                .child(div().min_w(px(S4)).flex_none().text_color(theme.text_faint).child(SharedString::from(bullet.marker)))
+                .child(div().flex_1().min_w_0().child(prose_view(("said-item", id * 1000 + at.min(999)), bullet.text, theme)))
+        }))
+        .into_any_element()
+}
+
+/// A block of code: a head with the language on the left and the way to copy on the right, then the lines, which do not wrap but
+/// scroll along when they are longer than the room. There is no colouring of the words: the code base has no highlighter.
+fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString) -> AnyElement {
+    let dim = dim(theme);
+    let ground = mix(pane(theme), theme.text, 0.05);
+    let lines = code.lines().map(|line| {
+        div().h(px(CODE * 1.55)).child(SharedString::from(if line.is_empty() { " ".to_string() } else { line.replace('\t', "    ") }))
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(CARD))
+        .bg(ground)
+        .border_1()
+        .border_color(theme.card_border)
+        .overflow_hidden()
+        .child(
+            div()
+                .w_full()
+                .h(px(28.0))
+                .px(px(S3))
+                .flex()
+                .items_center()
+                .border_b_1()
+                .border_color(theme.card_border)
+                .text_size(px(META))
+                .text_color(dim)
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(lang.to_string())))
+                .child(
+                    Clipboard::new(SharedString::from(format!("copy-block-{id}")))
+                        .value(SharedString::from(code.to_string()))
+                        .tooltip("Copy the code"),
+                ),
+        )
+        .child(
+            div().id(("code-lines", id)).w_full().overflow_x_scroll().child(
+                div()
+                    .min_w_full()
+                    .flex_none()
+                    .px(px(S3))
+                    .py(px(S2))
+                    .font_family(mono.clone())
+                    .text_size(px(CODE))
+                    .text_color(theme.text)
+                    .whitespace_nowrap()
+                    .children(lines),
+            ),
+        )
         .into_any_element()
 }
 
@@ -2635,7 +2921,7 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                     .text_color(dim)
                     .line_height(relative(PROSE_LINE))
                     // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
-                    .child(TextView::markdown(("thinking", ix), text.to_string()).style(prose_style()).text_color(dim)),
+                    .child(TextView::markdown(("thinking", ix), text.to_string()).style(prose_style(theme)).text_color(dim)),
             )
         })
         .into_any_element()
@@ -3809,6 +4095,31 @@ mod tests {
         assert_eq!(clock_words(at, 3600), "15:53");
         assert_eq!(clock_words(at, -15 * 3600), "23:53", "the day before, on the clock");
         assert_eq!(clock_words(UNIX_EPOCH, 0), "00:00");
+    }
+
+    #[test]
+    fn what_the_agent_said_is_cut_into_the_parts_that_are_set_one_way_each() {
+        let text = "Intro line\n\n## A heading\nSome *words* here.\n\n- one\n- two\n  more of two\n    - nested\n3. third\n\n> quoted\n> again\n\n```rust\nfn main() {}\n\n    let x = 1;\n```\nAfter.";
+        let parts = blocks(text);
+        assert_eq!(parts[0], Block::Prose("Intro line".into()));
+        assert_eq!(parts[1], Block::Heading(2, "A heading".into()));
+        assert_eq!(parts[2], Block::Prose("Some *words* here.".into()));
+        let Block::List(bullets) = &parts[3] else { panic!("{parts:?}") };
+        assert_eq!(bullets.len(), 4);
+        assert_eq!((bullets[0].depth, bullets[0].marker.as_str(), bullets[0].text.as_str()), (0, "\u{2022}", "one"));
+        assert_eq!(bullets[1].text, "two\nmore of two", "a line in a little under an item is more of it");
+        assert_eq!((bullets[2].depth, bullets[2].marker.as_str(), bullets[2].text.as_str()), (1, "\u{25e6}", "nested"));
+        assert_eq!((bullets[3].depth, bullets[3].marker.as_str()), (0, "3."), "a number stands as it was written");
+        assert_eq!(parts[4], Block::Quote("quoted\nagain".into()));
+        assert_eq!(parts[5], Block::Code { lang: "rust".into(), code: "fn main() {}\n\n    let x = 1;".into() });
+        assert_eq!(parts[6], Block::Prose("After.".into()));
+        assert_eq!(parts.len(), 7);
+        // Code that is still being said runs to the end, a fence of tildes is a fence, and a heading in code is code.
+        assert_eq!(blocks("```\n# not a heading\nstill"), vec![Block::Code { lang: String::new(), code: "# not a heading\nstill".into() }]);
+        assert_eq!(blocks("~~~sh\nls\n~~~"), vec![Block::Code { lang: "sh".into(), code: "ls".into() }]);
+        // A line that only looks like the start of one of them is a paragraph's.
+        assert_eq!(blocks("#hashtag and -dash and 1.5 and ```inline``` code"), vec![Block::Prose("#hashtag and -dash and 1.5 and ```inline``` code".into())]);
+        assert!(blocks("").is_empty());
     }
 
     #[test]
