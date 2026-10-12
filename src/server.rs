@@ -170,6 +170,9 @@ struct PaneInner {
     /// Looks through what the program prints for what an agent reports of
     /// itself, in Warp's way (see `osc`).
     reports: osc::Scanner,
+    /// Finds the questions the program asks that the emulator does not answer, to answer them in its place (see
+    /// `osc::advance`).
+    taps: osc::Taps,
     /// The terminal's side of the Tern Surface Protocol, for a pane whose program was started to speak it (see `tsp`).
     tsp: Option<Box<Tsp>>,
     /// The Ask dialog that program has open, as the windows were last told.
@@ -422,6 +425,7 @@ impl Server {
                 trail: Vec::new(),
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
+                taps: osc::Taps::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
             }),
@@ -1309,6 +1313,8 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
                             .is_some_and(|d| d <= Instant::now())
                         {
                             inner.parser.stop_sync(&mut inner.term);
+                            // What was asked inside the update is answered now, and not with the next output.
+                            answer(&server, &pane, inner);
                         }
                         None
                     }
@@ -1331,7 +1337,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         } else {
             &buffer[..read]
         };
-        inner.parser.advance(&mut inner.term, bytes);
+        osc::advance(&mut inner.parser, &mut inner.term, &mut inner.taps, Some(&inner.events), bytes);
         answer(&server, &pane, inner);
         for heard in inner.reports.hear(bytes) {
             if let Heard::Report(report) = heard {

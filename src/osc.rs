@@ -15,7 +15,9 @@
 //! All of them are picked out of the bytes on the way in. The bytes arrive in
 //! pieces cut anywhere, so the scanner remembers where it was.
 
-use alacritty_terminal::term::{Config, Osc52};
+use alacritty_terminal::event::{Event as PtyEvent, EventListener};
+use alacritty_terminal::term::{Config, Osc52, Term};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
 /// What the emulator is set to, for a terminal that keeps `scrollback` lines: the window's, and the server's, which
 /// reads the same bytes and answers what a program asks. Both follow the kitty keyboard protocol (the server
@@ -27,6 +29,101 @@ use alacritty_terminal::term::{Config, Osc52};
 /// the person copied.
 pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
     Config { scrolling_history: scrollback, osc52, kitty_keyboard: true, ..Config::default() }
+}
+
+/// The answer to `CSI > q` (XTVERSION): what the terminal is, and which version. xterm made the question up and kitty,
+/// foot and WezTerm answer in the same shape, `name(version)` in a device control string; a program matches on the
+/// name to learn what it may use, instead of asking for each thing.
+pub fn version_reply() -> String {
+    format!("\x1bP>|Cursio({})\x1b\\", env!("CARGO_PKG_VERSION"))
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Ask {
+    #[default]
+    Ground,
+    Escape,
+    /// After `CSI`.
+    Csi,
+    /// After `CSI >`.
+    Marked,
+    /// After `CSI > 0`.
+    Zero,
+}
+
+/// What the output holds that the emulator underneath does not act on, and where it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tap {
+    /// `CSI > q`: what terminal is this?
+    Version,
+}
+
+/// Finds what a program says that the emulator underneath does not act on, in order, with where each ends. The bytes
+/// arrive in pieces cut anywhere, so it remembers where it was.
+#[derive(Default)]
+pub struct Taps {
+    state: Ask,
+}
+
+impl Taps {
+    /// What was said in `bytes`, with the offset just after each.
+    pub fn hear(&mut self, bytes: &[u8]) -> Vec<(usize, Tap)> {
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if self.state == Ask::Ground {
+                // Nearly everything is text, which says nothing.
+                match bytes[at..].iter().position(|&byte| byte == ESC) {
+                    Some(offset) => {
+                        at += offset + 1;
+                        self.state = Ask::Escape;
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            let byte = bytes[at];
+            at += 1;
+            self.state = match (self.state, byte) {
+                (_, ESC) => Ask::Escape,
+                (Ask::Escape, b'[') => Ask::Csi,
+                (Ask::Csi, b'>') => Ask::Marked,
+                (Ask::Marked, b'0') => Ask::Zero,
+                (Ask::Marked | Ask::Zero, b'q') => {
+                    found.push((at, Tap::Version));
+                    Ask::Ground
+                }
+                _ => Ask::Ground,
+            };
+        }
+        found
+    }
+}
+
+/// Gives the emulator what a program printed, in pieces that end where something the emulator does not act on does, and
+/// does what is due at each. A program asks for the version, and then for its device attributes, which the emulator
+/// does answer, and reads on until that second answer comes: so the answer to the first (put among the emulator's own
+/// replies in `replies`, which are sent in order, if there is anyone to answer) has to come before it.
+pub fn advance<L: EventListener>(
+    parser: &mut Processor<StdSyncHandler>,
+    term: &mut Term<L>,
+    taps: &mut Taps,
+    replies: Option<&dyn EventListener>,
+    bytes: &[u8],
+) {
+    let mut from = 0;
+    for (end, tap) in taps.hear(bytes) {
+        parser.advance(term, &bytes[from..end]);
+        from = end;
+        match tap {
+            Tap::Version => {
+                if let Some(replies) = replies {
+                    replies.send_event(PtyEvent::PtyWrite(version_reply()));
+                }
+            }
+        }
+    }
+    parser.advance(term, &bytes[from..]);
 }
 
 const ESC: u8 = 0x1b;
@@ -538,10 +635,8 @@ mod tests {
 
     // ---- what the emulator is set to ----------------------------------------
 
-    use alacritty_terminal::event::{Event as PtyEvent, EventListener};
     use alacritty_terminal::grid::Dimensions;
-    use alacritty_terminal::term::{Term, TermMode};
-    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use alacritty_terminal::term::TermMode;
     use std::sync::{Arc, Mutex};
 
     struct Size;
@@ -613,6 +708,51 @@ mod tests {
         // shell's back.
         let (_, said) = run(Osc52::OnlyCopy, b"\x1b[>1u\x1b[?1049h\x1b[?u\x1b[>2u\x1b[?u\x1b[?1049l\x1b[?u");
         assert_eq!(back(&said), "\x1b[?0u\x1b[?2u\x1b[?1u");
+    }
+
+    fn heard(bytes: &[u8]) -> Vec<(usize, Tap)> {
+        Taps::default().hear(bytes)
+    }
+
+    #[test]
+    fn the_version_question_is_found_whole_or_in_pieces_and_only_that_one() {
+        let mut taps = Taps::default();
+        assert_eq!(taps.hear(b"ab\x1b[>qcd\x1b[>0q"), vec![(6, Tap::Version), (13, Tap::Version)]);
+        // The other questions that look alike are not it.
+        assert_eq!(taps.hear(b"\x1b[>1q\x1b[?q\x1b[>c\x1b[ q\x1b>q\x1b[>00q\x1b[0q"), vec![]);
+        let mut taps = Taps::default();
+        let mut ends = Vec::new();
+        for byte in b"x\x1b[>0qy" {
+            ends.extend(taps.hear(&[*byte]));
+        }
+        assert_eq!(ends, vec![(1, Tap::Version)]);
+    }
+
+    #[test]
+    fn the_version_is_answered_in_xterms_shape_and_before_the_device_attributes_that_follow_it() {
+        let reply = version_reply();
+        assert!(reply.starts_with("\x1bP>|Cursio(") && reply.ends_with(")\x1b\\"), "{reply:?}");
+
+        let events = Recorder::default();
+        let mut term = Term::new(emulator(100, Osc52::OnlyCopy), &Size, events.clone());
+        let (mut parser, mut taps) = (Processor::<StdSyncHandler>::new(), Taps::default());
+        advance(&mut parser, &mut term, &mut taps, Some(&events), b"text\x1b[>q\x1b[c");
+        let said = std::mem::take(&mut *events.0.lock().unwrap());
+        assert_eq!(back(&said), format!("{reply}\x1b[?6c"));
+
+        // The same when the question is cut in two, and the other way round it is the other way round.
+        advance(&mut parser, &mut term, &mut taps, Some(&events), b"\x1b[>");
+        assert!(events.0.lock().unwrap().is_empty());
+        advance(&mut parser, &mut term, &mut taps, Some(&events), b"0q\x1b[c");
+        let said = std::mem::take(&mut *events.0.lock().unwrap());
+        assert_eq!(back(&said), format!("{reply}\x1b[?6c"));
+        advance(&mut parser, &mut term, &mut taps, Some(&events), b"\x1b[c\x1b[>q");
+        let said = std::mem::take(&mut *events.0.lock().unwrap());
+        assert_eq!(back(&said), format!("\x1b[?6c{reply}"));
+
+        // Nobody to answer (the window: the server does), and nothing is said.
+        advance(&mut parser, &mut term, &mut taps, None, b"\x1b[>q");
+        assert!(events.0.lock().unwrap().is_empty());
     }
 
     #[test]

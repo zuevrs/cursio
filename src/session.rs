@@ -1153,4 +1153,34 @@ mod tests {
         assert!(outcome.is_err());
         assert!(started.elapsed() < Duration::from_secs(6));
     }
+
+    #[test]
+    fn a_synchronized_update_that_never_ends_is_drawn_when_its_time_is_up() {
+        use alacritty_terminal::index::{Column, Line};
+        let (tx, mut rx) = unbounded();
+        let proxy = Proxy::new(tx, Arc::new(AtomicBool::new(false)));
+        let term = Term::new(Config::default(), &GridSize { cols: 20, rows: 4 }, proxy.clone());
+        let term = Arc::new(FairMutex::new(term));
+        let sink = Sink::new(term.clone(), proxy);
+        let first_row = || {
+            let term = term.lock();
+            (0..20).map(|column| term.grid()[Line(0)][Column(column)].c).collect::<String>().trim().to_string()
+        };
+
+        // A program begins an update and the end never comes (it died, or it was cut off): nothing shows.
+        sink.feed(b"\x1b[?2026hheld");
+        assert_eq!(first_row(), "");
+        // The window is told when to look again, and looking before then changes nothing.
+        let until = std::iter::from_fn(|| rx.try_recv().ok())
+            .find_map(|told| if let Incoming::SyncUntil(until) = told { Some(until) } else { None })
+            .expect("the window is told when the update is to be cut short");
+        sink.expire_sync();
+        assert_eq!(first_row(), "");
+        // At its time it is drawn, and what follows is drawn as it comes.
+        std::thread::sleep(until.saturating_duration_since(Instant::now()) + Duration::from_millis(30));
+        sink.expire_sync();
+        assert_eq!(first_row(), "held");
+        sink.feed(b" on");
+        assert_eq!(first_row(), "held on");
+    }
 }
