@@ -1,0 +1,1156 @@
+//! How much of the 5-hour window and of the week a subscriber has used, for Claude Code and for Codex, and when each
+//! resets.
+//!
+//! The two tell it in different ways. Codex writes it in every `token_count` event of its rollout files, which are read
+//! (the tail of the newest few, now and then). Claude Code tells it only to the command that draws its status line, on
+//! standard input: `cursio statusline` is that command (see `install` for how it is put there), and it keeps what it was
+//! told in a file of Cursio's, which is read like the Codex files are. Nothing is asked of a network, and no credential is
+//! read: when an agent has not told, there is no data, and that is what is shown (nothing).
+//!
+//! Everything here works without a window, so that the parsers are plain functions of text, and the parts that touch
+//! the disk take the place they work in. Times are Unix seconds throughout.
+
+use crate::sessions::Product;
+use serde_json::{Value, json};
+use std::fs::{self, File, OpenOptions};
+use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// How long the two windows are, in seconds: what a share of the time that has gone is counted against.
+pub const FIVE_HOURS: i64 = 5 * 3600;
+pub const WEEK: i64 = 7 * 86_400;
+/// What was seen longer ago than this is said to be "as of" then: it may not be so any more.
+pub const STALE: i64 = 600;
+/// Codex's files are read no more often than this.
+pub const EVERY: Duration = Duration::from_secs(60);
+/// How far a window may be ahead of its time before it is "over pace", and behind before it is "under", in points of
+/// a hundred.
+const SLACK: f32 = 5.0;
+/// Of a Codex rollout, the last bytes that are read: a session can run for days and be many megabytes.
+const TAIL: u64 = 256 * 1024;
+/// How many of the newest rollouts are looked in, and how many are listed to find them (the days are folders that are
+/// named by the day, so the newest are found in the last folders; a few more than needed are looked at, since the time
+/// a file was written to is what counts).
+const NEWEST: usize = 5;
+const LISTED: usize = 24;
+/// The file that `cursio statusline` keeps what Claude Code told it in, and where the status line that the user had is
+/// kept, both in the `usage` folder of Cursio's data.
+const CLAUDE_FILE: &str = "claude-limits.json";
+pub const ORIGINAL_FILE: &str = "claude-statusline-original.json";
+
+/// One window of a limit: how much of it is used (0 to 100), and when it resets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub used: f32,
+    pub resets_at: i64,
+}
+
+/// What an agent said of its limits, and when.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    pub five_hour: Option<Window>,
+    pub week: Option<Window>,
+    /// When it was told: what the agent wrote it, or the time it reached Cursio.
+    pub seen_at: i64,
+    /// The plan, when the agent says it (Codex does).
+    pub plan: Option<String>,
+}
+
+impl Limits {
+    /// What has not reset yet at `now`: a window that has is not what the agent has used any more (it is a new one, of
+    /// which nothing is known). Nothing when both are over.
+    pub fn live(&self, now: i64) -> Option<Limits> {
+        let keep = |window: Option<Window>| window.filter(|window| window.resets_at > now);
+        let live = Limits { five_hour: keep(self.five_hour), week: keep(self.week), ..self.clone() };
+        (live.five_hour.is_some() || live.week.is_some()).then_some(live)
+    }
+
+    fn has_a_window(&self) -> bool {
+        self.five_hour.is_some() || self.week.is_some()
+    }
+}
+
+// ---- reading what the agents said ---------------------------------------------------------
+
+/// A number, as the agents write them: whole or with a fraction, and not an odd one.
+fn number(value: Option<&Value>) -> Option<f64> {
+    value?.as_f64().filter(|number| number.is_finite())
+}
+
+/// How much is used, from 0 to 100: a figure that is out of that is what the agent meant at its end.
+fn percent(value: Option<&Value>) -> Option<f32> {
+    number(value).map(|number| number.clamp(0.0, 100.0) as f32)
+}
+
+/// A time as Unix seconds. One that is too large to be a year is milliseconds.
+fn seconds(value: Option<&Value>) -> Option<i64> {
+    let at = number(value)?;
+    if at < 0.0 {
+        return None;
+    }
+    Some(if at > 100_000_000_000.0 { (at / 1000.0) as i64 } else { at as i64 })
+}
+
+/// What the status line command of Claude Code Pro and Max is given on standard input (Claude Code 2.1.80 and after):
+/// `rate_limits` has `five_hour` and `seven_day`, each with `used_percentage` and `resets_at`. It is only there for a
+/// subscriber, after the first answer of a session, and each window may be missing alone. What Cursio itself keeps in
+/// its file has the same shape, with `seen_at` beside it.
+pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
+    let root: Value = serde_json::from_str(json).ok()?;
+    let rates = root.get("rate_limits")?.as_object()?;
+    let window = |key: &str| -> Option<Window> {
+        let one = rates.get(key)?;
+        Some(Window { used: percent(one.get("used_percentage"))?, resets_at: seconds(one.get("resets_at"))? })
+    };
+    let seen_at = root.get("seen_at").and_then(Value::as_i64).unwrap_or(0);
+    let limits = Limits { five_hour: window("five_hour"), week: window("seven_day"), seen_at, plan: None };
+    limits.has_a_window().then_some(limits)
+}
+
+/// What a line of a Codex rollout says of the limits, when it is a `token_count` event that has some: `primary` is the
+/// 5-hour window and `secondary` the week, each with `used_percent` and a reset time (`resets_at`, or `resets_in_seconds`
+/// from the time of the event), or `null` where the account has no limit of that kind. A window is told by its length
+/// (`window_minutes`) when that is given, and by its place when it is not.
+pub fn parse_codex_token_count(line: &str) -> Option<Limits> {
+    codex_event(line, 0)
+}
+
+/// The same, for a line whose event has no time of its own: `fallback` is when it was written.
+fn codex_event(line: &str, fallback: i64) -> Option<Limits> {
+    let root: Value = serde_json::from_str(line).ok()?;
+    let payload = root.get("payload")?;
+    if payload.get("type").and_then(Value::as_str) != Some("token_count") {
+        return None;
+    }
+    let rates = payload.get("rate_limits")?.as_object()?;
+    let seen_at = root.get("timestamp").and_then(Value::as_str).and_then(rfc3339).unwrap_or(fallback);
+    let plan = rates.get("plan_type").and_then(Value::as_str).filter(|plan| !plan.trim().is_empty()).map(str::to_string);
+    let mut limits = Limits { five_hour: None, week: None, seen_at, plan };
+    for (place, key) in ["primary", "secondary"].into_iter().enumerate() {
+        let Some(one) = rates.get(key).filter(|one| one.is_object()) else { continue };
+        let Some(used) = percent(one.get("used_percent")) else { continue };
+        let resets_at = match seconds(one.get("resets_at")) {
+            Some(at) => at,
+            // From the time it was written: with no time of its own, it cannot be put anywhere.
+            None => match seconds(one.get("resets_in_seconds")) {
+                Some(after) if seen_at > 0 => seen_at + after,
+                _ => continue,
+            },
+        };
+        let week = match number(one.get("window_minutes")) {
+            Some(minutes) if minutes <= 600.0 => false,
+            Some(minutes) if minutes >= 7200.0 => true,
+            _ => place == 1,
+        };
+        let slot = if week { &mut limits.week } else { &mut limits.five_hour };
+        if slot.is_none() {
+            *slot = Some(Window { used, resets_at });
+        }
+    }
+    limits.has_a_window().then_some(limits)
+}
+
+/// `2026-10-12T10:00:00.123Z` (or with an offset instead of the Z) as Unix seconds.
+fn rfc3339(text: &str) -> Option<i64> {
+    let (day, time) = text.split_once(['T', 't', ' '])?;
+    let mut parts = day.split('-');
+    let (year, month, date): (i64, i64, i64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&date) {
+        return None;
+    }
+    let split = time.find(['Z', 'z', '+', '-']).unwrap_or(time.len());
+    let (clock, zone) = time.split_at(split);
+    let mut parts = clock.split(':');
+    let (hour, minute): (i64, i64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let second: i64 = parts.next().map_or(Some(0), |second| second.split('.').next()?.parse().ok())?;
+    let offset = match zone.chars().next() {
+        None | Some('Z' | 'z') => 0,
+        Some(sign) => {
+            let (hours, minutes) = zone[1..].split_once(':').unwrap_or((&zone[1..], "0"));
+            let seconds = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
+            if sign == '-' { -seconds } else { seconds }
+        }
+    };
+    // Days from the civil date (the days of the calendar do not have to be counted one by one).
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_year = year - era * 400;
+    let of_days = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + date - 1;
+    let days = era * 146_097 + of_year * 365 + of_year / 4 - of_year / 100 + of_days - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+}
+
+fn unix(at: SystemTime) -> i64 {
+    at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
+}
+
+/// The time now, in Unix seconds.
+pub fn now() -> i64 {
+    unix(SystemTime::now())
+}
+
+/// The rollouts of Codex under its `sessions` folder, as many as are needed to find the newest by when they were
+/// written to: the folders are named by year, month and day, and the files by the day and the time, so the newest names
+/// come first.
+fn rollouts(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+        let Ok(read) = fs::read_dir(dir) else { return };
+        let mut entries: Vec<(String, PathBuf, bool)> = read
+            .flatten()
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                (kind.is_dir() || kind.is_file()).then(|| (entry.file_name().to_string_lossy().into_owned(), entry.path(), kind.is_dir()))
+            })
+            .collect();
+        entries.sort_by(|a, b| b.0.cmp(&a.0));
+        for (name, path, is_dir) in entries {
+            if found.len() >= LISTED {
+                return;
+            }
+            if is_dir {
+                if depth < 3 {
+                    walk(&path, depth + 1, found);
+                }
+            } else if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, 0, &mut found);
+    found
+}
+
+/// The last `token_count` of a rollout that has a window in it, out of the end of the file: a first line that was cut
+/// by where the reading began is not JSON, and is skipped as any line that is not, and so is a file that is not text.
+fn last_codex(path: &Path, modified: i64) -> Option<Limits> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(TAIL).read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines().rev().filter(|line| line.contains("rate_limits")).find_map(|line| codex_event(line, modified))
+}
+
+/// What Codex said last of its limits, out of the newest few rollouts under `sessions` (the one that was told last
+/// wins), with a window that has reset left out. Nothing when no rollout has a limit in it: an account with none
+/// writes `null`.
+pub fn newest_codex(sessions: &Path, now: i64) -> Option<Limits> {
+    let mut stamped: Vec<(SystemTime, PathBuf)> = rollouts(sessions)
+        .into_iter()
+        .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .collect();
+    stamped.sort_by(|a, b| b.0.cmp(&a.0));
+    stamped.truncate(NEWEST);
+    stamped
+        .into_iter()
+        .filter_map(|(at, path)| last_codex(&path, unix(at)))
+        .filter_map(|limits| limits.live(now))
+        .max_by_key(|limits| limits.seen_at)
+}
+
+// ---- what Claude Code told ----------------------------------------------------------------
+
+/// Where Cursio keeps what it tells of the limits, and what it set aside for them.
+pub fn usage_dir() -> PathBuf {
+    crate::config::data_dir().join("usage")
+}
+
+/// What was told last, from a file that `cursio statusline` wrote: with a window that has reset left out.
+fn read_saved(path: &Path) -> Option<Limits> {
+    parse_claude_statusline(&fs::read_to_string(path).ok()?)
+}
+
+/// What a reading says, once there was one before it. An agent in a session that has been idle tells what it knew
+/// when it last was asked, which can be less than another session has told since: what is used in a window only goes
+/// up, so a figure for the same window (one that resets at the same time) is the greater of the two, and a window that
+/// resets sooner than the one that is known is an older one, and is not believed.
+pub fn merge(old: &Limits, new: Limits, now: i64) -> Limits {
+    let pick = |old: Option<Window>, new: Option<Window>| match (old.filter(|old| old.resets_at > now), new) {
+        (Some(old), Some(new)) if new.resets_at == old.resets_at => Some(Window { used: old.used.max(new.used), ..new }),
+        (Some(old), Some(new)) if new.resets_at < old.resets_at => Some(old),
+        (_, Some(new)) => Some(new),
+        (old, None) => old,
+    };
+    Limits { five_hour: pick(old.five_hour, new.five_hour), week: pick(old.week, new.week), ..new }
+}
+
+/// What is kept: the shape that Claude Code tells it in, with when.
+fn saved_text(limits: &Limits) -> String {
+    let mut rates = serde_json::Map::new();
+    let mut put = |key: &str, window: Option<Window>| {
+        if let Some(window) = window {
+            rates.insert(key.to_string(), json!({ "used_percentage": window.used, "resets_at": window.resets_at }));
+        }
+    };
+    put("five_hour", limits.five_hour);
+    put("seven_day", limits.week);
+    let mut text = json!({ "seen_at": limits.seen_at, "rate_limits": rates }).to_string();
+    text.push('\n');
+    text
+}
+
+/// Writes a file whole or not at all, for the user alone to read.
+fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = target.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let mut name = target.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.new", std::process::id()));
+    let staging = target.with_file_name(name);
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options.open(&staging).and_then(|mut file| file.write_all(text.as_bytes()));
+    if let Err(error) = written.and_then(|()| fs::rename(&staging, target)) {
+        let _ = fs::remove_file(&staging);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Keeps what Claude Code told, with what was known.
+fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
+    let target = usage.join(CLAUDE_FILE);
+    let kept = match read_saved(&target) {
+        Some(old) => merge(&old, told.clone(), now),
+        None => told.clone(),
+    };
+    write_private(&target, &saved_text(&kept))
+}
+
+/// The status line that the user had, when it is a command that can be run: Cursio's goes in its place (see
+/// `install`), and runs this inside its own so that the user's keeps drawing as it did. Not Cursio's own, which would
+/// be a loop.
+fn original_command(usage: &Path) -> Option<String> {
+    let saved: Value = serde_json::from_str(&fs::read_to_string(usage.join(ORIGINAL_FILE)).ok()?).ok()?;
+    let command = saved.get("command")?.as_str()?.to_string();
+    (saved.get("type").and_then(Value::as_str).is_none_or(|kind| kind == "command") && !command.trim().is_empty() && !is_ours(&command))
+        .then_some(command)
+}
+
+/// Whether a status line command is Cursio's: its program, whatever the path it is at, and `statusline`.
+pub fn is_ours(command: &str) -> bool {
+    let Some(program) = command.trim().strip_suffix(" statusline") else { return false };
+    let program = program.trim();
+    let program = match (program.chars().next(), program.chars().last()) {
+        (Some(open @ ('\'' | '"')), Some(close)) if open == close && program.len() > 1 => &program[1..program.len() - 1],
+        _ => program,
+    };
+    Path::new(program).file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("cursio"))
+}
+
+/// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
+/// it was.
+fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
+    let mut child = Command::new("sh").arg("-c").arg(command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let input = input.to_vec();
+    // A thread gives it what it is to read, so that a command that prints before it has read all of it does not wait on us.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let output = child.wait_with_output().ok()?;
+    let _ = writer.join();
+    Some(output.stdout)
+}
+
+/// A short word of what was told: `5h 24% · 7d 41%`.
+fn status_line(limits: &Limits) -> String {
+    let part = |label: &str, window: Option<Window>| window.map(|window| format!("{label} {}%", window.used.floor() as u32));
+    [part("5h", limits.five_hour), part("7d", limits.week)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
+}
+
+/// What `cursio statusline` prints for what Claude Code gave it on standard input: what it says of the limits is kept
+/// (in `usage`), and then what the user's own status line prints when they had one (it is run with the same input, and
+/// what it printed is passed on as it was), or else one short line of the limits. Whatever goes wrong, nothing is
+/// printed and nothing is raised: this is run by Claude Code, whose status line it must not spoil.
+pub fn statusline(input: &[u8], usage: &Path, now: i64) -> Vec<u8> {
+    let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
+    if let Some(told) = &told {
+        let _ = save_claude(usage, told, now);
+    }
+    if let Some(printed) = original_command(usage).and_then(|command| run_original(&command, input)) {
+        return printed;
+    }
+    told.map(|limits| status_line(&limits)).unwrap_or_default().into_bytes()
+}
+
+/// `cursio statusline`: the command that Claude Code's status line is set to run (`cursio hooks install claude --usage`).
+pub fn statusline_command() -> i32 {
+    let mut input = Vec::new();
+    // Run by hand there is no input to wait for.
+    if !std::io::stdin().is_terminal() {
+        let _ = std::io::stdin().take(1 << 20).read_to_end(&mut input);
+    }
+    let printed = statusline(&input, &usage_dir(), now());
+    let mut out = std::io::stdout();
+    let _ = out.write_all(&printed).and_then(|()| out.flush());
+    0
+}
+
+// ---- what is shown ------------------------------------------------------------------------
+
+/// What the agents that have told have said of their limits, as it was read last.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub claude: Option<Limits>,
+    pub codex: Option<Limits>,
+}
+
+impl Shown {
+    pub fn is_empty(&self) -> bool {
+        self.claude.is_none() && self.codex.is_none()
+    }
+
+    /// What the agent of this name (as the card and the rail call it) said, when it has.
+    pub fn of(&self, name: &str) -> Option<&Limits> {
+        match Product::named(name)? {
+            Product::Claude => self.claude.as_ref(),
+            Product::Codex => self.codex.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Each agent that has told, by its name.
+    pub fn each(&self) -> Vec<(&'static str, &Limits)> {
+        [(Product::Claude, &self.claude), (Product::Codex, &self.codex)]
+            .into_iter()
+            .filter_map(|(product, limits)| Some((product.name(), limits.as_ref()?)))
+            .collect()
+    }
+}
+
+/// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws.
+pub fn read(now: i64) -> Shown {
+    let claude = read_saved(&usage_dir().join(CLAUDE_FILE)).and_then(|limits| limits.live(now));
+    let codex = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
+    Shown { claude, codex }
+}
+
+/// Whether the limits are to be read again: Cursio is in front, none is being read, and the last was `EVERY` ago.
+pub fn due(front: bool, reading: bool, last: Option<Instant>, now: Instant) -> bool {
+    front && !reading && last.is_none_or(|last| now.saturating_duration_since(last) >= EVERY)
+}
+
+struct Feed {
+    shown: Shown,
+    last: Option<Instant>,
+    reading: bool,
+}
+
+/// What was read last, for whoever shows it, and when: the card and the rail read it from here, and whichever of them
+/// asks first in a minute has it read.
+static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None }, last: None, reading: false });
+/// Whether Cursio is the app in front: the rail, which has to know, says it (see `rail_ui`).
+static FRONT: AtomicBool = AtomicBool::new(false);
+
+fn feed() -> std::sync::MutexGuard<'static, Feed> {
+    FEED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn set_front(front: bool) {
+    FRONT.store(front, Ordering::Relaxed);
+}
+
+pub fn in_front() -> bool {
+    FRONT.load(Ordering::Relaxed)
+}
+
+/// What was read last.
+pub fn shown() -> Shown {
+    feed().shown.clone()
+}
+
+/// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
+/// were not due; else what was found, which is also what `shown` says from now on.
+pub fn poll() -> Option<Shown> {
+    {
+        let mut feed = feed();
+        if !due(in_front(), feed.reading, feed.last, Instant::now()) {
+            return None;
+        }
+        feed.reading = true;
+        feed.last = Some(Instant::now());
+    }
+    let found = read(now());
+    let mut feed = feed();
+    feed.shown = found.clone();
+    feed.reading = false;
+    Some(found)
+}
+
+/// Whether a read of the limits is due, and has not been started.
+pub fn wanted() -> bool {
+    let feed = feed();
+    due(in_front(), feed.reading, feed.last, Instant::now())
+}
+
+// ---- how it is said -----------------------------------------------------------------------
+
+/// How a window is going against its time: under what it would be if it were used evenly, about on it, or over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Under,
+    On,
+    Over,
+}
+
+/// The used share of a window of `span` seconds against the share of its time that has passed.
+pub fn pace(window: Window, span: i64, now: i64) -> Pace {
+    let left = (window.resets_at - now).clamp(0, span.max(1));
+    let passed = 100.0 * (span.max(1) - left) as f32 / span.max(1) as f32;
+    if window.used > passed + SLACK {
+        Pace::Over
+    } else if window.used + SLACK < passed {
+        Pace::Under
+    } else {
+        Pace::On
+    }
+}
+
+/// How long until it resets: `2h 10m`, `35m`, `3d 4h`; `now` when it is time.
+pub fn reset_in(window: Window, now: i64) -> String {
+    let left = window.resets_at - now;
+    if left <= 0 {
+        return "now".to_string();
+    }
+    let (days, hours, minutes) = (left / 86_400, left % 86_400 / 3600, left % 3600 / 60);
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{}m", minutes.max(1))
+    }
+}
+
+/// When it resets on the clock of the user, which is `offset` seconds ahead of UTC: `17:00` today, the day and the time
+/// another day (`Thu 09:00`).
+pub fn reset_clock(at: i64, now: i64, offset: i64) -> String {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let (day, today) = ((at + offset).div_euclid(86_400), (now + offset).div_euclid(86_400));
+    let of_day = (at + offset).rem_euclid(86_400);
+    let clock = format!("{:02}:{:02}", of_day / 3600, of_day % 3600 / 60);
+    if day == today { clock } else { format!("{} {clock}", DAYS[(day + 4).rem_euclid(7) as usize]) }
+}
+
+/// How long ago something was, in words that fit a line: `12 min ago`, `3 h ago`.
+pub fn since(then: i64, now: i64) -> String {
+    let secs = (now - then).max(0);
+    match secs {
+        0..3600 => format!("{} min ago", secs / 60),
+        3600..86_400 => format!("{} h ago", secs / 3600),
+        _ => format!("{} d ago", secs / 86_400),
+    }
+}
+
+/// One window, as it is said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// How much is used, as a whole number (a figure with a fraction is cut: 23.9 is 23).
+    pub percent: u32,
+    /// How much of the bar is full, from 0 to 1.
+    pub fill: f32,
+    pub pace: Pace,
+    /// How long until it resets, and when on the clock.
+    pub resets_in: String,
+    pub at: String,
+}
+
+/// What a line of limits says, for the card and the rail.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub five: Option<Part>,
+    pub week: Option<Part>,
+    /// The next reset on the clock: the 5 hours' when there is one, else the week's.
+    pub resets: Option<String>,
+    /// When it is long since it was told: `as of 12 min ago`.
+    pub old: Option<String>,
+}
+
+/// What an agent's limits say at `now`, on a clock that is `offset` seconds ahead of UTC. A window that has reset is
+/// not said; nothing when both have.
+pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
+    let limits = limits.live(now)?;
+    let part = |window: Option<Window>, span: i64| {
+        window.map(|window| Part {
+            percent: window.used.floor() as u32,
+            fill: window.used / 100.0,
+            pace: pace(window, span, now),
+            resets_in: reset_in(window, now),
+            at: reset_clock(window.resets_at, now, offset),
+        })
+    };
+    let (five, week) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK));
+    let resets = five.as_ref().or(week.as_ref()).map(|part| part.at.clone());
+    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("as of {}", since(limits.seen_at, now)));
+    Some(Said { five, week, resets, old })
+}
+
+impl Said {
+    /// The windows, each as a few words, with a word where one is going faster than its time (where there are no
+    /// colours to say it in): `5h 42%`, `week 15%`.
+    fn windows(&self) -> Vec<String> {
+        let part = |label: &str, part: &Option<Part>| {
+            part.as_ref().map(|part| format!("{label} {}%{}", part.percent, if part.pace == Pace::Over { " (over pace)" } else { "" }))
+        };
+        [part("5h", &self.five), part("week", &self.week)].into_iter().flatten().collect()
+    }
+
+    /// The windows alone, and that they are old when they are: `5h 42% · week 15%`.
+    pub fn brief(&self) -> String {
+        let mut words = self.windows();
+        words.extend(self.old.clone());
+        words.join(" \u{b7} ")
+    }
+
+    /// The same with when the next one resets, as a line of the card says it.
+    pub fn text(&self) -> String {
+        let mut words = self.windows();
+        words.extend(self.resets.as_ref().map(|at| format!("resets {at}")));
+        words.extend(self.old.clone());
+        words.join(" \u{b7} ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_790_000_000;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-limits-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn window(used: f32, resets_in: i64) -> Window {
+        Window { used, resets_at: NOW + resets_in }
+    }
+
+    // ---- Claude Code
+
+    #[test]
+    fn claude_tells_both_windows_with_a_fraction_and_the_times_in_epoch_seconds() {
+        let told = parse_claude_statusline(
+            r#"{"session_id":"s","model":{"id":"x"},"workspace":{"current_dir":"/w"},
+                "rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},
+                               "seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}"#,
+        )
+        .unwrap();
+        assert_eq!(told.five_hour, Some(Window { used: 23.5, resets_at: 1_738_425_600 }));
+        assert_eq!(told.week, Some(Window { used: 41.2, resets_at: 1_738_857_600 }));
+        assert_eq!(told.plan, None);
+    }
+
+    #[test]
+    fn claude_may_leave_a_window_out_and_whole_numbers_are_numbers() {
+        let only_week = parse_claude_statusline(r#"{"rate_limits":{"seven_day":{"used_percentage":7,"resets_at":1738857600}}}"#).unwrap();
+        assert_eq!(only_week.five_hour, None);
+        assert_eq!(only_week.week, Some(Window { used: 7.0, resets_at: 1_738_857_600 }));
+        let only_five = parse_claude_statusline(r#"{"rate_limits":{"five_hour":{"used_percentage":100,"resets_at":1738425600}}}"#).unwrap();
+        assert!(only_five.week.is_none() && only_five.five_hour.is_some());
+    }
+
+    #[test]
+    fn claude_says_nothing_for_who_is_not_a_subscriber_and_nothing_is_made_up_of_garbage() {
+        for text in [
+            "",
+            "not json",
+            "[]",
+            "null",
+            r#"{"session_id":"s"}"#,
+            r#"{"rate_limits":null}"#,
+            r#"{"rate_limits":{}}"#,
+            r#"{"rate_limits":[1]}"#,
+            r#"{"rate_limits":{"five_hour":{}}}"#,
+            r#"{"rate_limits":{"five_hour":{"used_percentage":"a lot","resets_at":1}}}"#,
+            r#"{"rate_limits":{"five_hour":{"used_percentage":5}}}"#,
+            r#"{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":-4}}}"#,
+            r#"{"rate_limits":{"five_hour":{"used_percentage":null,"resets_at":1738425600}}}"#,
+        ] {
+            assert_eq!(parse_claude_statusline(text), None, "{text}");
+        }
+        // One window that is whole is enough, and the other being bad does not spoil it.
+        let one = parse_claude_statusline(
+            r#"{"rate_limits":{"five_hour":{"used_percentage":"x","resets_at":1},"seven_day":{"used_percentage":3,"resets_at":1738857600}}}"#,
+        )
+        .unwrap();
+        assert!(one.five_hour.is_none() && one.week.is_some());
+    }
+
+    #[test]
+    fn a_figure_out_of_range_is_what_the_agent_meant_at_the_end_of_it_and_a_time_in_milliseconds_is_taken_for_one() {
+        let told = parse_claude_statusline(
+            r#"{"rate_limits":{"five_hour":{"used_percentage":140,"resets_at":1738425600000},"seven_day":{"used_percentage":-3,"resets_at":1738857600}}}"#,
+        )
+        .unwrap();
+        assert_eq!(told.five_hour, Some(Window { used: 100.0, resets_at: 1_738_425_600 }));
+        assert_eq!(told.week.unwrap().used, 0.0);
+    }
+
+    #[test]
+    fn a_window_that_has_reset_is_not_what_is_used_now() {
+        let limits = Limits { five_hour: Some(window(80.0, -1)), week: Some(window(20.0, 3600)), seen_at: NOW, plan: None };
+        let live = limits.live(NOW).unwrap();
+        assert_eq!((live.five_hour, live.week), (None, Some(window(20.0, 3600))));
+        assert_eq!(Limits { week: None, ..limits.clone() }.live(NOW), None, "both over: nothing");
+        // At the very time of the reset it is over.
+        assert_eq!(Limits { five_hour: Some(window(1.0, 0)), ..Limits::default() }.live(NOW), None);
+    }
+
+    // ---- Codex
+
+    fn token_count(rates: &str, at: &str) -> String {
+        format!(r#"{{"timestamp":"{at}","ordinal":7,"type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"total_tokens":5}}}},"rate_limits":{rates}}}}}"#)
+    }
+
+    // 2026-10-12T10:00:00Z
+    const TEN: i64 = 1_791_799_200;
+
+    #[test]
+    fn codex_tells_the_hours_as_primary_and_the_week_as_secondary_with_a_reset_time() {
+        let line = token_count(
+            r#"{"limit_id":"codex","limit_name":null,"primary":{"used_percent":42.5,"window_minutes":300,"resets_at":1791810000},
+                "secondary":{"used_percent":15,"window_minutes":10080,"resets_at":1792400000},"credits":null,"plan_type":"pro"}"#,
+            "2026-10-12T10:00:00.250Z",
+        );
+        let told = parse_codex_token_count(&line).unwrap();
+        assert_eq!(told.five_hour, Some(Window { used: 42.5, resets_at: 1_791_810_000 }));
+        assert_eq!(told.week, Some(Window { used: 15.0, resets_at: 1_792_400_000 }));
+        assert_eq!(told.seen_at, TEN);
+        assert_eq!(told.plan.as_deref(), Some("pro"));
+    }
+
+    #[test]
+    fn codex_may_tell_how_long_until_the_reset_instead_and_that_is_from_the_time_of_the_event() {
+        let line = token_count(
+            r#"{"primary":{"used_percent":10,"window_minutes":300,"resets_in_seconds":7500},"secondary":{"used_percent":3,"resets_in_seconds":100000}}"#,
+            "2026-10-12T10:00:00Z",
+        );
+        let told = parse_codex_token_count(&line).unwrap();
+        assert_eq!(told.five_hour.unwrap().resets_at, TEN + 7500);
+        assert_eq!(told.week.unwrap().resets_at, TEN + 100_000, "no length: by its place");
+        // With no time of its own such an event cannot be put anywhere: the window is not told.
+        let undated = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":10,"resets_in_seconds":60}}}}"#;
+        assert_eq!(parse_codex_token_count(undated), None);
+        // The time it was written to the file is what stands in for it.
+        assert_eq!(codex_event(undated, TEN).unwrap().five_hour.unwrap().resets_at, TEN + 60);
+    }
+
+    #[test]
+    fn a_window_is_told_by_its_length_before_its_place() {
+        // An account with the week only: it comes as the first.
+        let line = token_count(r#"{"primary":{"used_percent":60,"window_minutes":10080,"resets_at":1792400000},"secondary":null}"#, "2026-10-12T10:00:00Z");
+        let told = parse_codex_token_count(&line).unwrap();
+        assert_eq!(told.five_hour, None);
+        assert_eq!(told.week, Some(Window { used: 60.0, resets_at: 1_792_400_000 }));
+    }
+
+    #[test]
+    fn codex_with_no_limit_says_null_and_that_is_no_data() {
+        for rates in [
+            "null",
+            "{}",
+            r#"{"primary":null,"secondary":null,"plan_type":"free"}"#,
+            r#"{"primary":{"used_percent":"x","resets_at":5}}"#,
+            r#"{"primary":{"resets_at":1791810000}}"#,
+        ] {
+            assert_eq!(parse_codex_token_count(&token_count(rates, "2026-10-12T10:00:00Z")), None, "{rates}");
+        }
+        for line in [
+            "",
+            "garbage",
+            r#"{"type":"event_msg","payload":{"type":"agent_message","rate_limits":{"primary":{"used_percent":1,"resets_at":1791810000}}}}"#,
+            r#"{"type":"event_msg","payload":{"type":"token_count","info":null}}"#,
+            r#"{"payload":null}"#,
+        ] {
+            assert_eq!(parse_codex_token_count(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_time_of_an_event_is_read_as_the_rfc_3339_it_is() {
+        assert_eq!(rfc3339("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(rfc3339("2026-10-12T10:00:00Z"), Some(TEN));
+        assert_eq!(rfc3339("2026-10-12T10:00:00.999999Z"), Some(TEN));
+        assert_eq!(rfc3339("2026-10-12T13:00:00+03:00"), Some(TEN));
+        assert_eq!(rfc3339("2026-10-12T05:30:00-04:30"), Some(TEN));
+        assert_eq!(rfc3339("2024-02-29T00:00:00Z"), Some(1_709_164_800), "a leap day");
+        assert_eq!(rfc3339("2026-13-01T00:00:00Z"), None);
+        assert_eq!(rfc3339("x"), None);
+        assert_eq!(rfc3339(""), None);
+    }
+
+    fn rollout(dir: &Path, day: &str, name: &str, lines: &[String], modified: &str) -> PathBuf {
+        let folder = dir.join("sessions/2026/10").join(day);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(name);
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        // `touch -t` keeps this to the minute, which is all the test needs.
+        let status = Command::new("touch").args(["-t", modified]).arg(&path).status().unwrap();
+        assert!(status.success());
+        path
+    }
+
+    fn rates(five: f32, week: f32, resets: i64) -> String {
+        format!(
+            r#"{{"primary":{{"used_percent":{five},"window_minutes":300,"resets_at":{resets}}},"secondary":{{"used_percent":{week},"window_minutes":10080,"resets_at":{}}}}}"#,
+            resets + 500_000
+        )
+    }
+
+    #[test]
+    fn the_newest_rollout_that_has_a_limit_wins_and_its_last_event_is_the_one() {
+        let dir = folder("newest");
+        let soon = NOW + 7200;
+        let null = token_count(r#"{"primary":null,"secondary":null}"#, "2026-10-12T09:00:00Z");
+        rollout(
+            &dir,
+            "11",
+            "rollout-2026-10-11T08-00-00-aaa.jsonl",
+            &[token_count(&rates(10.0, 5.0, soon), "2026-10-11T08:30:00Z")],
+            "202610110830",
+        );
+        rollout(
+            &dir,
+            "12",
+            "rollout-2026-10-12T09-00-00-bbb.jsonl",
+            &[
+                token_count(&rates(20.0, 6.0, soon), "2026-10-12T09:10:00Z"),
+                "not json at all".to_string(),
+                token_count(&rates(33.0, 8.0, soon), "2026-10-12T09:50:00Z"),
+                // A later event with no limit does not take what was said away: it is not an event that says any.
+                null.clone(),
+            ],
+            "202610120955",
+        );
+        let told = newest_codex(&dir.join("sessions"), NOW).unwrap();
+        assert_eq!(told.five_hour.unwrap().used, 33.0, "the last event of the newest file that has one");
+        assert_eq!(told.week.unwrap().used, 8.0);
+        assert_eq!(told.seen_at, rfc3339("2026-10-12T09:50:00Z").unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_with_a_cut_first_line_and_one_that_is_not_text_are_no_trouble_and_old_limits_are_dropped() {
+        let dir = folder("rough");
+        let soon = NOW + 3600;
+        let sessions = dir.join("sessions");
+        // Bigger than what is read, so that the first line that is read is cut: it is the filler, not an event.
+        let filler = format!(r#"{{"type":"response_item","payload":{{"text":"{}"}}}}"#, "x".repeat(300_000));
+        let cut = rollout(
+            &dir,
+            "12",
+            "rollout-2026-10-12T08-00-00-cut.jsonl",
+            &[token_count(&rates(11.0, 2.0, soon), "2026-10-12T07:00:00Z"), filler.clone(), filler.clone(), token_count(&rates(55.0, 9.0, soon), "2026-10-12T08:55:00Z")],
+            "202610120900",
+        );
+        assert!(fs::metadata(&cut).unwrap().len() > TAIL, "the file is longer than the tail that is read");
+        // The event that is out of reach is not what is told: the one at the end is.
+        assert_eq!(newest_codex(&sessions, NOW).unwrap().five_hour.unwrap().used, 55.0);
+        // A file that is binary, and newer.
+        let binary = sessions.join("2026/10/12/rollout-2026-10-12T09-00-00-bin.jsonl");
+        fs::write(&binary, [0u8, 159, 146, 150, b'\n', 255, 254, 0, b'r', b'a', b't', b'e', b'_', b'l', b'i', b'm', b'i', b't', b's']).unwrap();
+        assert_eq!(newest_codex(&sessions, NOW).unwrap().five_hour.unwrap().used, 55.0, "the binary file says nothing");
+        // A file that is empty, and a folder that has the name of a rollout.
+        fs::write(sessions.join("2026/10/12/rollout-2026-10-12T09-30-00-empty.jsonl"), "").unwrap();
+        fs::create_dir_all(sessions.join("2026/10/12/rollout-2026-10-12T09-40-00-dir.jsonl")).unwrap();
+        assert!(newest_codex(&sessions, NOW).is_some());
+        // Everything it said is in the past: none is told.
+        assert_eq!(newest_codex(&sessions, NOW + 100_000_000), None);
+        // Nothing there at all.
+        assert_eq!(newest_codex(&dir.join("nowhere"), NOW), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn of_the_newest_files_the_event_that_was_told_last_wins_whichever_file_it_is_in() {
+        let dir = folder("order");
+        let soon = NOW + 3600;
+        // The later file was written to last, but its limits are older than those of the file before it.
+        rollout(&dir, "12", "rollout-2026-10-12T08-00-00-a.jsonl", &[token_count(&rates(70.0, 20.0, soon), "2026-10-12T09:40:00Z")], "202610120941");
+        rollout(&dir, "12", "rollout-2026-10-12T09-00-00-b.jsonl", &[token_count(&rates(10.0, 1.0, soon), "2026-10-12T09:00:00Z")], "202610120945");
+        assert_eq!(newest_codex(&dir.join("sessions"), NOW).unwrap().five_hour.unwrap().used, 70.0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- what is kept of what Claude Code told
+
+    fn told(five: f32, week: f32, seen_at: i64) -> Limits {
+        Limits { five_hour: Some(window(five, 3600)), week: Some(window(week, 100_000)), seen_at, plan: None }
+    }
+
+    #[test]
+    fn what_is_kept_reads_back_as_it_was_told_with_when() {
+        let kept = told(23.5, 41.0, NOW);
+        let back = parse_claude_statusline(&saved_text(&kept)).unwrap();
+        assert_eq!(back, kept);
+        let only = Limits { five_hour: None, ..kept };
+        assert_eq!(parse_claude_statusline(&saved_text(&only)).unwrap(), only);
+    }
+
+    #[test]
+    fn a_session_that_was_idle_does_not_take_back_what_another_has_told_since() {
+        // Used only goes up in a window: the same window keeps the greater figure.
+        let newer = told(40.0, 50.0, NOW);
+        let stale = Limits { seen_at: NOW + 5, ..told(30.0, 45.0, NOW) };
+        let merged = merge(&newer, stale.clone(), NOW);
+        assert_eq!((merged.five_hour.unwrap().used, merged.week.unwrap().used), (40.0, 50.0));
+        assert_eq!(merged.seen_at, NOW + 5);
+        // A window that resets later is a newer one, whatever it says.
+        let fresh = Limits { five_hour: Some(window(2.0, FIVE_HOURS)), ..told(0.0, 50.0, NOW + 9) };
+        assert_eq!(merge(&newer, fresh, NOW).five_hour, Some(window(2.0, FIVE_HOURS)));
+        // And one that resets sooner is an older one.
+        let old = Limits { five_hour: Some(window(99.0, 60)), ..told(0.0, 50.0, NOW + 9) };
+        assert_eq!(merge(&newer, old, NOW).five_hour, Some(window(40.0, 3600)));
+        // A window that told nothing this time is kept while it is in the future, and not after.
+        let week_only = Limits { five_hour: None, ..told(0.0, 60.0, NOW + 9) };
+        assert_eq!(merge(&newer, week_only.clone(), NOW).five_hour, Some(window(40.0, 3600)));
+        assert_eq!(merge(&newer, week_only, NOW + 4000).five_hour, None);
+    }
+
+    // ---- `cursio statusline`
+
+    const TOLD: &str = r#"{"session_id":"s","workspace":{"current_dir":"/w"},"rate_limits":{"five_hour":{"used_percentage":23.9,"resets_at":1790003600},"seven_day":{"used_percentage":41.2,"resets_at":1790400000}}}"#;
+
+    #[test]
+    fn with_no_status_line_of_the_users_it_prints_one_short_line_and_keeps_what_it_was_told() {
+        let dir = folder("line");
+        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%");
+        let kept = read_saved(&dir.join(CLAUDE_FILE)).unwrap();
+        assert_eq!(kept.seen_at, NOW);
+        assert_eq!(kept.five_hour, Some(Window { used: 23.9, resets_at: 1_790_003_600 }));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(fs::metadata(dir.join(CLAUDE_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // Nothing is left beside it.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        // A message with no limits prints nothing, and leaves what is known alone.
+        assert!(statusline(br#"{"session_id":"s"}"#, &dir, NOW + 60).is_empty());
+        assert_eq!(read_saved(&dir.join(CLAUDE_FILE)).unwrap().seen_at, NOW);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn whatever_goes_wrong_it_prints_nothing_and_raises_nothing() {
+        let dir = folder("wrong");
+        assert!(statusline(b"", &dir, NOW).is_empty());
+        assert!(statusline(b"\xff\xfe not json", &dir, NOW).is_empty());
+        assert!(statusline(b"{\"rate_limits\": 4}", &dir, NOW).is_empty());
+        assert!(!dir.join(CLAUDE_FILE).exists(), "nothing was told, so nothing is kept");
+        // A place that cannot be written: the line is still printed.
+        let file = dir.join("a-file");
+        fs::write(&file, "x").unwrap();
+        let printed = statusline(TOLD.as_bytes(), &file.join("under"), NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%");
+        // A user's status line that is not a command is not run, nor is one that is Cursio's own (it would be a loop).
+        fs::write(dir.join(ORIGINAL_FILE), r#"{"type":"static","command":"echo no"}"#).unwrap();
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        fs::write(dir.join(ORIGINAL_FILE), r#"{"type":"command","command":"'/Applications/Cursio.app/Contents/MacOS/cursio' statusline"}"#).unwrap();
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        fs::write(dir.join(ORIGINAL_FILE), "{ not json").unwrap();
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_status_line_the_user_had_is_run_with_the_same_input_and_what_it_prints_is_passed_on_as_it_was() {
+        let dir = folder("original");
+        let script = dir.join("mine.sh");
+        // It prints what it was given, round it, with no newline at the end, and some colour.
+        // (`sh` runs it, and it is not executed itself: a file that was written a moment ago can still be "busy" to an
+        // exec when another test's child process holds a copy of it.)
+        fs::write(&script, "input=$(cat)\nprintf '\\033[1mmine\\033[0m <%s> %s' \"$input\" \"$1\"\n").unwrap();
+        let original = json!({ "type": "command", "command": format!("sh {} arg", script.display()), "padding": 2 });
+        fs::write(dir.join(ORIGINAL_FILE), original.to_string()).unwrap();
+        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), format!("\u{1b}[1mmine\u{1b}[0m <{TOLD}> arg"));
+        // What it was told was kept all the same.
+        assert!(read_saved(&dir.join(CLAUDE_FILE)).is_some());
+        // Its failing is its own: what it printed before is what is passed on, and nothing is raised.
+        fs::write(&script, "printf 'partial'\nexit 3\n").unwrap();
+        assert_eq!(statusline(TOLD.as_bytes(), &dir, NOW), b"partial");
+        // A command that prints before it has read what it was given does not stop us writing to it (a big input).
+        let big = format!(r#"{{"pad":"{}","rate_limits":{{"five_hour":{{"used_percentage":1,"resets_at":1790003600}}}}}}"#, "y".repeat(300_000));
+        fs::write(&script, "printf 'quick'\n").unwrap();
+        assert_eq!(statusline(big.as_bytes(), &dir, NOW), b"quick");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn it_is_quick_with_no_status_line_of_the_users() {
+        let dir = folder("quick");
+        // The best of a few: a machine with other builds running is not what is measured.
+        let best = (0..8)
+            .map(|_| {
+                let begun = Instant::now();
+                let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+                assert!(!printed.is_empty());
+                begun.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(best < Duration::from_millis(30), "{best:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_status_line_is_cursios_when_it_runs_a_program_named_so_with_statusline() {
+        for ours in [
+            "/Applications/Cursio.app/Contents/MacOS/cursio statusline",
+            "'/Users/me/code/cursio/target/release/cursio' statusline",
+            "\"/opt/with space/cursio\" statusline",
+            "cursio statusline",
+            "  /usr/local/bin/cursio statusline  ",
+        ] {
+            assert!(is_ours(ours), "{ours}");
+        }
+        for not in [
+            "~/.claude/statusline.sh",
+            "cursio hook claude",
+            "cursio statusline --other",
+            "npx -y ccstatusline@latest",
+            "/usr/bin/other statusline",
+            "",
+            "statusline",
+            "' statusline",
+        ] {
+            assert!(!is_ours(not), "{not}");
+        }
+    }
+
+    // ---- how it is said
+
+    #[test]
+    fn pace_is_the_used_share_against_the_share_of_the_time_that_has_passed() {
+        // Half of the five hours are gone.
+        let half = FIVE_HOURS / 2;
+        assert_eq!(pace(window(50.0, half), FIVE_HOURS, NOW), Pace::On);
+        assert_eq!(pace(window(54.0, half), FIVE_HOURS, NOW), Pace::On, "a little ahead is on it");
+        assert_eq!(pace(window(46.0, half), FIVE_HOURS, NOW), Pace::On);
+        assert_eq!(pace(window(60.0, half), FIVE_HOURS, NOW), Pace::Over);
+        assert_eq!(pace(window(30.0, half), FIVE_HOURS, NOW), Pace::Under);
+        // Just begun: any real use is ahead of the time. Nearly over: only a full window is on it.
+        assert_eq!(pace(window(20.0, FIVE_HOURS), FIVE_HOURS, NOW), Pace::Over);
+        assert_eq!(pace(window(0.0, FIVE_HOURS), FIVE_HOURS, NOW), Pace::On);
+        assert_eq!(pace(window(60.0, 60), FIVE_HOURS, NOW), Pace::Under);
+        assert_eq!(pace(window(100.0, 60), FIVE_HOURS, NOW), Pace::On);
+        // The week has its own length; a reset that is further than the window is long is the start of it.
+        assert_eq!(pace(window(40.0, WEEK / 2), WEEK, NOW), Pace::Under);
+        assert_eq!(pace(window(10.0, 2 * WEEK), WEEK, NOW), Pace::Over);
+        // A window that is over has had all its time.
+        assert_eq!(pace(window(80.0, -5), FIVE_HOURS, NOW), Pace::Under);
+        assert_eq!(pace(window(98.0, -5), FIVE_HOURS, NOW), Pace::On);
+    }
+
+    #[test]
+    fn the_time_to_a_reset_is_said_in_the_two_biggest_units() {
+        let to = |seconds: i64| reset_in(window(0.0, seconds), NOW);
+        assert_eq!(to(7800), "2h 10m");
+        assert_eq!(to(3600), "1h 0m");
+        assert_eq!(to(2100), "35m");
+        assert_eq!(to(59), "1m");
+        assert_eq!(to(1), "1m");
+        assert_eq!(to(0), "now");
+        assert_eq!(to(-50), "now");
+        assert_eq!(to(3 * 86_400 + 4 * 3600 + 59), "3d 4h");
+        assert_eq!(to(86_400), "1d 0h");
+    }
+
+    #[test]
+    fn a_reset_is_on_the_clock_of_the_user() {
+        // 2026-10-12 is a Monday; 10:00 UTC is 13:00 in +03:00.
+        let three = 3 * 3600;
+        assert_eq!(reset_clock(TEN + 7 * 3600, TEN, three), "20:00");
+        assert_eq!(reset_clock(TEN, TEN, three), "13:00");
+        // After midnight there, it is another day: named.
+        assert_eq!(reset_clock(TEN + 12 * 3600, TEN, three), "Tue 01:00");
+        assert_eq!(reset_clock(TEN + 3 * 86_400, TEN, 0), "Thu 10:00");
+        assert_eq!(reset_clock(TEN + 6 * 86_400, TEN, 0), "Sun 10:00");
+        // West of UTC the day begins later.
+        assert_eq!(reset_clock(TEN, TEN, -5 * 3600), "05:00");
+        assert_eq!(reset_clock(0, 0, 0), "00:00");
+        assert_eq!(reset_clock(86_400, 0, 0), "Fri 00:00", "1970-01-02 was a Friday");
+    }
+
+    #[test]
+    fn how_long_ago_is_in_minutes_then_hours_then_days() {
+        assert_eq!(since(NOW - 30, NOW), "0 min ago");
+        assert_eq!(since(NOW - 12 * 60, NOW), "12 min ago");
+        assert_eq!(since(NOW - 3 * 3600 - 5, NOW), "3 h ago");
+        assert_eq!(since(NOW - 2 * 86_400, NOW), "2 d ago");
+        assert_eq!(since(NOW + 100, NOW), "0 min ago");
+    }
+
+    #[test]
+    fn a_line_says_the_windows_when_they_reset_and_that_it_is_old() {
+        let at = |seconds: i64| TEN + seconds;
+        let limits = Limits {
+            five_hour: Some(Window { used: 42.9, resets_at: at(7200) }),
+            week: Some(Window { used: 15.0, resets_at: at(3 * 86_400) }),
+            seen_at: TEN - 120,
+            plan: None,
+        };
+        let said = said(&limits, TEN, 0).unwrap();
+        assert_eq!(said.five.as_ref().unwrap().percent, 42, "cut, not rounded");
+        assert_eq!(said.five.as_ref().unwrap().resets_in, "2h 0m");
+        assert_eq!(said.week.as_ref().unwrap().pace, Pace::Under);
+        assert_eq!(said.resets.as_deref(), Some("12:00"));
+        assert_eq!(said.old, None, "two minutes is not old");
+        assert_eq!(said.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00");
+        assert_eq!(said.brief(), "5h 42% \u{b7} week 15%");
+        // Long since it was told: said so, last.
+        let old = super::said(&Limits { seen_at: TEN - 12 * 60, ..limits.clone() }, TEN, 0).unwrap();
+        assert_eq!(old.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00 \u{b7} as of 12 min ago");
+        assert_eq!(old.brief(), "5h 42% \u{b7} week 15% \u{b7} as of 12 min ago");
+        // Going faster than the time is said in a word where there are no colours to say it in.
+        let fast = super::said(&Limits { five_hour: Some(Window { used: 90.0, resets_at: at(FIVE_HOURS - 60) }), ..limits.clone() }, TEN, 0).unwrap();
+        assert!(fast.text().starts_with("5h 90% (over pace) \u{b7} week 15%"), "{}", fast.text());
+        // With only the week, it is the week's reset that is said; with a window gone, only the other.
+        let week = super::said(&Limits { five_hour: None, ..limits.clone() }, TEN, 0).unwrap();
+        assert_eq!(week.text(), "week 15% \u{b7} resets Thu 10:00");
+        let gone = super::said(&Limits { five_hour: Some(Window { used: 99.0, resets_at: TEN - 1 }), ..limits.clone() }, TEN, 0).unwrap();
+        assert!(gone.five.is_none() && gone.week.is_some());
+        assert_eq!(super::said(&Limits { week: None, five_hour: gone.five.map(|_| window(1.0, 1)), ..limits }, TEN, 0), None);
+    }
+
+    #[test]
+    fn the_limits_of_an_agent_are_found_by_the_name_the_card_and_the_rail_call_it() {
+        let shown = Shown { claude: Some(told(1.0, 2.0, NOW)), codex: Some(told(3.0, 4.0, NOW)) };
+        assert_eq!(shown.of("Claude Code").unwrap().five_hour.unwrap().used, 1.0);
+        assert_eq!(shown.of("claude").unwrap().week.unwrap().used, 2.0);
+        assert_eq!(shown.of("Codex").unwrap().five_hour.unwrap().used, 3.0);
+        assert!(shown.of("omp").is_none() && shown.of("Gemini CLI").is_none());
+        assert_eq!(shown.each().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Claude Code", "Codex"]);
+        assert!(Shown::default().is_empty() && Shown::default().each().is_empty());
+        assert!(!Shown { codex: shown.codex.clone(), claude: None }.is_empty());
+    }
+
+    #[test]
+    fn the_limits_are_read_when_cursio_is_in_front_not_while_one_is_being_read_and_once_a_minute() {
+        let now = Instant::now();
+        let minute = Duration::from_secs(60);
+        assert!(due(true, false, None, now), "never read: now");
+        assert!(!due(false, false, None, now), "not in front: never");
+        assert!(!due(true, true, None, now), "one is being read");
+        assert!(!due(true, false, Some(now), now));
+        assert!(!due(true, false, Some(now), now + minute - Duration::from_millis(1)));
+        assert!(due(true, false, Some(now), now + minute));
+        assert!(!due(false, false, Some(now), now + 10 * minute), "however long ago, not while away");
+        // A clock that went back is not a wait without end.
+        assert!(!due(true, false, Some(now + minute), now));
+    }
+}

@@ -35,6 +35,7 @@ mod far;
 mod history;
 mod hooks;
 mod install;
+mod limits;
 mod mcp;
 mod mcp_setup;
 mod menu;
@@ -196,6 +197,13 @@ usage: cursio                 open the window
                               look says how each stands, a line each, and is what
                               the settings read over ssh).
                               omp needs nothing: it says it itself
+       cursio hooks install|uninstall|status|look claude --usage [--dry-run]
+                              show how much of Claude Code's 5-hour and weekly limits
+                              is used, in the card and the rail: Claude Code tells it
+                              only to its status line, so this has Cursio's run it, and
+                              run yours inside it (uninstall puts yours back as it was)
+       cursio statusline      what that status line runs: reads what Claude Code says
+                              on standard input, keeps the limits, prints a short line
        cursio acp [--approve ask|read|all] [--prompt TEXT [--once]] -- AGENT...
                               talk with an agent that speaks the Agent Client
                               Protocol (Gemini CLI, ...) in this pane; it is on
@@ -257,6 +265,9 @@ fn main() {
             }
         },
         Some("status") => std::process::exit(hooks::status_command(&rest())),
+        // What Claude Code's status line runs once `cursio hooks install claude --usage` has set it: it must be quick, and
+        // it must never fail Claude.
+        Some("statusline") => std::process::exit(limits::statusline_command()),
         Some("hook") => std::process::exit(hooks::hook_command(&rest())),
         Some("hooks") => {
             std::process::exit(on_machine("hooks", &rest()).unwrap_or_else(|| hooks::hooks_command(&rest())))
