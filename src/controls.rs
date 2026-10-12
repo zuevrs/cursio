@@ -602,7 +602,7 @@ pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), a
             div().child(
                 anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(
                     // The library draws its menu flat (see `theme::apply_component_theme`): this one floats like the rest.
-                    div().rounded(px(RADIUS_CARD)).shadow(soft_shadow(gpui_kit::black().opacity(0.28), 32.0)).child(menu.clone()),
+                    div().rounded(px(RADIUS_CARD)).shadow(soft_shadow(gpui_kit::black().opacity(0.2), 24.0)).child(menu.clone()),
                 ),
             ),
             id,
@@ -642,7 +642,7 @@ mod tests {
     fn the_corners_grow_with_the_thing_they_are_on() {
         assert_eq!((RADIUS, RADIUS_CARD, RADIUS_BIG), (6.0, 10.0, 14.0));
         assert_eq!(RADIUS_BIG, widgets::CARD_RADIUS, "the biggest corner is the one the cards of the window have");
-        assert!(RADIUS_CAP < RADIUS && RADIUS < RADIUS_CARD && RADIUS_CARD < RADIUS_SHEET && RADIUS_SHEET <= RADIUS_BIG);
+        const { assert!(RADIUS_CAP < RADIUS && RADIUS < RADIUS_CARD && RADIUS_CARD < RADIUS_SHEET && RADIUS_SHEET <= RADIUS_BIG) };
         // A choice in its track is concentric with it.
         assert_eq!(RADIUS_INNER + HAIR, RADIUS);
     }
@@ -654,11 +654,11 @@ mod tests {
         // The small one sits on the grid too, and is smaller than the one it is inside of.
         assert_eq!((ICON_BUTTON_SMALL, ICON_SMALL), (16.0, 10.0));
         assert_eq!((ICON_BUTTON_SMALL - ICON_SMALL) / 2.0, 3.0);
-        assert!(ICON_BUTTON_SMALL < ICON_BUTTON);
+        const { assert!(ICON_BUTTON_SMALL < ICON_BUTTON) };
         // The title bar's row is as tall as a tab (and so as a button), and a form's control is a button and its track.
         assert_eq!(crate::tabs::HEIGHT, ICON_BUTTON);
         assert_eq!(ICON_BUTTON + 2.0 * HAIR, CONTROL);
-        assert!(MENU_ROW < ROW && CAP < ICON_BUTTON);
+        const { assert!(MENU_ROW < ROW && CAP < ICON_BUTTON) };
     }
 
     #[test]
@@ -690,8 +690,9 @@ mod tests {
             assert_eq!(ink(State::Active, &theme), theme.text);
             assert_eq!(ink(State::Hover, &theme), ink(State::Pressed, &theme));
             assert_eq!(ink(State::Disabled, &theme), theme.text_faint);
-            assert!(DISABLED < 1.0 && DISABLED > 0.3);
         }
+        // Dimmed enough to see, and not so much that it cannot be read.
+        const { assert!(DISABLED < 1.0 && DISABLED > 0.3) };
     }
 
     #[test]

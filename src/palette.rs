@@ -1196,10 +1196,11 @@ fn sections(lines: &[Line]) -> (Vec<usize>, Vec<&'static str>) {
     (starts, heads)
 }
 
-/// How tall the list is for `rows` rows under `heads` headings: all of it, up to `ROWS` rows and two headings, and the padding.
+/// How tall the list is for `rows` rows under `heads` headings: all of it, up to `ROWS` rows and a half one, and two headings,
+/// and the padding. The half row is what says there is more to scroll to; a sliver of one would look like a mistake.
 fn list_height(rows: usize, heads: usize) -> f32 {
     let content = rows as f32 * ROW_HEIGHT + heads as f32 * HEAD_HEIGHT;
-    let most = ROWS as f32 * ROW_HEIGHT + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
+    let most = (ROWS as f32 + 0.5) * ROW_HEIGHT + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
     content.min(most) + 2.0 * controls::SM
 }
 
@@ -2147,9 +2148,12 @@ mod tests {
         assert_eq!(ROW_HEIGHT, controls::ROW);
         // Three rows, no headings: the rows and the padding round them.
         assert_eq!(list_height(3, 0), 3.0 * ROW_HEIGHT + 2.0 * controls::SM);
-        // Never taller than eight rows, and two headings when there are headings.
-        assert_eq!(list_height(100, 0), ROWS as f32 * ROW_HEIGHT + 2.0 * controls::SM);
-        assert_eq!(list_height(100, 6), ROWS as f32 * ROW_HEIGHT + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
+        // Never taller than eight rows and a half, and two headings when there are headings.
+        assert_eq!(list_height(100, 0), (ROWS as f32 + 0.5) * ROW_HEIGHT + 2.0 * controls::SM);
+        assert_eq!(list_height(100, 6), (ROWS as f32 + 0.5) * ROW_HEIGHT + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
+        // Eight rows are all there is room for without the half one; nine already show it.
+        assert!(list_height(8, 0) < list_height(9, 0));
+        assert_eq!(list_height(9, 0), list_height(100, 0));
         // Headings add to a short list.
         assert!(list_height(3, 2) > list_height(3, 0));
     }
