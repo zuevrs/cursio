@@ -22,6 +22,9 @@ pub struct Failure {
 pub(super) const AUTH_REQUIRED: i64 = -32000;
 /// The code of "there is no such method".
 pub(super) const NO_SUCH_METHOD: i64 = -32601;
+/// The code of a failure that is this side's and not the agent's (JSON-RPC's "internal error"): a line that could not be
+/// written, a sign-in that was given up on.
+pub(super) const INTERNAL_ERROR: i64 = -32603;
 
 impl Failure {
     /// Whether the agent says it wants signing in: by the code ACP has for it, or in words, as some agents do under another

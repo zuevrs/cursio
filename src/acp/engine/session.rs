@@ -38,6 +38,8 @@ impl Engine {
     fn initialize(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         self.enter(Phase::Init(id));
+        // A connection that is new has not been said not to read yet.
+        self.not_read_said = false;
         out.push(Out::Agent(request(
             id,
             "initialize",

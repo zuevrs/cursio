@@ -87,6 +87,29 @@ impl Engine {
         }
     }
 
+    /// What the engine said to the agent was not written, for the agent does not read (`Ev::NotRead`). A request that it was is
+    /// answered as if the agent had failed it, which is shown as any failure is, and nothing waits for what it would have said;
+    /// an answer to a request of the agent's, or a notice, has nobody who waits for an answer, and is left out. The pane says it
+    /// once, whatever number of lines are left out after.
+    pub(super) fn not_read(&mut self, line: &str, out: &mut Vec<Out>) {
+        let words = "the agent does not read what is said to it";
+        if !self.not_read_said {
+            self.not_read_said = true;
+            let shown = format!("{} {words}", self.look.red("\u{2717}"));
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words.to_string(), bad: true });
+        }
+        let Ok(said) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        if said.get("method").is_none() {
+            return;
+        }
+        if let Some(id) = said.get("id").filter(|id| !id.is_null()) {
+            self.answered(id, Err(Failure { code: INTERNAL_ERROR, message: words.to_string(), data: None }), out);
+        }
+    }
+
     fn updated(&mut self, params: &Value, out: &mut Vec<Out>) {
         if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
             && mine != theirs {
