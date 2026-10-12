@@ -291,6 +291,12 @@ pub struct ChatView {
     /// When the end of a turn was seen to come, by its place among the items: the time of day that is said under the answer. The
     /// turns that were there before the window showed the conversation have none.
     stamps: HashMap<usize, SystemTime>,
+    /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
+    /// is wanted (see `note_arrivals`).
+    arrived: HashMap<usize, (u64, Instant)>,
+    /// The line of work that the user opened a moment ago: the place of its row, how many lines were opened before it, and when. The
+    /// rows under it fade in.
+    opened: Option<(usize, u32, Instant)>,
     /// Whether there is nothing written yet.
     empty: bool,
     /// Whether the field was seen with the keyboard in it, and how many times that changed: the ring round it fades from one state to
@@ -406,6 +412,8 @@ impl ChatView {
             flipped: HashSet::new(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
+            arrived: HashMap::new(),
+            opened: None,
             empty: true,
             ring: (false, 0),
             lit: (false, 0),
@@ -518,6 +526,9 @@ impl ChatView {
         let sigs = signatures(log, &slots);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
+        if widgets::moves() {
+            note_arrivals(&mut self.arrived, before.len(), &sigs, Instant::now());
+        }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay.
         for (at, item) in log.items.iter().enumerate().skip(before.len()) {
             if matches!(item, Item::Footer { .. }) {
@@ -545,6 +556,8 @@ impl ChatView {
             self.flipped.clear();
             self.folds.clear();
             self.stamps.clear();
+            self.arrived.clear();
+            self.opened = None;
             self.heads.clear();
             self.spoke = false;
             self.list.update(cx, |list, cx| list.reset(sigs.len(), cx));
@@ -1059,12 +1072,28 @@ impl ChatView {
         self.folds.get(&first).copied().unwrap_or(!shut)
     }
 
+    /// What tells the fade-in of the row at `ix` from that of the row that was in its place before, while it is on: the row came a
+    /// moment ago, and motion is wanted. A row that came longer ago, or was there when the window began, is as it is.
+    fn arrival(&self, ix: usize) -> Option<usize> {
+        let (sig, at) = self.arrived.get(&ix)?;
+        (widgets::moves() && at.elapsed() < ARRIVED).then(|| fade_key(ix, *sig))
+    }
+
+    /// The same for the rows under the line of work at `first`, while the user's opening of it is a moment old.
+    fn opening(&self, first: usize) -> Option<usize> {
+        let (at, count, since) = self.opened?;
+        (widgets::moves() && at == first && since.elapsed() < ARRIVED).then(|| fade_key(first, u64::from(count)))
+    }
+
     /// Opens a run of work that is one line (`first` is its line, it is of `count` rows), or shuts it. The rows in it were not rows
     /// while it was shut: they are measured as they are now.
     fn toggle_fold(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
         let shut = self.slots.get(first).is_some_and(|slot| slot.shut);
         let open = self.run_open(first, shut);
         self.folds.insert(first, !open);
+        if !open {
+            self.opened = Some((first, self.opened.map_or(0, |(_, count, _)| count + 1), Instant::now()));
+        }
         self.list.update(cx, |list, cx| {
             list.remeasure_items(first..first + count, cx);
         });
@@ -2256,22 +2285,35 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .into_any_element(),
         }
     };
+    // Where motion is wanted, a row that has just come fades in, and so do the rows under a line of work that was just opened.
+    let (arrival, opening) = view
+        .read_with(cx, |this, _| {
+            let first = match slot.shown {
+                Shown::Run(_) => Some(ix),
+                Shown::Inside(first) => Some(first),
+                _ => None,
+            };
+            (this.arrival(ix), first.and_then(|first| this.opening(first)))
+        })
+        .unwrap_or_default();
     // The line of a run is the row of its first thing; when the run is open, the thing itself is under the line, set in a little.
     let body: AnyElement = match slot.shown {
         Shown::Run(count) => {
             let line = fold_row(ix, count, open_run, slot.worked, theme, view, cx);
-            let inner = open_run.then(|| div().w_full().pl(px(S4)).child(own(cx)));
+            let inner = open_run.then(|| fade_in(div().w_full().pl(px(S4)).child(own(cx)), opening, "chat-open"));
             div().w_full().flex().flex_col().gap(px(S1)).child(line).children(inner).into_any_element()
         }
         _ => own(cx),
     };
+    // The line of a run is as it is when the run opens: it is the rows under it that come.
+    let whole = if matches!(slot.shown, Shown::Run(_)) { arrival } else { arrival.or(opening) };
     let head = slot.head.then(|| {
         let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
         head_row(&who, theme)
     });
     // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
-    div()
+    let outer = div()
         .w_full()
         .flex()
         .justify_center()
@@ -2286,8 +2328,38 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .when(inside, |this| this.pl(px(S4)))
                 .children(head)
                 .child(body),
-        )
-        .into_any_element()
+        );
+    fade_in(outer, whole, "chat-row-in")
+}
+
+/// How long a row that came, or rows that were opened, are told to fade in: twice what the fade takes, so that it is over when the
+/// row is looked at as an ordinary one.
+const ARRIVED: Duration = Duration::from_millis(300);
+
+/// Notes the rows that came with the last look at the conversation (those after the `before` that were there), for them to fade in,
+/// with what each was when it came; and forgets those that came longer ago than `ARRIVED`. A row that is scrolled back to later, or
+/// is set otherwise as the agent goes on writing it, is not one that came: it does not fade again.
+fn note_arrivals(arrived: &mut HashMap<usize, (u64, Instant)>, before: usize, sigs: &[u64], now: Instant) {
+    arrived.retain(|_, (_, at)| now.saturating_duration_since(*at) < ARRIVED);
+    for at in before..sigs.len() {
+        arrived.insert(at, (sigs[at], now));
+    }
+}
+
+/// What tells one fade from another that is in the same place: the place of the row, and what it was (or how many were opened) when
+/// the fade began. The library keeps an animation for as long as its id is that of what is painted.
+fn fade_key(place: usize, was: u64) -> usize {
+    let mut hasher = DefaultHasher::new();
+    (place, was).hash(&mut hasher);
+    hasher.finish() as usize
+}
+
+/// The element, fading in over `widgets::FADE` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
+fn fade_in(element: Div, key: Option<usize>, name: &'static str) -> AnyElement {
+    match key {
+        Some(key) => widgets::eased(true, element, (name, key), widgets::FADE, |element: Div, time| element.opacity(widgets::settle(time))),
+        None => element.into_any_element(),
+    }
 }
 
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
@@ -2452,6 +2524,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 )
                 .child(counts_chip((file.added, file.removed), theme, mono))
                 .child(chevron(diff));
+            let line = named(line, move || format!("chat-edit-{ix}-{at}"));
             div()
                 .w_full()
                 .flex()
@@ -4139,6 +4212,28 @@ mod tests {
         assert_eq!(clock_words(at, 3600), "15:53");
         assert_eq!(clock_words(at, -15 * 3600), "23:53", "the day before, on the clock");
         assert_eq!(clock_words(UNIX_EPOCH, 0), "00:00");
+    }
+
+    #[test]
+    fn only_the_rows_that_come_fade_in_and_each_fade_is_told_from_the_others() {
+        let start = Instant::now();
+        let mut arrived = HashMap::new();
+        // The rows that were there are not noted; those that come are, with what they were when they came.
+        note_arrivals(&mut arrived, 2, &[10, 11, 12, 13], start);
+        assert_eq!(arrived.keys().copied().collect::<std::collections::BTreeSet<_>>(), [2, 3].into());
+        assert_eq!(arrived[&3].0, 13);
+        // A look that brings nothing, or shows a row written further, notes no new row and keeps what is a moment old.
+        note_arrivals(&mut arrived, 4, &[10, 11, 12, 99], start + ARRIVED / 3);
+        assert_eq!(arrived.len(), 2);
+        assert_eq!(arrived[&3].0, 13, "the row that went on being written is not one that came again");
+        // What came longer ago than the fade takes is forgotten, so that a row that is scrolled back to does not fade again.
+        note_arrivals(&mut arrived, 5, &[10, 11, 12, 99, 5], start + ARRIVED + Duration::from_millis(1));
+        assert!(arrived.is_empty());
+        // Rows are not told from one another by their place alone, nor by what they were alone.
+        assert_ne!(fade_key(3, 7), fade_key(4, 7));
+        assert_ne!(fade_key(3, 7), fade_key(3, 8));
+        assert_eq!(fade_key(3, 7), fade_key(3, 7));
+        assert!(ARRIVED > widgets::FADE, "the fade is over before the row is looked at as an ordinary one");
     }
 
     #[test]
