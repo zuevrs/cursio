@@ -364,6 +364,11 @@ pub struct SettingsView {
     /// What was done for an agent, in a few words, and whether it went wrong:
     /// until the page is left.
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
+    /// Whether Claude Code's status line is Cursio's, which is how Cursio is told its limits, and whether that is
+    /// being changed; what went wrong when it was, until the page is left.
+    claude_limits: bool,
+    limits_busy: bool,
+    limits_said: Option<String>,
     /// Which of the programs that agents are run over ACP by are on this computer.
     acp_found: HashSet<String>,
     /// Whether the user's shell was asked for them, which it is once.
@@ -424,6 +429,9 @@ impl SettingsView {
             tools: read_tools(),
             tools_busy: None,
             tools_said: Vec::new(),
+            claude_limits: crate::install::usage_on(),
+            limits_busy: false,
+            limits_said: None,
             acp_found: agents::installed(&acp_programs(), &agents::search_dirs()),
             acp_asked: false,
             _acp_look: None,
@@ -478,6 +486,10 @@ impl SettingsView {
             // What an agent has of the tools may have been changed from outside.
             self.tools = read_tools();
             self.tools_said.clear();
+        }
+        if page == Page::Tools && !self.limits_busy {
+            self.claude_limits = crate::install::usage_on();
+            self.limits_said = None;
         }
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1083,6 +1095,32 @@ impl SettingsView {
         .detach();
     }
 
+    /// Has Claude Code's status line tell Cursio its limits, or stops that (`cursio hooks install|uninstall claude
+    /// --usage`). It is a file of Claude Code's that is changed, so the window does not wait for it.
+    fn change_limits(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.limits_busy {
+            return;
+        }
+        self.limits_busy = true;
+        self.limits_said = None;
+        // The switch is where it was asked to be at once; what it came to is read when it is done.
+        self.claude_limits = on;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (_, problem) = cx
+                .background_executor()
+                .spawn(async move { crate::install::usage_change(if on { "install" } else { "uninstall" }) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.claude_limits = crate::install::usage_on();
+                this.limits_busy = false;
+                this.limits_said = problem;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Gives an agent Cursio's tools, as they are chosen above, or takes them
     /// away. The agent's own command may take a while: the window does not wait.
     fn change_tools(&mut self, agent: mcp_setup::Agent, remove: bool, cx: &mut Context<Self>) {
@@ -1273,6 +1311,20 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.pick(pick(*flipped), cx))),
             ),
             move || name.clone(),
+        )
+    }
+
+    /// The switch of Claude Code's limits: not a setting of Cursio's (it is not in the config), so it has its own
+    /// listener instead of a `Pick`.
+    fn limits_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id: ElementId = "claude-limits".into();
+        named(
+            div().id(id.clone()).flex().flex_none().child(
+                Switch::new((id, "switch"))
+                    .checked(self.claude_limits)
+                    .on_click(cx.listener(|this, flipped: &bool, _, cx| this.change_limits(*flipped, cx))),
+            ),
+            || "claude-limits".to_string(),
         )
     }
 
@@ -3025,6 +3077,25 @@ impl SettingsView {
                 || "region-now".to_string(),
             ),
         ));
+        // (Above the rest of the page, which a script that scrolls to the end and clicks where a row is drawn counts on
+        // staying where it is.)
+        items.extend(vec![
+            Item::Heading("Limits"),
+            self.row_told(
+                "Show Claude Code's limits",
+                Some(match &self.limits_said {
+                    Some(problem) => (SharedString::from(problem.clone()), self.theme.danger),
+                    None => (
+                        SharedString::from(
+                            "Wraps Claude Code's status line (yours runs inside it, as it did) to read its 5-hour and weekly limits; off puts yours back",
+                        ),
+                        self.theme.text_dim,
+                    ),
+                }),
+                "claude code limits usage 5 hour weekly week status line statusline show",
+                self.limits_switch(cx),
+            ),
+        ]);
         items.extend(vec![
             Item::Heading("Give agents tools"),
             Item::Block {

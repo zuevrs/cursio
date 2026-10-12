@@ -9,7 +9,7 @@
 //! have a comment, which goes to the agent with the others as a review.
 
 use super::*;
-use crate::{asked, diff, sessions};
+use crate::{asked, diff, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
@@ -144,6 +144,8 @@ pub(super) struct Card {
     spending: Option<Task<()>>,
     /// The foot of the sessions is open: the days, and the projects.
     spend_open: bool,
+    /// The limits of the agents are being read (see `limits`).
+    limiting: Option<Task<()>>,
 }
 
 /// What the agents used lately, and when that was read.
@@ -596,6 +598,64 @@ fn said(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div().flex_none().px(px(12.0)).py(px(6.0)).text_size(px(12.0)).text_color(theme.text_faint).child(text.into())
 }
 
+/// A thin bar that is `fill` (of 0 to 1) full: in the colour of a window that is nearly used up, from 80 and from 95 percent.
+fn limit_bar(fill: f32, percent: u32, theme: Theme) -> gpui_kit::Div {
+    const WIDTH: f32 = 44.0;
+    let colour = if percent >= 95 {
+        theme.danger
+    } else if percent >= 80 {
+        theme.warn
+    } else {
+        theme.text_dim
+    };
+    div()
+        .flex_none()
+        .w(px(WIDTH))
+        .h(px(4.0))
+        .rounded(px(2.0))
+        .bg(theme.text_faint.opacity(0.25))
+        .child(div().h_full().w(px(WIDTH * fill.clamp(0.0, 1.0))).rounded(px(2.0)).bg(colour))
+}
+
+/// A line of the limits of one agent: its mark, the 5 hours and the week each with a bar and what is used (and a dot
+/// where it is going faster than its time), and then when it resets: dim, and how old it is, when it was told a while ago.
+fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) -> gpui_kit::AnyElement {
+    let face = match crate::mark::auto_logo(name) {
+        Some(path) => widgets::Face::Logo(path),
+        None => widgets::Face::Initials(rail::monogram(name)),
+    };
+    let window = |label: &'static str, part: &Option<limits::Part>| {
+        part.as_ref().map(|part| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(div().text_color(theme.text_faint).child(label))
+                .child(limit_bar(part.fill, part.percent, theme))
+                .child(div().text_color(theme.text_dim).child(SharedString::from(format!("{}%", part.percent))))
+                .when(part.pace == limits::Pace::Over, |this| this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn)))
+        })
+    };
+    let at = said.old.clone().or_else(|| said.resets.as_ref().map(|at| format!("resets {at}")));
+    let line = div()
+        .id(("card-limits", ix))
+        .w_full()
+        .h(px(18.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .text_size(px(11.0))
+        .when(said.old.is_some(), |this| this.opacity(0.6))
+        .tooltip(widgets::tip_with(format!("{name}: limits"), said.text(), theme))
+        .child(widgets::disc(14.0, crate::mark::auto_rgb(name), face, None, theme))
+        .children(window("5h", &said.five))
+        .children(window("week", &said.week))
+        .child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(at.unwrap_or_default())));
+    probe::named(line, move || format!("card-limits-{}", probe::slug(name, || "agent".to_string()))).into_any_element()
+}
+
 /// A row of the card that is clicked.
 fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
@@ -765,6 +825,7 @@ impl Workspace {
                 self.card_read_earlier(&root, cx);
                 self.card_hear_agents(&root, cx);
                 self.card_read_spend(&root, cx);
+                self.card_read_limits(cx);
             }
             View::Changes => self.card_count_changes(&root, false, cx),
             View::Files => {}
@@ -822,6 +883,23 @@ impl Workspace {
                 let changed = this.files.card.spend.as_ref().map(|spent| (&spent.spend, &spent.trouble)) != Some((&spend, &trouble));
                 this.files.card.spend = Some(Spent { spend, at: Instant::now(), trouble });
                 if changed {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Has the limits of the agents read, out of the way of the window: not more than once a minute, whichever of the
+    /// card and the rail asks, and not while Cursio is not the app in front (see `limits::wanted`).
+    fn card_read_limits(&mut self, cx: &mut Context<Self>) {
+        if self.files.card.limiting.is_some() || self.machine.is_some() || !limits::wanted() {
+            return;
+        }
+        self.files.card.limiting = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async { limits::poll() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.limiting = None;
+                if found.is_some() {
                     cx.notify();
                 }
             });
@@ -1435,9 +1513,51 @@ impl Workspace {
         }
     }
 
-    /// The foot of the sessions: what the agents used today and in the last days, which opens to each day
-    /// and each project. Not there for another computer, or when nothing was used.
+    /// The foot of the sessions: what the agents have told of their limits, a line each, and what they used today and in
+    /// the last days. Each is there only when there is something to tell, and the foot is not when there is nothing.
     fn usage_foot(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        match (self.limits_foot(), self.spend_foot(cx)) {
+            (None, None) => None,
+            (Some(only), None) | (None, Some(only)) => Some(only),
+            (Some(limits), Some(spend)) => Some(div().flex_none().w_full().flex().flex_col().child(limits).child(spend).into_any_element()),
+        }
+    }
+
+    /// The limits that the agents have told, a line each: what is used of the 5 hours and of the week, and when the
+    /// next resets, or how old what was told is. No line for an agent that has not told, and no foot if none has. They
+    /// are of this computer's agents: not there for a project on another computer.
+    fn limits_foot(&self) -> Option<gpui_kit::AnyElement> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let theme = self.theme;
+        let (now, offset) = (limits::now(), sessions::utc_offset(SystemTime::now()));
+        let shown = limits::shown();
+        let rows: Vec<(&'static str, limits::Said)> =
+            shown.each().into_iter().filter_map(|(name, told)| Some((name, limits::said(told, now, offset)?))).collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .px(px(10.0))
+                .pt(px(6.0))
+                .pb(px(4.0))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .border_t_1()
+                .border_color(theme.card_border)
+                .children(rows.iter().enumerate().map(|(ix, (name, said))| limits_row(ix, name, said, theme)))
+                .into_any_element(),
+        )
+    }
+
+    /// What the agents used today and in the last days, which opens to each day and each project. Not there for another
+    /// computer, or when nothing was used.
+    fn spend_foot(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if self.machine.is_some() && self.far.is_none() {
             return None;
         }
@@ -3046,6 +3166,15 @@ impl Workspace {
                     let told: Vec<String> =
                         running.iter().map(|agent| format!("{} ({})", agent.title(), agent.look.word())).collect();
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
+                }
+                // What the agents have told of their limits: a line each, as the foot of the sessions has it.
+                if self.machine.is_none() {
+                    let (now, offset) = (limits::now(), sessions::utc_offset(SystemTime::now()));
+                    for (name, told) in limits::shown().each() {
+                        if let Some(said) = limits::said(told, now, offset) {
+                            out.push_str(&format!("usage limits: {name}: {}\n", said.text()));
+                        }
+                    }
                 }
                 if let Some(spent) = &self.files.card.spend {
                     let spend = &spent.spend;

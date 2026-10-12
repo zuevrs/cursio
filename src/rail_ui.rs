@@ -1110,6 +1110,19 @@ impl Render for CardView {
             .flex()
             .flex_col()
             .gap(px(rail::BLOCK as f32));
+        // What is used of the limits of this agent, when it has told: a dim line that opens the body, right under its name.
+        if let Some(line) = crate::limits::line_for(&agent.name) {
+            body = body.child(
+                div()
+                    .h(px(rail::LIMITS as f32))
+                    .flex_none()
+                    .truncate()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(line)),
+            );
+        }
         if let Some(silence) = agent.silence {
             body = body.child(silence_note(silence, &key, theme, &pill));
         }
@@ -1683,6 +1696,8 @@ impl Host {
 
     /// Whether the rail is to be on the screen, given how things are.
     pub fn wanted(&mut self, agents: &[Agent], window_in_front: bool) -> bool {
+        // The limits of the agents are read only while Cursio is the app in front (see `limits`), which is said here.
+        crate::limits::set_front(window_in_front);
         let urgent = Tally::of(agents).urgent();
         let dismissed = self.dismissed.holds(urgent);
         // Asked for with the key: it is there, in front or not, unless it is turned off.
@@ -1704,6 +1719,19 @@ impl Host {
     ) {
         let card = card.filter(|_| wanted);
         let side = self.side;
+        // The limits of the agents, for the card of an agent, are read now and then out of the way of the window: not
+        // when the rail is turned off, and (see `limits::wanted`) not while Cursio is not in front, nor more than once
+        // a minute. What it finds is there for the next time the card is put in order.
+        if self.show != Show::Never && crate::limits::wanted() {
+            let state = self.state.clone();
+            cx.spawn(async move |_, cx| {
+                if cx.background_executor().spawn(async { crate::limits::poll() }).await.is_some() {
+                    // The card draws from what was read: it is told to draw again.
+                    let _ = state.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
+        }
         if !wanted {
             // Away, the pointer is not on it.
             self.hovered = false;
