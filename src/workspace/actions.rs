@@ -206,6 +206,14 @@ impl Workspace {
         self.run_command(Command::Projects, window, cx);
     }
 
+    pub(super) fn on_open_tabs(&mut self, _: &OpenTabs, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::GoToTab, window, cx);
+    }
+
+    pub(super) fn on_open_sessions(&mut self, _: &OpenSessions, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::GoToSession, window, cx);
+    }
+
     pub(super) fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::FindFile, window, cx);
     }
