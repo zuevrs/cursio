@@ -5,7 +5,9 @@
 //!
 //! Where a published palette gives the same colour twice (its bright row repeats the normal one), the bright one here
 //! is that colour made a little lighter (a little darker on a light background), so that the sixteen are all different
-//! and a program that tells them apart still can.
+//! and a program that tells them apart still can. Where it gives a colour that cannot be seen on its own background
+//! (Solarized's bright black on its dark ground), or one that is hardly there (Nord's, Tokyo Night's), the colour is
+//! moved until it can be read: it is the one that shells and editors write their hints and comments in.
 
 use super::{Appearance, Chrome, Scheme, TermPalette, c, to_hsla};
 use std::sync::OnceLock;
@@ -82,21 +84,24 @@ fn build() -> Vec<Scheme> {
     vec![
         cursio(CURSIO_DARK, "Cursio Dark", Dark),
         cursio(CURSIO_LIGHT, "Cursio Light", Light),
-        // Ethan Schoonover's palette, with the ANSI colours placed as terminals place them.
+        // Ethan Schoonover's palette, with the ANSI colours placed as terminals place them, but for bright black, which
+        // is base03 there: the colour of the background itself, so that what a program writes in it (a comment, a hint)
+        // cannot be seen. Here it is a step towards base01.
         scheme("solarized-dark", "Solarized Dark", Dark, Numbers {
             bg: 0x002b36, fg: 0x839496, cursor: 0x93a1a1, selection: 0x0b4552, accent: 0x268bd2,
             ansi: [
                 0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
-                0x002b36, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
+                0x4a6a74, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
             ],
         }),
         // Its text is base01, the emphasised one: base00 on this paper is only 4.1 to 1. The accent is the blue a little
-        // deeper, so that white can be written on it.
+        // deeper, so that white can be written on it. White and bright white are base2 and base3 in the original: the
+        // paper itself, and so not to be seen; here they are two greys that can be.
         scheme("solarized-light", "Solarized Light", Light, Numbers {
             bg: 0xfdf6e3, fg: 0x586e75, cursor: 0x586e75, selection: 0xe6dfc8, accent: 0x1e6fa8,
             ansi: [
-                0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xeee8d5,
-                0x002b36, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
+                0x073642, 0xdc322f, 0x859900, 0xb58900, 0x268bd2, 0xd33682, 0x2aa198, 0xa6b1ae,
+                0x002b36, 0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xc1c8c4,
             ],
         }),
         scheme("gruvbox-dark", "Gruvbox Dark", Dark, Numbers {
@@ -118,7 +123,7 @@ fn build() -> Vec<Scheme> {
             bg: 0x2e3440, fg: 0xd8dee9, cursor: 0xd8dee9, selection: 0x434c5e, accent: 0x88c0d0,
             ansi: [
                 0x3b4252, 0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0, 0xe5e9f0,
-                0x4c566a, 0xcd848b, 0xb7cca5, 0xefd6a5, 0x9db6cf, 0xc4a7bf, 0x8fbcbb, 0xeceff4,
+                0x616e88, 0xcd848b, 0xb7cca5, 0xefd6a5, 0x9db6cf, 0xc4a7bf, 0x8fbcbb, 0xeceff4,
             ],
         }),
         scheme("dracula", "Dracula", Dark, Numbers {
@@ -132,7 +137,7 @@ fn build() -> Vec<Scheme> {
             bg: 0x1a1b26, fg: 0xc0caf5, cursor: 0xc0caf5, selection: 0x283457, accent: 0x7aa2f7,
             ansi: [
                 0x15161e, 0xf7768e, 0x9ece6a, 0xe0af68, 0x7aa2f7, 0xbb9af7, 0x7dcfff, 0xa9b1d6,
-                0x414868, 0xff899d, 0x9fe044, 0xfaba4a, 0x8db0ff, 0xc7a9ff, 0xa4daff, 0xc0caf5,
+                0x565f89, 0xff899d, 0x9fe044, 0xfaba4a, 0x8db0ff, 0xc7a9ff, 0xa4daff, 0xc0caf5,
             ],
         }),
         scheme("catppuccin-mocha", "Catppuccin Mocha", Dark, Numbers {
@@ -223,6 +228,22 @@ mod tests {
         for scheme in all() {
             let ratio = contrast(to_hsla(scheme.term.fg), to_hsla(scheme.term.bg));
             assert!(ratio >= 4.5, "{}: text on the background is {ratio:.2}:1", scheme.name);
+        }
+    }
+
+    #[test]
+    fn what_programs_write_quietly_can_still_be_seen() {
+        // Bright black is what hints and comments are written in; on a light ground, white is what is left of it.
+        for scheme in all().iter().skip(2) {
+            let ground = to_hsla(scheme.term.bg);
+            let seen = |at: usize| contrast(to_hsla(scheme.term.ansi[at]), ground);
+            assert!(seen(8) >= 2.0, "{}: bright black is {:.2}:1", scheme.name, seen(8));
+            for at in [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14] {
+                assert!(seen(at) >= 2.0, "{}: ANSI {at} is {:.2}:1", scheme.name, seen(at));
+            }
+            if scheme.family == Appearance::Light {
+                assert!(seen(7) >= 1.5 && seen(15) >= 1.5, "{}: white is {:.2}:1 and {:.2}:1", scheme.name, seen(7), seen(15));
+            }
         }
     }
 
