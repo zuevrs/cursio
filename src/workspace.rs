@@ -5,7 +5,7 @@ mod card;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
-use crate::agents::{self, Agent};
+use crate::agents::{self, Agent, Form};
 use crate::ask;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
@@ -137,6 +137,21 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         .into_any_element()
     }
 }
+
+/// What it takes to put the agent of a pane in its other form.
+struct Switch {
+    product: crate::sessions::Product,
+    /// The form it is in.
+    from: Form,
+    /// The session it is in, when it has said: what it is gone back to by. Without one, the other form starts anew.
+    session: Option<String>,
+    /// A turn is going on, or a question waits: to switch is to break it off.
+    working: bool,
+    cwd: Option<PathBuf>,
+}
+
+/// How long a second click, which says that a turn may be broken off, is waited for.
+const SWITCH_CONFIRM: Duration = Duration::from_secs(6);
 
 struct Pane {
     view: Entity<TerminalView>,
@@ -631,6 +646,9 @@ pub struct Workspace {
     /// Whether the arrangement of the window is kept for next time.
     /// Whether the screen is what a pane shows when its program tells a conversation, as the user last chose.
     screen_first: bool,
+    /// A pane whose agent is at work was asked to be switched to its other form: the second ask, in time, is
+    /// what breaks the turn off.
+    switching: Option<(PaneId, Instant)>,
     persist: bool,
     /// The user picked light or dark with the keyboard, and means it.
     appearance_chosen: bool,
@@ -736,7 +754,7 @@ impl Workspace {
         subscriptions.push(cx.observe(&machines, |_, _, cx| cx.notify()));
 
         let candidates = agents::candidates(&config);
-        let binaries: Vec<&str> = candidates.iter().filter_map(Agent::needs).collect();
+        let binaries: Vec<&str> = candidates.iter().flat_map(Agent::programs).collect();
         let found = agents::installed(&binaries, &agents::search_dirs());
 
         let extras = Extras {
@@ -791,6 +809,7 @@ impl Workspace {
             peek_focus: cx.focus_handle(),
             persist,
             screen_first: persist && state.screen_first,
+            switching: None,
             appearance_chosen,
             save_task: None,
             last_saved: String::new(),
@@ -2473,15 +2492,22 @@ impl Workspace {
                     continue;
                 }
                 let process = terminal.process.as_deref();
-                let known = process.is_some_and(|process| self.is_agent(process));
+                // A pane that tells a conversation is an agent's, whatever
+                // program it is that tells it, and whether or not it has
+                // said how it is just now: what it said is let go of when its
+                // user types, and its next word comes after.
+                let chatting = terminal.chat().is_some();
+                let known = chatting || process.is_some_and(|process| self.is_agent(process));
                 if terminal.status.is_none() && !known {
                     continue;
                 }
                 // An agent that says what it is called is that, whatever
                 // program it is that talks to it.
-                let name = match (terminal.status.as_ref().and_then(|status| status.agent.clone()), process) {
-                    (Some(name), _) => name,
-                    (None, Some(process)) if !is_shell(process) => self.program_name(process),
+                let told_by = terminal.chat().map(|chat| chat.who.as_str()).filter(|who| !who.is_empty());
+                let name = match (terminal.status.as_ref().and_then(|status| status.agent.clone()), told_by, process) {
+                    (Some(name), _, _) => name,
+                    (None, Some(who), _) => who.to_string(),
+                    (None, None, Some(process)) if !is_shell(process) => self.program_name(process),
                     _ => "Agent".to_string(),
                 };
                 // An agent that says nothing is read from its screen: the line
@@ -2494,6 +2520,10 @@ impl Workspace {
                         (rail::Look::Waiting, true)
                     }
                     (Some(status), _) => (rail::Look::of(status.state), false),
+                    // One that tells a conversation says how it is, and it
+                    // says nothing when there is nothing: that is not a quiet
+                    // to read as wanting its user.
+                    (None, _) if chatting => (rail::Look::Idle, false),
                     (None, Some(Seen::Asking)) => (rail::Look::Waiting, true),
                     (None, Some(Seen::Working)) => (rail::Look::Working, true),
                     (None, None) if pane.attention => (rail::Look::Waiting, true),
@@ -2974,6 +3004,10 @@ impl Workspace {
             let theme = self.theme;
             let mono = SharedString::from(self.config.font.family.clone());
             let terminal = self.panes[&id].terminal.clone();
+            let both = terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|chat| crate::sessions::Product::named(&chat.who).is_some());
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             let focused = cx.subscribe(&chat, move |this, _, event: &ChatEvent, cx| match event {
@@ -2981,7 +3015,8 @@ impl Workspace {
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
-                pane.chat_shown = !self.screen_first;
+                // Its screen is Cursio's own program talking; the agent's is one switch away (see `switch_form`).
+                pane.chat_shown = !self.screen_first || both;
                 pane._subscriptions.push(focused);
             }
             // The keyboard goes where it will be wanted: to say something to the agent.
@@ -3012,6 +3047,123 @@ impl Workspace {
         self.screen_first = !chat;
         self.touch(cx);
         self.focus_pane(id, window, cx);
+    }
+
+    /// What the agent of a pane can be switched to, when it can: the ones that are in a form of their own and
+    /// can go back to a session in the other one (see `sessions::Product`).
+    fn switch_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
+        use crate::sessions::Product;
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost || terminal.reconnecting {
+            return None;
+        }
+        let (product, from, working) = match terminal.chat() {
+            // A conversation, told by `cursio acp`: its agent is what it says it is.
+            Some(chat) => (Product::named(&chat.who)?, Form::Chat, chat.working.is_some()),
+            // The agent in its own screen: it is the program in front, or says what it is.
+            None => {
+                let product = terminal
+                    .process
+                    .as_deref()
+                    .and_then(Product::named)
+                    .or_else(|| terminal.status.as_ref().and_then(|status| status.agent.as_deref()).and_then(Product::named))?;
+                let busy = terminal
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
+                    || pane.seen.is_some();
+                (product, Form::Terminal, busy)
+            }
+        };
+        Some(Switch {
+            product,
+            from,
+            session: terminal.session().map(str::to_string),
+            working,
+            cwd: terminal.cwd.clone(),
+        })
+    }
+
+    /// What the agent of a pane is turned to by the two words at the top of it, when it has them.
+    fn form_to_switch_to(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Form> {
+        self.switch_of(id, cx).map(|switch| switch.from.other())
+    }
+
+    /// Puts the agent of a pane in its other form: its own screen, or a conversation. It goes back to the session
+    /// it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on
+    /// from it; with no session yet, the other form starts anew. A turn that is going on is broken off, which
+    /// the user is asked once: the same ask again, in a few seconds, does it.
+    fn switch_form(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(switch) = self.switch_of(id, cx) else {
+            return;
+        };
+        if switch.working && !self.switching.is_some_and(|(pane, at)| pane == id && at.elapsed() < SWITCH_CONFIRM) {
+            self.switching = Some((id, Instant::now()));
+            self.say_for(
+                id,
+                format!(
+                    "{} is at work. Switch to the {} again to break it off and go on from where it is.",
+                    switch.product.name(),
+                    switch.from.other().word(),
+                ),
+                false,
+                SWITCH_CONFIRM,
+                cx,
+            );
+            return;
+        }
+        self.switching = None;
+        let session = switch.session.as_deref();
+        let command = match switch.from.other() {
+            Form::Chat => switch.product.chat(session),
+            Form::Terminal => switch.product.terminal(session),
+        };
+        let Some(command) = command else {
+            return;
+        };
+        self.replace_pane(id, format!("{command}\r"), switch.cwd, switch.session.clone(), window, cx);
+    }
+
+    /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
+    /// same neighbours, the same mark, and the keyboard where it was. The old one is ended.
+    fn replace_pane(
+        &mut self,
+        id: PaneId,
+        input: String,
+        cwd: Option<PathBuf>,
+        session: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+            return;
+        };
+        let (mark, project) = match self.panes.get(&id) {
+            Some(pane) => (pane.mark, pane.project.clone()),
+            None => return,
+        };
+        // The old one goes first: a session is not to be in two agents at once.
+        self.drop_pane(id, cx);
+        let new = self.spawn_pane(cwd, Some(input), window, cx);
+        if let Some(created) = self.panes.get_mut(&new) {
+            created.mark = mark;
+            created.project = project;
+            // It goes back to a session that is known, and the pane knows it before the agent says so: the way back
+            // to the other form is there from the first moment.
+            if let Some(session) = session {
+                created.terminal.update(cx, |terminal, _| terminal.resumes(session));
+            }
+        }
+        let tab = &mut self.tabs[ix];
+        tab.root.replace(id, new);
+        if tab.focused == id {
+            tab.focused = new;
+        }
+        self.card_moved(id, new);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
     }
 
     pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -3049,9 +3201,7 @@ impl Workspace {
     }
 
     fn is_agent(&self, process: &str) -> bool {
-        self.candidates
-            .iter()
-            .any(|agent| agent.binary() == Some(process))
+        self.candidates.iter().any(|agent| agent.binaries().contains(&process))
     }
 
     /// What a program is called when something is said about it: an agent
@@ -3059,8 +3209,8 @@ impl Workspace {
     fn program_name(&self, program: &str) -> String {
         self.candidates
             .iter()
-            .find(|agent| agent.binary() == Some(program))
-            .map_or_else(|| program.to_string(), |agent| agent.name.clone())
+            .find(|agent| agent.binaries().contains(&program))
+            .map_or_else(|| program.to_string(), |agent| agents::plain(&agent.name).to_string())
     }
 
     // ---- agents that are not known by name -----------------------------------
@@ -4300,6 +4450,12 @@ impl Workspace {
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
+            if let Some((rows, at)) = chat.read(cx).offers() {
+                out.push_str(&format!("offers: {rows:?} chosen {at}\n"));
+            }
+        }
+        if !log.commands.is_empty() {
+            out.push_str(&format!("commands: {:?}\n", log.commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>()));
         }
         for line in log.describe() {
             out.push_str(&line);
@@ -4817,10 +4973,10 @@ impl Workspace {
             window,
             |this, _, event: &PaletteEvent, window, cx| match event {
                 PaletteEvent::Dismiss => this.close_palette(window, cx),
-                PaletteEvent::Run { choice, alternate } => {
-                    let (choice, alternate) = (choice.clone(), *alternate);
+                PaletteEvent::Run { choice, alternate, other } => {
+                    let (choice, alternate, other) = (choice.clone(), *alternate, *other);
                     this.close_palette(window, cx);
-                    this.run_choice(choice, alternate, window, cx);
+                    this.run_choice(choice, alternate, other, window, cx);
                 }
             },
         ));
@@ -5039,6 +5195,12 @@ impl Workspace {
             .iter()
             .map(Entry::agent)
             .collect();
+        // The agent in this pane, when it has both forms: the other one is a choice away.
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && let Some(switch) = self.switch_of(id, cx)
+        {
+            entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
+        }
         entries.extend(Command::ALL.iter().map(|command| Entry::command(*command)));
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.
@@ -5101,7 +5263,7 @@ impl Workspace {
         let binaries: Vec<String> = self
             .candidates
             .iter()
-            .filter_map(|agent| agent.needs().map(str::to_string))
+            .flat_map(|agent| agent.programs().into_iter().map(str::to_string).collect::<Vec<_>>())
             .collect();
         self._scan = Some(cx.spawn(async move |this, cx| {
             let found = cx
@@ -5125,16 +5287,25 @@ impl Workspace {
         }
     }
 
-    fn run_choice(&mut self, choice: Choice, alternate: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
             Choice::Command(command) => self.run_command(command, window, cx),
-            Choice::Agent(agent) => self.launch_agent(&agent, alternate, window, cx),
+            // The other form of an agent that has two, when that is asked for and there is one.
+            Choice::Agent(agent) => {
+                let agent = if other { agent.other_form().unwrap_or(agent) } else { agent };
+                self.launch_agent(&agent, alternate, window, cx)
+            }
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             Choice::Rig { name, down } => self.run_rig(name, down, cx),
             Choice::Teach(program) => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
                     self.teach(&program, id, cx);
+                }
+            }
+            Choice::Switch { .. } => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.switch_form(id, window, cx);
                 }
             }
             Choice::History(command) => self.put_on_line(&command, alternate, cx),
@@ -6468,6 +6639,8 @@ impl Workspace {
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
         let has_chat = pane.chat.is_some();
+        // The form it would be switched to, when the agent in the pane has both.
+        let switch_to = self.form_to_switch_to(id, cx);
         let (heading, dir, exited, lost, reconnecting, status, process) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -6589,8 +6762,10 @@ impl Workspace {
                     .text_color(if focused { theme.text } else { theme.text_dim })
                     .child(SharedString::from(heading)),
             )
-            // A conversation that the agent tells is shown in its own way; its screen is the other choice.
-            .when(has_chat, |this| {
+            // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
+            // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
+            // place of this one, and goes on from the session.
+            .when(has_chat || switch_to.is_some(), |this| {
                 this.child(
                     div().flex_none().child(
                         TabBar::new(("pane-view", id))
@@ -6598,7 +6773,12 @@ impl Workspace {
                             .with_size(Size::XSmall)
                             .selected_index(if shows_chat { 0 } else { 1 })
                             .on_click(cx.listener(move |this, ix: &usize, window, cx| {
-                                this.show_chat(id, *ix == 0, window, cx);
+                                let want = if *ix == 0 { Form::Chat } else { Form::Terminal };
+                                match this.form_to_switch_to(id, cx) {
+                                    Some(to) if to == want => this.switch_form(id, window, cx),
+                                    Some(_) => {}
+                                    None => this.show_chat(id, want == Form::Chat, window, cx),
+                                }
                             }))
                             .child(probe::named(ViewTab::new().label("Chat"), move || format!("pane-chat-{id}")))
                             .child(probe::named(ViewTab::new().label("Terminal"), move || format!("pane-screen-{id}"))),

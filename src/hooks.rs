@@ -31,6 +31,9 @@ pub struct Told {
     pub agent: Option<String>,
     /// What it says of a helper it started: begun, at a step, or done.
     pub subagent: Option<SubagentNote>,
+    /// The session it is in, as the agent knows it by: what it can be told to go back to (`claude --resume`).
+    /// Said with what the agent itself did, and not with what a helper of it did.
+    pub session: Option<String>,
 }
 
 /// What an agent's report comes to. A short-lived value, passed on at once.
@@ -110,6 +113,34 @@ fn step(tool: &str, input: &Value) -> Option<String> {
         },
         "TodoWrite" => "Updated the plan".to_string(),
         other => format!("Used {}", other.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
+    };
+    shorten(&said)
+}
+
+/// What a tool that waits to be allowed means to do, in the words of the rail: `Wants to run cargo test`, `Wants to
+/// edit main.rs`. Said as the dialog is about to be shown, with what the tool is given.
+fn wants(tool: &str, input: &Value) -> Option<String> {
+    let field = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
+    let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
+    let said = match tool {
+        "Bash" => match field("command") {
+            Some(command) => format!("Wants to run {}", first_line(command)),
+            None => "Wants to run a command".to_string(),
+        },
+        "Read" => format!("Wants to read {}", base(field("file_path")?)),
+        "Edit" | "MultiEdit" | "NotebookEdit" => {
+            format!("Wants to edit {}", base(field("file_path").or_else(|| field("notebook_path"))?))
+        }
+        "Write" => format!("Wants to write {}", base(field("file_path")?)),
+        "WebFetch" => match field("url") {
+            Some(url) => format!(
+                "Wants to fetch {}",
+                url.split("://").last().unwrap_or(url).split('/').next().unwrap_or(url)
+            ),
+            None => "Wants to fetch a page".to_string(),
+        },
+        "WebSearch" => "Wants to search the web".to_string(),
+        other => format!("Wants to use {}", other.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
     };
     shorten(&said)
 }
@@ -252,10 +283,13 @@ pub fn claude(report: &Value) -> Verdict {
             // The turn is over (the Stop hook said so); this is a reminder.
             Some(_) => Verdict::Nothing,
         },
+        // Said as the dialog is about to be shown, with what the tool is given: sooner than the `Notification` that
+        // comes of it, which Claude Code sends after the user has been away from the keyboard for a few seconds.
         "PermissionRequest" => Verdict::state(
             AgentState::Waiting,
             Some(match text(report, "tool_name") {
-                Some(tool) => format!("Wants to use {tool}"),
+                Some(tool) => wants(tool, report.get("tool_input").unwrap_or(&Value::Null))
+                    .unwrap_or_else(|| format!("Wants to use {tool}")),
                 None => "Wants a permission".to_string(),
             }),
         ),
@@ -315,6 +349,7 @@ pub fn codex(report: &Value) -> Verdict {
             activity: None,
             agent: None,
             subagent: None,
+            session: None,
         }),
         Some(other) if other.contains("approval") || other.contains("input") => {
             Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string))
@@ -357,6 +392,7 @@ pub fn warp(report: &Value) -> Verdict {
             activity,
             agent: agent.clone(),
             subagent: None,
+            session: None,
         })
     };
     match event {
@@ -428,6 +464,26 @@ pub fn warp(report: &Value) -> Verdict {
 /// The first of the fields that has text in it.
 fn first_text<'a>(report: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| text(report, key))
+}
+
+/// The session an agent's report is of: every agent says it, by one name or another. What is not a plain id (the
+/// ones the agents write are letters, digits and dashes) is not taken: it is typed into a shell to go back to it.
+pub fn session_of(report: &Value) -> Option<String> {
+    first_text(report, &["session_id", "sessionId"])
+        .filter(|id| id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .map(str::to_string)
+}
+
+/// What an agent's report comes to, with the session it is in: told of what the agent itself did, and not of what a
+/// helper of it did (a helper may be a session of its own).
+pub fn with_session(verdict: Verdict, report: &Value) -> Verdict {
+    match verdict {
+        Verdict::Say(mut told) if told.subagent.is_none() => {
+            told.session = session_of(report);
+            Verdict::Say(told)
+        }
+        other => other,
+    }
 }
 
 /// A tool of an agent that is not Claude Code, said as one of Claude Code's is
@@ -684,6 +740,7 @@ fn tell(target: &Target, told: Told) -> std::io::Result<()> {
             activity: told.activity,
             agent: told.agent,
             subagent: told.subagent,
+            session: told.session,
         },
     )
 }
@@ -787,7 +844,7 @@ pub fn hook_command(args: &[String]) -> i32 {
     };
     let report = serde_json::from_str::<Value>(&report).ok();
     if let (Some(target), Some(report)) = (&target, &report) {
-        let told = match read(report) {
+        let told = match with_session(read(report), report) {
             Verdict::Say(told) => tell(target, told),
             Verdict::Clear => tell(target, Told::default()),
             Verdict::Nothing => Ok(()),
@@ -811,11 +868,13 @@ const RUN: &str = r#"[ -z \"$CURSIO_BIN\" ] || \"$CURSIO_BIN\" hook claude"#;
 pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
 
 /// The events of Claude Code that Cursio is told of: a turn begins and ends, a
-/// tool is done, it needs the user, the session ends, and a helper (a
-/// subagent) starts and stops.
-pub const CLAUDE_EVENTS: [&str; 7] = [
+/// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
+/// `Notification` comes after a few seconds, and is for the rest of what it
+/// needs), the session ends, and a helper (a subagent) starts and stops.
+pub const CLAUDE_EVENTS: [&str; 8] = [
     "UserPromptSubmit",
     "PostToolUse",
+    "PermissionRequest",
     "Notification",
     "Stop",
     "SessionEnd",
@@ -1315,6 +1374,34 @@ mod tests {
     }
 
     #[test]
+    fn the_session_an_agent_is_in_is_told_with_what_it_does_and_not_with_what_a_helper_does() {
+        let said_with = |report: Value| with_session(claude(&report), &report);
+        // Every agent says it, by one name or another.
+        for key in ["session_id", "sessionId"] {
+            let mut report = json!({"hook_event_name": "UserPromptSubmit", "prompt": "hi"});
+            report[key] = json!("0b1c-22_x");
+            let Verdict::Say(told) = with_session(claude(&report), &report) else { panic!("it says") };
+            assert_eq!(told.session.as_deref(), Some("0b1c-22_x"), "{key}");
+        }
+        // Not what a helper of it says, which may be a session of its own...
+        let Verdict::Say(told) = said_with(json!({
+            "hook_event_name": "SubagentStart", "agent_id": "a1", "session_id": "parent"
+        })) else {
+            panic!("it says")
+        };
+        assert_eq!(told.session, None);
+        // ...nor what is not an id, which is typed into a shell to go back to it.
+        for bad in ["a b", "x;rm -rf ~", "", "$(id)"] {
+            let report = json!({"hook_event_name": "Stop", "session_id": bad});
+            let Verdict::Say(told) = with_session(claude(&report), &report) else { panic!("it says") };
+            assert_eq!(told.session, None, "{bad:?}");
+        }
+        // A session that ends is not told of: nothing is the word.
+        let report = json!({"hook_event_name": "SessionEnd", "session_id": "gone"});
+        assert_eq!(with_session(claude(&report), &report), Verdict::Clear);
+    }
+
+    #[test]
     fn claude_asking_is_waiting_with_its_words() {
         assert_eq!(
             said(json!({
@@ -1329,9 +1416,35 @@ mod tests {
             said(json!({"hook_event_name": "Notification", "message": "Claude is waiting"})),
             state(AgentState::Waiting, Some("Claude is waiting"))
         );
+        // It is told as the dialog is about to be shown, with what the tool is given.
+        for (input, said_so) in [
+            (json!({"command": "cargo test --workspace\nrm x"}), "Wants to run cargo test --workspace"),
+            (json!({}), "Wants to run a command"),
+        ] {
+            assert_eq!(
+                said(json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": input})),
+                state(AgentState::Waiting, Some(said_so))
+            );
+        }
+        for (tool, input, said_so) in [
+            ("Edit", json!({"file_path": "/work/src/main.rs"}), "Wants to edit main.rs"),
+            ("Write", json!({"file_path": "/work/notes.md"}), "Wants to write notes.md"),
+            ("Read", json!({"file_path": "/etc/hosts"}), "Wants to read hosts"),
+            ("WebFetch", json!({"url": "https://docs.rs/serde/latest"}), "Wants to fetch docs.rs"),
+            ("WebSearch", json!({"query": "x"}), "Wants to search the web"),
+            ("mcp__fs__read", json!({}), "Wants to use fs read"),
+            // A tool without what it is given says what it is.
+            ("Edit", json!({}), "Wants to use Edit"),
+        ] {
+            assert_eq!(
+                said(json!({"hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input})),
+                state(AgentState::Waiting, Some(said_so)),
+                "{tool}"
+            );
+        }
         assert_eq!(
-            said(json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash"})),
-            state(AgentState::Waiting, Some("Wants to use Bash"))
+            said(json!({"hook_event_name": "PermissionRequest"})),
+            state(AgentState::Waiting, Some("Wants a permission"))
         );
         // A reminder after the turn, and a login, are not asking.
         for kind in ["idle_prompt", "auth_success"] {
@@ -1402,6 +1515,7 @@ mod tests {
                 activity: None,
                 agent: None,
                 subagent: None,
+                session: None,
             })
         );
         assert_eq!(
@@ -1606,6 +1720,7 @@ mod tests {
                 activity: activity.map(str::to_string),
                 agent: Some("omp".to_string()),
                 subagent: None,
+                session: None,
             })
         };
         // A turn begins with what the user asked.

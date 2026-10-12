@@ -284,6 +284,7 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                     "task": status.and_then(|status| status.task.as_deref()),
                     "activity": status.and_then(|status| status.activity.as_deref()),
                     "agent": status.and_then(|status| status.agent.as_deref()),
+                    "session": status.and_then(|status| status.session.as_deref()),
                     "subagents": status.map(|status| {
                         status
                             .subagents
@@ -1186,6 +1187,7 @@ mod tests {
             activity: None,
             agent: None,
             subagents: Vec::new(),
+            session: None,
         })
     }
 
@@ -1199,6 +1201,7 @@ mod tests {
             question: None,
             options: vec!["Yes".into(), "x".repeat(100)],
             cursor: None,
+            more: false,
         };
         let said = asked(&long);
         assert!(said.starts_with("to choose [1. Yes | 2. xxxx") && said.ends_with("\u{2026}]"), "{said}");
@@ -1350,6 +1353,7 @@ mod tests {
                 activity: Some("Read main.rs".into()),
                 done: false,
             }],
+            session: Some("0b1c-22".into()),
         });
         let value = json(&[pane(1, None, "zsh"), working]);
         assert_eq!(value[0]["subagents"], json!([]));
@@ -1361,6 +1365,8 @@ mod tests {
         assert_eq!(value[1]["name"], "builder");
         assert_eq!(value[1]["agent"], "Gemini");
         assert_eq!(value[0]["agent"], Value::Null);
+        assert_eq!(value[1]["session"], "0b1c-22");
+        assert_eq!(value[0]["session"], Value::Null);
         assert_eq!(value[1]["state"], "waiting");
         assert_eq!(value[1]["task"], "fix the build");
         assert_eq!(value[1]["message"], "needs a permission");

@@ -192,6 +192,19 @@ impl Node {
         }
     }
 
+    /// Puts the pane `new` in the place of the pane `old`, where it is: the same space, with the same neighbours.
+    /// Returns whether `old` was found.
+    pub fn replace(&mut self, old: PaneId, new: PaneId) -> bool {
+        match self {
+            Node::Leaf(id) if *id == old => {
+                *id = new;
+                true
+            }
+            Node::Leaf(_) => false,
+            Node::Split { first, second, .. } => first.replace(old, new) || second.replace(old, new),
+        }
+    }
+
     /// The tree without `target`; its sibling takes the space. `None` when
     /// `target` was the only pane.
     pub fn remove(self, target: PaneId) -> Option<Node> {
@@ -371,6 +384,21 @@ mod tests {
         assert!(root.split(2, 3, Axis::Rows));
         assert_eq!(root.leaves(), vec![1, 2, 3]);
         assert!(!root.split(99, 4, Axis::Rows));
+    }
+
+    #[test]
+    fn a_pane_takes_the_place_of_another_with_the_same_space() {
+        let mut root = two_columns();
+        root.split(2, 3, Axis::Rows);
+        let area = Rect::new(0.0, 0.0, 808.0, 400.0);
+        let before = root.layout(area, 8.0);
+        assert!(root.replace(2, 9));
+        assert_eq!(root.leaves(), vec![1, 9, 3]);
+        let after = root.layout(area, 8.0);
+        let place = |layout: &Layout, id| layout.panes.iter().find(|(pane, _)| *pane == id).map(|(_, rect)| *rect);
+        assert_eq!(place(&before, 2), place(&after, 9), "it has the room the other had");
+        assert_eq!(place(&before, 1), place(&after, 1), "and the others are where they were");
+        assert!(!root.replace(2, 10), "what is not there is not replaced");
     }
 
     #[test]

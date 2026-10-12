@@ -106,6 +106,18 @@ pub struct Choose {
     pub note: String,
 }
 
+/// A command that the agent has of its own, which a message that begins with `/` runs: `/compact`, `/review`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Command {
+    pub name: String,
+    /// What it does, in the agent's words.
+    #[serde(default)]
+    pub about: String,
+    /// What it wants after its name, when it wants something (the hint that the agent gives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
 /// How a turn ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,6 +148,10 @@ pub enum Event {
         cwd: String,
         #[serde(default = "yes")]
         ready: bool,
+        /// The session the conversation is of, as the agent knows it by: what it can be gone back to by, in
+        /// the agent's own screen as well. Known once the agent has begun a session, or gone back to one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// What the user said. `queued` when the agent was busy, and it waits. `files` are what went along with it
     /// (their paths, on the computer the agent is on).
@@ -196,7 +212,8 @@ pub enum Event {
     },
     /// What it was asked is done, well or not, in so long.
     Done { how: How, words: String, secs: u64 },
-    /// Something to be said that is neither.
+    /// Something to be said that is neither: what went wrong (`bad`, which stays), or how it goes with starting (which
+    /// is gone once the agent is up).
     Note {
         text: String,
         #[serde(default)]
@@ -205,6 +222,9 @@ pub enum Event {
     /// What can be changed in the session, and what it is now: the whole of it, each time. It is no part of the
     /// conversation, and what is told last is what is.
     Settings { items: Vec<Setting> },
+    /// The commands of its own that the agent has, which a message can begin with: the whole of them, each time. It is no
+    /// part of the conversation, and what is told last is what is.
+    Commands { items: Vec<Command> },
     /// The program has ended: nothing more will be said.
     Over,
     /// The program is there, and speaks these words: said now and then, even when there is nothing to tell, so that
@@ -396,6 +416,8 @@ impl Working {
 pub struct ChatLog {
     pub who: String,
     pub cwd: String,
+    /// The session it is of, once the agent has said (see `Event::Hello`).
+    pub session: Option<String>,
     /// The agent can be talked to.
     pub ready: bool,
     pub items: Vec<Item>,
@@ -404,6 +426,8 @@ pub struct ChatLog {
     pub over: bool,
     /// What can be changed in the session.
     pub settings: Vec<Setting>,
+    /// The commands of its own that the agent has.
+    pub commands: Vec<Command>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
 }
@@ -419,12 +443,19 @@ impl ChatLog {
             Event::Reset => {
                 *self = ChatLog { told: self.told, ..ChatLog::default() };
             }
-            Event::Hello { who, cwd, ready } => {
+            Event::Hello { who, cwd, ready, session } => {
+                // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
+                // the conversation once the agent is up; what went wrong (`bad`) stays.
+                if ready && !self.ready {
+                    self.items.retain(|item| !matches!(item, Item::Note { bad: false, .. }));
+                }
                 self.who = who;
                 self.cwd = cwd;
                 self.ready = ready;
+                self.session = session;
             }
             Event::Settings { items } => self.settings = items,
+            Event::Commands { items } => self.commands = items,
             Event::User { text, queued: true, files } => {
                 // It waits at the end, behind what the agent is still saying.
                 self.items.push(Item::User { text, queued: true, files });
@@ -758,7 +789,7 @@ mod tests {
 
     #[test]
     fn a_window_that_was_there_from_the_start_takes_it_all_and_one_that_came_later_asks_once() {
-        let hello = |ready| Event::Hello { who: "A".into(), cwd: "/".into(), ready };
+        let hello = |ready| Event::Hello { who: "A".into(), cwd: "/".into(), ready, session: None };
         let mut early = Hearing::default();
         assert_eq!(early.hear(&hello(false)), Next::Take);
         assert_eq!(early.hear(&Event::Said { text: "x".into(), fresh: true }), Next::Take);
@@ -780,7 +811,7 @@ mod tests {
         let mut quiet = Hearing::default();
         assert!(!quiet.reconnected());
         let mut spoke = Hearing::default();
-        spoke.hear(&Event::Hello { who: "A".into(), cwd: "/".into(), ready: false });
+        spoke.hear(&Event::Hello { who: "A".into(), cwd: "/".into(), ready: false, session: None });
         assert!(spoke.reconnected());
         // What comes before the program begins again is not taken.
         assert_eq!(spoke.hear(&Event::Said { text: "x".into(), fresh: false }), Next::Skip);
@@ -832,7 +863,7 @@ mod tests {
     #[test]
     fn a_question_is_waited_for_until_it_is_answered() {
         let mut log = ChatLog::default();
-        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true });
+        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
         log.apply(Event::Started);
         log.apply(Event::Working { doing: Some("Edit it".into()), secs: 0 });
         log.apply(Event::Ask {
@@ -879,7 +910,7 @@ mod tests {
     #[test]
     fn done_ends_the_work_and_over_ends_the_conversation() {
         let mut log = ChatLog::default();
-        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true });
+        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
         log.apply(Event::Working { doing: None, secs: 3 });
         assert!(log.working.as_ref().is_some_and(|working| working.for_how_long() >= Duration::from_secs(3)));
         log.apply(Event::Done { how: How::Fine, words: "done".into(), secs: 5 });
@@ -890,11 +921,29 @@ mod tests {
     }
 
     #[test]
+    fn what_was_said_about_starting_is_gone_when_the_agent_is_up_and_what_went_wrong_is_not() {
+        let mut log = log(vec![
+            Event::Hello { who: "A".into(), cwd: "/a".into(), ready: false, session: None },
+            Event::Note { text: "waiting for it".into(), bad: false },
+            Event::Note { text: "it said no".into(), bad: true },
+        ]);
+        assert_eq!(log.describe().iter().filter(|line| line.starts_with("note")).count(), 2);
+        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
+        let lines = log.describe();
+        assert!(!lines.iter().any(|line| line.contains("waiting for it")), "{lines:?}");
+        assert!(lines.iter().any(|line| line.contains("it said no")), "{lines:?}");
+        // A note after that is of the conversation, and stays.
+        log.apply(Event::Note { text: "later".into(), bad: false });
+        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
+        assert!(log.describe().iter().any(|line| line.contains("later")), "{:?}", log.describe());
+    }
+
+    #[test]
     fn what_is_told_again_after_a_reset_is_all_there_is() {
-        let mut log = log(vec![Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true }, said("old", true)]);
+        let mut log = log(vec![Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None }, said("old", true)]);
         let before = log.told;
         log.apply(Event::Reset);
-        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true });
+        log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
         log.apply(said("new", true));
         assert_eq!(log.items, vec![Item::Said("new".to_string())]);
         assert_eq!(log.who, "A");
@@ -908,8 +957,14 @@ mod tests {
             Event::Ask { id: 2, what: AskKind::Question, title: "t".into(), details: vec![Detail::Added("+".into()), Detail::More(3)], offers: vec!["x".into()], shape: Shape::default() },
             Event::Plan { steps: vec![Step { what: "w".into(), status: StepStatus::Doing }] },
             Event::Done { how: How::Stopped, words: "cancelled".into(), secs: 2 },
-            Event::Hello { who: "A".into(), cwd: "/a".into(), ready: false },
+            Event::Hello { who: "A".into(), cwd: "/a".into(), ready: false, session: None },
             Event::Started,
+            Event::Commands {
+                items: vec![
+                    Command { name: "compact".into(), about: "Free up room".into(), hint: None },
+                    Command { name: "review".into(), about: String::new(), hint: Some("a branch or a commit".into()) },
+                ],
+            },
             Event::Settings {
                 items: vec![Setting {
                     id: "model".into(),
@@ -983,7 +1038,7 @@ mod tests {
         assert_eq!(user, Event::User { text: "hi".into(), queued: false, files: vec![] });
         // An agent that says nothing of being ready is ready.
         let hello: Event = serde_json::from_str(r#"{"t":"hello","who":"A","cwd":"/"}"#).unwrap();
-        assert_eq!(hello, Event::Hello { who: "A".into(), cwd: "/".into(), ready: true });
+        assert_eq!(hello, Event::Hello { who: "A".into(), cwd: "/".into(), ready: true, session: None });
         assert!(serde_json::from_str::<Event>(r#"{"t":"something_new"}"#).is_err());
     }
 }

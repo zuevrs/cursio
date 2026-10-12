@@ -1,7 +1,7 @@
 //! The command palette: everything that can be done, one search away. Agents
 //! come first, since starting one is what it is most often opened for.
 
-use crate::agents::Agent;
+use crate::agents::{Agent, Form};
 use crate::assets;
 use crate::field::{Field, FieldEvent};
 use crate::theme::Theme;
@@ -349,6 +349,8 @@ pub enum Choice {
     History(String),
     /// Go to this project: its tab when there is one, else a new tab in it.
     Project(PathBuf),
+    /// Put the agent of this pane in its other form: a conversation, or its own screen.
+    Switch { chat: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -395,6 +397,25 @@ impl Entry {
             title: format!("{} {name}", if open { "Switch to" } else { "Connect to" }),
             detail: Some(host.unwrap_or("this Mac").to_string()),
             keywords: "machine computer remote ssh server host".to_string(),
+            urgent: false,
+            tint: None,
+        }
+    }
+
+    /// Puts the agent of the pane in its other form, where it goes on from its session.
+    pub fn switch(agent: &str, chat: bool) -> Entry {
+        Entry {
+            choice: Choice::Switch { chat },
+            title: format!("Switch {agent} to {}", if chat { "Chat" } else { "Terminal" }),
+            detail: Some(
+                if chat {
+                    "a conversation that Cursio draws; it goes on from the session"
+                } else {
+                    "its own screen, as in any terminal; it goes on from the session"
+                }
+                .to_string(),
+            ),
+            keywords: "switch view chat terminal tui screen conversation form agent resume".to_string(),
             urgent: false,
             tint: None,
         }
@@ -494,8 +515,9 @@ impl Entry {
 
 pub enum PaletteEvent {
     /// A row was picked. `alternate` is the second way of running it: for an
-    /// agent, beside the current pane instead of in a tab of its own.
-    Run { choice: Choice, alternate: bool },
+    /// agent, beside the current pane instead of in a tab of its own. `other` is for an agent that has two forms (a
+    /// chat and its own screen): the one that is not the first.
+    Run { choice: Choice, alternate: bool, other: bool },
     Dismiss,
 }
 
@@ -738,7 +760,7 @@ impl Palette {
                 let entry = &self.entries[hit.entry];
                 let trailing = match &entry.choice {
                     Choice::Command(command) => command.shortcut().map_or(Trailing::None, |keys| Trailing::Keys(keys.to_string())),
-                    Choice::Agent(_) => Trailing::Agent,
+                    Choice::Agent(agent) => Trailing::Agent(agent.twin.as_deref().map(crate::agents::form_of)),
                     Choice::History(_) => Trailing::History,
                     Choice::Project(_) => Trailing::Project,
                     Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
@@ -778,10 +800,10 @@ impl Palette {
         cx.notify();
     }
 
-    fn run(&mut self, at: usize, alternate: bool, cx: &mut Context<Self>) {
+    fn run(&mut self, at: usize, alternate: bool, other: bool, cx: &mut Context<Self>) {
         if let Some(hit) = self.hits.get(at) {
             let choice = self.entries[hit.entry].choice.clone();
-            cx.emit(PaletteEvent::Run { choice, alternate });
+            cx.emit(PaletteEvent::Run { choice, alternate, other });
         }
     }
 
@@ -790,7 +812,7 @@ impl Palette {
         let m = &keystroke.modifiers;
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
             ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
-            ("enter", _, platform, _) => self.run(self.selected, platform, cx),
+            ("enter", _, platform, _) => self.run(self.selected, platform, m.alt, cx),
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
             ("tab", _, _, false) => self.step(1, cx),
@@ -990,7 +1012,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Command(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) => assets::PROMPT,
         Choice::Machine(_) => assets::SERVER,
-        Choice::Rig { .. } | Choice::Teach(_) => assets::BOT,
+        Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
@@ -1039,7 +1061,8 @@ struct Line {
 enum Trailing {
     None,
     Keys(String),
-    Agent,
+    /// An agent: the form it has besides the one it starts in, when it has two.
+    Agent(Option<Form>),
     History,
     Project,
     Tab(usize),
@@ -1093,7 +1116,15 @@ impl ListDelegate for Rows {
             Trailing::Keys(keys) => Some(
                 div().flex().gap(px(3.0)).children(keys.chars().map(|key| keycap(key.to_string(), theme))).into_any_element(),
             ),
-            Trailing::Agent if chosen => Some(hints(vec![("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split")])),
+            Trailing::Agent(other) if chosen => {
+                let mut keys = vec![("\u{21b5}", "new tab"), ("\u{2318}\u{21b5}", "split")];
+                match other {
+                    Some(Form::Chat) => keys.push(("\u{2325}\u{21b5}", "as chat")),
+                    Some(Form::Terminal) => keys.push(("\u{2325}\u{21b5}", "in terminal")),
+                    None => {}
+                }
+                Some(hints(keys))
+            }
             Trailing::History if chosen => Some(hints(vec![("\u{21b5}", "on the line"), ("\u{2318}\u{21b5}", "run")])),
             Trailing::Project if chosen => Some(hints(vec![("\u{21b5}", "go there"), ("\u{2318}\u{21b5}", "new tab")])),
             Trailing::Tab(index) => Some(
@@ -1189,7 +1220,7 @@ impl ListDelegate for Rows {
     /// A row was clicked: it is run, the second way when the second key was down.
     fn confirm(&mut self, secondary: bool, _: &mut Window, cx: &mut Context<ListState<Self>>) {
         let row = self.selected;
-        self.palette.update(cx, |palette, cx| palette.run(row, secondary, cx)).ok();
+        self.palette.update(cx, |palette, cx| palette.run(row, secondary, false, cx)).ok();
     }
 }
 
@@ -1382,6 +1413,7 @@ mod tests {
     fn entries() -> Vec<Entry> {
         vec![
             Entry::agent(&Agent {
+                twin: None,
                 name: "Claude Code".into(),
                 command: "claude".into(),
                 listed: false,

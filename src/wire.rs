@@ -83,6 +83,10 @@ pub struct PaneStatus {
     /// The helpers it started for this turn, running or lately done.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subagents: Vec<Subagent>,
+    /// The session it is in, as the agent knows it by: what it can be told to go back to. Kept for as long as the
+    /// agent says anything, and said again with each word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 /// A helper that an agent started to do a part of its work: the agent hands
@@ -323,6 +327,9 @@ pub enum Request {
         /// What it says of one of its helpers.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subagent: Option<SubagentNote>,
+        /// The session it is in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// End the server and everything it runs.
     Shutdown,
@@ -438,7 +445,9 @@ pub fn read_raw(reader: &mut impl Read) -> io::Result<Raw> {
     })
 }
 
-/// What the server reads.
+/// What the server reads. One at a time, and handled at once: the size of the largest is not worth a box for every
+/// request.
+#[allow(clippy::large_enum_variant)]
 pub enum Incoming {
     Request(Request),
     Input { pane: u32, data: Vec<u8> },
@@ -682,6 +691,7 @@ mod tests {
                 activity: Some("Read main.rs".into()),
                 done: false,
             }],
+            session: Some("0b1c-22".into()),
         };
         let reply = Reply::Info {
             pane: 3,
@@ -711,6 +721,7 @@ mod tests {
         let read: PaneStatus = serde_json::from_slice(old).unwrap();
         assert_eq!((read.task, read.activity, read.agent), (None, None, None));
         assert!(read.subagents.is_empty());
+        assert_eq!(read.session, None, "a server of the build before this one says no session");
         // And one that has no such thing is not sent with them.
         let bytes = control(&Request::Status {
             pane: 1,
@@ -720,7 +731,9 @@ mod tests {
             activity: None,
             agent: None,
             subagent: None,
+            session: None,
         });
+        assert!(!String::from_utf8_lossy(&bytes).contains("session"));
         assert!(!String::from_utf8_lossy(&bytes).contains("task"));
         assert!(!String::from_utf8_lossy(&bytes).contains("agent"));
         assert!(!String::from_utf8_lossy(&bytes).contains("subagent"));
@@ -733,6 +746,7 @@ mod tests {
             activity: None,
             agent: Some("Claude".into()),
             subagent: Some(SubagentNote { id: "a1".into(), done: true, ..SubagentNote::default() }),
+            session: Some("0b1c-22".into()),
         };
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else {

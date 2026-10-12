@@ -618,8 +618,8 @@ pub struct CardView {
     /// Where the keyboard is while the reply is not being typed: the keys
     /// that answer, and go from one agent to the next, are heard here.
     focus: FocusHandle,
-    /// The agent the field was made ready for.
-    prepared: Option<Key>,
+    /// The agent the field was made ready for, and whether it is asked for words of the user's own.
+    prepared: Option<(Key, bool)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -652,9 +652,11 @@ impl CardView {
             return;
         };
         let key = card.agent.key.clone();
-        let placeholder = format!("Reply to {}", card.agent.title());
-        if self.prepared.as_ref() != Some(&key) {
-            self.prepared = Some(key);
+        // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field.
+        let own = card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text);
+        let placeholder = if own { "Your own answer".to_string() } else { format!("Reply to {}", card.agent.title()) };
+        if self.prepared.as_ref() != Some(&(key.clone(), own)) {
+            self.prepared = Some((key, own));
             self.field.update(cx, |field, cx| {
                 field.clear(window, cx);
                 field.set_placeholder(placeholder, window, cx);
@@ -760,6 +762,7 @@ fn hint_of(card: &Card) -> String {
     let mut parts: Vec<String> = Vec::new();
     match &card.menu {
         Some(menu) => parts.push(match (menu.kind, menu.options.len()) {
+            (MenuKind::Text, _) => "r type it \u{b7} 1 back".to_string(),
             (MenuKind::YesNo, _) => "y/n answer".to_string(),
             (_, 1) => "1 answer".to_string(),
             (_, many) => format!("1\u{2013}{} answer", many.min(9)),
@@ -1064,6 +1067,11 @@ impl Render for CardView {
             }));
 
         let said = agent.message.clone().filter(|_| agent.look != Look::Working);
+        // What it said of the question it asks is the question: it is shown once, over the answers.
+        let said = said.filter(|said| match card.menu.as_ref().and_then(|menu| menu.question.as_deref()) {
+            Some(question) => !crate::menu::says_the_question(said, question),
+            None => true,
+        });
         let mut body = div()
             .flex_1()
             .min_h_0()
@@ -1131,6 +1139,11 @@ impl Render for CardView {
                 let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
                 let options = menu.options.iter().enumerate().map(|(ix, option)| {
                     let cursor = menu.cursor == Some(ix);
+                    // A row that ticks something shows a box, ticked or not, and says what it is for.
+                    let (ticked, option) = match crate::menu::tick(option) {
+                        Some((on, rest)) => (Some(on), rest.to_string()),
+                        None => (None, option.clone()),
+                    };
                     let chosen = held_here == Some(ix);
                     let stepped_back = held_here.is_some() && !chosen;
                     let pill = pill.clone();
@@ -1173,8 +1186,8 @@ impl Render for CardView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if chosen { white() } else { tone })
                                 .child(SharedString::from(match menu.kind {
-                                    MenuKind::List | MenuKind::Row => (ix + 1).to_string(),
                                     MenuKind::YesNo => if ix == 0 { "y" } else { "n" }.to_string(),
+                                    _ => (ix + 1).to_string(),
                                 })),
                         )
                         .child(
@@ -1184,8 +1197,20 @@ impl Render for CardView {
                                 .truncate()
                                 .text_size(px(12.5))
                                 .text_color(theme.text)
-                                .child(SharedString::from(option.clone())),
+                                .child(SharedString::from(option)),
                         )
+                        .children(ticked.map(|on| {
+                            div()
+                                .size(px(16.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(5.0))
+                                .border_1()
+                                .border_color(if on { tone } else { theme.text_faint })
+                                .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, 11.0, white())))
+                        }))
                 });
                 body = body.child(
                     div()
@@ -1282,11 +1307,7 @@ impl Render for CardView {
                                 .text_size(px(11.0))
                                 .line_height(px(14.0))
                                 .text_color(theme.text_dim)
-                                .child(SharedString::from(if held.key == key {
-                                    format!("Sending \u{201c}{}\u{201d}", held.label)
-                                } else {
-                                    format!("Sending \u{201c}{}\u{201d} to {}", held.label, held.title)
-                                })),
+                                .child(SharedString::from(held.words(held.key == key))),
                         )
                         .child(
                             div().w_full().h(px(3.0)).rounded_full().bg(theme.pill_hover).child(

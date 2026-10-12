@@ -43,6 +43,11 @@ actions!(
         FindFile,
         OpenProjects,
         AskAgent,
+        // The composer of a conversation, while it offers commands or files.
+        OfferUp,
+        OfferDown,
+        OfferAccept,
+        OfferClose,
         // The application.
         Minimize,
         Zoom,

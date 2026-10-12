@@ -550,8 +550,13 @@ pub struct Config {
     /// The agents that are started over ACP (`cursio acp`), by their names
     /// (`Cursor Agent`): Cursio then knows exactly how they stand, and the
     /// screen is its own. The others are started as they are, with their own
-    /// screen. The settings turn one on or off, in Agents.
+    /// screen. The settings turn one on or off, in Agents. Either way, the
+    /// other form is a key away (Alt-Enter in the palette), and the agent in
+    /// a pane can be switched to it.
     pub acp_agents: Vec<String>,
+    /// The agents that are started in their own screen though Cursio would
+    /// start them over ACP, as it does omp, which speaks it itself.
+    pub own_screen_agents: Vec<String>,
     /// Folders whose folders that have a git repository in them are the
     /// projects Cursio knows before they were worked in (`~` is the home
     /// folder). The settings add and take out one at a time.
@@ -641,6 +646,12 @@ impl Config {
             !name.is_empty() && !name.contains(char::is_control) && acp.insert(name.to_lowercase())
         });
         config.acp_agents.truncate(MOST_ACP);
+        let mut own = std::collections::HashSet::new();
+        config.own_screen_agents.retain_mut(|name| {
+            *name = name.trim().to_string();
+            !name.is_empty() && !name.contains(char::is_control) && own.insert(name.to_lowercase())
+        });
+        config.own_screen_agents.truncate(MOST_ACP);
         // A folder to look for projects in is a path from the home folder or the root of the disk.
         let mut roots = std::collections::HashSet::new();
         config.project_roots.retain_mut(|root| {
@@ -854,9 +865,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # agent_programs = ["my-agent"]
 
 # The agents that are started over ACP, so that Cursio knows exactly how they
-# stand (what they ask, what they do), in a screen of its own. The others are
-# started as they are, in their own screen. (The settings, Agents, turn them on.)
+# stand (what they ask, what they do), in a screen of its own: a chat. The others
+# are started as they are, in their own screen. Either way the other form is a key
+# away (Alt-Enter in the palette), and an agent in a pane can be switched to it.
+# (The settings, Agents, turn them on.) omp is a chat unless `own_screen_agents`
+# has it.
 # acp_agents = ["Cursor Agent", "Gemini CLI"]
+# own_screen_agents = ["omp"]
 
 # Folders whose folders that have a git repository in them are your projects
 # before you have worked in them: they are listed in the projects (the chip in

@@ -31,11 +31,13 @@ macro_rules! acp {
 /// exactly, and for the others Cursio looks at the screen. The ones marked
 /// ACP are run through `cursio acp` (the commands are the ones of the ACP
 /// registry, https://agentclientprotocol.com/get-started/registry): they are
-/// followed exactly as well, in a screen that is Cursio's own.
+/// followed exactly as well, as a chat that Cursio draws.
 ///
-/// An agent that has both forms is one entry, started in its own screen unless
-/// the config asks for ACP (`acp_agents`, which the settings turn on and off);
-/// the entry that is marked ACP is the other form of the one before it.
+/// An agent that has both forms is one entry, started in the form that is asked for (a chat for the ones in
+/// `acp_agents`, and for omp, which speaks ACP itself, unless `own_screen_agents` says otherwise; in its own screen
+/// for the rest). The entry that is marked ACP is the other form of the one before it: it is the entry's twin,
+/// which Alt-Enter in the palette starts, and which the agent in a pane is switched to. Claude Code and Codex are
+/// chats through the adapters that the registry names (they need `npx`, and use the sign-in the agent already has).
 ///
 /// What is not installed is not offered.
 const KNOWN: &[(&str, &str)] = &[
@@ -89,6 +91,8 @@ const KNOWN: &[(&str, &str)] = &[
     ("siGit Code", "sigit"),
     ("Harn", "harn"),
     ("DeepAgents", "deepagents"),
+    ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp")),
+    ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp")),
     ("omp (ACP)", acp!("omp", "omp acp")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
@@ -107,7 +111,44 @@ const KNOWN: &[(&str, &str)] = &[
     ("Grok (ACP)", acp!("Grok", "grok agent stdio")),
     ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
     ("Goose (ACP)", acp!("Goose", "goose acp")),
+    ("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
+    ("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
+    ("Harn (ACP)", acp!("Harn", "harn serve acp")),
+    ("Kimchi (ACP)", acp!("Kimchi", "kimchi --mode acp")),
+    ("Minion Code (ACP)", acp!("Minion Code", "minion-code acp")),
+    ("Stakpak (ACP)", acp!("Stakpak", "stakpak acp")),
+    ("VT Code (ACP)", acp!("VT Code", "vtcode acp")),
 ];
+
+/// The two forms an agent can be started in: its own screen, as any program of a terminal is, or a chat that Cursio
+/// draws, which the agent tells over ACP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Terminal,
+    Chat,
+}
+
+impl Form {
+    pub fn other(self) -> Form {
+        match self {
+            Form::Terminal => Form::Chat,
+            Form::Chat => Form::Terminal,
+        }
+    }
+
+    /// What it is called.
+    pub fn word(self) -> &'static str {
+        match self {
+            Form::Terminal => "terminal",
+            Form::Chat => "chat",
+        }
+    }
+}
+
+/// The form a command runs an agent in: a chat when `cursio acp` runs it.
+pub fn form_of(command: &str) -> Form {
+    if acp_command_of(command).is_some() { Form::Chat } else { Form::Terminal }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
@@ -116,15 +157,12 @@ pub struct Agent {
     pub command: String,
     /// Named in the config: shown whether or not it can be found.
     pub listed: bool,
+    /// The command of the same agent in its other form, when it has both: what Alt-Enter starts, in the palette,
+    /// and what the agent in a pane is switched to (the entry is the form that is asked for).
+    pub twin: Option<String>,
 }
 
 impl Agent {
-    /// The program the command starts: what is in front in the pane while the
-    /// agent runs.
-    pub fn binary(&self) -> Option<&str> {
-        binary_of(&self.command)
-    }
-
     /// The program that has to be installed for the agent to start: the same,
     /// but for an agent that is run by `cursio acp`, which is the one that
     /// comes after the `--`.
@@ -132,13 +170,34 @@ impl Agent {
         needs_of(&self.command)
     }
 
-    /// What to show of the command, where there is room for little: an agent
-    /// that is run by `cursio acp` is shown as its own command line, and that
-    /// it is talked with over ACP.
+    /// The programs that are in front in a pane while the agent runs in its own screen, in either form it has: an
+    /// agent that is a chat runs as `cursio`, and what is in front of its own screen is the agent's.
+    pub fn binaries(&self) -> Vec<&str> {
+        [Some(self.command.as_str()), self.twin.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|command| form_of(command) == Form::Terminal)
+            .filter_map(binary_of)
+            .collect()
+    }
+
+    /// Every program that has to be installed for some form of the agent to start.
+    pub fn programs(&self) -> Vec<&str> {
+        self.needs().into_iter().chain(self.twin.as_deref().and_then(needs_of)).collect()
+    }
+
+    /// The same agent, started in its other form; none when it has only one.
+    pub fn other_form(&self) -> Option<Agent> {
+        let twin = self.twin.clone()?;
+        Some(Agent { command: twin, twin: Some(self.command.clone()), ..self.clone() })
+    }
+
+    /// What to show of the command, where there is room for little: in what form the agent is started, and by
+    /// what (an agent that is run by `cursio acp` is shown as its own command line).
     pub fn shown(&self) -> String {
         match acp_command_of(&self.command) {
-            Some(command) => format!("{command}  \u{b7}  ACP"),
-            None => self.command.clone(),
+            Some(command) => format!("Chat  \u{b7}  {command}"),
+            None => format!("Terminal  \u{b7}  {}", self.command),
         }
     }
 }
@@ -184,6 +243,13 @@ pub fn needs_of(command: &str) -> Option<&str> {
     Some(program)
 }
 
+/// What an agent is called when something is said about it (in a tab, in the rail, in a notice): its name without the
+/// mark of the form it is in (`Cursor Agent (ACP)`, `omp (terminal)`, `Claude Code (chat)`), for the two forms of an
+/// agent are not two agents.
+pub fn plain(name: &str) -> &str {
+    [" (terminal)", " (chat)", " (ACP)"].iter().find_map(|suffix| name.strip_suffix(suffix)).unwrap_or(name)
+}
+
 /// What an agent that is started over ACP is called in the list of the known
 /// ones: `Cursor Agent (ACP)` is the other form of `Cursor Agent`.
 fn own_screen_of(name: &str) -> Option<&str> {
@@ -203,9 +269,20 @@ pub fn needs_over_acp(name: &str) -> Option<&'static str> {
     KNOWN.iter().find(|(known, _)| *known == twin).and_then(|(_, command)| needs_of(command))
 }
 
-/// Whether the config asks for an agent to be started over ACP.
-pub fn asked_over_acp(config: &Config, name: &str) -> bool {
-    config.acp_agents.iter().any(|asked| asked.eq_ignore_ascii_case(name))
+/// The agents that are started as a chat unless the config says otherwise: omp speaks ACP itself, and is worked
+/// with as a conversation; its own screen is one switch away.
+const CHAT_FIRST: &[&str] = &["omp"];
+
+/// Whether an agent is a chat unless it is told otherwise, which the settings say with `own_screen_agents`.
+pub fn starts_as_chat_unless_told(name: &str) -> bool {
+    CHAT_FIRST.iter().any(|first| first.eq_ignore_ascii_case(name))
+}
+
+/// Whether an agent is started as a chat: the config asks for it (`acp_agents`), or it is one of the agents that
+/// are, and the config does not say it is to be started in its own screen (`own_screen_agents`).
+pub fn starts_as_chat(config: &Config, name: &str) -> bool {
+    let said = |list: &[String]| list.iter().any(|asked| asked.eq_ignore_ascii_case(name));
+    said(&config.acp_agents) || (starts_as_chat_unless_told(name) && !said(&config.own_screen_agents))
 }
 
 /// Every agent that could be offered: the known ones, then the user's. A
@@ -214,12 +291,14 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
     let mut agents: Vec<Agent> = Vec::new();
     if config.builtin_agents != Some(false) {
         for (name, command) in KNOWN {
-            // One entry for an agent that has two forms: the form that is asked for.
+            // One entry for an agent that has two forms: the form that is asked for, with the other one as its twin.
             if let Some(own) = own_screen_of(name) {
-                if asked_over_acp(config, own)
-                    && let Some(entry) = agents.iter_mut().find(|entry| entry.name == own)
-                {
-                    entry.command = (*command).to_string();
+                if let Some(entry) = agents.iter_mut().find(|entry| entry.name == own) {
+                    if starts_as_chat(config, own) {
+                        entry.twin = Some(std::mem::replace(&mut entry.command, (*command).to_string()));
+                    } else {
+                        entry.twin = Some((*command).to_string());
+                    }
                 }
                 continue;
             }
@@ -227,16 +306,17 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
                 name: (*name).to_string(),
                 command: (*command).to_string(),
                 listed: false,
+                twin: None,
             });
         }
     }
     // What the user said is an agent, though Cursio does not know its name:
     // it is followed, and it is offered if it is installed.
     for program in &config.agent_programs {
-        if agents.iter().any(|known| known.binary() == Some(program.as_str())) {
+        if agents.iter().any(|known| known.binaries().contains(&program.as_str())) {
             continue;
         }
-        agents.push(Agent { name: title_of(program), command: program.clone(), listed: false });
+        agents.push(Agent { name: title_of(program), command: program.clone(), listed: false, twin: None });
     }
     for own in &config.agents {
         let name = own.name.trim();
@@ -251,6 +331,7 @@ pub fn candidates(config: &Config) -> Vec<Agent> {
             name: name.to_string(),
             command: command.to_string(),
             listed: true,
+            twin: None,
         });
     }
     agents
@@ -273,14 +354,23 @@ pub fn title_of(program: &str) -> String {
         .join(" ")
 }
 
-/// The agents to show, given the programs found so far.
+/// The agents to show, given the programs found so far. An agent that has both forms is shown when either can be
+/// started, in the form that is asked for when it can be, and in the other when only that can.
 pub fn available(candidates: &[Agent], found: &HashSet<String>) -> Vec<Agent> {
+    let here = |command: &str| needs_of(command).is_some_and(|binary| found.contains(binary));
     candidates
         .iter()
-        .filter(|agent| {
-            agent.listed || agent.needs().is_some_and(|binary| found.contains(binary))
+        .filter_map(|agent| {
+            if agent.listed {
+                return Some(agent.clone());
+            }
+            match (here(&agent.command), agent.twin.as_deref().is_some_and(here)) {
+                (true, true) => Some(agent.clone()),
+                (true, false) => Some(Agent { twin: None, ..agent.clone() }),
+                (false, true) => agent.other_form().map(|other| Agent { twin: None, ..other }),
+                (false, false) => None,
+            }
         })
-        .cloned()
         .collect()
 }
 
@@ -536,6 +626,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
 mod tests {
     use super::*;
     use crate::config::AgentConfig;
+    use crate::sessions::Product;
 
     #[test]
     fn codex_is_started_in_the_pane_and_not_in_the_shared_server() {
@@ -619,8 +710,73 @@ mod tests {
         // The others are what they are called.
         for (name, program) in [("omp", "omp"), ("pi", "pi"), ("OpenCode", "opencode")] {
             let agent = agents.iter().find(|agent| agent.name == name).unwrap();
-            assert_eq!((agent.binary(), agent.needs()), (Some(program), Some(program)), "{name}");
+            assert_eq!((agent.binaries(), agent.needs()), (vec![program], Some(program)), "{name}");
         }
+    }
+
+    #[test]
+    fn an_agent_that_can_be_started_two_ways_is_spoken_of_by_one_name() {
+        assert_eq!(plain("omp (terminal)"), "omp");
+        assert_eq!(plain("Claude Code (chat)"), "Claude Code");
+        assert_eq!(plain("Cursor Agent (ACP)"), "Cursor Agent");
+        assert_eq!(plain("omp"), "omp");
+        assert_eq!(plain("my (own) agent"), "my (own) agent");
+    }
+
+    #[test]
+    fn omp_claude_code_and_codex_are_one_entry_each_with_a_chat_and_a_screen_of_their_own() {
+        let agents = candidates(&Config::default());
+        let by = |name: &str| agents.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name}"));
+        // omp is a chat, which it speaks itself, and its screen is the twin.
+        assert_eq!(acp_command_of(&by("omp").command), Some("omp acp"));
+        assert_eq!((by("omp").needs(), by("omp").twin.as_deref()), (Some("omp"), Some("omp")));
+        assert_eq!(by("omp").binaries(), ["omp"], "what is in front of its own screen in a pane is omp");
+        // Claude Code and Codex are as they were, and have a chat through the adapters of the ACP registry.
+        assert_eq!((by("Claude Code").command.as_str(), by("Codex").command.as_str()), ("claude", "codex"));
+        assert_eq!(by("Claude Code").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/claude-agent-acp"));
+        assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp"));
+        assert_eq!((by("Claude Code").programs(), by("Codex").programs()), (vec!["claude", "npx"], vec!["codex", "npx"]));
+        // The chat is the same as the one that a session is gone back to as, but for the session.
+        for (product, name) in [(Product::Claude, "Claude Code"), (Product::Codex, "Codex"), (Product::Omp, "omp")] {
+            let chat = product.chat(None).expect("a chat");
+            let own_chat = [Some(by(name).command.as_str()), by(name).twin.as_deref()]
+                .into_iter()
+                .flatten()
+                .find(|command| form_of(command) == Form::Chat);
+            assert_eq!(own_chat, Some(chat.as_str()), "{name}");
+            let resume = product.resume_as_chat("abc-123").unwrap();
+            assert_eq!(resume, chat.replacen(" -- ", " --resume abc-123 -- ", 1), "{name}");
+            assert!(resume.contains(&format!("--name \"{name}\"")), "{resume}");
+            assert_eq!(product.terminal(None).as_deref(), Some(product.key()));
+        }
+        // Where only `npx` is, the chat is what is offered, and where only the agent is, its own screen; where both
+        // are, the form that is asked for, with the other one as the twin.
+        let only = |programs: &[&str]| -> Vec<(String, String, bool)> {
+            let found: HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
+            available(&agents, &found)
+                .into_iter()
+                .map(|agent| (agent.name.clone(), agent.command.clone(), agent.twin.is_some()))
+                .collect()
+        };
+        let chats = only(&["npx"]);
+        assert_eq!(chats.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Codex"]);
+        assert!(chats.iter().all(|(_, command, twin)| acp_command_of(command).is_some() && !twin), "{chats:?}");
+        let screens = only(&["claude"]);
+        assert_eq!(screens, [("Claude Code".to_string(), "claude".to_string(), false)]);
+        let both = only(&["claude", "codex", "npx", "omp"]);
+        assert_eq!(both.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Codex", "omp"]);
+        assert!(both.iter().all(|(.., twin)| *twin), "{both:?}");
+        // The config can ask for the other form first: a chat for Claude Code, and the screen for omp.
+        let config = Config::parse("acp_agents = [\"claude code\"]\nown_screen_agents = [\"OMP\"]").unwrap();
+        let agents = candidates(&config);
+        let by = |name: &str| agents.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(form_of(&by("Claude Code").command), Form::Chat);
+        assert_eq!(by("Claude Code").twin.as_deref(), Some("claude"));
+        assert_eq!((by("omp").command.as_str(), by("omp").twin.as_deref().map(form_of)), ("omp", Some(Form::Chat)));
+        // And the other form is what a key away starts.
+        let other = by("omp").other_form().unwrap();
+        assert_eq!((form_of(&other.command), other.twin.as_deref()), (Form::Chat, Some("omp")));
+        assert_eq!(by("pi").other_form(), None, "an agent that has one form has no other");
     }
 
     #[test]
@@ -650,15 +806,15 @@ mod tests {
         .unwrap();
         assert_eq!(config.agent_programs, vec!["my-agent", "claude", "zed"]);
         let agents = candidates(&config);
-        let mine = agents.iter().find(|agent| agent.binary() == Some("my-agent")).unwrap();
+        let mine = agents.iter().find(|agent| agent.binaries() == ["my-agent"]).unwrap();
         assert_eq!((mine.name.as_str(), mine.listed), ("My Agent", false));
         // What is known by name is there once, and by that name.
-        assert_eq!(agents.iter().filter(|agent| agent.binary() == Some("claude")).count(), 1);
+        assert_eq!(agents.iter().filter(|agent| agent.binaries().contains(&"claude")).count(), 1);
         assert!(agents.iter().any(|agent| agent.name == "Claude Code"));
         // It is offered where it is installed, and is followed wherever it runs.
         let with: HashSet<String> = ["my-agent".to_string()].into();
-        assert!(available(&agents, &with).iter().any(|agent| agent.binary() == Some("my-agent")));
-        assert!(!available(&agents, &HashSet::new()).iter().any(|agent| agent.binary() == Some("my-agent")));
+        assert!(available(&agents, &with).iter().any(|agent| agent.binaries() == ["my-agent"]));
+        assert!(!available(&agents, &HashSet::new()).iter().any(|agent| agent.binaries() == ["my-agent"]));
         // With the built-in list hidden, only what the user said is left.
         let own = Config::parse("builtin_agents = false\nagent_programs = [\"my-agent\"]").unwrap();
         assert_eq!(candidates(&own).iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), vec!["My Agent"]);
@@ -687,17 +843,17 @@ mod tests {
         for agent in &over_acp {
             assert!(agent.command.starts_with("\"$CURSIO_BIN\" acp --name \""), "{}", agent.command);
             // It is run by Cursio, and it is the agent that has to be installed.
-            assert_eq!(agent.binary(), Some("\"$CURSIO_BIN\""), "{}", agent.name);
+            assert_eq!(binary_of(&agent.command), Some("\"$CURSIO_BIN\""), "{}", agent.name);
             let own = acp_command_of(&agent.command).unwrap();
             assert_eq!(agent.needs(), binary_of(own), "{}", agent.name);
-            assert!(agent.shown().ends_with("ACP") && agent.shown().starts_with(own), "{}", agent.shown());
+            assert_eq!(agent.shown(), format!("Chat  \u{b7}  {own}"), "{}", agent.shown());
         }
         let gemini = over_acp.iter().find(|agent| agent.name == "Gemini CLI").unwrap();
         assert_eq!(acp_command_of(&gemini.command), Some("gemini --acp"));
         assert_eq!(gemini.needs(), Some("gemini"));
-        // The ones that are not are shown as they are.
-        let codex = agents.iter().find(|agent| agent.name == "Codex").unwrap();
-        assert_eq!(codex.shown(), "codex");
+        // The ones that are not are shown as they are, by the form they are started in.
+        let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
+        assert_eq!(pi.shown(), "Terminal  \u{b7}  pi");
         assert_eq!(acp_command_of("claude --resume"), None);
         assert_eq!(acp_command_of("cursio acp --"), None);
         assert_eq!(acp_command_of("cursio ps -- x"), None);
@@ -726,9 +882,12 @@ mod tests {
         let agents = candidates(&config);
         let shown: Vec<Agent> = available(&agents, &found);
         assert_eq!(shown.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), ["Gemini CLI", "Cursor Agent", "Goose"]);
-        assert_eq!(shown[0].shown(), "gemini");
-        assert_eq!(shown[1].shown(), "cursor-agent acp  \u{b7}  ACP");
-        assert_eq!(shown[2].shown(), "goose acp  \u{b7}  ACP");
+        assert_eq!(shown[0].shown(), "Terminal  \u{b7}  gemini");
+        assert_eq!(shown[1].shown(), "Chat  \u{b7}  cursor-agent acp");
+        assert_eq!(shown[2].shown(), "Chat  \u{b7}  goose acp");
+        // The other form is its twin, and is what Alt-Enter starts.
+        assert_eq!(shown[0].twin.as_deref().map(form_of), Some(Form::Chat));
+        assert_eq!(shown[1].twin.as_deref(), Some("cursor-agent"));
         assert_eq!(shown[1].needs(), Some("cursor-agent"));
         // An agent that is only ever run over ACP is that, as it was.
         assert!(agents.iter().any(|agent| agent.name == "dsh" && acp_command_of(&agent.command).is_some()));
@@ -743,17 +902,23 @@ mod tests {
             let twin = format!("{name} (ACP)");
             assert!(KNOWN.iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
         }
-        // dsh has no screen of its own to be run in; Claude Code and Codex have no ACP here.
-        for not in ["dsh", "Claude Code", "Codex"] {
-            assert!(!both.contains(&not), "{not}");
+        // dsh has no screen of its own to be run in; omp, Claude Code and Codex are as the others are.
+        assert!(!both.contains(&"dsh"));
+        for yes in ["omp", "Claude Code", "Codex"] {
+            assert!(both.contains(&yes), "{yes}");
         }
         // What has to be installed is what the ACP form runs.
         assert_eq!(needs_over_acp("Gemini CLI"), Some("gemini"));
         assert_eq!(needs_over_acp("Mistral Vibe"), Some("vibe-acp"));
-        assert_eq!(needs_over_acp("Claude Code"), None);
+        assert_eq!(needs_over_acp("Claude Code"), Some("npx"));
         assert!(both_ways().iter().all(|name| needs_over_acp(name).is_some()));
-        assert!(asked_over_acp(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));
-        assert!(!asked_over_acp(&Config::default(), "Gemini CLI"));
+        assert!(starts_as_chat(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));
+        assert!(!starts_as_chat(&Config::default(), "Gemini CLI"));
+        // omp is a chat unless it is told otherwise; what is asked for as a chat is one all the same.
+        assert!(starts_as_chat(&Config::default(), "omp"));
+        assert!(!starts_as_chat(&Config::parse("own_screen_agents = [\"Omp\"]").unwrap(), "omp"));
+        assert!(starts_as_chat(&Config::parse("acp_agents = [\"omp\"]\nown_screen_agents = [\"omp\"]").unwrap(), "omp"));
+        assert!(starts_as_chat_unless_told("OMP") && !starts_as_chat_unless_told("Codex"));
     }
 
     #[test]
@@ -774,6 +939,7 @@ mod tests {
         let agents = candidates(&hidden);
         assert_eq!(agents.len(), 1);
         assert!(agents[0].listed);
+        assert_eq!(agents[0].twin, None);
     }
 
     #[test]

@@ -1850,22 +1850,26 @@ impl Shell {
     /// was drawn, or been answered in the pane, and keys for a question that
     /// is not there would be typed into whatever the agent shows instead. So
     /// when the choice is not the one that was picked (`label` says what it
-    /// was), nothing is sent.
-    fn send_answer(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) {
+    /// was), nothing is sent. Whether the question goes on after the answer
+    /// (a box that was ticked, the first of several questions) is what comes
+    /// back: the card that shows it is to stay then.
+    fn send_answer(&mut self, key: &rail::Key, option: usize, label: Option<&str>, cx: &mut Context<Self>) -> bool {
         let Some(workspace) = self.workspace_of(&key.0) else {
-            return;
+            return false;
         };
         let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
         let Some(menu) = menu::find(&screen) else {
-            return;
+            return false;
         };
         if label.is_some_and(|label| menu.options.get(option).map(String::as_str) != Some(label)) {
-            return;
+            return false;
         }
         let keys = menu::answer(&menu, option);
-        if !keys.is_empty() {
-            workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
+        if keys.is_empty() {
+            return false;
         }
+        workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
+        menu::leaves_it_open(&menu, option)
     }
 
     /// A choice was picked on the card: it is held for `[rail] undo` seconds,
@@ -1894,9 +1898,10 @@ impl Shell {
         self.send_held(cx);
         let hold = self.config.rail.undo;
         if hold <= 0.0 {
-            self.send_answer(key, option, Some(&label), cx);
-            self.rail_card = None;
-            self.move_on(key, cx);
+            if !self.send_answer(key, option, Some(&label), cx) {
+                self.rail_card = None;
+                self.move_on(key, cx);
+            }
             return;
         }
         self.rail_answers += 1;
@@ -1921,8 +1926,11 @@ impl Shell {
         let Some(held) = self.rail_pending.take() else {
             return;
         };
-        self.send_answer(&held.key, held.option, Some(&held.label), cx);
-        // Answered: the card of the one that asked has said what it had to.
+        // Answered, and the question over: the card of the one that asked has said what it had to. A question that goes on
+        // (a box ticked, the next of several) keeps its card, which shows what comes next.
+        if self.send_answer(&held.key, held.option, Some(&held.label), cx) {
+            return;
+        }
         if self.rail_card.as_ref() == Some(&held.key) {
             self.rail_card = None;
         }
@@ -2164,7 +2172,9 @@ impl Shell {
                 self.rail_card = None;
                 self.move_on(key, cx);
             }
-            RailEvent::Choose(key, option) => self.send_answer(key, *option, None, cx),
+            RailEvent::Choose(key, option) => {
+                self.send_answer(key, *option, None, cx);
+            }
             RailEvent::Answer(key, option) => self.answer_later(key, *option, window, cx),
             RailEvent::Undo => self.take_back(),
             RailEvent::Step(by) => {

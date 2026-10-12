@@ -724,8 +724,9 @@ mod tests {
     use futures::channel::mpsc::{UnboundedReceiver, unbounded};
     use std::sync::atomic::AtomicUsize;
 
-    /// What the fake server hears.
+    /// What the fake server hears: one at a time, and looked at at once.
     #[derive(Debug, PartialEq)]
+    #[allow(clippy::large_enum_variant)]
     enum Heard {
         Hello(usize),
         Request(usize, Request),

@@ -85,6 +85,12 @@ pub fn run() {
         gpui_kit::init(cx);
         // What the system says of motion has been read into the app by now.
         widgets::follow_the_system(cx);
+        // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the
+        // kit's own widgets (the knob of a switch, the raised one of a row of choices) is still there too, unless the
+        // run was asked to show motion.
+        if !widgets::moves() {
+            cx.set_reduce_motion(true);
+        }
 
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &About, _| {
@@ -322,6 +328,7 @@ fn field_keys() -> Vec<KeyBinding> {
     use gpui_kit::{Action, Unbind};
     const IN: Option<&str> = Some("Input");
     const COMPOSER: Option<&str> = Some("Composer > Input");
+    const OFFERING: Option<&str> = Some("Offering > Input");
     let leave = |keys: &str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
     vec![
         leave("up", &MoveUp),
@@ -348,6 +355,14 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("down", MoveDown, COMPOSER),
         KeyBinding::new("pageup", MovePageUp, COMPOSER),
         KeyBinding::new("pagedown", MovePageDown, COMPOSER),
+        // While the composer offers commands or files, the arrows choose among them, Enter and Tab take the one that is
+        // chosen, and Escape lets them go: they are the offers' and not the editor's. Later than the ones above, which
+        // are as deep, so that they win.
+        KeyBinding::new("up", OfferUp, OFFERING),
+        KeyBinding::new("down", OfferDown, OFFERING),
+        KeyBinding::new("enter", OfferAccept, OFFERING),
+        KeyBinding::new("tab", OfferAccept, OFFERING),
+        KeyBinding::new("escape", OfferClose, OFFERING),
     ]
 }
 

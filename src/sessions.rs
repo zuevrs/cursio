@@ -74,15 +74,54 @@ impl Product {
 }
 
 impl Product {
-    /// What is typed in a shell to go back to a session as a conversation: `cursio acp` runs the agent over the
-    /// Agent Client Protocol, where it tells what was said in the session, and the window shows it as a chat.
-    /// Only for the agents that can be run so, and can go back to a session of their own (`loadSession`).
-    pub fn resume_as_chat(self, id: &str) -> Option<String> {
-        self.resume(id)?;
-        match self {
-            Product::Omp => Some(format!("\"$CURSIO_BIN\" acp --name \"omp\" --resume {id} -- omp acp")),
-            Product::Claude | Product::Codex => None,
+    /// The agent that a name or a program is of: `claude`, `Claude Code` and `omp`, as the rail and the shell say them.
+    pub fn named(name: &str) -> Option<Product> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "claude" | "claude code" | "claude-code" => Some(Product::Claude),
+            "codex" => Some(Product::Codex),
+            "omp" => Some(Product::Omp),
+            _ => None,
         }
+    }
+
+    /// The adapter that runs the agent over ACP, and the name it is shown by: omp speaks ACP itself, and
+    /// Claude Code and Codex through the adapters of the ACP registry, which tell what was said in a session as
+    /// omp does (and which need `npx`).
+    fn adapter(self) -> (&'static str, &'static str) {
+        match self {
+            Product::Omp => ("omp", "omp acp"),
+            Product::Claude => ("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp"),
+            Product::Codex => ("Codex", "npx -y @agentclientprotocol/codex-acp"),
+        }
+    }
+
+    /// What is typed in a shell to run the agent in its own screen: going back to a session, when there is one. A
+    /// session is only ever what the agent wrote as an id.
+    pub fn terminal(self, session: Option<&str>) -> Option<String> {
+        match session {
+            Some(id) => self.resume(id),
+            None => Some(self.key().to_string()),
+        }
+    }
+
+    /// What is typed in a shell to run the agent as a conversation: `cursio acp` runs it over the Agent Client
+    /// Protocol, where it tells what was said, and the window shows it as a chat. Going back to a session of its
+    /// own (`loadSession`), when there is one.
+    pub fn chat(self, session: Option<&str>) -> Option<String> {
+        let (name, agent) = self.adapter();
+        let resume = match session {
+            Some(id) => {
+                self.resume(id)?;
+                format!(" --resume {id}")
+            }
+            None => String::new(),
+        };
+        Some(format!("\"$CURSIO_BIN\" acp --name \"{name}\"{resume} -- {agent}"))
+    }
+
+    /// What is typed in a shell to go back to a session as a conversation.
+    pub fn resume_as_chat(self, id: &str) -> Option<String> {
+        self.chat(Some(id))
     }
 }
 
