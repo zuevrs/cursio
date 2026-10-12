@@ -261,7 +261,17 @@ impl Workspace {
         {
             entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
         }
-        entries.extend(Command::ALL.iter().map(|command| Entry::command(*command)));
+        // The layout of the tabs is offered as the other one, and not as what it is.
+        entries.extend(
+            Command::ALL
+                .iter()
+                .filter(|command| match command {
+                    Command::VerticalTabs => !self.vertical(),
+                    Command::HorizontalTabs => self.vertical(),
+                    _ => true,
+                })
+                .map(|command| Entry::command(*command)),
+        );
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.
         if let Some(program) = self

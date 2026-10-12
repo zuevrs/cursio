@@ -82,6 +82,7 @@ impl Workspace {
                 card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
                 ..FilesPanel::default()
             },
+            sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity),
             projects: Projects { recents: Recents::new(&state.projects), ..Projects::default() },
             files_menu: None,
             files_menu_focus: None,

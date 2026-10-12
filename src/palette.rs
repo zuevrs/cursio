@@ -95,6 +95,10 @@ pub enum Command {
     ChangeTheme,
     /// The desktop shows through the window, or stops.
     ToggleGlass,
+    /// The tabs down the left side of the window, in a list that says how each agent is.
+    VerticalTabs,
+    /// The tabs in a strip along the top, as they were.
+    HorizontalTabs,
 }
 
 impl Command {
@@ -110,6 +114,8 @@ impl Command {
         Command::UnfoldProjects,
         Command::PinTab,
         Command::UnpinTab,
+        Command::VerticalTabs,
+        Command::HorizontalTabs,
         Command::MarkAgent,
         Command::NextTab,
         Command::PreviousTab,
@@ -193,6 +199,8 @@ impl Command {
             Command::Quit => "Quit Cursio",
             Command::QuitAndEnd => "Quit and End All Sessions",
             Command::ShowAllTabs => "Show All Tabs",
+            Command::VerticalTabs => "Switch to Vertical Tabs",
+            Command::HorizontalTabs => "Switch to Horizontal Tabs",
         }
     }
 
@@ -240,6 +248,8 @@ impl Command {
             | Command::AddComputer
             | Command::ToolsForAgents
             | Command::AnswerAgents
+            | Command::VerticalTabs
+            | Command::HorizontalTabs
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -298,6 +308,8 @@ impl Command {
             Command::ShowAllTabs => {
                 "overview grid thumbnails pictures preview miniature mission control expose all tabs see every agent screens live needs you working find"
             }
+            Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
+            Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
         }
     }
 }

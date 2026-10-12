@@ -77,6 +77,9 @@ impl Workspace {
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
             Command::ShowAllTabs => self.toggle_overview(window, cx),
+            // Written in the config, as the settings do it: every machine takes it up.
+            Command::VerticalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Vertical))),
+            Command::HorizontalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Horizontal))),
         }
     }
 
