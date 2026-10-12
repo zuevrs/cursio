@@ -195,6 +195,21 @@ fn commands_of(update: &Value) -> Vec<chat::Command> {
     items
 }
 
+/// What a `usage_update` says: how many tokens the context holds and can hold, and what the session cost so far. An update
+/// that does not say both counts is not taken, and a cost that has no amount or no currency is left out of it.
+fn usage_of(update: &Value) -> Option<chat::Event> {
+    let count = |key: &str| {
+        let said = update.get(key)?;
+        said.as_u64().or_else(|| said.as_f64().filter(|count| count.is_finite() && *count >= 0.0).map(|count| count as u64))
+    };
+    let cost = update.get("cost").and_then(|cost| {
+        let amount = cost.get("amount")?.as_f64().filter(|amount| amount.is_finite())?;
+        let currency = text(cost, "currency")?.trim();
+        (!currency.is_empty()).then(|| chat::Cost { amount, currency: currency.chars().take(8).collect() })
+    });
+    Some(chat::Event::Usage { used: count("used")?, size: count("size")?, cost })
+}
+
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str()
 }
@@ -1057,6 +1072,8 @@ struct Telling {
     settings: Option<chat::Event>,
     /// The commands of its own that the agent has, as they are now (no part of the conversation either).
     commands: Option<chat::Event>,
+    /// How much of its context the session uses, and what it cost, as it is now (nor is this).
+    usage: Option<chat::Event>,
     kept: VecDeque<chat::Event>,
     /// About how much is kept, in bytes.
     size: usize,
@@ -1675,6 +1692,7 @@ impl Engine {
             chat::Event::Hello { .. } => self.chat.hello = Some(event.clone()),
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
+            chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
             chat::Event::Reset => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
@@ -1737,6 +1755,9 @@ impl Engine {
         }
         if let Some(commands) = self.chat.commands.clone() {
             out.push(Out::Chat(commands));
+        }
+        if let Some(usage) = self.chat.usage.clone() {
+            out.push(Out::Chat(usage));
         }
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));
@@ -2118,6 +2139,17 @@ impl Engine {
         self.window(out, chat::Event::Commands { items });
     }
 
+    /// How much of its context the session uses and what it cost so far (`usage_update`): a window shows it by the field. What
+    /// is said again as it was is no news, and an agent that never says it has nothing shown.
+    fn learn_usage(&mut self, update: &Value, out: &mut Vec<Out>) {
+        let Some(usage) = usage_of(update) else {
+            return;
+        };
+        if self.chat.usage.as_ref() != Some(&usage) {
+            self.window(out, usage);
+        }
+    }
+
     /// The value of a setting is what the agent says now.
     fn set_current(&mut self, id: &str, value: &str, out: &mut Vec<Out>) {
         let Some(setting) = self.settings.iter_mut().find(|setting| setting.id == id) else {
@@ -2287,6 +2319,10 @@ impl Engine {
             }
             Some("available_commands_update") => {
                 self.learn_commands(update, out);
+                return;
+            }
+            Some("usage_update") => {
+                self.learn_usage(update, out);
                 return;
             }
             _ => {}
@@ -4209,6 +4245,69 @@ mod tests {
         let told = talk.heard();
         assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "t2")), "{told:?}");
         assert!(!told.iter().any(|event| matches!(event, chat::Event::Output { .. })), "{told:?}");
+    }
+
+    #[test]
+    fn a_plan_that_the_agent_sends_is_told_to_a_window_that_says_how_far_it_has_come() {
+        let mut talk = Talk::new(Options { prompt: Some("fix it".into()), ..chatty() });
+        talk.up();
+        let mut log = chat::ChatLog::default();
+        let mut tell = |talk: &mut Talk| {
+            for event in talk.heard() {
+                log.apply(event);
+            }
+            log.progress().map(|progress| (progress.done, progress.of, progress.doing))
+        };
+        assert_eq!(tell(&mut talk), None);
+        let plan = |first: &str, second: &str| {
+            json!({"sessionUpdate": "plan", "entries": [
+                {"content": "Read the code", "priority": "high", "status": first},
+                {"content": "Fix the bug", "priority": "high", "status": second},
+            ]})
+        };
+        talk.update(plan("in_progress", "pending"));
+        assert_eq!(tell(&mut talk), Some((0, 2, Some("Read the code".to_string()))));
+        // The same again is no news; as it goes on, it is the one plan with its step that is at work now.
+        talk.update(plan("in_progress", "pending"));
+        talk.update(plan("completed", "in_progress"));
+        assert_eq!(tell(&mut talk), Some((1, 2, Some("Fix the bug".to_string()))));
+        // The turn ends with a step not taken: the agent is not at work on it any more.
+        talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+        assert_eq!(tell(&mut talk), None);
+    }
+
+    #[test]
+    fn how_much_of_its_context_a_session_uses_and_what_it_cost_is_told_to_a_window_when_it_changes() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        talk.heard();
+        let usage = |used: u64, cost: Value| json!({"sessionUpdate": "usage_update", "used": used, "size": 200000, "cost": cost});
+        talk.update(usage(42_000, json!({"amount": 0.31, "currency": "USD"})));
+        let first = chat::Event::Usage { used: 42_000, size: 200_000, cost: Some(chat::Cost { amount: 0.31, currency: "USD".into() }) };
+        assert_eq!(talk.heard(), [first]);
+        // The same again is no news; what is not the same is, in whatever number it is said.
+        talk.update(usage(42_000, json!({"amount": 0.31, "currency": "USD"})));
+        assert!(talk.heard().is_empty());
+        talk.update(json!({"sessionUpdate": "usage_update", "used": 50_000.0, "size": 200_000}));
+        assert_eq!(talk.heard(), [chat::Event::Usage { used: 50_000, size: 200_000, cost: None }]);
+        // A cost has its amount and its currency or it is left out; an update that has not both counts is not taken.
+        talk.update(usage(51_000, json!({"amount": 0.4})));
+        assert_eq!(talk.heard(), [chat::Event::Usage { used: 51_000, size: 200_000, cost: None }]);
+        talk.update(json!({"sessionUpdate": "usage_update", "used": 52_000}));
+        talk.update(json!({"sessionUpdate": "usage_update", "used": "many", "size": 200_000}));
+        assert!(talk.heard().is_empty());
+        // A window that comes later is told what it is now, after what the agent is and before the conversation.
+        talk.says(chat::Input::Resend);
+        let again = talk.heard();
+        assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
+        assert_eq!(again.iter().filter(|event| matches!(event, chat::Event::Usage { .. })).count(), 1, "{again:?}");
+        assert!(again.contains(&chat::Event::Usage { used: 51_000, size: 200_000, cost: None }), "{again:?}");
+        // It is no part of what the screen of the program says; and an agent that never says it has nothing told.
+        assert!(!talk.plain().contains("51000") && !talk.plain().contains("200000"), "{}", talk.plain());
+        let mut quiet = Talk::new(chatty());
+        quiet.up();
+        quiet.update(said("Hello"));
+        assert!(!quiet.heard().iter().any(|event| matches!(event, chat::Event::Usage { .. })));
     }
 
     #[test]

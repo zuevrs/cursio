@@ -735,8 +735,8 @@ impl ChatView {
             }))
             .child(widgets::dot(theme.accent, 6.0))
             .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(progress.words())))
-            .when_some(progress.doing, |this, doing| {
-                this.child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {doing}"))))
+            .when_some(progress.step(), |this, step| {
+                this.child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(step)))
             });
         Some(
             div()
@@ -756,6 +756,7 @@ impl ChatView {
         let theme = self.theme;
         let terminal = self.terminal.read(cx);
         let log = terminal.chat()?;
+        let usage = usage_chip(log, theme);
         let line = div()
             .flex_none()
             .h(px(28.0))
@@ -784,13 +785,17 @@ impl ChatView {
             return Some(
                 line.child(widgets::dot(theme.warn, 6.0))
                     .child(div().text_color(theme.warn).font_weight(FontWeight::MEDIUM).child("Waiting for you"))
-                    .child(div().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(
+                    .child(div().min_w_0().flex_1().truncate().text_color(theme.text_faint).child(SharedString::from(
                         ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string(),
                     )))
+                    .children(usage)
                     .into_any_element(),
             );
         }
-        let working = log.working.as_ref()?;
+        // Nothing is going on: what the session has used of its context is what the line is for, where it is told.
+        let Some(working) = log.working.as_ref() else {
+            return usage.map(|chip| line.justify_end().child(chip).into_any_element());
+        };
         let secs = working.for_how_long().as_secs();
         let doing = working.doing.clone();
         let label = if widgets::moves() {
@@ -805,16 +810,39 @@ impl ChatView {
                     this.child(div().min_w_0().flex_1().truncate().text_color(theme.text_faint).child(SharedString::from(doing)))
                 })
                 .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(format!("{secs}s"))))
-                .child(named(
-                    round_button("chat-stop", assets::STOP, theme, 22.0)
-                        .ml_auto()
-                        .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Ctrl-C".to_string()), theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx))),
-                    || "chat-stop".to_string(),
-                ))
+                .child(
+                    div().flex_none().ml_auto().flex().items_center().gap(px(8.0)).children(usage).child(named(
+                        round_button("chat-stop", assets::STOP, theme, 22.0)
+                            .tooltip(widgets::tip("Stop", Some("Ask the agent to stop what it is doing"), Some("Ctrl-C".to_string()), theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx))),
+                        || "chat-stop".to_string(),
+                    )),
+                )
                 .into_any_element(),
         )
     }
+}
+
+/// What the session has used of its context and what it cost, as a chip at the end of the line above the field. A context
+/// that is nearly full is a warning: the agent has to sum it up soon, or let go of some of it.
+fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
+    let Some((usage, words)) = log.usage.as_ref().and_then(|usage| usage.words().map(|words| (usage, words))) else {
+        crate::probe::forget_named("chat-usage");
+        return None;
+    };
+    let color = match usage.percent() {
+        Some(95..) => theme.danger,
+        Some(80..) => theme.warn,
+        _ => theme.text_faint,
+    };
+    let chip = div()
+        .id("chat-usage")
+        .flex_none()
+        .text_size(px(11.5))
+        .text_color(color)
+        .tooltip(widgets::tip_with("Context".to_string(), usage.details(), theme))
+        .child(SharedString::from(words));
+    Some(named(chip, || "chat-usage".to_string()).into_any_element())
 }
 
 impl Render for ChatView {
