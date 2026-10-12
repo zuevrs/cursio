@@ -4,8 +4,9 @@ use super::*;
 //
 // Agents do not agree on where a command's output and its exit code are. Most say the output in `content` and the code nowhere;
 // OpenCode and omp say both in `rawOutput`, each in a shape of its own, and omp puts an echo of the command and notices of its own
-// in `content` too. Each shape is read here by what is in it and not by who sent it (a wrapper has another name), into what a row
-// shows: the content to print, and the code the command ended with.
+// in `content` too, and Claude Code and Codex put the output of a command in a markdown fence there, for the screens that set markdown.
+// Each shape is read here by what is in it and not by who sent it (a wrapper has another name), into what a row shows: the content to
+// print, which is lines and has no fence marks, and the code the command ended with.
 
 /// The code of an internal error, which is what omp answers a prompt with when nothing is signed in.
 pub(super) const INTERNAL_ERROR: i64 = -32603;
@@ -36,6 +37,49 @@ fn text_block(words: &str) -> Value {
 /// Whether some of the blocks have anything to read in them.
 fn has_words(content: &[Value]) -> bool {
     content.iter().any(|block| text(block, "type") == Some("content") && !block_text(block.get("content")).trim().is_empty())
+}
+
+/// What a fence is, as one line says it: the mark it is made of (a backtick or a tilde), how many there are, and the word after the
+/// run (what the block is, when the line opens one). A line that is not one of these gives none. As in Markdown a fence is up to
+/// three spaces in, is at least three marks, and a backtick fence has no backtick in its word.
+fn fence_of(line: &str) -> Option<(char, usize, &str)> {
+    let line = line.trim_end();
+    let bare = line.trim_start_matches(' ');
+    let mark = bare.chars().next().filter(|mark| matches!(mark, '`' | '~'))?;
+    let count = bare.chars().take_while(|ch| *ch == mark).count();
+    let word = bare[count..].trim();
+    (line.len() - bare.len() <= 3 && count >= 3 && !(mark == '`' && word.contains('`'))).then_some((mark, count, word))
+}
+
+/// What a text holds, when all of it is one fenced block, which is how Claude Code and Codex say what a command printed (a line of three
+/// backticks and the word `console`, the lines, and a line of three backticks): the lines between the fence that opens it and the one
+/// that closes it. The closing fence is the last line, when it is one of the same mark that is not shorter than the opening one, so that
+/// a fence among the lines that were printed stays among them. A fence that is never closed holds what follows it, as in Markdown. The
+/// word after the opening fence says what is in the block and is not a line of it. Text that has anything else before the fence or after
+/// the block is left to be read as it is.
+fn unfenced(words: &str) -> Option<String> {
+    let lines: Vec<&str> = words.trim_matches(['\r', '\n']).lines().collect();
+    let (first, rest) = lines.split_first()?;
+    let (mark, count, _) = fence_of(first)?;
+    let closes = |line: &&str| fence_of(line).is_some_and(|(other, many, word)| other == mark && many >= count && word.is_empty());
+    match rest.last() {
+        Some(last) if closes(last) => Some(rest[..rest.len() - 1].join("\n")),
+        _ if rest.iter().any(|line| closes(&line)) => None,
+        _ => Some(rest.join("\n")),
+    }
+}
+
+/// `content`, with the blocks of text that are one fenced block (see `unfenced`) as what is in them, and gone where nothing is: a row
+/// that lists the lines of an output would list the marks of the fence as lines of it, and say that there are two more.
+fn unwrapped(content: &[Value]) -> Vec<Value> {
+    content
+        .iter()
+        .filter_map(|block| match words_of(block).and_then(unfenced) {
+            Some(inside) if inside.trim().is_empty() => None,
+            Some(inside) => Some(text_block(&inside)),
+            None => Some(block.clone()),
+        })
+        .collect()
 }
 
 /// A whole number that an exit code can be: what is written `2.0` is 2.
@@ -141,16 +185,18 @@ fn omp(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> O
 }
 
 /// What a tool call shows of itself, when it is over: its `content` (that of the call, as far as it was told), `raw_output` and
-/// `input` as the agent said them, and its `status`. A result that fits no shape is shown as its `content` says it, and has no code.
+/// `input` as the agent said them, and its `status`. A result that fits no shape is shown as its `content` says it, and has no code;
+/// what `content` says in a fence is said without it (`unwrapped`). What omp prints, and what the shared words and OpenCode say apart
+/// from `content`, is the program's own output and is not read for fences.
 pub(super) fn shown_of(content: &[Value], raw_output: Option<&Value>, input: Option<&Value>, status: &str) -> Shown {
     let Some(raw) = raw_output.filter(|raw| raw.is_object()) else {
-        return Shown { content: content.to_vec(), exit: None };
+        return Shown { content: unwrapped(content), exit: None };
     };
     if let Some(shown) = omp(content, raw, input, status) {
         return shown;
     }
-    let mut shown = Shown { content: content.to_vec(), exit: exit_of(raw) };
-    if !has_words(content)
+    let mut shown = Shown { content: unwrapped(content), exit: exit_of(raw) };
+    if !has_words(&shown.content)
         && let Some(printed) = output_of(raw)
     {
         shown.content.push(text_block(&printed));
@@ -314,6 +360,110 @@ mod tests {
         for odd in [json!("2"), json!(2.5), json!(1e12), json!(true), json!(null)] {
             assert_eq!(shown_of(&[], Some(&json!({"exitCode": odd})), None, "failed").exit, None, "{odd}");
         }
+    }
+
+    /// What a result in `content` alone says, as the lines that a row shows.
+    fn said(text: &str) -> Vec<String> {
+        words(&shown_of(&[block(text)], None, None, "completed"))
+    }
+
+    #[test]
+    fn what_a_command_printed_in_a_fence_is_shown_without_it_with_or_without_a_word_after_it() {
+        assert_eq!(said("```console\nEFFORT=xhigh\n```"), ["EFFORT=xhigh"]);
+        assert_eq!(said("```\nEFFORT=xhigh\n```"), ["EFFORT=xhigh"]);
+        assert_eq!(said("```sh\na\nb\n```\n"), ["a\nb"]);
+        assert_eq!(said("\n```bash\r\na\r\nb\r\n```\r\n"), ["a\nb"]);
+        // Tildes are a fence too, and a block is closed by a fence of its own mark.
+        assert_eq!(said("~~~\na\n~~~"), ["a"]);
+        assert_eq!(said("~~~\na\n```\n~~~"), ["a\n```"]);
+        // Up to three spaces in, as in Markdown; four is a line of code.
+        assert_eq!(said("  ```\na\n  ```"), ["a"]);
+        assert_eq!(said("    ```\na\n    ```"), ["    ```\na\n    ```"]);
+    }
+
+    #[test]
+    fn a_fence_that_is_never_closed_holds_what_follows_it_and_one_that_holds_nothing_shows_nothing() {
+        assert_eq!(said("```console\nEFFORT=xhigh"), ["EFFORT=xhigh"]);
+        assert_eq!(said("```\na\nb"), ["a\nb"]);
+        // An output that is only a fence has no line to show, and no block that says so.
+        for only in ["```", "```console", "```\n```", "```console\n\n```", "~~~\n~~~", "````\n````\n"] {
+            assert!(said(only).is_empty(), "{only:?}");
+        }
+        // A closing fence has no word after it, so one that has is a line of the output.
+        assert_eq!(said("```a\nb\n```c"), ["b\n```c"]);
+    }
+
+    #[test]
+    fn a_fence_among_the_lines_that_were_printed_stays_among_them() {
+        // Not longer than the one that opens: the block is closed by the last line, and the others are what was printed (`cat README.md`).
+        assert_eq!(said("```console\n# Title\n```rust\nfn main() {}\n```\n```"), ["# Title\n```rust\nfn main() {}\n```"]);
+        assert_eq!(said("```\na\n```\nb\n```"), ["a\n```\nb"]);
+        // An agent that knows it makes the one that opens longer.
+        assert_eq!(said("````\n```\ninner\n```\n````"), ["```\ninner\n```"]);
+        // A shorter fence does not close it.
+        assert_eq!(said("````\na\n```"), ["a\n```"]);
+    }
+
+    #[test]
+    fn text_that_is_more_than_a_fenced_block_is_shown_as_it_says_it() {
+        for text in [
+            "Output:\n```\nEFFORT=xhigh\n```",
+            "```\na\n```\nand then some words",
+            "a ```b``` c",
+            "``\nnot a fence\n``",
+            "```a`b\nc\n```",
+            "plain words",
+            "",
+        ] {
+            assert_eq!(said(text), [text], "{text:?}");
+        }
+        // Blocks that are not text are not looked into, and each block of text is read by itself.
+        let diff = json!({"type": "diff", "path": "x.rs", "oldText": "```\na\n```", "newText": "b"});
+        let shown = shown_of(&[diff.clone(), block("```\nb\n```"), block("c")], None, None, "completed");
+        assert_eq!(shown.content, [diff, block("b"), block("c")]);
+    }
+
+    #[test]
+    fn the_fence_is_taken_out_whatever_the_agent_says_besides_content_and_the_code_is_still_read() {
+        // Claude Code: the output again as text in the raw output, which is no object, and no code.
+        let content = [block("```console\nEFFORT=xhigh\n```")];
+        for raw in [json!("EFFORT=xhigh"), json!([{"type": "text", "text": "EFFORT=xhigh"}])] {
+            let shown = shown_of(&content, Some(&raw), None, "completed");
+            assert_eq!((words(&shown), shown.exit), (vec!["EFFORT=xhigh".to_string()], None), "{raw}");
+        }
+        // Codex: the shared words say the code, and what is in `content` is as fenced as it is for the others.
+        let raw = json!({"exit_code": 2, "stdout": "boom", "stderr": ""});
+        let shown = shown_of(&[block("```sh\nboom\n```")], Some(&raw), None, "failed");
+        assert_eq!((words(&shown), shown.exit), (vec!["boom".to_string()], Some(2)));
+        // A fence with nothing in it does not stand for the output that the raw output has.
+        let shown = shown_of(&[block("```\n```")], Some(&json!({"output": "from the raw", "metadata": {"exit": 0}})), None, "completed");
+        assert_eq!((words(&shown), shown.exit), (vec!["from the raw".to_string()], Some(0)));
+    }
+
+    #[test]
+    fn what_a_program_prints_itself_is_not_read_for_fences() {
+        // OpenCode and the shared words: the output that is in the raw output is the program's, and a fence in it is its own.
+        let shown = shown_of(&[], Some(&json!({"output": "```\nx\n```", "metadata": {"exit": 0}})), None, "completed");
+        assert_eq!(words(&shown), ["```\nx\n```"]);
+        let shown = shown_of(&[], Some(&json!({"stdout": "```\nx\n```", "exit_code": 0})), None, "completed");
+        assert_eq!(words(&shown), ["```\nx\n```"]);
+        // omp: what is printed after the echo stays as it was, with the code of the details.
+        let shown = omp_command("completed", "```\nx\n```", json!({"wallTimeMs": 5}), None);
+        assert_eq!((words(&shown), shown.exit), (vec!["```\nx\n```".to_string()], Some(0)));
+    }
+
+    #[test]
+    fn a_command_that_claude_code_ran_has_one_line_of_output_and_not_three() {
+        let mut transcript = Transcript::default();
+        let call = json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "printf 'EFFORT=%s\\n' \"$CLAUDE_EFFORT\"", "kind": "execute", "status": "in_progress"});
+        transcript.update(&call);
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "rawOutput": "EFFORT=xhigh",
+            "content": [{"type": "content", "content": {"type": "text", "text": "```console\nEFFORT=xhigh\n```"}}]});
+        let ended: Vec<Vec<Detail>> = transcript.update(&done).into_iter().filter_map(|draw| match draw {
+            Draw::Ended { details, .. } => Some(details),
+            _ => None,
+        }).collect();
+        assert_eq!(ended, [vec![Detail::Output("EFFORT=xhigh".to_string())]]);
     }
 
     #[test]
