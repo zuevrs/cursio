@@ -20,11 +20,26 @@
 //!
 //! The daemon's control socket speaks WebSocket (an HTTP upgrade, then one JSON message in a text frame), and the
 //! proxy hands the bytes on as they are, so the WebSocket here is the client's half of it. `CURSIO_CODEX_PROXY=lines`
-//! says that the proxy speaks JSON lines instead, and `CURSIO_CODEX_SOCK` is the socket for `--sock`.
+//! says that the proxy speaks JSON lines instead.
+//!
+//! Neither command may start, install or wake anything: they only ever ask a server that is already running, and
+//! `codex app-server proxy` left to itself starts one (and installs a copy of Codex to start it from) when there is
+//! none. So they look for the control socket themselves (`find_socket`), connect to it and let go, and only then run
+//! `codex app-server proxy --sock PATH` with exactly that path, which leaves the proxy nothing to look for and nothing
+//! to start. With no socket, a socket that refuses or a stale file, `codex` is not run at all: the answer is "not
+//! held" and the adapter is run as it always was. `cursio app-server` does the same, and exits with an error when the
+//! socket is gone by then. `CURSIO_CODEX_SOCK` names the socket outright; the bridge sets it for the relay, so that
+//! both go to the one it found.
 
+use crate::sha256;
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -35,6 +50,11 @@ use std::time::{Duration, Instant};
 const UPGRADE_WITHIN: Duration = Duration::from_secs(4);
 /// How long all the asking may take before the chat goes the way it always went.
 const ASK_WITHIN: Duration = Duration::from_secs(8);
+/// How long a socket is given to take a connection: one that is there answers at once, and one that does not is not
+/// waited for.
+const CONNECT_WITHIN: Duration = Duration::from_secs(2);
+/// How long the proxy is given to end by itself once its input is closed, before it is killed.
+const END_WITHIN: Duration = Duration::from_millis(500);
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
@@ -228,13 +248,16 @@ enum Incoming {
 /// What a message to the daemon is written to, from any thread.
 #[derive(Clone)]
 struct Out {
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// `None` once the connection is let go of: the thread that listens holds a copy of this until the proxy's output
+    /// ends, so it is dropping the writer itself, and not the copies, that closes the proxy's input.
+    writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
     framing: Framing,
 }
 
 impl Out {
     fn write(&self, bytes: &[u8]) -> io::Result<()> {
         let mut writer = self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let writer = writer.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
         writer.write_all(bytes)?;
         writer.flush()
     }
@@ -246,23 +269,34 @@ impl Out {
         }
     }
 
-    /// Says goodbye the way each framing does it: a close frame, or the end of the input.
+    /// Lets go of the proxy's input: the proxy ends when its input does, and it is that, and not a signal, that ends
+    /// whatever the proxy started in its turn (the `codex` of an npm install is a program that runs the real one).
+    fn let_go(&self) {
+        self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    }
+
+    /// Says goodbye the way each framing does it (a close frame, or only the end of the input) and lets go.
     fn close(&self) {
         if self.framing == Framing::Socket {
             let _ = self.write(&ws::encode(ws::CLOSE, &1000u16.to_be_bytes(), ws::mask()));
         }
+        self.let_go();
     }
 }
 
-/// The proxy, for as long as the connection is wanted.
+/// The proxy, for as long as the connection is wanted. Nothing it was run for outlives it: it is given a moment to end
+/// by itself once its input is closed (`Link` closes that first), and is killed and waited for if it does not.
 struct Proxy(Option<Child>);
 
 impl Drop for Proxy {
     fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let Some(mut child) = self.0.take() else { return };
+        let until = Instant::now() + END_WITHIN;
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
         }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -338,18 +372,25 @@ impl Link {
         framing: Framing,
         proxy: Proxy,
     ) -> Result<Link, String> {
-        let out = Out { writer: Arc::new(Mutex::new(Box::new(writer))), framing };
+        let out = Out { writer: Arc::new(Mutex::new(Some(Box::new(writer)))), framing };
         let (tx, incoming) = mpsc::channel();
         listen(reader, out.clone(), tx).map_err(|error| format!("no thread to listen with: {error}"))?;
+        // A connection that does not come to be is let go of before the proxy is: no goodbye, nothing was said yet.
+        let failed = |why: String| {
+            out.let_go();
+            Err(why)
+        };
         if framing == Framing::Socket {
-            out.write(ws::upgrade_request().as_bytes()).map_err(|error| format!("writing to the Codex server: {error}"))?;
+            if let Err(error) = out.write(ws::upgrade_request().as_bytes()) {
+                return failed(format!("writing to the Codex server: {error}"));
+            }
             match incoming.recv_timeout(UPGRADE_WITHIN) {
                 Ok(Incoming::Ready) => {}
                 Ok(Incoming::Closed(why)) => {
-                    return Err(why.unwrap_or_else(|| "the Codex server closed the connection at once".to_string()));
+                    return failed(why.unwrap_or_else(|| "the Codex server closed the connection at once".to_string()));
                 }
-                Ok(Incoming::Message(_)) => return Err("the Codex server spoke before the upgrade".to_string()),
-                Err(_) => return Err("the Codex server did not answer the upgrade in time".to_string()),
+                Ok(Incoming::Message(_)) => return failed("the Codex server spoke before the upgrade".to_string()),
+                Err(_) => return failed("the Codex server did not answer the upgrade in time".to_string()),
             }
         }
         Ok(Link { out, incoming, _proxy: proxy })
@@ -393,18 +434,145 @@ fn codex_program() -> String {
         .unwrap_or_else(|| "codex".to_string())
 }
 
-/// Starts `codex app-server proxy` and speaks to the daemon through it. The proxy finds the control socket itself.
-fn open(framing: Framing) -> Result<Link, String> {
-    let program = codex_program();
-    if std::env::current_exe().ok().zip(std::fs::canonicalize(&program).ok()).is_some_and(|(this, that)| this == that) {
+// ---- the control socket of the shared server ---------------------------------------------------
+
+/// The places where the shared server of a Codex home may be listening, most likely first. Codex names its socket by
+/// the SHA-256 of the place the socket would have in the home (`app-server-control/app-server-control.sock`), in a
+/// folder of this user's in `tmp` (`codex-daemon-UID`): that is what the log of a real server says (the socket was
+/// `/private/tmp/codex-daemon-501/7d3410a0...`, and that is the hash of `/Users/.../.codex/app-server-control/...`).
+/// The place in the home itself is the other, in case a server was ever run with the socket there.
+fn sockets_of(home: &Path, tmp: &Path, uid: u32) -> [PathBuf; 2] {
+    let natural = home.join("app-server-control").join("app-server-control.sock");
+    let named = tmp.join(format!("codex-daemon-{uid}")).join(sha256::hex(natural.as_os_str().as_bytes()));
+    [named, natural]
+}
+
+/// The home of Codex as Codex finds it: `$CODEX_HOME` when it is set and not empty, else `.codex` in the home of the
+/// user. Codex resolves `$CODEX_HOME` to the path it really is (a temporary folder on a Mac is under `/var`, which is
+/// `/private/var`), and the hash is of that, so a home that is a link is given as it is and as it resolves.
+fn homes(codex_home: Option<OsString>, home: Option<OsString>) -> Vec<PathBuf> {
+    let given = codex_home.filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    let Some(given) = given.or_else(|| home.filter(|dir| !dir.is_empty()).map(|home| PathBuf::from(home).join(".codex"))) else {
+        return Vec::new();
+    };
+    let resolved = std::fs::canonicalize(&given).ok().filter(|resolved| *resolved != given);
+    std::iter::once(given).chain(resolved).collect()
+}
+
+/// What is asked of the machine to find the shared server, as plain values: `Target::here` takes them from the
+/// environment, and a test gives its own and so has no need to change the environment that all the tests share.
+struct Target {
+    /// Where its control socket may be, most likely first.
+    sockets: Vec<PathBuf>,
+    /// The Codex to speak to it through, and the `PATH` that it is looked for in (`None`: the one this program has).
+    codex: String,
+    path: Option<OsString>,
+    framing: Framing,
+}
+
+impl Target {
+    fn here() -> Target {
+        let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+        let sockets = match var("CURSIO_CODEX_SOCK") {
+            Some(socket) => vec![PathBuf::from(socket)],
+            None => {
+                // SAFETY: getuid cannot fail.
+                let uid = unsafe { libc::getuid() };
+                homes(var("CODEX_HOME"), var("HOME")).iter().flat_map(|home| sockets_of(home, Path::new("/tmp"), uid)).collect()
+            }
+        };
+        Target { sockets, codex: codex_program(), path: var("PATH"), framing: framing_from_env() }
+    }
+}
+
+/// Why a place has no socket to go to.
+enum Missing {
+    /// Nothing is there: no server is running (or it is not the kind that listens here).
+    Nothing,
+    /// Something is there that cannot be gone to.
+    Because(String),
+}
+
+/// Connects to the socket and lets go of it at once, giving up after `within`: asking nothing, and starting nothing
+/// either (a connection is all a socket is asked for here).
+fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
+    let (tx, rx) = mpsc::channel();
+    let socket = socket.to_path_buf();
+    std::thread::Builder::new().name("codex socket".into()).spawn(move || {
+        let _ = tx.send(UnixStream::connect(&socket).map(drop));
+    })?;
+    rx.recv_timeout(within).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+}
+
+/// Whether this place has a socket that this user's server listens on. The socket has to be this user's, in a folder
+/// that is this user's (or root's) and that no one else can write in: `/tmp` is anyone's, and the name of the socket
+/// can be worked out by anyone, so a socket that someone else left there is not spoken to (Codex's own server
+/// refuses to listen in such a folder, for the same reason).
+fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
+    let shown = place.display();
+    let meta = match std::fs::metadata(place) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Missing::Nothing),
+        Err(error) => return Err(Missing::Because(format!("{shown}: {error}"))),
+    };
+    if !meta.file_type().is_socket() {
+        return Err(Missing::Because(format!("{shown} is not a socket (a file that was left)")));
+    }
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let parent = place.parent().and_then(|parent| std::fs::metadata(parent).ok());
+    if meta.uid() != uid {
+        return Err(Missing::Because(format!("{shown} is not this user's")));
+    }
+    if !parent.is_some_and(|parent| (parent.uid() == uid || parent.uid() == 0) && parent.mode() & 0o022 == 0) {
+        return Err(Missing::Because(format!("{shown} is in a folder that others could put a socket in")));
+    }
+    match connects_within(place, within) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            Err(Missing::Because(format!("{shown} is a socket that nothing listens on any more")))
+        }
+        Err(error) => Err(Missing::Because(format!("cannot connect to {shown}: {error}"))),
+    }
+}
+
+/// The first of these places that has a socket which takes a connection, or what is the matter with them. This is the
+/// only thing that stands between the bridge and `codex`: the proxy is run for a socket found here and for none other.
+fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
+    let (mut nothing, mut wrong) = (Vec::new(), Vec::new());
+    for place in places {
+        match check_socket(place, within) {
+            Ok(()) => return Ok(place.clone()),
+            Err(Missing::Nothing) => nothing.push(place.display().to_string()),
+            Err(Missing::Because(why)) => wrong.push(why),
+        }
+    }
+    if wrong.is_empty() {
+        let places = if nothing.is_empty() { "a place to look at".to_string() } else { nothing.join(" or ") };
+        return Err(format!("no control socket of the shared Codex server at {places}: none is running"));
+    }
+    Err(wrong.join("; "))
+}
+
+/// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
+fn proxy_command(target: &Target, socket: &Path) -> Command {
+    let mut command = Command::new(&target.codex);
+    command.args(["app-server", "proxy", "--sock"]).arg(socket);
+    if let Some(path) = &target.path {
+        command.env("PATH", path);
+    }
+    command
+}
+
+/// Speaks to the daemon through `codex app-server proxy --sock SOCKET`, with the socket that was found, and says
+/// which. Nothing is run when there is no socket.
+fn open(target: &Target) -> Result<(Link, PathBuf), String> {
+    let socket = find_socket(&target.sockets, CONNECT_WITHIN)?;
+    let program = &target.codex;
+    if std::env::current_exe().ok().zip(std::fs::canonicalize(program).ok()).is_some_and(|(this, that)| this == that) {
         return Err(format!("{program} is this program: it is not the Codex to ask"));
     }
-    let mut command = Command::new(&program);
-    command.args(["app-server", "proxy"]);
-    if let Some(socket) = std::env::var_os("CURSIO_CODEX_SOCK").filter(|socket| !socket.is_empty()) {
-        command.arg("--sock").arg(socket);
-    }
-    let mut child = command
+    let mut child = proxy_command(target, &socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -413,7 +581,7 @@ fn open(framing: Framing) -> Result<Link, String> {
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
     let proxy = Proxy(Some(child));
     match (stdout, stdin) {
-        (Some(stdout), Some(stdin)) => Link::connect(stdout, stdin, framing, proxy),
+        (Some(stdout), Some(stdin)) => Ok((Link::connect(stdout, stdin, target.framing, proxy)?, socket)),
         _ => Err("the proxy has no input or output".to_string()),
     }
 }
@@ -485,10 +653,12 @@ fn parse(args: &[String]) -> Result<(Option<String>, Vec<String>), String> {
     Err("which adapter? it follows `--`".to_string())
 }
 
-/// Whether the daemon holds the session, asked through a connection that is let go of at once.
-fn daemon_holds(thread: &str) -> Result<bool, String> {
-    let link = open(framing_from_env())?;
-    holds(&link, thread, Instant::now() + ASK_WITHIN)
+/// The socket of the daemon when it holds the session, `None` when it does not, and why not when there is no daemon to
+/// ask. The question is put through a connection that is let go of at once; when there is no socket, `codex` is not
+/// run.
+fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String> {
+    let (link, socket) = open(target)?;
+    Ok(holds(&link, thread, Instant::now() + ASK_WITHIN)?.then_some(socket))
 }
 
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon
@@ -504,10 +674,11 @@ pub fn command(args: &[String]) -> i32 {
     let mut run = Command::new(&adapter[0]);
     run.args(&adapter[1..]);
     if let Some(id) = resume {
-        match (daemon_holds(&id), std::env::current_exe()) {
-            (Ok(true), Ok(this)) => {
+        match (daemon_holds(&Target::here(), &id), std::env::current_exe()) {
+            (Ok(Some(socket)), Ok(this)) => {
                 eprintln!("cursio: codex-bridge: the shared Codex server has {id} loaded: the chat joins it");
-                run.env("CURSIO_CODEX", codex_program()).env("CODEX_PATH", this);
+                // The relay goes to the socket that was found, and to no other.
+                run.env("CURSIO_CODEX", codex_program()).env("CURSIO_CODEX_SOCK", socket).env("CODEX_PATH", this);
             }
             (Ok(_), _) => {}
             (Err(why), _) => eprintln!("cursio: codex-bridge: not asking the shared Codex server ({why})"),
@@ -566,20 +737,27 @@ fn pump(input: impl BufRead + Send + 'static, mut output: impl Write, link: Link
 
 /// `cursio app-server`: the adapter's server, which is the daemon.
 pub fn relay(_args: &[String]) -> i32 {
-    let link = match open(framing_from_env()) {
-        Ok(link) => link,
+    serve(&Target::here(), io::BufReader::new(io::stdin()), io::stdout())
+}
+
+/// The relay for a daemon at `target`. When its socket is gone (the minute that the daemon holds a session is a minute,
+/// and the daemon can have ended in the time since the bridge asked) it is an error that the adapter reports: no
+/// daemon is started in its place, and `codex` is not run.
+fn serve(target: &Target, input: impl BufRead + Send + 'static, output: impl Write) -> i32 {
+    match open(target) {
+        Ok((link, _)) => pump(input, output, link),
         Err(why) => {
-            eprintln!("cursio: app-server: {why}");
-            return 1;
+            eprintln!("cursio: app-server: not connecting to the shared Codex server ({why}); one is never started from here");
+            1
         }
-    };
-    pump(io::BufReader::new(io::stdin()), io::stdout(), link)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+    use std::os::unix::net::UnixListener;
     use std::sync::Condvar;
     use std::thread::JoinHandle;
 
@@ -671,66 +849,74 @@ mod tests {
     /// `answers` is false for a daemon that listens and never says a word.
     fn stand_in(loaded: &[&str], page: usize, answers: bool) -> (Link, StandIn) {
         let (to_daemon_reader, to_daemon) = pipe();
-        let (from_daemon_reader, mut from_daemon) = pipe();
+        let (from_daemon_reader, from_daemon) = pipe();
         let heard = Arc::new(Mutex::new(Heard::default()));
         let loaded: Vec<String> = loaded.iter().map(|id| id.to_string()).collect();
         let note = heard.clone();
-        let thread = std::thread::spawn(move || {
-            let mut input = to_daemon_reader;
-            let mut buffer = Vec::new();
-            let mut chunk = [0u8; 4096];
-            let mut upgraded = false;
-            loop {
-                let n = input.read(&mut chunk).unwrap();
-                if n == 0 {
-                    return;
-                }
-                buffer.extend_from_slice(&chunk[..n]);
-                if !upgraded {
-                    let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") else { continue };
-                    note.lock().unwrap().head = String::from_utf8_lossy(&buffer[..end]).into_owned();
-                    buffer.drain(..end + 4);
-                    upgraded = true;
-                    let head = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n";
-                    from_daemon.write_all(head.as_bytes()).unwrap();
-                    from_daemon.write_all(&from_server(0x9, true, b"are you there")).unwrap();
-                }
-                while let Some((_, opcode, payload, used)) = ws::frame(&buffer).unwrap() {
-                    buffer.drain(..used);
-                    if opcode == ws::CLOSE {
-                        note.lock().unwrap().closed = true;
-                        from_daemon.write_all(&from_server(ws::CLOSE, true, &payload)).unwrap();
-                        return;
-                    }
-                    if opcode != ws::TEXT {
-                        continue;
-                    }
-                    let message: Value = serde_json::from_slice(&payload).unwrap();
-                    note.lock().unwrap().messages.push(message.clone());
-                    let (Some(id), true) = (message.get("id").cloned(), answers) else { continue };
-                    let say = |out: &mut PipeWriter, value: Value| out.write_all(&from_server(ws::TEXT, true, value.to_string().as_bytes())).unwrap();
-                    say(&mut from_daemon, json!({"method": "remoteControl/status/changed", "params": {}}));
-                    match message["method"].as_str().unwrap_or_default() {
-                        "initialize" => {
-                            let whole = json!({"id": id, "result": {"userAgent": "stand-in"}}).to_string();
-                            let (first, second) = whole.split_at(9);
-                            from_daemon.write_all(&from_server(ws::TEXT, false, first.as_bytes())).unwrap();
-                            from_daemon.write_all(&from_server(0x9, true, b"between")).unwrap();
-                            from_daemon.write_all(&from_server(0x0, true, second.as_bytes())).unwrap();
-                        }
-                        "thread/loaded/list" => {
-                            let from = message["params"]["cursor"].as_str().and_then(|cursor| cursor.parse::<usize>().ok()).unwrap_or(0);
-                            let upto = (from + page).min(loaded.len());
-                            let next = if upto < loaded.len() { json!(upto.to_string()) } else { Value::Null };
-                            say(&mut from_daemon, json!({"id": id, "result": {"data": loaded[from..upto], "nextCursor": next}}));
-                        }
-                        other => say(&mut from_daemon, json!({"id": id, "error": {"code": -32601, "message": format!("no {other}")}})),
-                    }
-                }
-            }
-        });
+        let thread = std::thread::spawn(move || daemon(to_daemon_reader, from_daemon, &loaded, page, answers, &note));
         let link = Link::connect(from_daemon_reader, to_daemon, Framing::Socket, Proxy(None)).unwrap();
         (link, StandIn { heard, thread })
+    }
+
+    /// What such a daemon does with one connection, whatever it is (a pipe in memory, or a socket). What it says to a
+    /// client that has gone is said to no one.
+    fn daemon(mut input: impl Read, mut from_daemon: impl Write, loaded: &[String], page: usize, answers: bool, note: &Mutex<Heard>) {
+        fn put(out: &mut impl Write, bytes: &[u8]) {
+            let _ = out.write_all(bytes);
+        }
+        fn say(out: &mut impl Write, value: Value) {
+            put(out, &from_server(ws::TEXT, true, value.to_string().as_bytes()));
+        }
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut upgraded = false;
+        loop {
+            let Ok(n) = input.read(&mut chunk) else { return };
+            if n == 0 {
+                return;
+            }
+            buffer.extend_from_slice(&chunk[..n]);
+            if !upgraded {
+                let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") else { continue };
+                note.lock().unwrap().head = String::from_utf8_lossy(&buffer[..end]).into_owned();
+                buffer.drain(..end + 4);
+                upgraded = true;
+                let head = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n";
+                put(&mut from_daemon, head.as_bytes());
+                put(&mut from_daemon, &from_server(0x9, true, b"are you there"));
+            }
+            while let Some((_, opcode, payload, used)) = ws::frame(&buffer).unwrap() {
+                buffer.drain(..used);
+                if opcode == ws::CLOSE {
+                    note.lock().unwrap().closed = true;
+                    put(&mut from_daemon, &from_server(ws::CLOSE, true, &payload));
+                    return;
+                }
+                if opcode != ws::TEXT {
+                    continue;
+                }
+                let message: Value = serde_json::from_slice(&payload).unwrap();
+                note.lock().unwrap().messages.push(message.clone());
+                let (Some(id), true) = (message.get("id").cloned(), answers) else { continue };
+                say(&mut from_daemon, json!({"method": "remoteControl/status/changed", "params": {}}));
+                match message["method"].as_str().unwrap_or_default() {
+                    "initialize" => {
+                        let whole = json!({"id": id, "result": {"userAgent": "stand-in"}}).to_string();
+                        let (first, second) = whole.split_at(9);
+                        put(&mut from_daemon, &from_server(ws::TEXT, false, first.as_bytes()));
+                        put(&mut from_daemon, &from_server(0x9, true, b"between"));
+                        put(&mut from_daemon, &from_server(0x0, true, second.as_bytes()));
+                    }
+                    "thread/loaded/list" => {
+                        let from = message["params"]["cursor"].as_str().and_then(|cursor| cursor.parse::<usize>().ok()).unwrap_or(0);
+                        let upto = (from + page).min(loaded.len());
+                        let next = if upto < loaded.len() { json!(upto.to_string()) } else { Value::Null };
+                        say(&mut from_daemon, json!({"id": id, "result": {"data": loaded[from..upto], "nextCursor": next}}));
+                    }
+                    other => say(&mut from_daemon, json!({"id": id, "error": {"code": -32601, "message": format!("no {other}")}})),
+                }
+            }
+        }
     }
 
     fn soon() -> Instant {
@@ -962,5 +1148,269 @@ mod tests {
         for bad in ["", "--resume", "--resume a;b -- x", "--resume $(x) -- x", "--resume a", "--resume a --", "--bogus -- x", "npx"] {
             assert!(parse(&words(bad)).is_err(), "{bad}");
         }
+    }
+
+    // ---- where the shared server is, and that `codex` is not run unless it is there
+
+    /// Says, as `SKIPPED`, that the test that runs ended early because of the place it runs in.
+    fn skipped(why: &str) {
+        let test = std::thread::current();
+        println!("SKIPPED: {}: {why}", test.name().unwrap_or("a test"));
+    }
+
+    /// Anything that the user id in the name of a folder could be.
+    const UID: u32 = 7;
+
+    /// A short folder of its own that stands for `/tmp` (the path of a socket has to stay under about a hundred bytes,
+    /// and the name that Codex gives its own is 64), with a home of Codex and a `bin` in it. Gone when the test is.
+    struct Place(PathBuf);
+
+    impl Place {
+        fn new() -> Option<Place> {
+            static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let dir = PathBuf::from(format!("/tmp/cb{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+            let _ = std::fs::remove_dir_all(&dir);
+            match std::fs::create_dir_all(dir.join("bin")) {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    skipped(&format!("this place does not let a program make a folder in /tmp ({error})"));
+                    None
+                }
+                other => {
+                    other.unwrap();
+                    Some(Place(dir))
+                }
+            }
+        }
+
+        /// The socket that Codex would make for the home in here.
+        fn socket(&self) -> PathBuf {
+            sockets_of(&self.0.join("home"), &self.0, UID)[0].clone()
+        }
+
+        /// The folder for it, made with the permissions asked for (Codex makes it for this user alone).
+        fn folder(&self, mode: u32) {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = self.socket().parent().unwrap().to_path_buf();
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        /// Looking for the home in here, and a `codex` that is looked for in `bin` first.
+        fn target(&self) -> Target {
+            let path = format!("{}:/usr/bin:/bin", self.0.join("bin").display());
+            Target { sockets: sockets_of(&self.0.join("home"), &self.0, UID).to_vec(), codex: "codex".into(), path: Some(path.into()), framing: Framing::Socket }
+        }
+
+        fn lines(&self, file: &str) -> Vec<String> {
+            std::fs::read_to_string(self.0.join(file)).map(|text| text.lines().map(str::to_string).collect()).unwrap_or_default()
+        }
+
+        /// What the stand-in `codex` was run with, a line for each time it was run.
+        fn started(&self) -> Vec<String> {
+            self.lines("started")
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A `codex` that is not one. It adds what it was run with to `started` and its process id to `pids`, and when it is
+    /// run as `app-server proxy --sock PATH` it carries bytes between its input and output and that socket, as the real
+    /// proxy does (it is written in perl, which every computer these tests run on has, with sockets in it).
+    fn stand_in_codex(place: &Place) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let perl = "my $s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 3; binmode STDIN; binmode STDOUT; binmode $s; $| = 1; \
+                    my $sel = IO::Select->new(\\*STDIN, $s); \
+                    while (my @ready = $sel->can_read) { for my $fh (@ready) { my $n = sysread($fh, my $buf, 65536); exit 0 unless $n; \
+                    syswrite(($fh == $s ? \\*STDOUT : $s), $buf); } }";
+        let script = "#!/bin/sh\necho \"$*\" >> DIR/started\necho $$ >> DIR/pids\n[ \"$1 $2 $3\" = \"app-server proxy --sock\" ] || exit 2\n\
+                      exec perl -MIO::Socket::UNIX -MIO::Select -e 'PERL' \"$4\"\n";
+        let script = script.replace("DIR", &place.0.display().to_string()).replace("PERL", perl);
+        let program = place.0.join("bin").join("codex");
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let works = Command::new("perl").args(["-MIO::Socket::UNIX", "-MIO::Select", "-e", "1"]).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
+        if !works {
+            skipped("no perl with sockets here, to stand in for the proxy");
+        }
+        works
+    }
+
+    /// Listens where Codex would make the socket, in a folder with these permissions. Where the place the tests run in
+    /// does not let a program listen on a socket there is none to try: that is said, as `SKIPPED`, and the answer is `None`.
+    fn listen(place: &Place, mode: u32) -> Option<UnixListener> {
+        place.folder(mode);
+        match UnixListener::bind(place.socket()) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                skipped(&format!("this place does not let a program listen on a socket ({error})"));
+                None
+            }
+            other => Some(other.unwrap()),
+        }
+    }
+
+    /// A server that takes a connection and lets go of it.
+    fn drops_connections(listener: UnixListener) {
+        std::thread::spawn(move || listener.incoming().flatten().for_each(drop));
+    }
+
+    /// A server that answers each connection the way the stand-in daemon does, with these threads loaded.
+    fn answers_connections(listener: UnixListener, loaded: &[&str]) {
+        let loaded: Vec<String> = loaded.iter().map(|id| id.to_string()).collect();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let loaded = loaded.clone();
+                std::thread::spawn(move || {
+                    let writer = stream.try_clone().unwrap();
+                    daemon(stream, writer, &loaded, 10, true, &Mutex::new(Heard::default()));
+                });
+            }
+        });
+    }
+
+    /// Whether a process of this id is still there (one that has ended and been waited for is not).
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only asks.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[test]
+    fn the_socket_has_the_name_that_codex_gave_it() {
+        // From the log of a real server: it listened at /private/tmp/codex-daemon-501/7d34..., which is the SHA-256 of
+        // the place that the socket has in its home.
+        let [named, natural] = sockets_of(Path::new("/Users/zuevrs/.codex"), Path::new("/tmp"), 501);
+        assert_eq!(named, Path::new("/tmp/codex-daemon-501/7d3410a06cbc5827f757375538ca6824f4cec4e15df0ff0454b1deb805cdbdd5"));
+        assert_eq!(natural, Path::new("/Users/zuevrs/.codex/app-server-control/app-server-control.sock"));
+        assert!(named.as_os_str().len() < 104, "it has to fit in a socket's address on a Mac");
+    }
+
+    #[test]
+    fn the_home_of_codex_is_found_the_way_codex_finds_it() {
+        let os = |text: &str| Some(OsString::from(text));
+        assert_eq!(homes(None, os("/Users/me")), [PathBuf::from("/Users/me/.codex")]);
+        assert_eq!(homes(os("/where/codex"), os("/Users/me")), [PathBuf::from("/where/codex")]);
+        assert_eq!(homes(os(""), os("/Users/me")), [PathBuf::from("/Users/me/.codex")], "set and empty is not set");
+        assert!(homes(None, None).is_empty() && homes(None, os("")).is_empty(), "no home, no place to look");
+        // A home that is a link is given as it is and as it resolves.
+        let Some(place) = Place::new() else { return };
+        std::fs::create_dir(place.0.join("real")).unwrap();
+        std::os::unix::fs::symlink(place.0.join("real"), place.0.join("link")).unwrap();
+        assert_eq!(homes(Some(place.0.join("link").into()), None), [place.0.join("link"), std::fs::canonicalize(place.0.join("real")).unwrap()]);
+    }
+
+    #[test]
+    fn with_no_socket_there_is_nothing_to_ask_and_codex_is_not_run() {
+        let Some(place) = Place::new() else { return };
+        stand_in_codex(&place);
+        // Not even the folder that the sockets are in.
+        let why = daemon_holds(&place.target(), "t").unwrap_err();
+        assert!(why.contains("no control socket") && why.contains(&place.socket().display().to_string()), "{why}");
+        assert!(!place.socket().parent().unwrap().exists(), "nothing was made");
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+        // The relay is in the same case: an error, and no server started in its place.
+        let (input, _kept_open) = pipe();
+        let sink = Sink::default();
+        assert_eq!(serve(&place.target(), io::BufReader::new(input), sink.clone()), 1);
+        assert!(sink.0.lock().unwrap().is_empty());
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+    }
+
+    #[test]
+    fn a_file_that_was_left_in_the_place_of_the_socket_is_not_one() {
+        let Some(place) = Place::new() else { return };
+        stand_in_codex(&place);
+        place.folder(0o700);
+        std::fs::write(place.socket(), "left over").unwrap();
+        let why = daemon_holds(&place.target(), "t").unwrap_err();
+        assert!(why.contains("is not a socket"), "{why}");
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+    }
+
+    #[test]
+    fn a_socket_that_nothing_listens_on_any_more_refuses_and_codex_is_not_run() {
+        let Some(place) = Place::new() else { return };
+        stand_in_codex(&place);
+        // A server that was killed leaves its socket, and the connection to it is refused.
+        let Some(listener) = listen(&place, 0o700) else { return };
+        drop(listener);
+        assert!(place.socket().exists());
+        let why = daemon_holds(&place.target(), "t").unwrap_err();
+        assert!(why.contains("nothing listens"), "{why}");
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+        assert_eq!(serve(&place.target(), io::BufReader::new(pipe().0), Sink::default()), 1);
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+    }
+
+    #[test]
+    fn a_socket_in_a_folder_that_others_can_write_in_is_not_spoken_to() {
+        let Some(place) = Place::new() else { return };
+        stand_in_codex(&place);
+        let Some(listener) = listen(&place, 0o777) else { return };
+        drops_connections(listener);
+        let why = daemon_holds(&place.target(), "t").unwrap_err();
+        assert!(why.contains("others could put a socket"), "{why}");
+        assert!(place.started().is_empty(), "codex was run: {:?}", place.started());
+    }
+
+    #[test]
+    fn a_socket_that_takes_a_connection_and_drops_it_is_found_and_is_given_to_the_proxy_by_its_path() {
+        let Some(place) = Place::new() else { return };
+        if !stand_in_codex(&place) {
+            return;
+        }
+        let Some(listener) = listen(&place, 0o700) else { return };
+        drops_connections(listener);
+        let socket = place.socket();
+        assert_eq!(find_socket(std::slice::from_ref(&socket), CONNECT_WITHIN).unwrap(), socket, "it takes the connection");
+        assert!(place.started().is_empty(), "looking is not running codex");
+        // The server says nothing, so nothing is learned; but the proxy was run, for that socket and no other.
+        assert!(daemon_holds(&place.target(), "t").is_err());
+        assert_eq!(place.started(), [format!("app-server proxy --sock {}", socket.display())]);
+    }
+
+    #[test]
+    fn a_socket_that_answers_is_asked_through_the_proxy_and_nothing_is_left_running() {
+        let Some(place) = Place::new() else { return };
+        if !stand_in_codex(&place) {
+            return;
+        }
+        let Some(listener) = listen(&place, 0o700) else { return };
+        answers_connections(listener, &["t-1"]);
+        let (target, socket) = (place.target(), place.socket());
+        assert_eq!(daemon_holds(&target, "t-1").unwrap(), Some(socket.clone()), "the socket it was held on");
+        assert_eq!(daemon_holds(&target, "t-2").unwrap(), None, "a thread that is not loaded");
+        let line = format!("app-server proxy --sock {}", socket.display());
+        assert_eq!(place.started(), [line.clone(), line], "the proxy had the socket's own path, twice");
+        let pids = place.lines("pids");
+        assert_eq!(pids.len(), 2);
+        for pid in pids {
+            assert!(!alive(pid.parse().unwrap()), "the proxy {pid} is still running");
+        }
+    }
+
+    #[test]
+    fn a_proxy_that_is_let_go_of_is_gone() {
+        // One that does not end by itself is killed and waited for.
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as i32;
+        let begun = Instant::now();
+        drop(Proxy(Some(child)));
+        assert!(!alive(pid), "still running");
+        assert!(begun.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn letting_go_of_the_link_closes_the_proxys_input_though_the_listener_holds_a_copy() {
+        // The proxy's output does not end, so the thread that listens keeps its copy of the writer: it is the link's own
+        // letting go that has to close the input, for that is what ends a proxy that started another program.
+        let (from_proxy, _proxy_output) = pipe();
+        let (to_proxy_reader, to_proxy) = pipe();
+        let link = Link::connect(from_proxy, to_proxy, Framing::Lines, Proxy(None)).unwrap();
+        drop(link);
+        let (lock, _) = &*(to_proxy_reader.0).0;
+        assert!(lock.lock().unwrap().1, "the input of the proxy is closed");
     }
 }
