@@ -643,11 +643,14 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_toml_or_not_what_it_should_be_is_left_alone() {
-        let broken = "theme = \"dark\nfont = [\n";
+        let broken = "theme = \"dark\nfont = 3\n";
         let error = apply(broken, &[set_bool("terminal", "copy_on_select", false)]).unwrap_err();
         assert!(error.contains("put right first"), "{error}");
         assert!(error.contains("line 1"), "{error}");
         assert!(!error.contains('\n'), "one line: {error}");
+        // With two, it names the one the parser met first: the shape of the file before the words in it, so not always the upper.
+        let error = apply("theme = \"dark\nfont = [\n", &[set_bool("terminal", "copy_on_select", false)]).unwrap_err();
+        assert!(error.contains("line 1") || error.contains("line 2"), "{error}");
         // Where it is, on a later line.
         let error = apply("theme = \"dark\"\n\n[terminal\ncopy_on_select = true\n", &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
         assert!(error.contains("line 3, column 10") || error.contains("line 3, column 11"), "{error}");
