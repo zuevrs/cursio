@@ -133,7 +133,7 @@ pub fn seconds_of(text: &str) -> Option<i64> {
             let zone = &zone[1..];
             let (hours, minutes) = match zone.split_once(':') {
                 Some(both) => both,
-                None if zone.len() == 4 => zone.split_at(2),
+                None if zone.len() == 4 && zone.is_ascii() => zone.split_at(2),
                 None => (zone, "0"),
             };
             let offset = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
@@ -523,6 +523,18 @@ mod tests {
         for words in ["", "yesterday", "2025-13-01T00:00:00Z", "2025-10-32", "2025-10-29T25:00:00Z", "2025-10-29T14:22:15Q", "1761747735", "2025-10"] {
             assert_eq!(seconds_of(words), None, "{words}");
         }
+    }
+
+    #[test]
+    fn a_zone_that_is_not_digits_is_no_time_and_does_not_end_the_program() {
+        // A zone of four bytes is read as `hhmm` and cut at the second: in these that is the middle of a letter.
+        for words in ["2025-10-29T14:22:15+1\u{e9}1", "2025-10-29T09:22:15-\u{20ac}1", "2025-10-29T14:22:15+\u{e9}\u{e9}"] {
+            assert_eq!(seconds_of(words), None, "{words}");
+        }
+        // One such time among the sessions of an agent does not take the others with it: they are still put in order.
+        let mut list = vec![listed("odd", Some("2025-10-29T14:22:15+1\u{e9}1")), listed("new", Some("2025-10-29T14:22:15Z")), listed("old", Some("2025-10-28T14:22:15Z"))];
+        newest_first(&mut list);
+        assert_eq!(list.iter().map(|session| session.session_id.as_str()).collect::<Vec<_>>(), ["new", "old", "odd"]);
     }
 
     #[test]
