@@ -2406,7 +2406,8 @@ fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &
         .text_size(px(META))
         .text_color(if how == How::Failed { red(theme) } else { dim(theme) })
         .when(how != How::Fine, |this| {
-            this.child(glyph(icon, 12.0, color)).child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs))))
+            // The words give way (and go on to a second line) before the button and the copy are pushed out of a narrow pane.
+            this.child(glyph(icon, 12.0, color)).child(div().min_w_0().child(SharedString::from(format!("{words} \u{b7} {}", seconds(secs)))))
         })
         .when(again, |this| this.child(retry_button(theme, view)))
         .child(if last { actions.into_any_element() } else { div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions).into_any_element() });
