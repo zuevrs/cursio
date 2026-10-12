@@ -501,7 +501,7 @@ impl Workspace {
                 });
             let chip = probe::named(chip, move || format!("tab-{ix}"));
             if widgets::moves() && self.arrived == Some(tab.id) {
-                chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::ARRIVAL), |chip, done| {
+                chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
                     chip.opacity(widgets::settle(done))
                 })
                 .into_any_element()
