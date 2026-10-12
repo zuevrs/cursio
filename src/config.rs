@@ -727,6 +727,14 @@ pub struct Config {
     /// What the agent of a chat is given of Cursio's tools when the chat begins: `none` (the default), `read`, `panes` or
     /// `all`. A chat that is running keeps what it began with. The settings, Tools, switch it on at the chosen level.
     pub chat_tools: ChatTools,
+    /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
+    /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Off unless it is
+    /// asked for: each one reads the whole project while the agent waits for its hook, and puts objects and refs into the
+    /// project's own `.git` that nobody asked for.
+    pub checkpoints: bool,
+    /// A project with more files than this (50,000 when it is not said), or more megabytes in them (2048), is given no checkpoint.
+    pub checkpoints_max_files: Option<usize>,
+    pub checkpoints_max_mib: Option<u64>,
     /// The agents that are started as a terminal that speaks the Tern Surface Protocol (see `tsp`): omp then describes its
     /// screen and Cursio draws its Ask dialog itself. Off unless an agent is named here.
     pub tsp_agents: Vec<String>,
@@ -1079,6 +1087,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "write" (the default) lets it; "off" lets it do nothing. A program can never read
 # the clipboard that way: if it asks, it is told the clipboard is empty.
 # clipboard_osc52 = "write"
+
+# Whether the files of the project an agent works in, in a pane, are kept at the
+# start and at the end of each of its turns: a snapshot, as a git commit that no
+# branch has, under refs/cursio/checkpoints in the project's own .git (your files,
+# your index and your branches are not touched by it), so that what a turn changed
+# can be seen apart from what you did, and taken back (`cursio checkpoint --help`).
+# Off, because each one reads the whole project while the agent waits for its hook,
+# and writes into your .git. A project with more files or megabytes than these two
+# is given none, and a file over 50 MB is left out.
+# checkpoints = false
+# checkpoints_max_files = 50000
+# checkpoints_max_mib = 2048
 
 # Agents that are started as a terminal that speaks the Tern Surface Protocol: omp
 # then sends a description of its screen and not the characters, and Cursio draws
@@ -1474,6 +1494,13 @@ mod tests {
         assert_eq!(config.tools, defaults.tools);
         assert_eq!(config.chat_tools, defaults.chat_tools);
         assert_eq!(config.clipboard_osc52, defaults.clipboard_osc52);
+        // And the checkpoints, which are off until they are asked for, at the limits that are the defaults. Their lines
+        // are read apart from the rest: they come after tables in the template, where a key would be one of the table's.
+        let checkpoints: String =
+            TEMPLATE.lines().filter_map(|line| line.strip_prefix("# checkpoints")).map(|rest| format!("checkpoints{rest}\n")).collect();
+        let own = Config::parse(&checkpoints).unwrap();
+        assert!(!own.checkpoints && !defaults.checkpoints);
+        assert_eq!((own.checkpoints_max_files, own.checkpoints_max_mib), (Some(50_000), Some(2048)));
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);
