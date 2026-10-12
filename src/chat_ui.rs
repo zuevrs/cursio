@@ -31,13 +31,13 @@ use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Paste, Po
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::shimmer::ShimmerText;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardEntry, ClipboardItem, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
-    StyleRefinement, Subscription, WeakEntity, Window, div, px, relative,
+    StyleRefinement, Subscription, WeakEntity, Window, div, px, relative, rems,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1942,6 +1942,28 @@ fn seconds(secs: u64) -> String {
     }
 }
 
+/// How the Markdown of the conversation is set. The library's own typography changed in 0.7.3: paragraphs are 0.75 rem apart
+/// where they were 1, a heading takes its size from the text, a code block has a border and more room, a table's cell more
+/// padding and a table's text is a fifteenth smaller. What its hooks can put back is put back, so that taking a newer
+/// library does not restyle the chat; what they cannot (the room around a heading, the markers and the gaps of a list,
+/// inline code, how a table shares its width) is the library's now.
+fn prose_style() -> TextViewStyle {
+    TextViewStyle::default()
+        .paragraph_gap(rems(1.))
+        // The sizes that headings had, which are of 14 px whatever the size of the text around them is.
+        .heading_font_size(|level, base| match level {
+            1 => rems(2.),
+            2 => rems(1.5),
+            3 => rems(1.25),
+            4 => rems(1.125),
+            _ => rems(1.),
+        }.to_pixels(base))
+        // As it was: 12 px all round, no border, and the lines as far apart as those of the prose around it.
+        .code_block(StyleRefinement::default().p_3().border_0().line_height(relative(PROSE_LINE)))
+        // As it was: 8 px across, 4 up and down, and the size of the prose.
+        .table_cell(StyleRefinement::default().px_2().py_1().text_size(px(PROSE)))
+}
+
 /// What the agent says: Markdown, with a way to copy the code in it, that shows where the pointer is. What it said in a
 /// turn is copied from the end of the turn (see `footer_row`).
 fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
@@ -1950,7 +1972,7 @@ fn said_row(text: &str, ix: usize, theme: Theme) -> AnyElement {
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
-        .child(TextView::markdown(("said", ix), text.to_string()).code_block_actions(move |block, _, _| {
+        .child(TextView::markdown(("said", ix), text.to_string()).style(prose_style()).code_block_actions(move |block, _, _| {
             let code = block.code();
             let mut hasher = DefaultHasher::new();
             code.hash(&mut hasher);
@@ -2086,7 +2108,8 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                     .text_size(px(CODE))
                     .text_color(dim)
                     .line_height(relative(PROSE_LINE))
-                    .child(TextView::markdown(("thinking", ix), text.to_string())),
+                    // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
+                    .child(TextView::markdown(("thinking", ix), text.to_string()).style(prose_style()).text_color(dim)),
             )
         })
         .into_any_element()
