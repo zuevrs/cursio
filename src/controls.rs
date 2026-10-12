@@ -62,8 +62,9 @@ pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 10.0;
 /// How tall a control in a form is: a choice of a few, a stepper, a button, a field.
 pub const CONTROL: f32 = 28.0;
-/// How tall a row of the palette is, and a row of a menu.
-pub const ROW: f32 = 32.0;
+/// How tall a row of the palette is, and a row of a menu. The palette's is the lower of what a 24 point tile and a
+/// line of words fit in with a point of air above and below: the rows are a list to run the eye down, not buttons.
+pub const ROW: f32 = 30.0;
 pub const MENU_ROW: f32 = 28.0;
 /// How tall a key cap is.
 pub const CAP: f32 = 18.0;
