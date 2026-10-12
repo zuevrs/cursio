@@ -3352,12 +3352,17 @@ impl SettingsView {
             Item::Heading("The rail"),
             self.row(
                 "Rail",
-                "A notch at the edge with a mark for each agent. Smart shows it while Cursio is not in front",
+                "A notch at the edge of the screen with a mark for each agent. Point at it to open it. Smart shows it while Cursio is not in front, Always with Cursio in front too",
                 "edge pill strip notch smart auto always never off",
                 show,
             ),
             self.row("Rail side", "Which edge of the screen it is at. Drag it to move it along the edge or across", "left right edge drag move", side),
-            self.row("Rail position", "Where along the edge it is. Put it back in the middle", "middle center drag move reset", middle),
+            self.row(
+                "Rail position",
+                "Where along the edge it is. Drag it along the edge, or to the other one; the button puts it back in the middle",
+                "middle center drag move reset",
+                middle,
+            ),
             self.row(
                 "Take an answer back for",
                 "An answer picked on the card waits, and Esc takes it back",
