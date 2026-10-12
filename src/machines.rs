@@ -180,6 +180,317 @@ impl Machines {
     }
 }
 
+// ---- the computers that the person's ssh already knows ---------------------------------------------------------
+
+/// Where a name of a computer was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// A `Host` line of `~/.ssh/config` (or of a file it includes).
+    Config,
+    /// `~/.ssh/known_hosts`: ssh has been there, and nobody gave it a name.
+    KnownHosts,
+}
+
+/// A computer that ssh knows by a name. Cursio only ever runs `ssh NAME`, so that the person's own config does the work;
+/// what is read here is for showing the choice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshHost {
+    /// The word that `ssh` is given.
+    pub name: String,
+    pub host_name: Option<String>,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    /// Kept as the name of the computer to go through: ssh resolves it.
+    pub proxy_jump: Option<String>,
+    pub found: Found,
+}
+
+impl SshHost {
+    fn named(name: &str, found: Found) -> SshHost {
+        SshHost { name: name.to_string(), host_name: None, user: None, port: None, proxy_jump: None, found }
+    }
+
+    /// Where it goes, as far as the config said, in a line: `me@10.0.0.2:2222 through jump`. Nothing when it said nothing.
+    pub fn detail(&self) -> Option<String> {
+        if self.host_name.is_none() && self.user.is_none() && self.port.is_none() && self.proxy_jump.is_none() {
+            return None;
+        }
+        let mut text = String::new();
+        if let Some(user) = &self.user {
+            text.push_str(user);
+            text.push('@');
+        }
+        text.push_str(self.host_name.as_deref().unwrap_or(&self.name));
+        if let Some(port) = self.port {
+            text.push_str(&format!(":{port}"));
+        }
+        if let Some(jump) = &self.proxy_jump {
+            text.push_str(&format!(" through {jump}"));
+        }
+        Some(text)
+    }
+
+    /// Whether Cursio's own list of computers has it already, by the name it gives or by where it goes.
+    pub fn is_used(&self, used: &[(String, String)]) -> bool {
+        used.iter().any(|(name, host)| {
+            [name.trim(), host.trim()].iter().any(|word| word.eq_ignore_ascii_case(&self.name))
+        })
+    }
+}
+
+/// How deep `Include` goes, and how many computers are taken from a config: a file that includes itself, or a config
+/// that is a mistake, is not followed for ever.
+const MOST_DEPTH: u32 = 8;
+const MOST_HOSTS: usize = 400;
+
+/// The words of a line of an ssh config. They are split at spaces and tabs; a word in double quotes is one (with `\"` and
+/// `\\` in it); a `#` that begins a word ends the line; and the keyword may be joined to its first argument by `=`, with
+/// space round it.
+fn words_of(line: &str) -> Vec<String> {
+    let line = line.trim_start();
+    let mut words: Vec<String> = Vec::new();
+    if line.starts_with('#') {
+        return words;
+    }
+    // The keyword ends at white space or `=`; one `=` (and the space round it) is only a joint.
+    let keyword_end = line.find(|c: char| c.is_whitespace() || c == '=').unwrap_or(line.len());
+    if keyword_end == 0 {
+        return words;
+    }
+    words.push(line[..keyword_end].to_string());
+    let mut rest = line[keyword_end..].trim_start();
+    if let Some(after) = rest.strip_prefix('=') {
+        rest = after.trim_start();
+    }
+    let mut chars = rest.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        let Some(&first) = chars.peek() else { break };
+        if first == '#' {
+            break;
+        }
+        let mut word = String::new();
+        let mut quoted = false;
+        while let Some(&c) = chars.peek() {
+            if !quoted && c.is_whitespace() {
+                break;
+            }
+            chars.next();
+            match c {
+                '"' => quoted = !quoted,
+                '\\' if quoted && matches!(chars.peek(), Some('"' | '\\')) => word.extend(chars.next()),
+                _ => word.push(c),
+            }
+        }
+        words.push(word);
+    }
+    words
+}
+
+/// Reads the computers out of an ssh config. `include` gives the text of each file that an `Include` argument names (the
+/// caller has made the path, and the glob, mean files). `Host` names with a `*`, a `?` or a `!` are rules for many and
+/// not computers; `Match` blocks are skipped whole, so what is set in one is not taken for what a `Host` says.
+pub fn parse_ssh_config(text: &str, include: &dyn Fn(&str) -> Vec<String>) -> Vec<SshHost> {
+    let mut hosts: Vec<SshHost> = Vec::new();
+    let mut current: Vec<usize> = Vec::new();
+    read_ssh_config(text, include, 0, &mut hosts, &mut current);
+    hosts
+}
+
+fn read_ssh_config(
+    text: &str,
+    include: &dyn Fn(&str) -> Vec<String>,
+    depth: u32,
+    hosts: &mut Vec<SshHost>,
+    current: &mut Vec<usize>,
+) {
+    for line in text.lines() {
+        let words = words_of(line);
+        let Some(keyword) = words.first() else { continue };
+        let args = &words[1..];
+        match keyword.to_ascii_lowercase().as_str() {
+            "host" => {
+                current.clear();
+                for word in args {
+                    if word.contains(['*', '?', '!']) || !crate::remote::is_place(word) {
+                        continue;
+                    }
+                    let at = match hosts.iter().position(|host| host.name == *word) {
+                        Some(at) => at,
+                        None if hosts.len() >= MOST_HOSTS => continue,
+                        None => {
+                            hosts.push(SshHost::named(word, Found::Config));
+                            hosts.len() - 1
+                        }
+                    };
+                    current.push(at);
+                }
+            }
+            // What follows is for the computers it matches, which are not named here.
+            "match" => current.clear(),
+            "include" if depth < MOST_DEPTH => {
+                for arg in args {
+                    for file in include(arg) {
+                        read_ssh_config(&file, include, depth + 1, hosts, current);
+                    }
+                }
+            }
+            option @ ("hostname" | "user" | "port" | "proxyjump") => {
+                let Some(value) = args.first().filter(|value| !value.is_empty()) else { continue };
+                for &at in current.iter() {
+                    let host = &mut hosts[at];
+                    // ssh takes the first value that it is given.
+                    match option {
+                        "hostname" => host.host_name = host.host_name.take().or_else(|| Some(value.clone())),
+                        "user" => host.user = host.user.take().or_else(|| Some(value.clone())),
+                        "port" => host.port = host.port.or_else(|| value.parse().ok()),
+                        _ => {
+                            if !value.eq_ignore_ascii_case("none") {
+                                host.proxy_jump = host.proxy_jump.take().or_else(|| Some(value.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The names in the text of `~/.ssh/known_hosts` that are not hashed (a hashed one cannot be read, and is not guessed at),
+/// not patterns, not marked (`@cert-authority`), and on the usual port (one on another is `[host]:port`, which a name alone
+/// does not go to). The ones that came last in the file come first: they are the ones that ssh was at lately.
+pub fn parse_known_hosts(text: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for line in text.lines().rev() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('@') || line.starts_with('|') {
+            continue;
+        }
+        let Some(field) = line.split_whitespace().next() else { continue };
+        for name in field.split(',') {
+            if name.contains(['*', '?', '!', '[', ']']) || !crate::remote::is_place(name) {
+                continue;
+            }
+            if !names.iter().any(|seen| seen == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Whether `name` fits `pattern`, where `*` is any run, `?` any one character and `[abc]`, `[a-c]` or `[!a]` one of a set.
+fn wild(pattern: &[char], name: &[char]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some(('*', rest)) => (0..=name.len()).any(|skip| wild(rest, &name[skip..])),
+        Some(('?', rest)) => !name.is_empty() && wild(rest, &name[1..]),
+        Some(('[', rest)) => {
+            let Some(close) = rest.iter().skip(1).position(|c| *c == ']').map(|at| at + 1) else {
+                return name.first() == Some(&'[') && wild(rest, &name[1..]);
+            };
+            let Some(&c) = name.first() else { return false };
+            let (negated, set) = match rest[..close].split_first() {
+                Some(('!' | '^', set)) => (true, set),
+                _ => (false, &rest[..close]),
+            };
+            let mut hit = false;
+            let mut at = 0;
+            while at < set.len() {
+                if at + 2 < set.len() && set[at + 1] == '-' {
+                    hit |= (set[at]..=set[at + 2]).contains(&c);
+                    at += 3;
+                } else {
+                    hit |= set[at] == c;
+                    at += 1;
+                }
+            }
+            hit != negated && wild(&rest[close + 1..], &name[1..])
+        }
+        Some((c, rest)) => name.first() == Some(c) && wild(rest, &name[1..]),
+    }
+}
+
+/// The files that an `Include` argument names: `~` is the home, a path that is not absolute is from `base` (the folder
+/// the user's config is in, `~/.ssh`), and each part of it may be a glob. In the order a glob gives: by name.
+fn include_paths(arg: &str, base: &std::path::Path, home: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
+    let expanded = match (arg.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(arg),
+    };
+    let full = if expanded.is_absolute() { expanded } else { base.join(expanded) };
+    let mut found: Vec<PathBuf> = vec![PathBuf::new()];
+    for part in full.components() {
+        let part = part.as_os_str().to_string_lossy().into_owned();
+        let mut next: Vec<PathBuf> = Vec::new();
+        for dir in &found {
+            if part.contains(['*', '?', '[']) {
+                let pattern: Vec<char> = part.chars().collect();
+                let mut names: Vec<String> = std::fs::read_dir(if dir.as_os_str().is_empty() { Path::new("/") } else { dir })
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    // A name that starts with a dot is not found by a glob that does not say so.
+                    .filter(|name| (!name.starts_with('.') || part.starts_with('.')) && wild(&pattern, &name.chars().collect::<Vec<_>>()))
+                    .collect();
+                names.sort();
+                next.extend(names.into_iter().map(|name| dir.join(name)));
+            } else {
+                next.push(dir.join(&part));
+            }
+        }
+        found = next;
+    }
+    found
+}
+
+/// A file's text, for an include or a config: nothing when it cannot be read, and no more than a megabyte of it.
+fn text_of_file(path: &std::path::Path) -> Option<String> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(path).ok()?.take(1 << 20).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// The computers that the person's ssh names: `~/.ssh/config` and what it includes (or the file that `CURSIO_SSH_CONFIG` says:
+/// tests use their own, and then `CURSIO_SSH_KNOWN_HOSTS` is the only known_hosts there is), and then the ones that
+/// `~/.ssh/known_hosts` has and the config does not. Nothing in `~/.ssh` is ever written.
+pub fn ssh_hosts() -> Vec<SshHost> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let overridden = std::env::var_os("CURSIO_SSH_CONFIG").map(std::path::PathBuf::from);
+    let config = overridden.clone().or_else(|| home.as_ref().map(|home| home.join(".ssh").join("config")));
+    let known = match (&overridden, std::env::var_os("CURSIO_SSH_KNOWN_HOSTS")) {
+        (_, Some(path)) => Some(std::path::PathBuf::from(path)),
+        (Some(_), None) => None,
+        (None, None) => home.as_ref().map(|home| home.join(".ssh").join("known_hosts")),
+    };
+    let base = config.as_ref().and_then(|path| path.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
+    let mut hosts = config
+        .as_deref()
+        .and_then(text_of_file)
+        .map(|text| {
+            parse_ssh_config(&text, &|arg| {
+                include_paths(arg, &base, home.as_deref()).iter().filter_map(|path| text_of_file(path)).collect()
+            })
+        })
+        .unwrap_or_default();
+    if let Some(text) = known.as_deref().and_then(text_of_file) {
+        for name in parse_known_hosts(&text).into_iter().take(40) {
+            // The config knows it, by this name or by where it goes.
+            if hosts.iter().any(|host| host.name == name || host.host_name.as_deref() == Some(name.as_str())) {
+                continue;
+            }
+            hosts.push(SshHost::named(&name, Found::KnownHosts));
+        }
+    }
+    hosts
+}
+
 /// What this Mac calls itself.
 pub fn this_mac() -> String {
     let mut buffer = [0u8; 256];
@@ -340,6 +651,183 @@ mod tests {
         assert_eq!(left, ["build"]);
         assert_eq!(machines.position("devbox"), Some(1));
         assert_eq!(machines.position("elsewhere"), None);
+    }
+
+    fn nothing_included(_: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn names(hosts: &[SshHost]) -> Vec<&str> {
+        hosts.iter().map(|host| host.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_computers_of_an_ssh_config_are_its_names_and_not_its_patterns() {
+        let config = "\
+# my machines
+Host macmini mini
+    HostName 192.168.1.20
+    User me
+
+Host *
+    ServerAliveInterval 30
+
+host=devbox   # the one at work
+  Hostname dev.example.com
+
+Host *.internal !prod build-?
+Host \"quoted\" -bad
+Match host nothing
+Hostname-looking-line
+";
+        assert_eq!(names(&parse_ssh_config(config, &nothing_included)), ["macmini", "mini", "devbox", "quoted"]);
+        assert!(parse_ssh_config("", &nothing_included).is_empty());
+        // The same name twice is one.
+        assert_eq!(names(&parse_ssh_config("Host a\nHost a b", &nothing_included)), ["a", "b"]);
+    }
+
+    #[test]
+    fn what_a_host_says_of_where_it_goes_is_read_and_the_first_word_stands() {
+        let config = "\
+Host work
+    HostName 10.1.2.3
+    User sergey
+    Port 2222
+    ProxyJump bastion
+    IdentityFile ~/.ssh/work
+    HostName ignored.example.com
+    User ignored
+
+Host plain
+Host nojump
+    ProxyJump none
+    Port not-a-number
+";
+        let hosts = parse_ssh_config(config, &nothing_included);
+        assert_eq!(hosts.len(), 3);
+        let work = &hosts[0];
+        assert_eq!(work.host_name.as_deref(), Some("10.1.2.3"));
+        assert_eq!((work.user.as_deref(), work.port, work.proxy_jump.as_deref()), (Some("sergey"), Some(2222), Some("bastion")));
+        assert_eq!(work.detail().as_deref(), Some("sergey@10.1.2.3:2222 through bastion"));
+        // A host that says nothing goes where its name says.
+        assert_eq!(hosts[1].detail(), None);
+        assert_eq!((hosts[2].proxy_jump.as_deref(), hosts[2].port), (None, None), "none is no jump, and a port is a number");
+        // One line for several names gives each of them the same.
+        let both = parse_ssh_config("Host a b\n  User me\n  Port 22", &nothing_included);
+        assert_eq!(both.iter().map(|host| host.user.as_deref()).collect::<Vec<_>>(), [Some("me"), Some("me")]);
+    }
+
+    #[test]
+    fn a_match_block_is_skipped_whole_and_does_not_give_its_lines_to_the_host_before_it() {
+        let config = "\
+Host before
+    User one
+Match host before exec \"true\"
+    User two
+    HostName hijacked.example.com
+Host after
+    User three
+";
+        let hosts = parse_ssh_config(config, &nothing_included);
+        assert_eq!(names(&hosts), ["before", "after"]);
+        assert_eq!(hosts[0].user.as_deref(), Some("one"));
+        assert_eq!(hosts[0].host_name, None, "what a Match block sets is not what the Host says");
+        assert_eq!(hosts[1].user.as_deref(), Some("three"));
+        // The lines of `Host *` are no computer's either.
+        let star = parse_ssh_config("Host real\n  User a\nHost *\n  User b\n  HostName c\n", &nothing_included);
+        assert_eq!((star[0].user.as_deref(), star[0].host_name.as_deref()), (Some("a"), None));
+    }
+
+    #[test]
+    fn tabs_crlf_quotes_comments_and_an_equals_sign_are_all_read_as_ssh_reads_them() {
+        let config = "Host\tdev\tbox#2 # comment\r\n\tUser=me\r\n\tPort = 2200\r\nHost=\"spaced out\" ok # more\r\n  HostName\t=host.example.com\r\n#Host hidden\r\n  # Host hidden-too\r\n";
+        let hosts = parse_ssh_config(config, &nothing_included);
+        // A `#` inside a word stays in it, and one that begins a word ends the line; a name with a space is not a place.
+        assert_eq!(names(&hosts), ["dev", "box#2", "ok"]);
+        assert_eq!((hosts[0].user.as_deref(), hosts[0].port), (Some("me"), Some(2200)));
+        assert_eq!(hosts[2].host_name.as_deref(), Some("host.example.com"));
+        assert_eq!(words_of("  Keyword = \"a \\\"b\\\" c\"  d"), ["Keyword", "a \"b\" c", "d"]);
+        assert!(words_of("# only a comment").is_empty() && words_of("   ").is_empty() && words_of("=").is_empty());
+    }
+
+    #[test]
+    fn an_include_is_read_where_it_stands_and_a_loop_of_them_ends() {
+        let files = |arg: &str| match arg {
+            "conf.d/*.conf" => vec!["Host from-included\n  User inc\n".to_string(), "Host second\n".to_string()],
+            "again" => vec!["Include again\nHost looped\n".to_string()],
+            _ => Vec::new(),
+        };
+        let config = "Host first\nInclude conf.d/*.conf\nHost last\n  User last\nInclude missing-file\n";
+        let hosts = parse_ssh_config(config, &files);
+        assert_eq!(names(&hosts), ["first", "from-included", "second", "last"]);
+        assert_eq!(hosts[1].user.as_deref(), Some("inc"));
+        assert_eq!(hosts[3].user.as_deref(), Some("last"));
+        // A file that includes itself is read a few times and no more.
+        let looped = parse_ssh_config("Include again\n", &files);
+        assert_eq!(names(&looped), ["looped"]);
+    }
+
+    #[test]
+    fn a_name_in_known_hosts_is_offered_when_it_is_readable_and_goes_by_a_name() {
+        let known = "\
+# a comment
+devbox.example.com,10.0.0.7 ssh-ed25519 AAAAC3Nz...
+|1|abcd=|efgh= ssh-ed25519 AAAAC3Nz...
+@cert-authority *.corp ssh-rsa AAAA
+*.wild.example.com ssh-rsa AAAA
+[nonstandard.example.com]:2222 ssh-rsa AAAA
+mini.local ecdsa-sha2-nistp256 AAAA comment words
+devbox.example.com ssh-rsa AAAA
+
+!negated,ok.example.com ssh-ed25519 AAAA
+";
+        // The last of the file first, and none twice.
+        assert_eq!(parse_known_hosts(known), ["ok.example.com", "devbox.example.com", "mini.local", "10.0.0.7"]);
+        assert!(parse_known_hosts("").is_empty());
+    }
+
+    #[test]
+    fn a_host_cursio_has_is_marked_by_its_name_or_by_where_it_goes() {
+        let host = SshHost::named("macmini", Found::Config);
+        assert!(host.is_used(&[("mini".into(), "macmini".into())]));
+        assert!(host.is_used(&[("MacMini".into(), "me@somewhere".into())]));
+        assert!(!host.is_used(&[("other".into(), "me@other".into())]));
+        assert!(!host.is_used(&[]));
+    }
+
+    #[test]
+    fn globs_mean_what_they_mean_to_a_shell() {
+        let hit = |pattern: &str, name: &str| {
+            wild(&pattern.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+        };
+        assert!(hit("*.conf", "work.conf") && hit("*", "") && hit("a?c", "abc") && hit("[a-c]x", "bx"));
+        assert!(!hit("*.conf", "work.confx") && !hit("a?c", "ac") && !hit("[!a-c]x", "bx") && hit("[!a-c]x", "dx"));
+        assert!(hit("[abc]", "c") && !hit("[abc]", "d") && hit("a[", "a[") && hit("*a*b*", "xxaxxbxx"));
+    }
+
+    #[test]
+    fn include_paths_are_from_the_ssh_folder_and_a_glob_lists_by_name() {
+        let root = std::env::temp_dir().join(format!("cursio-sshconf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ssh = root.join(".ssh");
+        std::fs::create_dir_all(ssh.join("conf.d")).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        for file in ["conf.d/b.conf", "conf.d/a.conf", "conf.d/c.txt", "conf.d/.hidden.conf"] {
+            std::fs::write(ssh.join(file), "Host x\n").unwrap();
+        }
+        std::fs::write(root.join("elsewhere/one"), "Host y\n").unwrap();
+        let found = |arg: &str| include_paths(arg, &ssh, Some(&root));
+        assert_eq!(found("conf.d/*.conf"), [ssh.join("conf.d/a.conf"), ssh.join("conf.d/b.conf")]);
+        assert_eq!(found("~/elsewhere/*"), [root.join("elsewhere/one")]);
+        assert_eq!(found(root.join("elsewhere/one").to_str().unwrap()), [root.join("elsewhere/one")]);
+        assert!(found("nothing/*").is_empty());
+        // The real thing, read from files.
+        std::fs::write(ssh.join("config"), "Include conf.d/*.conf\nHost mine\n  Port 2200\n").unwrap();
+        let hosts = parse_ssh_config(&std::fs::read_to_string(ssh.join("config")).unwrap(), &|arg| {
+            include_paths(arg, &ssh, Some(&root)).iter().filter_map(|path| text_of_file(path)).collect()
+        });
+        assert_eq!(names(&hosts), ["x", "mine"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

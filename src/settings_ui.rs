@@ -337,7 +337,7 @@ pub struct SettingsView {
     /// The computer that was just added: the steps of reaching it are shown.
     connecting: Option<String>,
     /// The names that the user's ssh config gives to computers.
-    ssh_hosts: Vec<String>,
+    ssh_hosts: Vec<crate::machines::SshHost>,
     /// The computer whose agents are listed under it, what is known of the
     /// agents of each computer that was asked, and what was said of a click
     /// that set one up there (which agent, the words, and whether it went wrong).
@@ -418,7 +418,7 @@ impl SettingsView {
             standing: HashMap::new(),
             builds: HashMap::new(),
             connecting: None,
-            ssh_hosts: remote::ssh_hosts(),
+            ssh_hosts: crate::machines::ssh_hosts(),
             agents_there: None,
             there: HashMap::new(),
             there_said: HashMap::new(),
@@ -451,7 +451,7 @@ impl SettingsView {
         self.config = config.clone();
         self.chosen = chosen;
         self.problem = None;
-        self.ssh_hosts = remote::ssh_hosts();
+        self.ssh_hosts = crate::machines::ssh_hosts();
         if roots_changed {
             self.look_in_roots(cx);
         }
@@ -2146,30 +2146,47 @@ impl SettingsView {
     /// A way to add a computer: what it is called, where ssh goes, and the names that the ssh config gives.
     fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        // Names that the ssh config gives, and that are not on the list yet.
-        let known = |alias: &str| {
-            self.config.machines.iter().any(|one| {
-                one.name.trim().eq_ignore_ascii_case(alias) || one.host.trim().eq_ignore_ascii_case(alias)
-            })
-        };
+        // The computers that the person's ssh knows: the names its config gives, and under them, quieter, the ones that
+        // ssh has been to (known_hosts). One that Cursio has on its list already is marked, and is not offered again.
+        let used: Vec<(String, String)> = self.config.machines.iter().map(|one| (one.name.clone(), one.host.clone())).collect();
         let typed = self.machine_name.read(cx).text().trim().to_string();
-        let suggestions: Vec<AnyElement> = self
+        let chips = |found: crate::machines::Found, most: usize, cx: &mut Context<Self>| -> Vec<AnyElement> {
+            self.ssh_hosts
+                .iter()
+                .filter(|host| host.found == found)
+                .take(most)
+                .map(|host| {
+                    let alias = host.name.clone();
+                    if host.is_used(&used) {
+                        return named(
+                            widgets::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(format!("\u{2713} {alias}")), true, theme)
+                                .opacity(0.7),
+                            move || format!("ssh-used-{alias}"),
+                        )
+                        .into_any_element();
+                    }
+                    let chosen = typed.eq_ignore_ascii_case(&alias);
+                    let pointed = alias.clone();
+                    let label = alias.clone();
+                    named(
+                        widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
+                            .when(found == crate::machines::Found::KnownHosts, |chip| chip.opacity(0.7))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
+                        move || format!("ssh-host-{label}"),
+                    )
+                    .into_any_element()
+                })
+                .collect()
+        };
+        let suggestions = chips(crate::machines::Found::Config, 10, cx);
+        let seen_before = chips(crate::machines::Found::KnownHosts, 8, cx);
+        // Where the one that is named in the first field goes, when its config says.
+        let goes_to = self
             .ssh_hosts
             .iter()
-            .filter(|alias| !known(alias))
-            .take(10)
-            .map(|alias| {
-                let chosen = typed.eq_ignore_ascii_case(alias);
-                let pointed = alias.clone();
-                let label = alias.clone();
-                named(
-                    widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
-                    move || format!("ssh-host-{label}"),
-                )
-                .into_any_element()
-            })
-            .collect();
+            .find(|host| host.name.eq_ignore_ascii_case(&typed))
+            .and_then(|host| host.detail())
+            .map(|detail| format!("ssh goes to {detail}"));
 
         let name = self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(FORM_NAME));
         let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
@@ -2195,6 +2212,20 @@ impl SettingsView {
                         .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child("From your ssh config"))
                         .children(suggestions),
                 )
+            })
+            .when(!seen_before.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_faint).child("ssh has been to"))
+                        .children(seen_before),
+                )
+            })
+            .when_some(goes_to, |column, goes_to| {
+                column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(host).child(named(
                 widgets::button("add-machine", "Connect", Kind::Primary, theme)
