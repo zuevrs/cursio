@@ -466,12 +466,12 @@ mod tests {
     #[test]
     fn what_is_clicked_in_the_bar_is_at_least_24_px_and_fits_in_it() {
         // The floor of a thing to click; a tab is far wider than that, even at its least.
-        assert!(HEIGHT >= 24.0 && BUTTON >= 24.0 && MIN_WIDTH >= 24.0);
+        const { assert!(HEIGHT >= 24.0 && BUTTON >= 24.0 && MIN_WIDTH >= 24.0) };
         // The bar has air above and below them, and a tab (with its 1 px border) has some round its disc.
         assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(BUTTON) + 12.0);
-        assert!(HEIGHT - 2.0 - DISC >= 4.0, "{DISC} px discs in {HEIGHT} px tabs");
+        const { assert!(HEIGHT - 2.0 - DISC >= 4.0, "a disc has no air in its tab") };
         // The disc behind shows a part of itself, as the scripts click it: not nothing, and not the half of it.
-        assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "{PEEK} px of a {DISC} px disc");
+        const { assert!(PEEK >= 5.0 && PEEK < DISC / 2.0, "the part of a disc that shows is too little or too much") };
     }
 
     #[test]
