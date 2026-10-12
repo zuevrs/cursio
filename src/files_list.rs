@@ -53,6 +53,69 @@ fn id_of(path: &Path) -> SharedString {
     SharedString::from(path.to_string_lossy().into_owned())
 }
 
+/// What a file is, as far as its picture says: told by its name (a lock file is one by what it is called, and a dotfile has no
+/// extension to speak of), and then by its extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Code,
+    Text,
+    Image,
+    Config,
+    Lock,
+    Plain,
+}
+
+impl Kind {
+    pub fn of(name: &str) -> Kind {
+        // Of a path (the files that have changed are listed with the folders they are in) it is the last part that says.
+        let lower = name.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+        let lower = lower.as_str();
+        if lower.ends_with(".lock") || lower.ends_with(".lockb") || lower.ends_with("-lock.json") || lower.ends_with("-lock.yaml") || lower == "go.sum" {
+            return Kind::Lock;
+        }
+        match lower {
+            "dockerfile" | "makefile" | "justfile" | "rakefile" | "cmakelists.txt" | ".gitignore" | ".gitattributes" | ".gitmodules" | ".editorconfig"
+            | ".dockerignore" => return Kind::Config,
+            "license" | "licence" | "readme" | "changelog" | "authors" | "notice" | "copying" | "contributing" => return Kind::Text,
+            _ => {}
+        }
+        if lower.starts_with(".env") {
+            return Kind::Config;
+        }
+        match lower.rsplit_once('.') {
+            Some((stem, extension)) if !stem.is_empty() => Kind::by_extension(extension),
+            Some(_) => Kind::Config,
+            None => Kind::Plain,
+        }
+    }
+
+    fn by_extension(extension: &str) -> Kind {
+        match extension {
+            "rs" | "py" | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "go" | "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "java" | "kt" | "kts"
+            | "swift" | "m" | "mm" | "rb" | "php" | "sh" | "bash" | "zsh" | "fish" | "lua" | "zig" | "cs" | "scala" | "ex" | "exs" | "erl" | "hs"
+            | "ml" | "mli" | "sql" | "css" | "scss" | "sass" | "less" | "html" | "htm" | "vue" | "svelte" | "dart" | "r" | "pl" | "pm" | "clj" | "nim"
+            | "jl" | "tf" | "proto" | "graphql" | "gql" | "wgsl" | "glsl" | "metal" | "asm" | "bat" | "ps1" | "gradle" | "vim" | "el" => Kind::Code,
+            "md" | "markdown" | "mdx" | "txt" | "rst" | "adoc" | "org" | "tex" | "log" | "csv" | "tsv" | "rtf" => Kind::Text,
+            "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico" | "icns" | "bmp" | "tif" | "tiff" | "avif" | "heic" => Kind::Image,
+            "json" | "jsonc" | "json5" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "plist" | "xml" | "properties" | "env" | "mod" | "xcconfig"
+            | "entitlements" | "code-workspace" => Kind::Config,
+            _ => Kind::Plain,
+        }
+    }
+
+    /// The picture of it.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Kind::Code => assets::FILE_CODE,
+            Kind::Text => assets::FILE_TEXT,
+            Kind::Image => assets::FILE_IMAGE,
+            Kind::Config => assets::FILE_CONFIG,
+            Kind::Lock => assets::FILE_LOCK,
+            Kind::Plain => assets::FILE,
+        }
+    }
+}
+
 /// Whether a row is a file or a folder, and not a note that stands where one would be.
 pub fn is_path(id: &str) -> bool {
     !id.contains(STAND_IN)
@@ -171,7 +234,7 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
         .child(
             Rows::new(state)
                 .item(move |ix, entry, picked, _window, _cx| {
-                    row(ix, entry, &shown)
+                    row(ix, entry, picked.is_selected(), &shown)
                         .disabled(entry.is_disabled())
                         .selected(picked.is_selected())
                         .secondary_selected(picked.is_right_clicked())
@@ -185,11 +248,19 @@ pub fn view(state: &Entity<TreeState>, shown: Shown, cx: &App) -> impl IntoEleme
 }
 
 /// One line of the files: a folder, which opens and closes, or a file.
-fn row(ix: usize, entry: &TreeEntry, shown: &Shown) -> ListItem {
+fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     let theme = shown.theme;
     let id = entry.item().id.clone();
     let indent = 6.0 + entry.depth() as f32 * 14.0;
-    let line = ListItem::new(("file", ix)).h(px(ROW_HEIGHT)).py(px(0.0)).pl(px(indent)).pr(px(6.0)).rounded(px(7.0));
+    // As a row of the sidebar is: a hairline that is clear until the row is the one picked.
+    let line = ListItem::new(("file", ix))
+        .h(px(ROW_HEIGHT))
+        .py(px(0.0))
+        .pl(px(indent))
+        .pr(px(6.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(if picked { theme.card_border } else { gpui_kit::transparent_black() });
     // What stands where a row would be: it says so, and is not a thing to click.
     if !is_path(&id) {
         return line.child(
@@ -224,11 +295,25 @@ fn row(ix: usize, entry: &TreeEntry, shown: &Shown) -> ListItem {
     } else {
         (String::new(), label.clone())
     };
+    // A line for each folder the row is in, down the middle of the arrow of that folder: the rows are all as tall, so the lines
+    // join, and reach over the hairline of the row to do it.
+    let guides = (0..entry.depth()).map(|level| {
+        div()
+            .absolute()
+            .top(px(-1.0))
+            .bottom(px(-1.0))
+            .left(px((level as f32 - entry.depth() as f32) * 14.0 + 5.0))
+            .w(px(1.0))
+            .bg(theme.card_border.opacity(0.6))
+    });
     let content = div()
+        .relative()
         .w_full()
+        .h(px(ROW_HEIGHT - 2.0))
         .flex()
         .items_center()
         .gap(px(4.0))
+        .children(guides)
         .child(if dir {
             glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint).into_any_element()
         } else {
@@ -236,12 +321,12 @@ fn row(ix: usize, entry: &TreeEntry, shown: &Shown) -> ListItem {
         })
         .child(glyph(
             match (dir, open) {
-                (false, _) => assets::FILE,
+                (false, _) => Kind::of(&label).icon(),
                 (true, true) => assets::FOLDER_OPEN,
                 (true, false) => assets::FOLDER,
             },
             14.0,
-            if dir { theme.accent.opacity(0.8) } else { theme.text_faint },
+            if dir { theme.accent.opacity(0.8) } else if Kind::of(&label) == Kind::Lock { theme.text_faint.opacity(0.7) } else { theme.text_faint },
         ))
         .child(
             div()
@@ -403,5 +488,30 @@ mod tests {
         assert_ne!(base, signature_of(&rows, None, true));
         let renamed = vec![item("/p/src", 0, true, false), item("/p/b.txt", 0, false, false)];
         assert_ne!(base, signature_of(&renamed, None, false));
+    }
+
+    #[test]
+    fn a_file_is_told_by_its_name_and_then_by_its_extension() {
+        let kinds = |names: &[&str]| names.iter().map(|name| Kind::of(name)).collect::<Vec<_>>();
+        assert_eq!(kinds(&["main.rs", "view.TSX", "build.sh", "style.css", "src/ui/view.py"]), vec![Kind::Code; 5]);
+        assert_eq!(kinds(&["README.md", "notes.txt", "LICENSE", "CHANGELOG", "data.csv"]), vec![Kind::Text; 5]);
+        assert_eq!(kinds(&["logo.png", "photo.JPG", "icon.svg", "shot.webp"]), vec![Kind::Image; 4]);
+        assert_eq!(
+            kinds(&["Cargo.toml", "package.json", "ci.yml", ".gitignore", ".env", ".env.local", ".zshrc", "Dockerfile", "docker/Dockerfile", "go.mod"]),
+            vec![Kind::Config; 10]
+        );
+        // A lock file is one by its name, whatever its extension says.
+        assert_eq!(kinds(&["Cargo.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "go.sum"]), vec![Kind::Lock; 6]);
+        // What is not known is a plain file, and so is a name with no extension that is not a known one.
+        assert_eq!(kinds(&["archive.zip", "noextension", "weird.", "a.b.unknown"]), vec![Kind::Plain; 4]);
+        // A folder that is listed with a slash is told by what comes before it.
+        assert_eq!(Kind::of("src/main.rs/"), Kind::Code);
+    }
+
+    #[test]
+    fn every_kind_has_a_picture_of_its_own() {
+        let icons: std::collections::HashSet<_> =
+            [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain].into_iter().map(Kind::icon).collect();
+        assert_eq!(icons.len(), 6);
     }
 }
