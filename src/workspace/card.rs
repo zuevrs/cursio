@@ -580,22 +580,107 @@ fn segment(view: View, active: bool, count: Option<usize>, theme: Theme) -> Stat
         })
 }
 
-/// The words over a group of rows.
+/// How high the words over a group of rows are: as the sidebar's headings are.
+const GROUP: f32 = 28.0;
+
+/// The words over a group of rows: small and quiet, level with the marks of the rows under them.
 fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
+    heading_with(None, text, theme)
+}
+
+/// The same with a dot before the words that says the group is live: it is lit while something is going on in it. It
+/// does not breathe: a window that is idle stays idle.
+fn heading_live(text: &'static str, live: bool, theme: Theme) -> gpui_kit::Div {
+    heading_with(Some(widgets::dot(if live { theme.accent } else { theme.text_faint.opacity(0.4) }, 6.0)), text, theme)
+}
+
+fn heading_with(lead: Option<gpui_kit::Div>, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .flex_none()
-        .px(px(10.0))
+        .h(px(GROUP))
         .pt(px(8.0))
-        .pb(px(3.0))
+        .px(px(11.0))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
         .text_size(px(11.0))
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(theme.text_faint)
+        .children(lead)
         .child(text.into())
 }
 
-/// A line that says something, where there is nothing to list.
+/// A line that says something that is not a row: a trouble, a note.
 fn said(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
-    div().flex_none().px(px(12.0)).py(px(6.0)).text_size(px(12.0)).text_color(theme.text_faint).child(text.into())
+    div().flex_none().px(px(11.0)).py(px(5.0)).text_size(px(11.5)).text_color(theme.text_faint).child(text.into())
+}
+
+/// What a group says when there is nothing in it: a quiet picture and one line.
+fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
+    div()
+        .flex_none()
+        .min_h(px(32.0))
+        .px(px(11.0))
+        .py(px(6.0))
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .text_size(px(12.0))
+        .line_height(px(16.0))
+        .text_color(theme.text_faint)
+        .child(div().flex_none().pt(px(1.0)).child(glyph(icon, 14.0, theme.text_faint.opacity(0.8))))
+        .child(div().flex_1().min_w_0().child(text.into()))
+}
+
+/// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are.
+fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .flex_none()
+        .h(px(32.0))
+        .pl(px(10.0))
+        .pr(px(6.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, 14.0, theme.text_faint)))
+        .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
+}
+
+/// Which heading of the Earlier list a session is under, by the day it was last at work on the clock of the one who looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Day {
+    Today,
+    Yesterday,
+    ThisWeek,
+    Older,
+}
+
+impl Day {
+    fn label(self) -> &'static str {
+        match self {
+            Day::Today => "Today",
+            Day::Yesterday => "Yesterday",
+            Day::ThisWeek => "Earlier this week",
+            Day::Older => "Older",
+        }
+    }
+
+    /// The group of what happened at `then`, as `now` sees it: by calendar days of a clock `offset` seconds ahead of UTC,
+    /// so that what was done at one in the night is yesterday's for the one who sits up, and not a day and a half old.
+    /// What is in the future (two clocks that differ) is today's; two to six days back is this week's; the rest is older.
+    fn of(now: SystemTime, then: SystemTime, offset: i64) -> Day {
+        let day = |at: SystemTime| {
+            let secs = at.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
+            (secs + offset).div_euclid(86_400)
+        };
+        match day(now) - day(then) {
+            ..=0 => Day::Today,
+            1 => Day::Yesterday,
+            2..=6 => Day::ThisWeek,
+            _ => Day::Older,
+        }
+    }
 }
 
 /// A thin bar that is `fill` (of 0 to 1) full: in the colour of a window that is nearly used up, from 80 and from 95 percent.
@@ -658,20 +743,78 @@ fn limits_row(ix: usize, name: &'static str, said: &limits::Said, theme: Theme) 
 
 /// A row of the card that is clicked.
 fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    // As a row of the sidebar is: 10 points of corner, a hairline that is clear until the row is picked, and the same
+    // fills when it is pointed at and pressed.
     div()
         .id(id)
         .w_full()
         .flex_none()
-        .min_h(px(40.0))
-        .px(px(8.0))
+        .min_h(px(46.0))
+        .pl(px(10.0))
+        .pr(px(6.0))
         .py(px(5.0))
         .flex()
         .items_center()
-        .gap(px(8.0))
-        .rounded(px(7.0))
+        .gap(px(10.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
         .active(|style| style.bg(theme.pill_active))
+}
+
+/// What the tooltip of an earlier session says: the whole of its title (or of the name it was given), and under it what there
+/// is more to tell: what was asked first when it has a name, how it ended, what it used, and always what a click does.
+fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used: Option<sessions::Usage>) -> (String, String) {
+    let sentence = |text: &str| {
+        let text = text.trim();
+        if text.ends_with(['.', '!', '?', '\u{2026}']) { text.to_string() } else { format!("{text}.") }
+    };
+    let mut told = Vec::new();
+    if named {
+        told.push(format!("First asked: {}", sentence(first)));
+    }
+    if let Some(recap) = recap.filter(|recap| !recap.trim().is_empty()) {
+        told.push(format!("It ended: {}", sentence(recap)));
+    }
+    if let Some(usage) = used {
+        told.push(format!(
+            "Used {} tokens ({} written, {} read for the first time){}.",
+            sessions::tokens_said(usage.total()),
+            sessions::tokens_said(usage.out),
+            sessions::tokens_said(usage.fresh),
+            if usage.cached > 0 { format!(", and read {} more from its cache", sessions::tokens_said(usage.cached)) } else { String::new() },
+        ));
+    }
+    told.push("Resume it: a new tab in its folder, where the agent carries on from it".to_string());
+    (title.to_string(), told.join(" "))
+}
+
+/// A row that is the one in front: the soft fill with the hairline that the sidebar gives the tab that is in front.
+fn picked_row(row: Stateful<gpui_kit::Div>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    row.bg(theme.pill_active).border_color(theme.card_border)
+}
+
+/// A small button with a picture and a word, in the line of a row: what a row can be asked to do besides its click.
+fn small_action(id: impl Into<ElementId>, icon: &'static str, label: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(20.0))
+        .px(px(7.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .bg(theme.chip)
+        .text_size(px(11.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(theme.text_dim)
+        .hover(|style| style.bg(theme.pill_active).text_color(theme.text))
+        .child(glyph(icon, 10.0, theme.text_dim))
+        .child(label)
 }
 
 /// The pencil at the end of a row, which is there while the row is pointed at: it is for naming.
@@ -687,64 +830,42 @@ fn pencil(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widget
         .group_hover(group, |style| style.opacity(1.0))
 }
 
-/// The button next to the pencil that goes back to a session as a conversation (the pencil is at the end).
-fn chat_button(id: impl Into<ElementId>, group: SharedString, theme: Theme) -> widgets::RoundButton {
-    round_button(id, assets::CHAT, theme, 22.0)
-        .absolute()
-        .top(px(4.0))
-        .right(px(32.0))
-        .bg(theme.chip)
-        .opacity(0.0)
-        .group_hover(group, |style| style.opacity(1.0))
-}
-
 /// Two lines in a row: what it is, and a word more.
 fn two_lines(top: String, below: String, theme: Theme) -> gpui_kit::Div {
     two_lines_and(top, below, None, theme)
 }
 
-/// Two lines in a row, with a word at the end of the second one: the first is all there is room for.
-fn two_lines_and(top: String, below: String, aside: Option<(&'static str, Hsla)>, theme: Theme) -> gpui_kit::Div {
-    two_lines_with(top_line(top, theme).into_any_element(), below, aside, theme)
+/// Two lines in a row; the second gives way to the row's buttons while the group that is named is pointed at.
+fn two_lines_and(top: String, below: String, hidden_on: Option<SharedString>, theme: Theme) -> gpui_kit::Div {
+    two_lines_with(top_line(top, theme).into_any_element(), below, hidden_on, theme)
 }
 
-/// What is said on the first line of a row.
+/// What is said on the first line of a row: one line, 13 points, medium, as the title of a tab is.
 fn top_line(text: String, theme: Theme) -> gpui_kit::Div {
     div()
         .truncate()
-        .text_size(px(12.5))
+        .text_size(px(13.0))
+        .line_height(px(18.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(theme.text)
         .child(SharedString::from(text))
 }
 
 /// The same with the first line as the caller made it: a name that is being typed is there.
-fn two_lines_with(top: gpui_kit::AnyElement, below: String, aside: Option<(&'static str, Hsla)>, theme: Theme) -> gpui_kit::Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(1.0))
-        .child(top)
-        .child(
+fn two_lines_with(top: gpui_kit::AnyElement, below: String, hidden_on: Option<SharedString>, theme: Theme) -> gpui_kit::Div {
+    // The second line is what a row says about itself; where a row has buttons for when it is pointed at, they take its place.
+    div().flex_1().min_w_0().flex().flex_col().child(top).child(
+        div().h(px(18.0)).flex().items_center().child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(11.5))
-                        .text_color(theme.text_dim)
-                        .child(SharedString::from(below)),
-                )
-                .when_some(aside, |line, (word, color)| {
-                    line.child(div().flex_none().text_size(px(11.0)).text_color(color).child(word))
-                }),
-        )
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .when_some(hidden_on, |this, group| this.group_hover(group, |style| style.opacity(0.0)))
+                .child(SharedString::from(below)),
+        ),
+    )
 }
 
 /// A small button with words in it: the one that does the thing, or the one that does not.
@@ -1460,34 +1581,43 @@ impl Workspace {
             .pb(px(8.0))
             .flex()
             .flex_col()
-            .child(heading("Running", theme));
+            .child(heading_live("Running", !running.is_empty(), theme));
         if running.is_empty() {
-            list = list.child(said("No agent is at work in this project.", theme));
+            list = list.child(quiet(assets::BOT, "No agent is at work here", theme));
         }
         for (ix, agent) in running.iter().enumerate() {
             list = list.child(self.running_row(ix, agent, cx));
         }
-        list = list.child(heading("Earlier", theme));
+        // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
         if self.machine.is_some() && self.far.is_none() {
+            list = list.child(heading("Earlier", theme));
             list = list.child(said("This computer is not in the config any more, so its sessions cannot be read.", theme));
         } else {
             match self.earlier_all(&root, cx) {
                 Some(earlier) => {
                     if let Some(trouble) = self.earlier_trouble(&root) {
-                        list = list.child(said(trouble, theme));
+                        list = list.child(heading("Earlier", theme)).child(said(trouble, theme));
                     } else if earlier.is_empty() && !self.files.card.asking.iter().any(|asking| asking.root == root) {
                         let others = !self.card_askers().is_empty();
-                        list = list.child(said(
+                        list = list.child(heading("Earlier", theme)).child(quiet(
+                            assets::CHAT,
                             if others {
-                                "No earlier session in this project."
+                                "No earlier session in this project"
                             } else {
-                                "No earlier session of Claude Code, Codex, omp or pi in this project."
+                                "No earlier session of Claude Code, Codex, omp or pi here"
                             },
                             theme,
                         ));
                     }
                     let now = SystemTime::now();
+                    let offset = sessions::utc_offset(now);
+                    let mut under = None;
                     for (ix, row) in earlier.iter().enumerate() {
+                        let day = row.when().map_or(Day::Older, |at| Day::of(now, at, offset));
+                        if under != Some(day) {
+                            list = list.child(heading(day.label(), theme));
+                            under = Some(day);
+                        }
                         list = list.child(match row {
                             Seen::File(past) => self.earlier_row(ix, past, now, cx),
                             Seen::Said(told) => self.asked_row(ix, told, now, cx),
@@ -1495,15 +1625,17 @@ impl Workspace {
                     }
                     list = list.children(self.asked_notes(&root, cx));
                 }
-                None => list = list.child(said("Looking\u{2026}", theme)),
+                None => list = list.child(heading("Earlier", theme)).child(quiet(assets::CHAT, "Looking\u{2026}", theme)),
             }
         }
-        list = list.child(self.new_session_row(cx));
+        // The way to a new one stays where it is: under the list, and not at the end of it.
+        let new = div().flex_none().px(px(6.0)).pt(px(4.0)).pb(px(6.0)).child(self.new_session_row(cx));
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
-        match self.usage_foot(cx) {
-            Some(foot) => div().flex_1().min_h_0().flex().flex_col().child(list).child(foot).into_any_element(),
-            None => list.into_any_element(),
+        let mut column = div().flex_1().min_h_0().flex().flex_col().child(list).child(new);
+        if let Some(foot) = self.usage_foot(cx) {
+            column = column.child(foot);
         }
+        column.into_any_element()
     }
 
     /// What it came to, in tokens and, with prices, in money: `182k`, `182k · $1.20`.
@@ -1736,9 +1868,19 @@ impl Workspace {
             row(("session-running", ix), theme)
                 .relative()
                 .group(group.clone())
-                .child(widgets::disc(22.0, agent.tint(), face, ring, theme))
+                .child(widgets::disc(22.0, agent.tint(), face, ring, theme).rounded(px(7.0)))
                 .child(lines)
-                .child(div().flex_none().text_size(px(11.0)).text_color(color).child(SharedString::from(state)))
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .text_size(px(11.0))
+                        .text_color(color)
+                        .child(widgets::dot(color, 5.0))
+                        .child(SharedString::from(state)),
+                )
                 .when_some(tab_id.filter(|_| !naming), |this, id| {
                     let current = named.clone().unwrap_or_default();
                     this.child(probe::named(
@@ -1761,6 +1903,9 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent and
+    /// when. The whole row goes back to it; while it is pointed at, the second line is the buttons that do that, as a terminal or as a
+    /// chat, and the pencil that names it. What it used and how it ended is in the tooltip, with the whole of the title.
     fn earlier_row(&self, ix: usize, past: &sessions::Past, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let name = past.product.name();
@@ -1777,89 +1922,82 @@ impl Workspace {
         let past = past.clone();
         let used = digest.as_ref().and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
         let below = format!("{name} \u{b7} {}", sessions::ago(now, past.at));
-        let spent = used.map(|usage| format!("{} tokens", sessions::tokens_said(usage.total())));
         let recap = digest.as_ref().and_then(|digest| digest.recap.clone());
         let title = given.clone().unwrap_or_else(|| past.title.clone());
-        // What it used is said in full where there is room for it: the tooltip.
-        let hint = match used {
-            Some(usage) => format!(
-                "Used {} tokens ({} written, {} read for the first time){}. Resume it: a new tab in its folder, where the agent carries on from it",
-                sessions::tokens_said(usage.total()),
-                sessions::tokens_said(usage.out),
-                sessions::tokens_said(usage.fresh),
-                if usage.cached > 0 { format!(", and read {} more from its cache", sessions::tokens_said(usage.cached)) } else { String::new() },
-            ),
-            None => "Resume it: a new tab in its folder, where the agent carries on from it".to_string(),
-        };
-        // A session that has a name says what was asked first in the tooltip, where it was the title.
-        let tip = match &given {
-            Some(_) => format!("{} \u{2014} first asked: {}", past.title, hint.split(". Resume").next().unwrap_or("")),
-            None => past.title.clone(),
-        };
-        let lines = match field {
-            Some(field) => two_lines_with(field, below, None, theme),
-            None => two_lines_and(title, below, Some(("Resume", theme.accent)), theme),
-        }
-        .when(recap.is_some() || spent.is_some(), |lines| {
-            // How it ended (the last thing the agent said), and what it used.
-            lines.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .text_size(px(11.0))
-                    .text_color(theme.text_faint)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .children(recap.map(|recap| SharedString::from(format!("\u{21b3} {recap}")))),
-                    )
-                    .children(spent.map(|spent| div().flex_none().child(SharedString::from(spent)))),
-            )
-        });
+        let (tip, hint) = earlier_tip(&title, &past.title, given.is_some(), recap.as_deref(), used);
         let group: SharedString = format!("earlier-row-{ix}").into();
-        let (tooltip, resume_from, chat_from) = (widgets::tip_with(tip, hint, theme), past.clone(), past.clone());
+        let top = match field {
+            Some(field) => field,
+            None => top_line(title, theme).into_any_element(),
+        };
+        let lines = two_lines_with(top, below, (!naming).then(|| group.clone()), theme);
+        let (resume_from, chat_from, button_from) = (past.clone(), past.clone(), past.clone());
         let as_chat = past.product.resume_as_chat(&past.id).is_some();
+        let current = given.clone().unwrap_or_default();
+        // The second line becomes these while the row is pointed at: where the words were, the buttons are.
+        let buttons = div()
+            .absolute()
+            .left(px(42.0))
+            .right(px(6.0))
+            .bottom(px(4.0))
+            .h(px(20.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0))
+            .child(probe::named(
+                small_action(("session-resume", ix), assets::PLAY, "Resume", theme)
+                    .tooltip(widgets::tip(
+                        "Resume",
+                        Some("A new tab in its folder, where the agent carries on from it"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.resume_session(&button_from, false, window, cx);
+                    })),
+                move || format!("session-resume-{ix}"),
+            ))
+            .when(as_chat, |this| {
+                this.child(probe::named(
+                    small_action(("session-chat", ix), assets::CHAT, "As chat", theme)
+                        .tooltip(widgets::tip(
+                            "Resume as a chat",
+                            Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
+                            None,
+                            theme,
+                        ))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.resume_session(&chat_from, true, window, cx);
+                        })),
+                    move || format!("session-chat-{ix}"),
+                ))
+            })
+            .child(div().flex_1())
+            .child(probe::named(
+                round_button(("session-rename", ix), assets::PENCIL, theme, 20.0)
+                    .tooltip(widgets::tip("Name it", Some("What it is called here; what was asked first stays in its tooltip"), None, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.start_naming(target.clone(), &current, window, cx);
+                    })),
+                move || format!("session-rename-{ix}"),
+            ));
         probe::named(
             row(("session-earlier", ix), theme)
                 .relative()
                 .group(group.clone())
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
+                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
                 .child(lines)
-                .when(!naming && as_chat, |this| {
-                    this.child(probe::named(
-                        chat_button(("session-chat", ix), group.clone(), theme)
-                            .tooltip(widgets::tip(
-                                "Resume as a chat",
-                                Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.resume_session(&chat_from, true, window, cx);
-                            })),
-                        move || format!("session-chat-{ix}"),
-                    ))
-                })
                 .when(!naming, |this| {
-                    let current = given.clone().unwrap_or_default();
-                    this.child(probe::named(
-                        pencil(("session-rename", ix), group, theme).on_click(cx.listener(
-                            move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.start_naming(target.clone(), &current, window, cx);
-                            },
-                        )),
-                        move || format!("session-rename-{ix}"),
-                    ))
-                })
-                .when(!naming, |this| {
-                    this.tooltip(tooltip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.resume_session(&resume_from, false, window, cx);
-                    }))
+                    this.child(buttons)
+                        .tooltip(widgets::tip_with(tip, hint, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.resume_session(&resume_from, false, window, cx);
+                        }))
                 }),
             move || format!("session-earlier-{ix}"),
         )
@@ -1888,29 +2026,51 @@ impl Workspace {
             None => "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it",
         };
         let (chosen, chat_from) = (told.clone(), told.clone());
-        let group: SharedString = format!("earlier-row-{ix}").into();
+        let group: SharedString = format!("asked-row-{ix}").into();
+        // While it is pointed at, what a click does is said in the second line's place; where the agent has a screen of its own
+        // (the click is that), the small button is the way back as a chat.
+        let hover = div()
+            .absolute()
+            .left(px(42.0))
+            .bottom(px(4.0))
+            .h(px(20.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0));
+        let hover = match own {
+            Some(_) => hover.child(probe::named(
+                small_action(("session-chat", ix), assets::CHAT, "As chat", theme)
+                    .tooltip(widgets::tip(
+                        "Resume as a chat",
+                        Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
+                        None,
+                        theme,
+                    ))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.resume_asked(&chat_from, window, cx);
+                    })),
+                move || format!("session-chat-{ix}"),
+            )),
+            None => hover
+                .px(px(7.0))
+                .rounded(px(6.0))
+                .bg(theme.chip)
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text_dim)
+                .child(glyph(assets::CHAT, 10.0, theme.text_dim))
+                .child("Resume as chat"),
+        };
         probe::named(
             row(("session-earlier", ix), theme)
                 .relative()
                 .group(group.clone())
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
-                .child(two_lines_and(title.clone(), below, Some(("Resume", theme.accent)), theme))
-                .when(own.is_some(), |this| {
-                    this.child(probe::named(
-                        chat_button(("session-chat", ix), group, theme)
-                            .tooltip(widgets::tip(
-                                "Resume as a chat",
-                                Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
-                                None,
-                                theme,
-                            ))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.resume_asked(&chat_from, window, cx);
-                            })),
-                        move || format!("session-chat-{ix}"),
-                    ))
-                })
+                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
+                .child(two_lines_and(title.clone(), below, Some(group), theme))
+                .child(hover)
                 .tooltip(widgets::tip_with(title, hint.to_string(), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &own {
                     Some(past) => this.resume_session(past, false, window, cx),
@@ -1932,7 +2092,7 @@ impl Workspace {
         if let Some(shown) = self.asked_shown(root)
             && shown.folded > 0
         {
-            notes.push(said(format!("and {} more", shown.folded), theme).into_any_element());
+            notes.push(fold_row(format!("and {} more", shown.folded), theme).into_any_element());
         }
         // A computer whose Cursio is older says so in one line, for all its agents; one that is not reached has said so in the
         // list already (the sessions of its files are asked the same way), and is not said twice.
@@ -1986,7 +2146,7 @@ impl Workspace {
         let asked_name = asker.name.clone();
         probe::named(
             row(("session-ask", ix), theme)
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
+                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
                 .child(two_lines(top, below, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx))),
             move || format!("session-ask-{ix}"),
@@ -2035,7 +2195,6 @@ impl Workspace {
         let below = if names.is_empty() { "Start an agent in a new tab".to_string() } else { names.join(" \u{b7} ") };
         probe::named(
             row("session-new", theme)
-                .mt(px(4.0))
                 .child(
                     div()
                         .size(px(22.0))
@@ -2043,7 +2202,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_full()
+                        .rounded(px(7.0))
                         .bg(theme.chip)
                         .child(glyph(assets::PLUS, 12.0, theme.text_dim)),
                 )
@@ -3469,5 +3628,64 @@ mod tests {
         assert!(older.older && older.askers.is_empty());
         assert!(older.said.as_deref().is_some_and(|line| line.starts_with("Cursio on macmini is older than this one")));
         assert!(!older.stale_after(secs(599)) && older.stale_after(secs(600)));
+    }
+
+    #[test]
+    fn earlier_sessions_are_grouped_by_the_calendar_day_of_the_one_who_looks() {
+        // 2026-10-12 12:00:00 UTC, a Monday.
+        let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        let noon = 1_791_806_400;
+        let now = at(noon);
+        let hours = |count: u64| count * 3600;
+        let day = |ago: u64, offset: i64| Day::of(now, at(noon - ago), offset);
+        // This morning and a minute ago are today; the night before is yesterday, and so is the same hour a day back.
+        assert_eq!(day(60, 0), Day::Today);
+        assert_eq!(day(hours(11), 0), Day::Today);
+        assert_eq!(day(hours(13), 0), Day::Yesterday);
+        assert_eq!(day(hours(36), 0), Day::Yesterday);
+        // Two to six days back is this week's, a week and more is older.
+        assert_eq!(day(hours(36 + 1), 0), Day::ThisWeek);
+        assert_eq!(day(hours(24 * 6), 0), Day::ThisWeek);
+        assert_eq!(day(hours(24 * 7), 0), Day::Older);
+        assert_eq!(day(hours(24 * 90), 0), Day::Older);
+        // What is in the future (two clocks that differ) is today's.
+        assert_eq!(Day::of(now, at(noon + hours(5)), 0), Day::Today);
+        // At half past one in the night in Moscow (UTC+3) what was done at ten in the evening is yesterday's, though it is
+        // three hours and a half old: the day is the one on the wall of the one who sits up, not 24 hours.
+        let late = at(1_791_757_800); // 2026-10-12 01:30 on the clock of UTC+3 is 22:30 UTC the day before
+        let before = at(1_791_745_200); // 22:00 on that wall, the 11th: 19:00 UTC
+        assert_eq!(Day::of(late, before, 3 * 3600), Day::Yesterday);
+        assert_eq!(Day::of(late, before, 0), Day::Today);
+        // A file with no date at all (the epoch) is older, and is not a reason to panic.
+        assert_eq!(Day::of(now, SystemTime::UNIX_EPOCH, 0), Day::Older);
+    }
+
+    #[test]
+    fn the_headings_of_the_days_are_in_the_order_they_come_in_the_list() {
+        let words: Vec<&str> = [Day::Today, Day::Yesterday, Day::ThisWeek, Day::Older].into_iter().map(Day::label).collect();
+        assert_eq!(words, ["Today", "Yesterday", "Earlier this week", "Older"]);
+    }
+
+    #[test]
+    fn the_tooltip_of_an_earlier_session_says_the_title_whole_and_then_what_else_there_is() {
+        let title = "Refactor the session list so that the rows are grouped by the day on which the agent was last at work";
+        // Nothing but a title: it, and what a click does.
+        let (label, hint) = earlier_tip(title, title, false, None, None);
+        assert_eq!(label, title);
+        assert_eq!(hint, "Resume it: a new tab in its folder, where the agent carries on from it");
+        // With what it used: two sentences.
+        let used = sessions::Usage { fresh: 9_000, out: 3_100, cached: 40_000 };
+        let (_, hint) = earlier_tip(title, title, false, None, Some(used));
+        assert_eq!(
+            hint,
+            "Used 12k tokens (3.1k written, 9.0k read for the first time), and read 40k more from its cache. Resume it: a new tab in its folder, where the agent carries on from it"
+        );
+        // Named: the name is the label and what was asked first is under it; how it ended comes next, with a stop made.
+        let (label, hint) = earlier_tip("Billing fix", title, true, Some("the tests pass"), None);
+        assert_eq!(label, "Billing fix");
+        assert!(hint.starts_with(&format!("First asked: {title}. It ended: the tests pass. Resume it")), "{hint}");
+        // A sentence that has its stop is not given another.
+        let (_, hint) = earlier_tip("x", "What now?", true, Some("Done\u{2026}"), None);
+        assert!(hint.starts_with("First asked: What now? It ended: Done\u{2026} Resume it"), "{hint}");
     }
 }
