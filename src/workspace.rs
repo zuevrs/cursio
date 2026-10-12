@@ -24,6 +24,7 @@ mod send;
 mod settings;
 mod sidebar;
 mod tab_ops;
+mod tasks;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -733,6 +734,8 @@ pub struct Workspace {
     palette_events: Option<Subscription>,
     /// What the one search remembers: what was picked, which tabs were in front, what it read.
     goto: goto::Goto,
+    /// The form of a new task, or the question before one is archived (see `tasks`).
+    task: Option<tasks::Dialog>,
     /// Every agent that could be offered, and which programs were found, so
     /// that the palette shows the ones that can actually be started.
     candidates: Vec<Agent>,
@@ -1059,6 +1062,9 @@ impl Render for Workspace {
         probe::forget_named("side-");
         probe::forget_named("sidebar");
         probe::forget_named("tab-menu-");
+        if self.task.is_none() {
+            probe::forget_named("task-");
+        }
         probe::forget_tabs();
         self.keep_sidebar_menu(window, cx);
         self.keep_ages(window, cx);
@@ -1211,6 +1217,10 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.sidebar.menu {
             root = root.child(self.render_tab_menu(menu, cx));
+        }
+        // The form of a task is under the palette, which is the one that is always on top.
+        if let Some(task) = self.render_task(window, cx) {
+            root = root.child(task);
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());

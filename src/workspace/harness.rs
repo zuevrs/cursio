@@ -20,6 +20,11 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The name of a new task.
+        if let Some(field) = self.task_field() {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
         // The place a file is looked for in, when the keyboard is there.
         if let Some(field) = self.files.search.clone()
             && field.read(cx).focus.is_focused(window)
@@ -245,6 +250,7 @@ impl Workspace {
             }
         }
         out.push_str(&self.look_report());
+        out.push_str(&self.task_report(cx));
         // What the strip of tabs shows: where it is, and how far it is moved.
         let strip = self.tab_scroll.bounds();
         out.push_str(&format!(

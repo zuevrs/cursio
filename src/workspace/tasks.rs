@@ -1,0 +1,849 @@
+//! Tasks, in the window: a git worktree and an agent in it, made in one step (New Task, in the palette), and taken away
+//! in one step when the work is over (Archive Task). What a task is, and what it takes to make one or to take one away
+//! without losing work, is `worktree`; this file is the form that asks for one, the question that asks before one goes,
+//! and what happens to the tabs on the way. Nothing is run on the window's thread that waits for git or for the
+//! project's setup: the form says what is being done while that runs, and what goes wrong is said in words, in the
+//! form, so that the name that was typed is not lost.
+
+use super::*;
+use crate::worktree::{self, Mode};
+
+/// The branches that the form offers to make a task from: the rest are a word away on the command line.
+const MOST_BASES: usize = 12;
+
+/// How wide the form and the question are.
+const TASK_WIDTH: f32 = 540.0;
+
+/// What is asked of the person over the window: one thing at a time.
+pub(super) enum Dialog {
+    New(NewTask),
+    Archive(ArchiveTask),
+}
+
+/// The form of a new task.
+pub(super) struct NewTask {
+    name: Entity<Field>,
+    /// What the project is, once git has said (it is asked away from the window); why it is none, if it is none.
+    project: Option<Result<worktree::Project, String>>,
+    /// The folder of the config that holds the tasks of every project, or what is wrong with it.
+    dir: Result<Option<PathBuf>, String>,
+    agents: Vec<Agent>,
+    agent: Option<usize>,
+    /// The branches to make it from, the one that is checked out first, and the one that is chosen.
+    bases: Vec<String>,
+    base: usize,
+    /// What is being done, in words, while the task is made.
+    making: Option<String>,
+    problem: Option<String>,
+    work: Option<Task<()>>,
+    _typing: Subscription,
+}
+
+/// The question that comes before a task is taken away.
+pub(super) struct ArchiveTask {
+    here: worktree::Here,
+    /// How it stands and where the project is, once git has said; why not, if it could not.
+    standing: Option<Result<(worktree::State, Option<PathBuf>), String>>,
+    working: bool,
+    problem: Option<String>,
+    focus: FocusHandle,
+    work: Option<Task<()>>,
+}
+
+/// A sentence that begins with a capital letter, for what `worktree` says in lower case.
+fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect::<String>() + ".",
+        None => String::new(),
+    }
+}
+
+impl Workspace {
+    // ---- what is asked ------------------------------------------------------
+
+    /// The task that the tab in front is in, when Cursio made it: found from the files alone, so that the palette can ask
+    /// each time it is opened. A tab on another computer is in none that this Mac could take away.
+    pub(super) fn task_here(&self, cx: &gpui_kit::App) -> Option<worktree::Here> {
+        if self.machine.is_some() {
+            return None;
+        }
+        worktree::made_in(&self.current_directory(cx)?)
+    }
+
+    /// The line the name of a new task is typed in, for a script that types.
+    pub(super) fn task_field(&self) -> Option<Entity<Field>> {
+        match &self.task {
+            Some(Dialog::New(form)) => Some(form.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether something is being done that cannot be taken back: the question is not to be closed over it.
+    fn task_busy(&self) -> bool {
+        match &self.task {
+            Some(Dialog::New(form)) => form.making.is_some(),
+            Some(Dialog::Archive(ask)) => ask.working,
+            None => false,
+        }
+    }
+
+    /// Puts the form away (not while a task is being made).
+    pub(super) fn close_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_busy() || self.task.is_none() {
+            return;
+        }
+        self.task = None;
+        probe::forget_named("task-");
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    // ---- a new task ---------------------------------------------------------
+
+    /// Opens the form: a name, the agent, the branch to start from, and a line that says where it all goes. The project is
+    /// looked at away from the window, and the form is there while that is done.
+    pub(super) fn open_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            cx.emit(WorkspaceEvent::Tell("A task is made on this Mac, from a tab of this Mac: this tab is on another computer.".to_string()));
+            return;
+        }
+        let Some(from) = self.current_directory(cx) else {
+            cx.emit(WorkspaceEvent::Tell("There is no folder to make a task from.".to_string()));
+            return;
+        };
+        let theme = self.theme;
+        let name = cx.new(|cx| Field::new("Name it, like fix-login", theme, 13.0, window, cx));
+        let typing = cx.subscribe_in(&name, window, |this, _, _: &FieldEvent, _, cx| this.task_typed(cx));
+        let focus = name.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        let home = crate::procinfo::home();
+        let dir = match self.config.worktree_dir.as_deref() {
+            Some(setting) => worktree::resolve_dir(setting, home.as_deref()).map(Some),
+            None => Ok(None),
+        };
+        let agents = agents::available(&self.candidates, &self.found);
+        let agent = if agents.is_empty() { None } else { Some(0) };
+        let work = cx.spawn(async move |this, cx| {
+            let project = cx.background_executor().spawn(async move { worktree::look(&from) }).await;
+            let _ = this.update(cx, |this, cx| this.task_looked(project, cx));
+        });
+        self.task = Some(Dialog::New(NewTask {
+            name,
+            project: None,
+            dir,
+            agents,
+            agent,
+            bases: Vec::new(),
+            base: 0,
+            making: None,
+            problem: None,
+            work: Some(work),
+            _typing: typing,
+        }));
+        cx.notify();
+    }
+
+    /// Git has said what the project is.
+    fn task_looked(&mut self, project: Result<worktree::Project, String>, cx: &mut Context<Self>) {
+        let Some(Dialog::New(form)) = &mut self.task else {
+            return;
+        };
+        if let Ok(project) = &project {
+            // The branch that is checked out is the one to start from, unless another is chosen.
+            let mut bases: Vec<String> = project.branch.iter().cloned().collect();
+            for branch in &project.branches {
+                if !bases.contains(branch) {
+                    bases.push(branch.clone());
+                }
+            }
+            bases.truncate(MOST_BASES);
+            form.bases = bases;
+            form.base = 0;
+        }
+        form.project = Some(project);
+        form.work = None;
+        cx.notify();
+    }
+
+    /// The name is different: what was said to be wrong with the last one is not said of this one.
+    fn task_typed(&mut self, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task {
+            form.problem = None;
+        }
+        cx.notify();
+    }
+
+    fn task_pick_agent(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task
+            && form.making.is_none()
+            && ix < form.agents.len()
+        {
+            form.agent = Some(ix);
+            cx.notify();
+        }
+    }
+
+    fn task_pick_base(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task
+            && form.making.is_none()
+            && ix < form.bases.len()
+        {
+            form.base = ix;
+            form.problem = None;
+            cx.notify();
+        }
+    }
+
+    /// Makes the task: the worktree and the files away from the window, then the project's setup if it has one (which can
+    /// take minutes, and the form says so), and then the tab.
+    pub(super) fn create_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::New(form)) = &mut self.task else {
+            return;
+        };
+        if form.making.is_some() {
+            return;
+        }
+        let typed = form.name.read(cx).text().to_string();
+        let project = match &form.project {
+            Some(Ok(project)) => project.clone(),
+            Some(Err(problem)) => {
+                form.problem = Some(problem.clone());
+                cx.notify();
+                return;
+            }
+            None => {
+                form.problem = Some("The project is still being looked at: a moment.".to_string());
+                cx.notify();
+                return;
+            }
+        };
+        let dir = match &form.dir {
+            Ok(dir) => dir.clone(),
+            Err(problem) => {
+                form.problem = Some(problem.clone());
+                cx.notify();
+                return;
+            }
+        };
+        if let Err(problem) = worktree::tidy_name(&typed) {
+            form.problem = Some(sentence(&problem));
+            cx.notify();
+            return;
+        }
+        let base = form.bases.get(form.base).cloned();
+        let agent = form.agent.and_then(|ix| form.agents.get(ix).cloned());
+        form.making = Some("Making the worktree\u{2026}".to_string());
+        form.problem = None;
+        form.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let first = cx
+                .background_executor()
+                .spawn(async move {
+                    let options = worktree::Options { branch: None, dir };
+                    let plan = worktree::plan(&project, &typed, base.as_deref(), &options)?;
+                    let made = worktree::make_files(&plan)?;
+                    Ok::<_, String>((plan, made))
+                })
+                .await;
+            let (plan, made) = match first {
+                Ok(done) => done,
+                Err(problem) => {
+                    let _ = this.update(cx, |this, cx| this.task_failed(sentence(&problem), cx));
+                    return;
+                }
+            };
+            // The setup is what can take a while: it is said, and the form stays up.
+            let made = match plan.project.setup.clone() {
+                Some(command) => {
+                    let _ = this.update(cx, |this, cx| this.task_says(format!("Running the setup: {command}"), cx));
+                    let again = plan.clone();
+                    cx.background_executor().spawn(async move { worktree::make_setup(&again, made) }).await
+                }
+                None => made,
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.task_made(&plan, made, agent, window, cx));
+        }));
+        cx.notify();
+    }
+
+    /// What is being done now.
+    fn task_says(&mut self, words: String, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task {
+            form.making = Some(words);
+            cx.notify();
+        }
+    }
+
+    /// The task could not be made: the form stays, with the name that was typed, and says why.
+    fn task_failed(&mut self, problem: String, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task {
+            form.making = None;
+            form.problem = Some(problem);
+            form.work = None;
+            cx.notify();
+        }
+    }
+
+    /// The task is made: a tab in its folder with the agent started as "New session" starts it, named after the task.
+    fn task_made(&mut self, plan: &worktree::Plan, made: worktree::Made, agent: Option<Agent>, window: &mut Window, cx: &mut Context<Self>) {
+        self.task = None;
+        probe::forget_named("task-");
+        let input = agent.map(|agent| format!("{}\r", agent.command));
+        self.open_tab(Some(made.path.clone()), input, window, cx);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.name = tabs::clean_name(&plan.name);
+        }
+        self.touch(cx);
+        // A setup that did not end well is no reason to undo the task: it is there, and what the setup said is kept.
+        if let worktree::Setup::Failed { command, why, log } = &made.setup {
+            cx.emit(WorkspaceEvent::Tell(format!(
+                "The setup of {} did not end well ({command}: {why}). What it said is in {}.",
+                plan.name,
+                log.display()
+            )));
+        } else if let Some(note) = made.notes.first() {
+            cx.emit(WorkspaceEvent::Tell(note.clone()));
+        }
+        cx.notify();
+    }
+
+    // ---- taking a task away -------------------------------------------------
+
+    /// Opens the question for the task that the tab in front is in: how it stands is looked at first, away from the window.
+    pub(super) fn open_archive_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(here) = self.task_here(cx) else {
+            cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
+            return;
+        };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let root = here.root.clone();
+        let work = cx.spawn(async move |this, cx| {
+            let standing = cx
+                .background_executor()
+                .spawn(async move {
+                    let looked = worktree::archive(&root, &root, Mode::Check)?;
+                    let main = worktree::list(&root)?.into_iter().next().map(|entry| entry.path);
+                    Ok::<_, String>((looked.state, main))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.task_standing(standing, cx));
+        });
+        self.task = Some(Dialog::Archive(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work) }));
+        cx.notify();
+    }
+
+    /// Git has said how the task stands.
+    fn task_standing(&mut self, standing: Result<(worktree::State, Option<PathBuf>), String>, cx: &mut Context<Self>) {
+        if let Some(Dialog::Archive(ask)) = &mut self.task {
+            ask.standing = Some(standing);
+            ask.work = None;
+            // The button that fits what was found is Archive or Archive Anyway: the name of the other is not to be
+            // left behind, where a script (or a click by name) would take it for a button that is there.
+            probe::forget_named("task-archive-");
+            cx.notify();
+        }
+    }
+
+    /// Takes the task away. When something would be lost it is only done with `force`, which is a button of its own.
+    pub(super) fn archive_task_now(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::Archive(ask)) = &mut self.task else {
+            return;
+        };
+        let (at_risk, main) = match &ask.standing {
+            Some(Ok((state, main))) if !ask.working => (state.at_risk(), main.clone()),
+            _ => return,
+        };
+        if at_risk && !force {
+            return;
+        }
+        let (root, name) = (ask.here.root.clone(), ask.here.name.clone());
+        let mode = if force { Mode::Force } else { Mode::Remove };
+        ask.working = true;
+        ask.problem = None;
+        ask.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let from = root.clone();
+            let done = cx.background_executor().spawn(async move { worktree::archive(&from, &from, mode) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.task_archived(done, &root, &name, main, window, cx));
+        }));
+        cx.notify();
+    }
+
+    /// The task is gone, or git would not: then the question stays, and says why.
+    fn task_archived(
+        &mut self,
+        done: Result<worktree::Archived, String>,
+        root: &Path,
+        name: &str,
+        main: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let problem = match done {
+            Ok(done) if done.removed => {
+                self.task = None;
+                probe::forget_named("task-");
+                self.close_tabs_in(root, main, window, cx);
+                let told = match (&done.state.branch, done.branch_deleted) {
+                    (Some(branch), true) => format!("{name} was archived, and its branch {branch} with it: it was merged."),
+                    (Some(branch), false) => format!("{name} was archived. Its branch {branch} is kept, with its commits."),
+                    (None, _) => format!("{name} was archived."),
+                };
+                cx.emit(WorkspaceEvent::Tell(told));
+                cx.notify();
+                return;
+            }
+            Ok(done) => done.kept.unwrap_or_else(|| "it was not taken away".to_string()),
+            Err(problem) => problem,
+        };
+        if let Some(Dialog::Archive(ask)) = &mut self.task {
+            ask.working = false;
+            ask.work = None;
+            ask.problem = Some(sentence(&problem));
+        }
+        cx.notify();
+    }
+
+    /// The tabs that have a pane in the folder that is gone are closed. When that is every tab, a tab in the project is opened
+    /// first, so that the window is not left with none.
+    fn close_tabs_in(&mut self, root: &Path, main: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let inside: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.root.leaves().iter().any(|id| {
+                    self.panes
+                        .get(id)
+                        .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)))
+                })
+            })
+            .map(|tab| tab.id)
+            .collect();
+        if inside.len() >= self.tabs.len() {
+            let project = main.filter(|folder| folder.is_dir()).or_else(|| root.parent().map(Path::to_path_buf));
+            self.open_tab(project, None, window, cx);
+        }
+        for id in inside {
+            if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
+                self.close_tab_at(ix, window, cx);
+            }
+        }
+    }
+
+    /// The scheme changed while the form is open, as the system's light and dark can do by themselves: the field of
+    /// the name is the one part of it that holds its colours.
+    pub(super) fn task_dress(&mut self, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        if let Some(Dialog::New(form)) = &self.task {
+            form.name.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+    }
+
+    // ---- for a script ---------------------------------------------------------
+
+    /// What the form says, for a script: what is typed and chosen, the lines under it, and what is being done.
+    pub(super) fn task_report(&self, cx: &gpui_kit::App) -> String {
+        let said = |lines: Vec<(String, Line)>| lines.into_iter().map(|(words, _)| format!("    {words}\n")).collect::<String>();
+        match &self.task {
+            None => String::new(),
+            Some(Dialog::New(form)) => {
+                let typed = form.name.read(cx).text().to_string();
+                format!(
+                    "task form: name {typed:?}, agent {}, from {}{}{}\n{}",
+                    form.agent.and_then(|ix| form.agents.get(ix)).map_or("none", |agent| agent.name.as_str()),
+                    form.bases.get(form.base).map_or("(not known yet)", String::as_str),
+                    form.making.as_ref().map(|words| format!(", doing: {words}")).unwrap_or_default(),
+                    form.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
+                    said(self.new_task_lines(form, &typed)),
+                )
+            }
+            Some(Dialog::Archive(ask)) => {
+                let (lines, risky) = self.archive_task_lines(ask);
+                format!(
+                    "task archive: {}{}{}\n{}",
+                    ask.here.name,
+                    if risky { ", something would be lost" } else { "" },
+                    ask.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
+                    said(lines),
+                )
+            }
+        }
+    }
+
+    // ---- keys ---------------------------------------------------------------
+
+    /// Enter does what the form is for, and Escape puts it away. A task that would lose work is not archived by Enter: it
+    /// has a button that says so.
+    fn task_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match (&self.task, event.keystroke.key.as_str()) {
+            (Some(_), "escape") => {
+                cx.stop_propagation();
+                self.close_task(window, cx);
+            }
+            (Some(Dialog::New(_)), "enter") => {
+                cx.stop_propagation();
+                self.create_task(window, cx);
+            }
+            (Some(Dialog::Archive(_)), "enter") => {
+                cx.stop_propagation();
+                self.archive_task_now(false, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    // ---- what is drawn ------------------------------------------------------
+
+    /// The form or the question, over the whole window, when there is one.
+    pub(super) fn render_task(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let (body, focus) = match self.task.as_ref()? {
+            Dialog::New(form) => (self.new_task_body(form, cx), None),
+            Dialog::Archive(ask) => (self.archive_task_body(ask, cx), Some(ask.focus.clone())),
+        };
+        let viewport = window.viewport_size();
+        Some(
+            div()
+                .id("task-dialog")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .flex()
+                .justify_center()
+                .items_start()
+                .pt(px((f32::from(viewport.height) * 0.12).max(40.0)))
+                .bg(theme.scrim)
+                .when_some(focus, |root, focus| root.track_focus(&focus))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.task_key(event, window, cx)))
+                // A click beside the card puts it away, as it does the palette (and not while something is being done).
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_task(window, cx)))
+                .child(widgets::arrive(
+                    widgets::card(theme)
+                        .w(px(TASK_WIDTH))
+                        .max_w(gpui_kit::relative(0.94))
+                        .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                        .child(body),
+                    "task-card",
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// The first lines of a dialog: what it is, and in a word what it does.
+    fn task_head(&self, title: String, said: &'static str) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .child(div().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(title)))
+            .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(said))
+            .into_any_element()
+    }
+
+    /// A line of what is going to happen, or of what is wrong: the second in the colour of a warning.
+    fn task_line(&self, words: String, how: Line) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let ink = match how {
+            Line::Plain => theme.text_dim,
+            Line::Good => theme.ok,
+            Line::Warning => theme.warn,
+            Line::Bad => theme.danger,
+        };
+        div().text_size(px(12.5)).text_color(ink).child(SharedString::from(words)).into_any_element()
+    }
+
+    /// The small word above a thing to choose.
+    fn task_label(&self, words: &'static str) -> gpui_kit::AnyElement {
+        div()
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(self.theme.text_faint)
+            .child(words)
+            .into_any_element()
+    }
+
+    /// What is said at the foot: what is being done, or what went wrong.
+    fn task_status(&self, making: Option<&String>, problem: Option<&String>) -> Option<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        match (making, problem) {
+            (Some(words), _) => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .child(widgets::spinner(14.0, theme.accent, "task-spinner"))
+                    .child(div().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(words.clone())))
+                    .into_any_element(),
+            ),
+            (None, Some(problem)) => Some(self.task_line(problem.clone(), Line::Bad)),
+            _ => None,
+        }
+    }
+
+    /// Where it all goes, as far as it is known before anything is made: the lines under the choices of the form.
+    fn new_task_lines(&self, form: &NewTask, typed: &str) -> Vec<(String, Line)> {
+        let home = crate::procinfo::home();
+        let mut lines: Vec<(String, Line)> = Vec::new();
+        match &form.project {
+            None => lines.push(("Looking at the project\u{2026}".to_string(), Line::Plain)),
+            Some(Err(problem)) => lines.push((sentence(problem), Line::Bad)),
+            Some(Ok(project)) => {
+                match worktree::tidy_name(typed) {
+                    Err(_) if typed.trim().is_empty() => lines.push((
+                        "It gets a folder of its own next to the project, and a branch of its own.".to_string(),
+                        Line::Plain,
+                    )),
+                    Err(problem) => lines.push((sentence(&problem), Line::Warning)),
+                    Ok(name) => match &form.dir {
+                        Err(problem) => lines.push((problem.clone(), Line::Bad)),
+                        Ok(dir) => {
+                            if let Some(path) = worktree::place(&project.main, &name, dir.as_deref()) {
+                                lines.push((
+                                    format!("Goes to {}, on a new branch cursio/{name}.", worktree::shown(&path, home.as_deref())),
+                                    Line::Plain,
+                                ));
+                            }
+                        }
+                    },
+                }
+                lines.push((
+                    if project.carry.is_empty() {
+                        "No file is copied into it.".to_string()
+                    } else {
+                        format!("Copies {} into it.", project.carry.join(", "))
+                    },
+                    Line::Plain,
+                ));
+                if let Some(setup) = &project.setup {
+                    lines.push((format!("Then runs {setup} in it, once."), Line::Plain));
+                }
+                if let Some(trouble) = &project.trouble {
+                    lines.push((sentence(trouble), Line::Warning));
+                }
+            }
+        }
+        lines
+    }
+
+    fn new_task_body(&self, form: &NewTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let typed = form.name.read(cx).text().to_string();
+        let busy = form.making.is_some();
+        let lines = self.new_task_lines(form, &typed);
+        let field = probe::named(
+            div()
+                .h(px(controls::CONTROL))
+                .px(px(controls::MD))
+                .flex()
+                .items_center()
+                .rounded(px(controls::RADIUS))
+                .bg(theme.chip)
+                .border_1()
+                .border_color(theme.overlay_border)
+                .child(div().flex_1().min_w_0().child(form.name.clone())),
+            || "task-name".to_string(),
+        );
+        let agents = if form.agents.is_empty() {
+            self.task_line("No agent was found: the task opens as a shell.".to_string(), Line::Plain)
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(controls::SM))
+                .children(form.agents.iter().enumerate().map(|(ix, agent)| {
+                    let name = agent.name.clone();
+                    probe::named(
+                        widgets::chip(("task-agent", ix), name.clone(), form.agent == Some(ix), theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_agent(ix, cx))),
+                        move || format!("task-agent-{}", probe::slug(&name, || ix.to_string())),
+                    )
+                }))
+                .into_any_element()
+        };
+        let bases = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(controls::SM))
+            .children(form.bases.iter().enumerate().map(|(ix, branch)| {
+                let name = branch.clone();
+                probe::named(
+                    widgets::chip(("task-base", ix), name.clone(), form.base == ix, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.task_pick_base(ix, cx))),
+                    move || format!("task-base-{}", probe::slug(&name, || ix.to_string())),
+                )
+            }));
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::MD))
+                    .text_size(px(11.0))
+                    .text_color(theme.text_faint)
+                    .child(task_hint("\u{21b5}", "make it", theme))
+                    .child(task_hint("esc", "close", theme)),
+            )
+            .child(probe::named(
+                widgets::button("task-cancel", "Cancel", widgets::Kind::Secondary, theme)
+                    .when(busy, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_task(window, cx))),
+                || "task-cancel".to_string(),
+            ))
+            .child(probe::named(
+                widgets::button("task-create", if busy { "Making\u{2026}" } else { "Create Task" }, widgets::Kind::Primary, theme)
+                    .when(busy, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx))),
+                || "task-create".to_string(),
+            ));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(controls::MD))
+            .p(px(controls::XL))
+            .child(self.task_head("New Task".to_string(), "A git worktree of its own and an agent in it, in one step."))
+            .child(self.task_label("Name"))
+            .child(field)
+            .child(self.task_label("Agent"))
+            .child(agents)
+            .when(!form.bases.is_empty(), |body| body.child(self.task_label("Start from")).child(bases))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::XS))
+                    .children(lines.into_iter().map(|(words, how)| self.task_line(words, how))),
+            )
+            .children(self.task_status(form.making.as_ref(), form.problem.as_ref()))
+            .child(buttons)
+            .into_any_element()
+    }
+
+    /// What the question says of the task, a line each, and whether something would be lost.
+    fn archive_task_lines(&self, ask: &ArchiveTask) -> (Vec<(String, Line)>, bool) {
+        let home = crate::procinfo::home();
+        let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
+        let mut lines: Vec<(String, Line)> = vec![(format!("Folder: {}", worktree::shown(&ask.here.root, home.as_deref())), Line::Plain)];
+        let mut risky = false;
+        match &ask.standing {
+            None => lines.push(("Looking at what is in it\u{2026}".to_string(), Line::Plain)),
+            Some(Err(problem)) => lines.push((sentence(problem), Line::Bad)),
+            Some(Ok((state, _))) => {
+                risky = state.at_risk();
+                lines.push(if state.changed > 0 {
+                    (format!("{} not committed.", many(state.changed, "file with changes", "files with changes")), Line::Warning)
+                } else {
+                    ("No file has changes.".to_string(), Line::Good)
+                });
+                lines.push(if state.alone > 0 {
+                    (format!("{} that no other branch has.", many(state.alone, "commit", "commits")), Line::Warning)
+                } else if state.ahead > 0 {
+                    (format!("{} not in {}, but pushed.", many(state.ahead, "commit", "commits"), state.base), Line::Plain)
+                } else {
+                    (format!("Nothing that {} has not.", state.base), Line::Good)
+                });
+                lines.push(if state.merged {
+                    (format!("All of it is in {}: its branch goes with it.", state.base), Line::Good)
+                } else {
+                    (
+                        format!(
+                            "Not merged into {}: its branch {} stays, with its commits.",
+                            state.base,
+                            state.branch.as_deref().unwrap_or("(none)")
+                        ),
+                        Line::Plain,
+                    )
+                });
+                if risky {
+                    lines.push((
+                        "Archiving it anyway loses what is not committed, and leaves the commits on the branch alone.".to_string(),
+                        Line::Warning,
+                    ));
+                }
+            }
+        }
+        (lines, risky)
+    }
+
+    fn archive_task_body(&self, ask: &ArchiveTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (lines, risky) = self.archive_task_lines(ask);
+        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working;
+        let buttons = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(controls::SM))
+            .child(probe::named(
+                widgets::button("task-archive-cancel", "Cancel", widgets::Kind::Secondary, theme)
+                    .when(ask.working, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_task(window, cx))),
+                || "task-archive-cancel".to_string(),
+            ))
+            .child(if risky {
+                probe::named(
+                    widgets::button("task-archive-force", "Archive Anyway", widgets::Kind::Secondary, theme)
+                        .when(!ready, |button| button.opacity(0.5))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.archive_task_now(true, window, cx))),
+                    || "task-archive-force".to_string(),
+                )
+            } else {
+                probe::named(
+                    widgets::button(
+                        "task-archive-confirm",
+                        if ask.working { "Archiving\u{2026}" } else { "Archive" },
+                        widgets::Kind::Primary,
+                        theme,
+                    )
+                    .when(!ready, |button| button.opacity(0.5))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.archive_task_now(false, window, cx))),
+                    || "task-archive-confirm".to_string(),
+                )
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(controls::MD))
+            .p(px(controls::XL))
+            .child(self.task_head(
+                format!("Archive {}?", ask.here.name),
+                "Takes the folder of this task away. What is in git stays in git.",
+            ))
+            .child(div().flex().flex_col().gap(px(controls::XS)).children(lines.into_iter().map(|(words, how)| self.task_line(words, how))))
+            .children(self.task_status(ask.working.then(|| "Taking it away\u{2026}".to_string()).as_ref(), ask.problem.as_ref()))
+            .child(buttons)
+            .into_any_element()
+    }
+}
+
+/// How a line of a dialog is to be read.
+#[derive(Clone, Copy)]
+enum Line {
+    Plain,
+    Good,
+    Warning,
+    Bad,
+}
+
+/// A key and what it does, small, at the foot of the form.
+fn task_hint(keys: &'static str, what: &'static str, theme: crate::theme::Theme) -> impl IntoElement {
+    div().flex().items_center().gap(px(controls::SM)).child(controls::key_cap(keys, &theme)).child(what)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_backend_says_in_lower_case_is_said_as_a_sentence() {
+        assert_eq!(sentence("a task needs a name"), "A task needs a name.");
+        assert_eq!(sentence("é"), "É.");
+        assert_eq!(sentence(""), "");
+    }
+}

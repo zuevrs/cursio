@@ -328,13 +328,17 @@ impl Workspace {
         {
             entries.push(Entry::switch(switch.product.name(), switch.from.other() == Form::Chat));
         }
-        // The layout of the tabs is offered as the other one, and not as what it is.
+        // The layout of the tabs is offered as the other one, and not as what it is. A task is made on this Mac, and
+        // can be archived from a tab that is in one that Cursio made.
+        let in_task = self.task_here(cx).is_some();
         entries.extend(
             Command::ALL
                 .iter()
                 .filter(|command| match command {
                     Command::VerticalTabs => !self.vertical(),
                     Command::HorizontalTabs => self.vertical(),
+                    Command::NewTask => self.machine.is_none(),
+                    Command::ArchiveTask => in_task,
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),
