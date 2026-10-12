@@ -4,7 +4,9 @@
 //!
 //! Only a few kinds are ever opened. What a program prints is not to be
 //! trusted to pick what starts on the machine, so a link to anything else
-//! (`file:`, an application's own scheme) is left as plain text.
+//! (an application's own scheme) is left as plain text. A `file:` link to
+//! something that is there on this Mac is shown in Finder and never opened:
+//! it may be an app or a script, and opening it would run it.
 
 use crate::lines::{self, Logical};
 use crate::search::Match;
@@ -13,6 +15,7 @@ use alacritty_terminal::grid::Dimensions as _;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::term::Term;
 use std::ops::Range;
+use std::path::PathBuf;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +32,40 @@ pub fn allowed(uri: &str) -> bool {
     SCHEMES
         .iter()
         .any(|scheme| lower.starts_with(scheme) && lower.len() > scheme.len())
+}
+
+/// The file a `file:` address names, when it is on this Mac and is there. `ls --hyperlink` and `rg --hyperlink-format`
+/// print such links to the files they list, and mean them to be found. The host is empty, `localhost` or this Mac's own
+/// name; the path is absolute and may be written with `%` escapes.
+pub fn local_file(uri: &str) -> Option<PathBuf> {
+    let uri = uri.trim_start();
+    let rest = uri.get(7..).filter(|_| uri[..7].eq_ignore_ascii_case("file://"))?;
+    let (host, path) = rest.split_at(rest.find('/')?);
+    let host = host.to_ascii_lowercase();
+    let this = crate::machines::this_mac().to_ascii_lowercase();
+    if !(host.is_empty() || host == "localhost" || host.strip_suffix(".local").unwrap_or(&host) == this) {
+        return None;
+    }
+    let path = PathBuf::from(unescape(path)?);
+    (path.is_absolute() && path.exists()).then_some(path)
+}
+
+/// A path with its `%XX` escapes undone, if what comes of it is text without a NUL.
+fn unescape(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let digits = text.get(at + 1..at + 3)?;
+            out.push(u8::from_str_radix(digits, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok().filter(|path| !path.contains('\0'))
 }
 
 fn scheme_at(text: &[char], at: usize) -> Option<usize> {
@@ -107,6 +144,10 @@ pub fn open(uri: &str, cx: &gpui_kit::App) {
         }
         return;
     }
+    if let Some(path) = local_file(uri) {
+        cx.reveal_path(&path);
+        return;
+    }
     cx.open_url(uri);
 }
 
@@ -127,7 +168,7 @@ pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
 
     // A link the program marked: the cells around that carry the same one.
     if let Some(marked) = grid[logical.glyphs[index].first].hyperlink() {
-        if !allowed(marked.uri()) {
+        if !allowed(marked.uri()) && local_file(marked.uri()).is_none() {
             return None;
         }
         let same = |at: usize| {
@@ -262,11 +303,45 @@ mod tests {
         let mut term = terminal(60, 3);
         feed(
             &mut term,
-            "\x1b]8;;file:///Applications/Calculator.app\x1b\\open me\x1b]8;;\x1b\\ \
+            "\x1b]8;;file:///no/such/Calculator.app\x1b\\open me\x1b]8;;\x1b\\ \
              \x1b]8;;x-evil://go\x1b\\or me\x1b]8;;\x1b\\\r\n",
         );
         assert!(link_at(&term, at(0, 2)).is_none());
         assert!(link_at(&term, at(0, 12)).is_none());
+    }
+
+    #[test]
+    fn a_file_link_is_for_a_file_that_is_there_on_this_mac() {
+        let dir = std::env::temp_dir().join(format!("cursio-links-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a file.txt");
+        std::fs::write(&file, "x").unwrap();
+        let path = file.to_str().unwrap();
+        let escaped = path.replace(' ', "%20");
+
+        assert_eq!(local_file(&format!("file://{escaped}")), Some(file.clone()));
+        assert_eq!(local_file(&format!("FILE://localhost{escaped}")), Some(file.clone()));
+        assert_eq!(local_file(&format!("file://{}{escaped}", crate::machines::this_mac())), Some(file.clone()));
+        assert_eq!(local_file(&format!("file://{}.local{escaped}", crate::machines::this_mac())), Some(file.clone()));
+        // The folder it is in is there too: Finder shows it.
+        assert_eq!(local_file(&format!("file://{}", dir.to_str().unwrap())), Some(dir.clone()));
+        // Not there, on another machine, not absolute, not a file address, or not a path that can be written.
+        assert_eq!(local_file(&format!("file://{escaped}.gone")), None);
+        assert_eq!(local_file(&format!("file://elsewhere.example{escaped}")), None);
+        assert_eq!(local_file("file://relative/path"), None);
+        assert_eq!(local_file("file://"), None);
+        assert_eq!(local_file(&format!("https://{escaped}")), None);
+        assert_eq!(local_file(&format!("file://{escaped}%00")), None);
+        assert_eq!(local_file(&format!("file://{escaped}%zz")), None);
+        assert_eq!(local_file(&format!("file://{escaped}%f")), None);
+
+        // And it is a link in the output, under its text.
+        let mut term = terminal(60, 3);
+        feed(&mut term, &format!("\x1b]8;;file://{escaped}\x1b\\open me\x1b]8;;\x1b\\ \x1b]8;;file://{escaped}.gone\x1b\\not me\x1b]8;;\x1b\\\r\n"));
+        let link = link_at(&term, at(0, 2)).expect("the file is there");
+        assert_eq!(link.uri, format!("file://{escaped}"));
+        assert!(link_at(&term, at(0, 12)).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
