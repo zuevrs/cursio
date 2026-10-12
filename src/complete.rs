@@ -655,6 +655,59 @@ mod tests {
         list.iter().map(|candidate| candidate.word.as_str()).collect()
     }
 
+    /// Says, as `SKIPPED`, that the test that runs ended early because of the place it runs in.
+    fn skipped(why: &str) {
+        let test = std::thread::current();
+        println!("SKIPPED: {}: {why}", test.name().unwrap_or("a test"));
+    }
+
+    /// Whether the system refuses this program a pseudo terminal ("Operation not permitted", as
+    /// the sandbox of an agent says it). The zsh that completes runs in one, and where it cannot
+    /// have one it says nothing: this asks the system what zsh asked, once nothing has come back.
+    fn pty_refused() -> bool {
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: the out-pointers are valid; no name, modes or size are asked for.
+        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        if made == 0 {
+            // SAFETY: both descriptors were just opened and are owned by nobody else.
+            unsafe {
+                libc::close(master);
+                libc::close(slave);
+            }
+            return false;
+        }
+        std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied
+    }
+
+    /// The longest a test waits for zsh. One asking of it gives up after `PATIENCE` and then says
+    /// nothing, and a machine that is busy with other builds can be slower than that. What zsh was
+    /// not given the time for is asked again until this is up; a quiet machine never waits.
+    const CEILING: Duration = Duration::from_secs(30);
+
+    /// `ask`, for a line that zsh has something to offer for: asked again while the answer is
+    /// nothing, until `CEILING` is up, or the system is seen to refuse zsh its pseudo terminal
+    /// (asking again would then only be waiting).
+    fn ask_patiently(work: &Path, line: &str, cache: &Path, aliases: Option<&Path>, home: &Path) -> Vec<Candidate> {
+        let deadline = Instant::now() + CEILING;
+        loop {
+            let found = ask(work, line, cache, aliases, Some(home)).unwrap();
+            if !found.is_empty() || Instant::now() >= deadline || pty_refused() {
+                return found;
+            }
+        }
+    }
+
+    /// Calls `attempt` until it says yes, or until `CEILING` is up.
+    fn patiently(attempt: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + CEILING;
+        while !attempt() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+        }
+        true
+    }
+
     #[test]
     fn what_the_script_says_is_read_a_candidate_to_a_line() {
         let found = parse(
@@ -811,15 +864,21 @@ mod tests {
         // A home of its own, so that nothing of the user's is read or written.
         let cache = home.join("zcompdump");
         let ask = |line: &str| ask(&work, line, &cache, None, Some(&home)).unwrap();
+        let asked = |line: &str| ask_patiently(&work, line, &cache, None, &home);
 
-        let files = ask("ls al");
+        let files = asked("ls al");
+        if files.is_empty() && pty_refused() {
+            skipped("zsh completes in a pseudo terminal, and the system refuses this program one (Operation not permitted)");
+            let _ = std::fs::remove_dir_all(&home);
+            return;
+        }
         let files = words(&files);
         assert!(files.contains(&"alpha.txt"), "{files:?}");
         assert!(files.contains(&"album\\ one.txt"), "a name with a space comes quoted for the line: {files:?}");
-        let folders = ask("cd ");
+        let folders = asked("cd ");
         assert_eq!(words(&folders), ["beta/"], "cd offers folders only");
         assert!(folders[0].dir);
-        assert!(words(&ask("echo $HO")).contains(&"$HOME"));
+        assert!(words(&asked("echo $HO")).contains(&"$HOME"));
         assert!(ask("ls \u{1}").is_empty(), "a line with a control character is not asked");
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -939,23 +998,28 @@ mod tests {
         std::fs::write(work.join("alpha.txt"), "").unwrap();
         std::fs::write(home.join(".zshrc"), "alias go='cd'\nalias gone='cd -'\nalias q=\"echo 'it'\"\necho the startup files talk\n").unwrap();
         let kept = home.join("aliases.zsh");
-        assert!(keep_aliases(&kept, Some(&home)));
+        assert!(patiently(|| keep_aliases(&kept, Some(&home))));
         let aliases = read_aliases(&kept);
         assert_eq!(aliases.get("go").map(String::as_str), Some("cd"));
         assert_eq!(aliases.get("q").map(String::as_str), Some("echo 'it'"));
 
         let cache = home.join("zcompdump");
-        let with = ask(&work, "go ", &cache, Some(&kept), Some(&home)).unwrap();
+        let with = ask_patiently(&work, "go ", &cache, Some(&kept), &home);
+        if with.is_empty() && pty_refused() {
+            skipped("zsh completes in a pseudo terminal, and the system refuses this program one (Operation not permitted)");
+            let _ = std::fs::remove_dir_all(&home);
+            return;
+        }
         assert_eq!(words(&with), ["beta/"], "the alias is cd, which offers folders");
-        let without = ask(&work, "go ", &cache, None, Some(&home)).unwrap();
+        let without = ask_patiently(&work, "go ", &cache, None, &home);
         assert!(words(&without).contains(&"alpha.txt"), "without it `go` is no command, and files are offered: {:?}", words(&without));
         // At the start of the line the alias itself is offered, and says what it is.
-        let names = ask(&work, "gon", &cache, Some(&kept), Some(&home)).unwrap();
+        let names = ask_patiently(&work, "gon", &cache, Some(&kept), &home);
         let gone = names.iter().find(|candidate| candidate.word == "gone").expect("the alias is offered");
         assert_eq!(gone.note, "cd -");
         // Asked again, what the shell says now is what is kept.
         std::fs::write(home.join(".zshrc"), "alias fresh='ls'\n").unwrap();
-        assert!(keep_aliases(&kept, Some(&home)));
+        assert!(patiently(|| keep_aliases(&kept, Some(&home))));
         assert!(read_aliases(&kept).contains_key("fresh") && !read_aliases(&kept).contains_key("go"));
         let _ = std::fs::remove_dir_all(&home);
     }

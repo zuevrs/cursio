@@ -790,9 +790,9 @@ mod tests {
     }
 
     /// The git of the person who runs the tests asks about a clone made here, with nothing of
-    /// theirs read: a home of its own, and no config.
-    fn git_in(dir: &Path, args: &[&str]) -> bool {
-        let Some(program) = git() else { return false };
+    /// theirs read: a home of its own, and no config. What it said, when it could be run.
+    fn git_said(dir: &Path, args: &[&str]) -> Option<std::process::Output> {
+        let program = git()?;
         Command::new(program)
             .args(args)
             .current_dir(dir)
@@ -805,9 +805,56 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "t@example.com")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+            .stderr(Stdio::piped())
+            .output()
+            .ok()
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) -> bool {
+        git_said(dir, args).is_some_and(|said| said.status.success())
+    }
+
+    /// Whether git failed for the one reason a place can give that is not the code's: it was
+    /// refused its hooks folder, which it says as `.../.git/hooks/: Operation not permitted`
+    /// (the sandbox of an agent protects those). Nothing else that git says is that.
+    fn hooks_refused(said: &Option<std::process::Output>) -> bool {
+        said.as_ref().is_some_and(|said| {
+            let stderr = String::from_utf8_lossy(&said.stderr);
+            !said.status.success() && stderr.contains(".git/hooks") && stderr.contains("Operation not permitted")
+        })
+    }
+
+    /// Makes `dir` a clone. Where the place refuses git its hooks folder there is none to make:
+    /// that is said, as `SKIPPED`, and the answer is `false`, so that the test ends. A clone that
+    /// fails in any other way is the test's to fail on.
+    fn clone_in(dir: &Path) -> bool {
+        let said = git_said(dir, &["init", "-q", "-b", "main"]);
+        if hooks_refused(&said) {
+            let test = std::thread::current();
+            println!("SKIPPED: {}: git is refused its hooks folder here (Operation not permitted)", test.name().unwrap_or("a test"));
+            let _ = fs::remove_dir_all(dir);
+            return false;
+        }
+        assert!(said.is_some_and(|said| said.status.success()));
+        true
+    }
+
+    #[test]
+    fn git_is_told_from_a_place_that_refuses_it_its_hooks_folder_by_what_it_says() {
+        let output = |code: i32, said: &str| {
+            use std::os::unix::process::ExitStatusExt;
+            Some(std::process::Output { status: std::process::ExitStatus::from_raw(code << 8), stdout: Vec::new(), stderr: said.as_bytes().to_vec() })
+        };
+        let refusal = "/private/var/folders/x/T/cursio-disk-1/.git/hooks/: Operation not permitted\n";
+        assert!(hooks_refused(&output(1, refusal)));
+        assert!(hooks_refused(&output(128, "fatal: cannot copy 'a.sample' to '/t/.git/hooks/a.sample': Operation not permitted")));
+        // Not the refusal: git did not run, it worked, it failed for another reason, or the
+        // refusal is of something else.
+        assert!(!hooks_refused(&None));
+        assert!(!hooks_refused(&output(0, refusal)));
+        assert!(!hooks_refused(&output(1, "fatal: not a git repository")));
+        assert!(!hooks_refused(&output(1, "/t/.git/hooks/: Permission denied")));
+        assert!(!hooks_refused(&output(1, "/t/.git/config: Operation not permitted")));
     }
 
     #[test]
@@ -816,7 +863,9 @@ mod tests {
             return;
         }
         let dir = folder("status");
-        assert!(git_in(&dir, &["init", "-q", "-b", "main"]));
+        if !clone_in(&dir) {
+            return;
+        }
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("a.txt"), "one\n").unwrap();
         fs::write(dir.join("old.txt"), "gone soon\n").unwrap();
@@ -866,7 +915,9 @@ mod tests {
             return;
         }
         let dir = folder("diff");
-        assert!(git_in(&dir, &["init", "-q", "-b", "main"]));
+        if !clone_in(&dir) {
+            return;
+        }
         fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
         fs::write(dir.join("logo.bin"), [0u8, 1, 2, 3]).unwrap();
         fs::write(dir.join("with space.txt"), "x\n").unwrap();

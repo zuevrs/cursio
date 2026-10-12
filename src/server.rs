@@ -1634,10 +1634,22 @@ mod tests {
     use std::path::Path;
 
     /// A server that listens on a socket in a folder of its own, with the
-    /// pane watcher running.
-    fn serve_in(dir: &Path) -> PathBuf {
+    /// pane watcher running. Where the place the tests run in does not let a
+    /// program listen on a socket (a sandbox refuses the bind with "Operation
+    /// not permitted", `PermissionDenied`) there is no server to try: that is
+    /// said, as `SKIPPED`, and the answer is `None`, so that the test ends.
+    /// Any other failure to listen is the test's to fail on.
+    fn serve_in(dir: &Path) -> Option<PathBuf> {
         let path = dir.join("cursio.sock");
-        let listener = UnixListener::bind(&path).unwrap();
+        let listener = match UnixListener::bind(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                let test = std::thread::current();
+                println!("SKIPPED: {}: this place does not let a program listen on a socket ({error})", test.name().unwrap_or("a test"));
+                let _ = std::fs::remove_dir_all(dir);
+                return None;
+            }
+            other => other.unwrap(),
+        };
         let server = Server::new(false);
         start_watching(&server);
         std::thread::spawn(move || {
@@ -1646,7 +1658,7 @@ mod tests {
                 std::thread::spawn(move || server.serve(stream));
             }
         });
-        path
+        Some(path)
     }
 
     /// A window: what the server says to it arrives on a channel.
@@ -1812,7 +1824,7 @@ mod tests {
     #[test]
     fn what_an_agent_says_is_told_to_the_windows_and_forgotten_at_the_prompt() {
         let dir = folder("status-prompt");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(1, None));
         wait_for_pane(&path, 1);
@@ -1857,7 +1869,7 @@ mod tests {
     #[test]
     fn what_an_agent_says_stays_while_it_runs() {
         let dir = folder("status-runs");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         // Typed into the shell once it is up: a program that takes a while.
         window.send(&spawn(2, Some("sleep 8\r")));
@@ -1964,7 +1976,7 @@ sleep 6
 "#,
         )
         .unwrap();
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(6, Some(&format!("sh {}\r", script.display()))));
 
@@ -2016,7 +2028,7 @@ sleep 6
             "printf 'before\\033]777;notify;warp://cli-agent;{\"event\":\"stop\"}\\007after\\n'\nsleep 6\n",
         )
         .unwrap();
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(7, Some(&format!("sh {}\r", script.display()))));
         let screen = window
@@ -2039,7 +2051,7 @@ sleep 6
     #[test]
     fn an_agent_that_does_not_say_it_was_stopped_is_done_when_its_screen_says_so() {
         let dir = folder("status-stopped");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         // An "agent" that, once it is given a line, says what Claude Code says.
         window.send(&spawn(
@@ -2068,7 +2080,7 @@ sleep 6
     #[test]
     fn an_agent_that_was_asking_goes_on_when_its_question_is_answered() {
         let dir = folder("status-answered");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         // An "agent" that asks, and when it is answered clears the screen.
         window.send(&spawn(
@@ -2079,8 +2091,10 @@ sleep 6
             ),
         ));
         window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        // The menu as the program printed it, with its pointer. ("2. No" is in the command that was typed too, and
+        // on the screen at once.)
         window
-            .read_until(9, 0, Duration::from_secs(5), |text| text.contains("2. No"))
+            .read_until(9, 0, Duration::from_secs(15), |text| text.contains("❯ 1. Yes"))
             .expect("it asks");
         tell(&path, says(9, Some(AgentState::Waiting), Some("needs your permission".to_string()))).unwrap();
         window
@@ -2120,7 +2134,7 @@ sleep 6
     #[test]
     fn a_stop_that_was_on_the_screen_already_is_not_news() {
         let dir = folder("status-not-stopped");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         // The words are on the screen from the start: an earlier turn's.
         window.send(&spawn(
@@ -2128,8 +2142,11 @@ sleep 6
             Some("sh -c 'echo \"  ⎿  Interrupted · What should Claude do instead?\"; read x; sleep 20'\r"),
         ));
         window.hear(Duration::from_secs(10), |process, _| process == "sh").expect("the program is in front");
+        // What the program printed: a line that begins with the mark. (The words are in the command that was typed
+        // too, and on the screen at once: a machine that is slow to run the program has to be waited for here, or the
+        // line is counted as new when it comes.)
         window
-            .read_until(8, 0, Duration::from_secs(5), |text| text.contains("What should Claude do instead?"))
+            .read_until(8, 0, Duration::from_secs(15), |text| text.lines().any(|line| line.trim_start().starts_with('⎿')))
             .expect("it is on the screen");
         tell(&path, says(8, Some(AgentState::Working), None)).unwrap();
         window
@@ -2150,7 +2167,7 @@ sleep 6
     #[test]
     fn what_it_was_asked_and_what_it_did_is_kept_for_the_turn() {
         let dir = folder("status-trail");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(5, Some("sleep 12\r")));
         window
@@ -2208,7 +2225,7 @@ sleep 6
     #[test]
     fn the_helpers_of_an_agent_are_told_with_its_status_and_end_with_its_turn() {
         let dir = folder("status-helpers");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(6, Some("sleep 14\r")));
         window
@@ -2286,7 +2303,7 @@ sleep 6
     #[test]
     fn a_helper_at_work_in_an_agent_that_said_nothing_is_the_agent_at_work() {
         let dir = folder("status-helper-alone");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&spawn(7, Some("sleep 10\r")));
         window
@@ -2312,7 +2329,7 @@ sleep 6
     #[test]
     fn a_window_that_comes_later_finds_what_was_said() {
         let dir = folder("status-late");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut first = Window::open(&path);
         first.send(&spawn(3, Some("sleep 8\r")));
         first
@@ -2342,7 +2359,7 @@ sleep 6
     #[test]
     fn a_pane_nobody_asked_for_is_told_to_every_window_and_can_be_read() {
         let dir = folder("launch");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut asker = Window::open(&path);
         let watcher = Window::open(&path);
 
@@ -2396,7 +2413,7 @@ sleep 6
     #[test]
     fn what_is_said_to_a_pane_is_typed_and_entered() {
         let dir = folder("say");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&launching(None, None));
         let pane = window
@@ -2461,7 +2478,7 @@ sleep 6
     #[test]
     fn the_last_lines_include_what_has_scrolled_off() {
         let dir = folder("lines");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         window.send(&launching(None, Some("for i in $(seq 1 60); do echo row-$i; done\r")));
         let pane = window
@@ -2495,7 +2512,7 @@ sleep 6
     #[test]
     fn a_pane_can_be_renamed_and_every_window_is_told() {
         let dir = folder("rename");
-        let path = serve_in(&dir);
+        let Some(path) = serve_in(&dir) else { return };
         let mut window = Window::open(&path);
         let watcher = Window::open(&path);
         window.send(&launching(Some("first"), None));
