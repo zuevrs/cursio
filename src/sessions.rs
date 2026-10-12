@@ -191,7 +191,8 @@ impl Told {
         Past {
             product: self.product,
             id: self.id.clone(),
-            title: self.title.clone(),
+            // What another computer says is read as a title is: one line of words, and short.
+            title: shorten(&words_of(&self.title), TITLE),
             cwd: PathBuf::from(&self.cwd),
             at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(SystemTime::UNIX_EPOCH),
             file: None,
@@ -1169,8 +1170,23 @@ pub fn title_of(text: &str) -> Option<String> {
     if machine_made {
         return None;
     }
-    let squeezed = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let squeezed = words_of(line);
+    if squeezed.is_empty() {
+        return None;
+    }
     Some(shorten(&squeezed, TITLE))
+}
+
+/// The words of a line, one space between them: what is not a word is what parts them. Control characters are not (a title is
+/// shown in cards and menus, and an escape in one could act on a terminal that shows it), and nor are the marks that turn text
+/// round (a title that reads backwards under a name that does not).
+fn words_of(line: &str) -> String {
+    let apart = |c: char| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    line.split(apart).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 fn shorten(text: &str, most: usize) -> String {
@@ -1289,6 +1305,17 @@ mod tests {
             assert_eq!(Product::Pi.resume(bad), None, "{bad:?}");
             assert_eq!(Product::Pi.resume_as_chat(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_title_has_no_control_characters_or_marks_that_turn_text_round_whatever_the_agent_wrote() {
+        let title = title_of("fix \u{1b}]0;evil\u{7} the \u{202e}build\u{200f}\tnow").unwrap();
+        assert_eq!(title, "fix ]0;evil the build now");
+        assert_eq!(title_of("\u{1b}\u{7}"), None);
+        // What another computer says of a session is read the same way, and is no longer than a title is.
+        let told = Told { product: Product::Claude, id: "a".into(), title: format!("x\u{1b}[31m{}", "y".repeat(5000)), cwd: "/p".into(), secs_ago: 5 };
+        let title = told.past(SystemTime::now()).title;
+        assert!(!title.contains('\u{1b}') && title.chars().count() <= TITLE, "{title:?}");
     }
 
     #[test]
