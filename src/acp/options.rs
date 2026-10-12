@@ -81,6 +81,14 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --resume ID         go back to a session the agent had (by the id it gave
                       it), with what was said in it shown again, instead of
                       beginning one; for the agents that can (`loadSession`)
+  --tools LEVEL       give the agent of this chat Cursio's own tools (the panes,
+                      other agents, the browser), through the session itself:
+                      Cursio is named as a tool server in the request that begins
+                      it, and nothing is written in the agent's files. LEVEL is
+                      none (the default), read (looking only), panes (panes,
+                      agents, browser) or all (and the screen: needs the macOS
+                      permissions, `cursio screen check`). An agent that takes
+                      no tools is asked again without them, and says so
   --list              ask the agent which sessions it has in the folder (--cwd),
                       for the agents that can say (`session/list`), and print
                       them as one JSON array on the standard output: sessionId,
