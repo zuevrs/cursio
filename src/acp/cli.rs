@@ -178,7 +178,9 @@ pub fn command(args: &[String]) -> i32 {
 /// An agent that runs: what is said to it, and what ends it.
 struct Agent {
     pid: i32,
-    to: std::process::ChildStdin,
+    /// What is said to it, a line at a time. It is written from a thread of its own: an agent that does not read (it is busy, or
+    /// stuck) fills the pipe, and a write that waited for room would stop the keys, the clock and Stop with it.
+    to: mpsc::Sender<String>,
     /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
     retired: Arc<AtomicBool>,
     /// Set when it was waited for: there is nothing left of it to end.
@@ -220,11 +222,22 @@ fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>) -> std::io
         .process_group(0)
         .spawn()?;
     let pid = child.id() as i32;
-    let to = child.stdin.take().expect("piped");
+    let stdin = child.stdin.take().expect("piped");
     let from_agent = child.stdout.take().expect("piped");
     let errors = child.stderr.take().expect("piped");
     let retired = Arc::new(AtomicBool::new(false));
     let reaped = Arc::new(AtomicBool::new(false));
+
+    let (to, written) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut stdin = stdin;
+        for line in written {
+            // A line goes out whole with its end, in one write.
+            if stdin.write_all(format!("{line}\n").as_bytes()).and_then(|()| stdin.flush()).is_err() {
+                return;
+            }
+        }
+    });
 
     let (log_tx, log_retired) = (tx.clone(), retired.clone());
     let log = std::thread::spawn(move || {
@@ -388,9 +401,7 @@ fn run(mut options: Options) -> i32 {
                     let _ = stdout.flush();
                 }
                 Out::Agent(line) => {
-                    let _ = agent.to.write_all(line.as_bytes());
-                    let _ = agent.to.write_all(b"\n");
-                    let _ = agent.to.flush();
+                    let _ = agent.to.send(line);
                 }
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
@@ -600,6 +611,47 @@ mod tests {
         assert!(said.starts_with(message) && said.contains("the rest of it is left out"), "{said}");
         let Ev::Noise(said) = event_of("x".repeat(100_000), true) else { panic!("it was read as a message") };
         assert!(said.chars().count() < 300, "{}", said.chars().count());
+    }
+
+    #[test]
+    fn an_agent_that_does_not_read_does_not_hold_up_what_is_said_to_it() {
+        let (tx, _rx) = mpsc::channel();
+        // It never reads: what is said is far more than a pipe holds.
+        let agent = start_agent(&words(&["sh", "-c", "sleep 20"]), &std::env::temp_dir(), &tx).unwrap();
+        let (said, over) = mpsc::channel();
+        let to = agent.to.clone();
+        std::thread::spawn(move || {
+            for _ in 0..100 {
+                let _ = to.send("x".repeat(100_000));
+            }
+            let _ = said.send(());
+        });
+        let waited = over.recv_timeout(Duration::from_secs(5));
+        agent.retire();
+        assert!(waited.is_ok(), "saying a line waited for the agent to read it");
+    }
+
+    #[test]
+    fn what_is_said_to_an_agent_reaches_it_a_line_at_a_time_in_order_and_ends_with_its_input() {
+        let file = std::env::temp_dir().join(format!("cursio-said-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let (tx, _rx) = mpsc::channel();
+        let script = format!("cat > '{}'", file.display());
+        let agent = start_agent(&words(&["sh", "-c", &script]), &std::env::temp_dir(), &tx).unwrap();
+        for line in ["one", r#"{"two":2}"#, "three"] {
+            agent.to.send(line.to_string()).unwrap();
+        }
+        // Where the saying ends, its input ends: `cat` is done when what it was given is all there.
+        let Agent { to, .. } = agent;
+        drop(to);
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut heard = String::new();
+        while Instant::now() < until && !heard.ends_with("three\n") {
+            std::thread::sleep(Duration::from_millis(20));
+            heard = std::fs::read_to_string(&file).unwrap_or_default();
+        }
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(heard, "one\n{\"two\":2}\nthree\n");
     }
 
     #[test]
