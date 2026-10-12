@@ -70,6 +70,8 @@ mod chat_states;
 #[cfg(feature = "gui")]
 mod chat_ui;
 #[cfg(feature = "gui")]
+mod controls;
+#[cfg(feature = "gui")]
 mod assets;
 #[cfg(feature = "gui")]
 mod blocks;
