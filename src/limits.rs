@@ -423,7 +423,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// What the agent of this name (as the card and the rail call it) said, when it has.
+    /// What the agent of this name (as the sessions' panel and the rail call it) said, when it has.
     pub fn of(&self, name: &str) -> Option<&Limits> {
         match Product::named(name)? {
             Product::Claude => self.claude.as_ref(),
@@ -459,7 +459,7 @@ struct Feed {
     reading: bool,
 }
 
-/// What was read last, for whoever shows it, and when: the card and the rail read it from here, and whichever of them
+/// What was read last, for whoever shows it, and when: the sessions' panel and the rail read it from here, and whichever of them
 /// asks first in a minute has it read.
 static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None }, last: None, reading: false });
 /// Whether Cursio is the app in front: the rail, which has to know, says it (see `rail_ui`).
@@ -586,7 +586,7 @@ pub struct Part {
     pub at: String,
 }
 
-/// What a line of limits says, for the card and the rail.
+/// What a line of limits says, for the sessions' panel and the rail.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
     pub five: Option<Part>,
@@ -633,7 +633,7 @@ impl Said {
         words.join(" \u{b7} ")
     }
 
-    /// The same with when the next one resets, as a line of the card says it.
+    /// The same with when the next one resets, as a line of the sessions' panel says it.
     pub fn text(&self) -> String {
         let mut words = self.windows();
         words.extend(self.resets.as_ref().map(|at| format!("resets {at}")));
