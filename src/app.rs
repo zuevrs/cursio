@@ -294,6 +294,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-b", ToggleFiles, Some("Workspace")),
         KeyBinding::new("cmd-shift-b", FindFile, Some("Workspace")),
         KeyBinding::new("cmd-o", OpenProjects, Some("Workspace")),
+        KeyBinding::new("cmd-shift-o", OpenTabs, Some("Workspace")),
+        KeyBinding::new("cmd-shift-s", OpenSessions, Some("Workspace")),
         KeyBinding::new("cmd-shift-a", AskAgent, Some("Workspace")),
     ];
     for number in 1..=9 {
@@ -414,6 +416,8 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Show or Hide Files", ToggleFiles),
             MenuItem::action("Find a File…", FindFile),
             MenuItem::action("Go to a Project…", OpenProjects),
+            MenuItem::action("Go to a Tab…", OpenTabs),
+            MenuItem::action("Go to a Session…", OpenSessions),
             MenuItem::separator(),
             MenuItem::action("Bigger", IncreaseFontSize),
             MenuItem::action("Smaller", DecreaseFontSize),

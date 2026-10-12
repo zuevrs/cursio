@@ -1135,6 +1135,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_files))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_open_projects))
+            .on_action(cx.listener(Self::on_open_tabs))
+            .on_action(cx.listener(Self::on_open_sessions))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_docks(event, f32::from(window.viewport_size().width), cx);

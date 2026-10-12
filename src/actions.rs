@@ -45,6 +45,8 @@ actions!(
         FindFile,
         OpenProjects,
         AskAgent,
+        OpenTabs,
+        OpenSessions,
         // The composer of a conversation, while it offers commands or files.
         OfferUp,
         OfferDown,
