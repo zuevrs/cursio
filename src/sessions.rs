@@ -519,7 +519,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
             if now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
                 continue;
             }
-            let Some(head) = omp_head(&path) else { continue };
+            let Some(head) = omp_head(&path, product) else { continue };
             let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
             if !within(roots, &cwd) {
                 continue;
@@ -543,20 +543,22 @@ struct OmpHead {
 /// after its own `title` line, pi's is taken to be the first), with the `id` and the `cwd` that the session was in;
 /// pi has no `title` record, and is told by what was asked first (a `message` of the `user`); and a later pi may
 /// call a session by a `session_info` record that has a `name`, the last of them being what it is called, which is
-/// taken when there is one (this one is the least sure: it was not in any file seen).
-fn omp_head(path: &Path) -> Option<OmpHead> {
+/// taken when there is one (this one is the least sure: it was not in any file seen). That is looked for in pi's
+/// files only, so that what is listed of omp is what it was before; and only as far as the first part of a file goes.
+fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
     let mut head = OmpHead { id: None, cwd: None, title: None };
     let mut asked_first = None;
     let mut named = None;
     for line in head_lines(path)? {
         // What is wanted is known but for a name, which a record of its own can still give later in the file: it is
         // looked for by its word, before a line is read as a record.
-        if head.id.is_some()
-            && head.cwd.is_some()
-            && (head.title.is_some() || asked_first.is_some())
-            && !line.contains("\"session_info\"")
-        {
-            continue;
+        if head.id.is_some() && head.cwd.is_some() && (head.title.is_some() || asked_first.is_some()) {
+            if product != Product::Pi {
+                break;
+            }
+            if !line.contains("\"session_info\"") {
+                continue;
+            }
         }
         let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
         match report.get("type").and_then(Value::as_str) {
@@ -567,7 +569,7 @@ fn omp_head(path: &Path) -> Option<OmpHead> {
                 head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
                 head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| cwd.starts_with('/')).map(PathBuf::from);
             }
-            Some("session_info") => {
+            Some("session_info") if product == Product::Pi => {
                 named = report.get("name").and_then(Value::as_str).and_then(title_of);
             }
             Some("message") if asked_first.is_none() => {
@@ -1750,6 +1752,59 @@ mod tests {
         );
         let found = earlier(root, &homes, 20, now);
         assert_eq!(found.iter().map(|past| (past.id.as_str(), past.product)).collect::<Vec<_>>(), [("s1", Product::Omp)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_a_session_info_record_gives_is_looked_for_in_the_files_of_pi_and_not_in_omps() {
+        let dir = folder("pinamed");
+        let now = SystemTime::now();
+        let root = Path::new("/w/app");
+        let homes = homes_in(&dir);
+        let lines = |id: &str| {
+            [
+                r#"{"type":"title","title":"What omp called it","source":"auto"}"#.to_string(),
+                pi_header(id, "/w/app"),
+                pi_asked("what was asked"),
+                r#"{"type":"session_info","name":"A name that is pi's"}"#.to_string(),
+            ]
+        };
+        for (home, id) in [(&homes.omp, "o1"), (&homes.pi, "p1")] {
+            let lines = lines(id);
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            write(&home.join("sessions").join(omp_folder(root)).join(format!("1_{id}.jsonl")), &lines, 100, now);
+        }
+        let found = earlier(root, &homes, 20, now);
+        let titles: Vec<(&str, &str)> = found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect();
+        assert!(titles.contains(&("o1", "What omp called it")), "{titles:?}");
+        assert!(titles.contains(&("p1", "A name that is pi's")), "{titles:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_computer_tells_of_what_its_sessions_used_has_those_of_pi_as_pis() {
+        let dir = folder("pitold");
+        let now = SystemTime::now();
+        let root = PathBuf::from("/w/app");
+        let homes = homes_in(&dir);
+        write(
+            &homes.pi.join("sessions").join(omp_folder(&root)).join("1_p1.jsonl"),
+            &[
+                &pi_header("p1", "/w/app"),
+                &pi_asked("do it"),
+                r#"{"type":"message","id":"a","message":{"role":"assistant","content":[{"type":"text","text":"Done it."}],"usage":{"input":100,"output":10,"cacheRead":500,"cacheWrite":20}}}"#,
+            ],
+            3600,
+            now,
+        );
+        let told = used_in(&homes, std::slice::from_ref(&root), 5, None, now);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!((told[0].product, told[0].id.as_str(), told[0].root.as_str()), (Product::Pi, "p1", "/w/app"));
+        assert_eq!(told[0].usage, Some(Usage { fresh: 120, out: 10, cached: 500 }));
+        // It is heard as pi's, whichever computer it came from.
+        let used = told[0].used(now).unwrap();
+        assert_eq!((used.product, used.usage.total()), (Product::Pi, 130));
+        assert!(serde_json::to_string(&told[0]).unwrap().contains(r#""product":"pi""#));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
