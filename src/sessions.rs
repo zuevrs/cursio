@@ -790,23 +790,69 @@ pub fn digest(past: &Past) -> Option<Digest> {
     Some(digest)
 }
 
-/// A file read a line at a time, each handed to what makes a digest of the lines of an agent.
-fn digest_file(product: Product, path: &Path) -> Option<Digest> {
-    let mut reader = BufReader::with_capacity(256 * 1024, open_regular(path)?);
-    let mut fold = Fold::of(product)?;
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        if reader.read_until(b'\n', &mut line).ok()? == 0 {
-            break;
-        }
-        // A line that is cut off by the end of the file is one that is being written.
-        if line.last() != Some(&b'\n') {
-            break;
-        }
-        fold.line(&String::from_utf8_lossy(&line));
+/// The longest line of a session's file that is read for its digest, in bytes: a longer one is let go of, unread. The longest line
+/// in 2,800 session files of Claude Code and Codex, looked at for this, was 3.8 MiB (a tool's answer with the file it read in
+/// it), and what a digest takes from a line (what a message used, and the last thing the agent said) is no more than a model writes
+/// in one message, a few hundred KiB. This is twice the longest there is. What is held at once is a line of at most this, whatever
+/// the file has in it: a line of 250 MB costs what one of 8 MiB does, where it used to be held whole, once for each file that is read.
+const MOST_LINE: usize = 8 << 20;
+
+/// How a line of a file was read (see `next_line`).
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// The file has no more.
+    End,
+    /// A line, with its newline, is in the buffer.
+    Whole,
+    /// The last line of the file, which ended before its newline: it is being written, and is in the buffer.
+    Cut,
+    /// A line of more than the bound: it was read to its end and let go of, and the buffer is empty.
+    Long,
+}
+
+/// The next line of `reader` into `line` (emptied first), with its newline, if it is no more than `most` bytes long without it. A
+/// longer one is read to its end and let go of, a buffer of the reader at a time, and none of it is kept.
+fn next_line(reader: &mut impl BufRead, line: &mut Vec<u8>, most: usize) -> std::io::Result<Next> {
+    line.clear();
+    // The line and its newline are `most + 1` bytes at the most, and a byte more is a line that is longer. This is read with
+    // `read_until`, as a line was before, and is as fast.
+    let read = reader.by_ref().take(most.saturating_add(1) as u64).read_until(b'\n', line)?;
+    if read == 0 {
+        return Ok(Next::End);
     }
-    Some(fold.done())
+    if line.last() == Some(&b'\n') {
+        return Ok(Next::Whole);
+    }
+    if read <= most {
+        return Ok(Next::Cut);
+    }
+    line.clear();
+    reader.skip_until(b'\n')?;
+    Ok(Next::Long)
+}
+
+/// What the lines of `reader` add up to for an agent, and how many were longer than `most` and let go of. A line that is not UTF-8
+/// is read as the text it is with what is not marked (`\u{fffd}`), and a read that fails is none.
+fn digest_lines(product: Product, mut reader: impl BufRead, most: usize) -> Option<(Digest, usize)> {
+    let mut fold = Fold::of(product)?;
+    let (mut line, mut let_go) = (Vec::new(), 0);
+    loop {
+        match next_line(&mut reader, &mut line, most).ok()? {
+            Next::End => break,
+            // A line that is cut off by the end of the file is one that is being written.
+            Next::Cut => break,
+            Next::Whole => fold.line(&String::from_utf8_lossy(&line)),
+            Next::Long => let_go += 1,
+        }
+    }
+    Some((fold.done(), let_go))
+}
+
+/// A file read a line at a time, each handed to what makes a digest of the lines of an agent. A line of more than `MOST_LINE` is
+/// not (it is no message of an agent that says what it used), and what the session shows is what the others add up to.
+fn digest_file(product: Product, path: &Path) -> Option<Digest> {
+    let reader = BufReader::with_capacity(256 * 1024, open_regular(path)?);
+    digest_lines(product, reader, MOST_LINE).map(|(digest, _)| digest)
 }
 
 /// What each agent's lines add up to.
@@ -2323,6 +2369,116 @@ mod tests {
         let empty = dir.join("2_p2.jsonl");
         write(&empty, &[&pi_header("p2", "/w/app")], 3600, now);
         assert_eq!(self::digest(&Past { file: Some(empty), ..past }).unwrap(), Digest::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A line of an Omp session that says what a message used, with `pad` in its text.
+    fn used_line(pad: &str, out: u64) -> String {
+        format!(
+            r#"{{"type":"message","message":{{"role":"assistant","content":[{{"type":"text","text":"{pad}"}}],"usage":{{"input":100,"output":{out},"cacheRead":0,"cacheWrite":0}}}}}}"#
+        )
+    }
+
+    /// A line of exactly `len` bytes (without its newline) that says what a message used.
+    fn used_line_of(len: usize, out: u64) -> String {
+        used_line(&"x".repeat(len - used_line("", out).len()), out)
+    }
+
+    /// What the lines of an Omp session add up to when the ones of more than `most` bytes are let go of, and how many were.
+    fn digest_of(text: &[u8], most: usize) -> Option<(Digest, usize)> {
+        digest_lines(Product::Omp, std::io::Cursor::new(text), most)
+    }
+
+    /// What was used by the lines that were read (the sum of what each said it used) and how many were let go of.
+    fn outs(text: &[u8], most: usize) -> Option<(Option<u64>, usize)> {
+        digest_of(text, most).map(|(digest, let_go)| (digest.usage.map(|usage| usage.out), let_go))
+    }
+
+    #[test]
+    fn a_line_of_more_than_the_bound_is_let_go_of_and_counted_in_the_middle_at_the_start_at_the_end_and_with_no_newline() {
+        let most = 1000;
+        let (first, last) = (used_line("Started.", 10), used_line("Finished.", 40));
+        let long = used_line_of(most + 1, 7000);
+        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), recap: Some("Finished.".to_string()) };
+        // Lines that are not long are read as they were: none is let go of.
+        assert_eq!(digest_of(format!("{first}\n{last}\n").as_bytes(), most), Some((both.clone(), 0)));
+        // The long one changes nothing wherever it is: it said it used 7,000, and that is not in what the session used.
+        for (what, text) in [
+            ("in the middle", format!("{first}\n{long}\n{last}\n")),
+            ("at the start", format!("{long}\n{first}\n{last}\n")),
+            ("at the end", format!("{first}\n{last}\n{long}\n")),
+            ("as the last, with no newline", format!("{first}\n{last}\n{long}")),
+        ] {
+            assert_eq!(digest_of(text.as_bytes(), most), Some((both.clone(), 1)), "{what}");
+        }
+        // Nothing but a long line is a session that used nothing, and one that is empty is that too.
+        assert_eq!(digest_of(long.as_bytes(), most), Some((Digest::default(), 1)));
+        assert_eq!(digest_of(b"", most), Some((Digest::default(), 0)));
+        // Lines of agents that have none to read are no business of this: there is nothing to read them with.
+        assert_eq!(digest_lines(Product::Cursor, std::io::Cursor::new(first.as_bytes()), most), None);
+    }
+
+    #[test]
+    fn a_line_of_the_bound_is_read_and_one_of_a_byte_more_is_not_with_its_newline_or_without() {
+        let most = 1000;
+        let (exactly, over) = (used_line_of(most, 10), used_line_of(most + 1, 20));
+        assert_eq!((exactly.len(), over.len()), (most, most + 1));
+        assert_eq!(outs(format!("{exactly}\n").as_bytes(), most), Some((Some(10), 0)));
+        assert_eq!(outs(format!("{over}\n").as_bytes(), most), Some((None, 1)));
+        // The last line, with no newline, is one that is being written: it is not read, and it is not long either, unless it is.
+        assert_eq!(outs(exactly.as_bytes(), most), Some((None, 0)));
+        assert_eq!(outs(over.as_bytes(), most), Some((None, 1)));
+        // Long ones in a row, and between the others, each let go of and counted.
+        let text = format!("{over}\n{over}\n{exactly}\n{over}\n{exactly}\n");
+        assert_eq!(outs(text.as_bytes(), most), Some((Some(20), 3)));
+    }
+
+    #[test]
+    fn a_line_of_hundreds_of_megabytes_is_read_through_and_not_held_and_one_that_is_not_utf8_is_let_go_of_as_well() {
+        let most = 1000;
+        let (first, last) = (used_line("Started.", 10), used_line("Finished.", 40));
+        // Three hundred MB of one line, from a reader that has only what it is asked for, between two that are as they should be.
+        let huge = std::io::repeat(b'x').take(300 << 20);
+        let text = std::io::Cursor::new(format!("{first}\n")).chain(huge).chain(std::io::Cursor::new(format!("\n{last}\n")));
+        let (digest, let_go) = digest_lines(Product::Omp, BufReader::with_capacity(64 * 1024, text), most).unwrap();
+        assert_eq!((digest.usage.map(|usage| usage.out), let_go), (Some(50), 1));
+        // What it cost was a buffer of the reader: what is held did not grow with the line.
+        let mut line = Vec::new();
+        let rest = std::io::Cursor::new("\nz\n");
+        let mut reader = BufReader::with_capacity(64 * 1024, std::io::repeat(b'y').take(300 << 20).chain(rest));
+        assert_eq!(next_line(&mut reader, &mut line, most).unwrap(), Next::Long);
+        assert!(line.is_empty() && line.capacity() < 64 * 1024, "{}", line.capacity());
+        assert_eq!(next_line(&mut reader, &mut line, most).unwrap(), Next::Whole);
+        assert_eq!(line, b"z\n");
+        assert_eq!(next_line(&mut reader, &mut line, most).unwrap(), Next::End);
+        // A line that is not text is no more than a line: read, if it is short, as the text it is with what is not marked, and let go
+        // of, if it is long, without being looked at.
+        let mut bytes = format!("{first}\n").into_bytes();
+        bytes.extend(std::iter::repeat_n(0xff_u8, most * 3));
+        bytes.extend(b"\n\xff\xfe not text\n");
+        bytes.extend(format!("{last}\n").bytes());
+        assert_eq!(outs(&bytes, most), Some((Some(50), 1)));
+    }
+
+    #[test]
+    fn a_file_with_a_line_of_more_than_the_bound_in_it_has_what_the_others_add_up_to_and_any_bound_is_safe() {
+        let dir = folder("digest-long-line");
+        let now = SystemTime::now();
+        let path = dir.join("1_o1.jsonl");
+        let (first, last) = (used_line("Started.", 10), used_line("Finished the rename in all the files.", 40));
+        let long = used_line_of(MOST_LINE + 1, 9000);
+        write(&path, &[r#"{"type":"session","id":"o1","cwd":"/w/app"}"#, &first, &long, &last], 3600, now);
+        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path.clone()) };
+        let digest = digest(&past).unwrap();
+        assert_eq!(digest.usage, Some(Usage { fresh: 200, out: 50, cached: 0 }));
+        assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
+        assert_eq!(digest_file(Product::Omp, &path), Some(digest));
+        // Whatever the bound is, it reads: none at all, a byte, and as many as there can be do not overflow or panic.
+        let text = format!("{first}\n\n{last}\n");
+        assert_eq!(outs(text.as_bytes(), usize::MAX), Some((Some(50), 0)));
+        assert_eq!(outs(text.as_bytes(), usize::MAX - 1), Some((Some(50), 0)));
+        assert_eq!(outs(text.as_bytes(), 0), Some((None, 2)));
+        assert_eq!(outs(text.as_bytes(), 1), Some((None, 2)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
