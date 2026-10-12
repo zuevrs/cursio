@@ -1014,6 +1014,7 @@ impl ChatView {
 
     /// A chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at, that opens the menu
     /// of the setting. No tip on it: it would be drawn over the menu, which has the name of the setting at its head.
+    #[allow(clippy::too_many_arguments)]
     fn setting_chip(
         &self,
         cx: &mut Context<Self>,
@@ -2341,8 +2342,8 @@ const ARRIVED: Duration = Duration::from_millis(300);
 /// is set otherwise as the agent goes on writing it, is not one that came: it does not fade again.
 fn note_arrivals(arrived: &mut HashMap<usize, (u64, Instant)>, before: usize, sigs: &[u64], now: Instant) {
     arrived.retain(|_, (_, at)| now.saturating_duration_since(*at) < ARRIVED);
-    for at in before..sigs.len() {
-        arrived.insert(at, (sigs[at], now));
+    for (at, sig) in sigs.iter().enumerate().skip(before) {
+        arrived.insert(at, (*sig, now));
     }
 }
 
@@ -2365,6 +2366,7 @@ fn fade_in(element: Div, key: Option<usize>, name: &'static str) -> AnyElement {
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
 /// copy what the agent said in the turn and the time of day it was said. Those two show when the pointer is on the line, and always
 /// on the last answer, where they are most wanted.
+#[allow(clippy::too_many_arguments)]
 fn footer_row(ix: usize, how: How, words: &str, secs: u64, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
@@ -2573,7 +2575,7 @@ fn worked_words(secs: u64) -> String {
     match secs {
         0 => "Worked for under a second".to_string(),
         1..=59 => format!("Worked for {secs}s"),
-        60..=3599 if secs % 60 == 0 => format!("Worked for {}m", secs / 60),
+        60..=3599 if secs.is_multiple_of(60) => format!("Worked for {}m", secs / 60),
         60..=3599 => format!("Worked for {}m {}s", secs / 60, secs % 60),
         _ => format!("Worked for {}h {}m", secs / 3600, secs % 3600 / 60),
     }
@@ -2634,7 +2636,7 @@ fn fence_open(line: &str) -> Option<(String, String)> {
 /// Whether the line ends the block of code that the fence opened: the same mark, at least as many, and nothing after it.
 fn fence_close(line: &str, fence: &str) -> bool {
     let line = line.trim();
-    !line.is_empty() && line.len() >= fence.len() && line.chars().all(|ch| Some(ch) == fence.chars().next())
+    !line.is_empty() && line.len() >= fence.len() && line.chars().all(|ch| fence.starts_with(ch))
 }
 
 /// The level and the words of a heading that stands on a line (`## Words`), without the hashes at either end.
