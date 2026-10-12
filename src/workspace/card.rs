@@ -1866,7 +1866,9 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// A session that an agent said it had: it is gone back to as a chat with that agent, which is all there is to click.
+    /// A session that an agent said it had: it is gone back to as a chat with that agent, which is all there is to click. Where
+    /// the agent has a screen of its own that goes back to a session (Cursor Agent, OpenCode: see `sessions::Product`), the
+    /// click is that, and the small button is the chat, as for the sessions that files tell of.
     fn asked_row(&self, ix: usize, told: &asked::Said, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let name = told.agent.as_str();
@@ -1879,14 +1881,41 @@ impl Workspace {
             None => name.to_string(),
         };
         let title = told.title_said();
-        let hint = "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it".to_string();
-        let chosen = told.clone();
+        // The agent's own screen goes back to it by the id it said, where the agent has one (and the id is one to type).
+        let own = sessions::Product::named(name).filter(|product| product.resume(&told.id).is_some()).map(|product| told.past(product));
+        let hint = match own {
+            Some(_) => "Resume it: a new tab in its folder, where the agent carries on from it",
+            None => "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it",
+        };
+        let (chosen, chat_from) = (told.clone(), told.clone());
+        let group: SharedString = format!("earlier-row-{ix}").into();
         probe::named(
             row(("session-earlier", ix), theme)
+                .relative()
+                .group(group.clone())
                 .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme))
                 .child(two_lines_and(title.clone(), below, Some(("Resume", theme.accent)), theme))
-                .tooltip(widgets::tip_with(title, hint, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.resume_asked(&chosen, window, cx))),
+                .when(own.is_some(), |this| {
+                    this.child(probe::named(
+                        chat_button(("session-chat", ix), group, theme)
+                            .tooltip(widgets::tip(
+                                "Resume as a chat",
+                                Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
+                                None,
+                                theme,
+                            ))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.resume_asked(&chat_from, window, cx);
+                            })),
+                        move || format!("session-chat-{ix}"),
+                    ))
+                })
+                .tooltip(widgets::tip_with(title, hint.to_string(), theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &own {
+                    Some(past) => this.resume_session(past, false, window, cx),
+                    None => this.resume_asked(&chosen, window, cx),
+                })),
             move || format!("session-earlier-{ix}"),
         )
         .into_any_element()

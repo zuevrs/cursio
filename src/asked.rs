@@ -77,6 +77,19 @@ impl Said {
     pub fn when(&self) -> Option<SystemTime> {
         self.at.map(|secs| UNIX_EPOCH + Duration::from_secs(secs))
     }
+
+    /// The session as one of `product`, which is what going back to it in the agent's own screen is told by
+    /// (`Product::resume`). It has no file here: the agent keeps it.
+    pub fn past(&self, product: Product) -> crate::sessions::Past {
+        crate::sessions::Past {
+            product,
+            id: self.id.clone(),
+            title: self.title_said(),
+            cwd: PathBuf::from(&self.cwd),
+            at: self.when().unwrap_or(UNIX_EPOCH),
+            file: None,
+        }
+    }
 }
 
 fn said_of(listed: Listed) -> Said {
@@ -907,6 +920,49 @@ mod tests {
             assert_eq!(resume_command(chat, id), None, "{id}");
         }
         assert_eq!(resume_command("cursor-agent acp", "s1"), None, "that is no chat command");
+    }
+
+    #[test]
+    fn a_session_that_cursor_agent_or_opencode_said_is_gone_back_to_in_their_screen_by_the_id_they_said_and_in_the_folder_it_was_in() {
+        let said = Said {
+            agent: "Cursor Agent".into(),
+            id: "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44".into(),
+            cwd: "/work/app".into(),
+            title: Some("Fix the build".into()),
+            at: Some(1_700_000_000),
+        };
+        let past = said.past(Product::named(&said.agent).unwrap());
+        assert_eq!((past.product, past.id.as_str(), past.cwd.as_path(), past.title.as_str()), (Product::Cursor, "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44", Path::new("/work/app"), "Fix the build"));
+        assert_eq!(past.at, UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+        assert_eq!(past.file, None, "the agent keeps it");
+        assert_eq!(past.product.resume(&past.id).as_deref(), Some("cursor-agent --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
+        // With no time and no title it is the one that is called so, and has the beginning of time: it sorts last.
+        let bare = Said { title: None, at: None, agent: "OpenCode".into(), id: "ses_1".into(), ..said.clone() };
+        let past = bare.past(Product::OpenCode);
+        assert_eq!((past.title.as_str(), past.at), (UNTITLED, UNIX_EPOCH));
+        assert_eq!(past.product.resume(&past.id).as_deref(), Some("opencode --session ses_1"));
+    }
+
+    #[test]
+    fn cursor_agent_and_opencode_are_asked_for_their_sessions_though_they_are_a_product_and_the_ones_that_keep_files_are_not() {
+        let candidates = agents::candidates(&Config::default());
+        let askers = askers(&candidates, &found(&["cursor-agent", "opencode", "omp", "claude", "codex", "pi", "npx"]));
+        // The ones that keep files are read from them, so they are not asked by themselves (the adapters that `npx` fetches
+        // are, on a click); the two that do not are asked by themselves.
+        let by_themselves = names(&askers, false);
+        assert!(by_themselves.contains(&"Cursor Agent") && by_themselves.contains(&"OpenCode"), "{by_themselves:?}");
+        assert!(["omp", "Claude Code", "Codex", "pi"].iter().all(|name| !by_themselves.contains(name)), "{by_themselves:?}");
+        for name in ["Cursor Agent", "OpenCode"] {
+            let asker = askers.iter().find(|asker| asker.name == name).unwrap_or_else(|| panic!("{name} is asked"));
+            assert!(!asker.on_click, "{name}: its program is its own, nothing is fetched");
+            // The chat that its rows go back to is the one that `Product` says.
+            let product = Product::named(name).unwrap();
+            assert_eq!(Some(asker.chat.as_str()), product.chat(None).as_deref(), "{name}");
+            assert_eq!(resume_command(&asker.chat, "s-1"), product.resume_as_chat("s-1"), "{name}");
+        }
+        for name in ["omp"] {
+            assert!(askers.iter().all(|asker| asker.name != name), "{name} is read from its files");
+        }
     }
 
     /// A command that says what a real run says, without a real one.
