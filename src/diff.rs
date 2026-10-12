@@ -28,6 +28,9 @@ pub const AROUND: usize = 3;
 /// What is put after the line that a comment is about, in the block that quotes it.
 const HERE: &str = "  <-- here";
 
+/// What an agent is told of a comment whose line is not in the change any more: the block that follows is from before.
+const NO_LONGER: &str = "(this line is no longer in the change)";
+
 /// What a line of a hunk is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -90,10 +93,13 @@ pub struct Comment {
     /// The line git put over the hunk that the line is in (`@@ -10,6 +10,8 @@ fn foo()`): where it is, and in what.
     /// Empty for a comment that was not given its surroundings (see `in_hunk`).
     pub head: String,
-    /// Up to `AROUND` lines of the hunk just before the line, and just after it, as they were when the comment
-    /// was written: what an agent that is told of the comment is shown the line in.
+    /// Up to `AROUND` lines of the hunk just before the line, and just after it, as they were the last time the
+    /// line was found in the change (see `follow`): what an agent that is told of the comment is shown the line in.
     pub before: Vec<Line>,
     pub after: Vec<Line>,
+    /// The last look at the file did not find the line in its change (it was written over, or the file is as it was
+    /// committed): the head and the lines around are from when it was found, and an agent is told so.
+    pub gone: bool,
 }
 
 impl Comment {
@@ -109,6 +115,7 @@ impl Comment {
             head: String::new(),
             before: Vec::new(),
             after: Vec::new(),
+            gone: false,
         }
     }
 
@@ -150,17 +157,28 @@ impl Comment {
 
 /// The comments on the lines of a file follow the lines when they move (what was written above them has
 /// put them further down): a comment that is on no line of the change now goes to the one line that has the
-/// same words on the same side, when there is one and no more.
+/// same words on the same side, when there is one and no more. A comment whose line is found, where it was
+/// or where it went, takes the head of the hunk the line is in now and the lines around it as they are now:
+/// they may have changed too, and an agent that is told of the comment is shown them. One whose line is not
+/// found (written over, or the words are on two lines) is not guessed: it keeps what it had and is marked
+/// `gone`, so that an agent is not shown a piece of a change that is not there as if it were.
 pub fn follow(comments: &mut [Comment], path: &str, diff: &Diff) {
-    let lines = || diff.hunks.iter().flat_map(|hunk| hunk.lines.iter());
+    let places = || {
+        diff.hunks.iter().flat_map(|hunk| hunk.lines.iter().enumerate().map(move |(at, line)| (hunk, at, line)))
+    };
     for comment in comments.iter_mut().filter(|comment| comment.path == path) {
-        if lines().any(|line| comment.is_on(path, line)) {
-            continue;
-        }
-        let mut same = lines().filter(|line| line.side == comment.side && line.text == comment.line);
-        if let (Some(only), None) = (same.next(), same.next()) {
-            comment.old = only.old;
-            comment.new = only.new;
+        let found = places().find(|(_, _, line)| comment.is_on(path, line)).or_else(|| {
+            let mut same = places().filter(|(_, _, line)| line.side == comment.side && line.text == comment.line);
+            match (same.next(), same.next()) {
+                (Some(only), None) => Some(only),
+                _ => None,
+            }
+        });
+        match found {
+            Some((hunk, at, line)) => {
+                *comment = Comment { old: line.old, new: line.new, gone: false, ..comment.clone() }.in_hunk(hunk, at)
+            }
+            None => comment.gone = true,
         }
     }
 }
@@ -214,7 +232,8 @@ fn quoted(side: Side, text: &str) -> String {
 
 /// The comments as an agent is told of them: for each, the file and the line, the piece of the change that the
 /// line is in (the head of its hunk, the lines around it, and the line itself marked), and what was written about
-/// it. Not more than `AROUND` lines on each side go with a comment, so that it takes a dozen lines at the most.
+/// it. Not more than `AROUND` lines on each side go with a comment, so that it takes a dozen lines at the most
+/// (one more when the line is not in the change any more, and the comment says so).
 pub fn review_for_agent(comments: &[Comment]) -> String {
     let mut out = String::from("Review comments on the uncommitted changes (git diff):\n");
     for comment in comments.iter().take(MOST_COMMENTS) {
@@ -236,7 +255,12 @@ pub fn review_for_agent(comments: &[Comment]) -> String {
         }
         // A line of the change may be a fence itself (a markdown file's), and the block is not ended by it.
         let fence = fence_for(&block);
-        out.push_str(&format!("\n`{}`, {}:\n{fence}diff\n{block}{fence}\n", plain(&comment.path, MOST_QUOTED), comment.place()));
+        let note = if comment.gone { format!("{NO_LONGER}\n") } else { String::new() };
+        out.push_str(&format!(
+            "\n`{}`, {}:\n{note}{fence}diff\n{block}{fence}\n",
+            plain(&comment.path, MOST_QUOTED),
+            comment.place()
+        ));
         out.push_str(&plain(&comment.said, MOST_SAID));
         out.push('\n');
     }
@@ -571,6 +595,118 @@ mod tests {
         // What is around a line does not make it another line.
         assert!(middle.is_on_the_line_of(&Comment::on("a.rs", &hunk.lines[6], "y")));
         assert!(middle.is_on("a.rs", &hunk.lines[6]));
+    }
+
+    /// The first hunk of `modified()` after something was written above it: it starts further down, and a line of
+    /// context came above the line that was commented.
+    fn grown_above() -> String {
+        [
+            "diff --git a/src/a.rs b/src/a.rs",
+            "--- a/src/a.rs",
+            "+++ b/src/a.rs",
+            "@@ -4,6 +6,7 @@ fn first()",
+            " keep zero",
+            " keep one",
+            "-old line",
+            "+new line",
+            "+one more",
+            " keep two",
+        ]
+        .join("\n")
+            + "\n"
+    }
+
+    /// A comment on `+new line` of the first hunk of `modified()`, as it is written.
+    fn on_new_line() -> Comment {
+        let diff = parse(&modified());
+        Comment::on("src/a.rs", &diff.hunks[0].lines[2], "Use the constant here.").in_hunk(&diff.hunks[0], 2)
+    }
+
+    #[test]
+    fn a_comment_that_moves_takes_the_piece_of_the_change_it_is_in_now() {
+        let mut comments = vec![on_new_line()];
+        assert_eq!(comments[0].head, "@@ -3,5 +3,6 @@ fn first()");
+        assert_eq!(texts(&comments[0].before), ["keep one", "old line"]);
+        // The hunk grew above the line and starts further down: the line is further down, and the head and the
+        // lines round it are the ones of the hunk now, not those of when it was written.
+        let now = parse(&grown_above());
+        follow(&mut comments, "src/a.rs", &now);
+        let moved = &comments[0];
+        assert_eq!(moved.new, Some(8));
+        assert_eq!(moved.head, "@@ -4,6 +6,7 @@ fn first()");
+        assert_eq!(texts(&moved.before), ["keep zero", "keep one", "old line"]);
+        assert_eq!(texts(&moved.after), ["one more", "keep two"]);
+        assert!(!moved.gone && moved.is_on("src/a.rs", &now.hunks[0].lines[3]));
+    }
+
+    #[test]
+    fn a_comment_that_stays_where_it_is_takes_the_lines_that_changed_round_it() {
+        let mut comments = vec![on_new_line()];
+        let edited = modified().replace("\n keep one\n", "\n keep 1\n").replace("\n keep two\n", "\n keep two, edited\n");
+        follow(&mut comments, "src/a.rs", &parse(&edited));
+        assert_eq!(comments[0].new, Some(4));
+        assert_eq!(texts(&comments[0].before), ["keep 1", "old line"]);
+        assert_eq!(texts(&comments[0].after), ["one more", "keep two, edited", ""]);
+        assert!(!comments[0].gone);
+        // Nothing round it changed since: nothing is different.
+        let seen = comments.clone();
+        follow(&mut comments, "src/a.rs", &parse(&edited));
+        assert_eq!(comments, seen);
+    }
+
+    #[test]
+    fn a_comment_whose_line_is_gone_keeps_what_it_had_and_is_marked() {
+        let written = on_new_line();
+        let mut comments = vec![written.clone()];
+        follow(&mut comments, "src/a.rs", &parse(&modified().replace("+new line", "+another line")));
+        assert_eq!(comments[0], Comment { gone: true, ..written.clone() });
+        // A file that is as it was committed has no line in its change.
+        let mut none = vec![written.clone()];
+        follow(&mut none, "src/a.rs", &Diff::default());
+        assert_eq!(none[0], Comment { gone: true, ..written });
+        // The line may come back: the comment is on it, with what is round it now.
+        follow(&mut comments, "src/a.rs", &parse(&grown_above()));
+        assert_eq!((comments[0].gone, comments[0].new), (false, Some(8)));
+        assert_eq!(texts(&comments[0].before), ["keep zero", "keep one", "old line"]);
+    }
+
+    #[test]
+    fn a_comment_on_words_that_are_on_two_lines_does_not_move_and_is_marked() {
+        let written = on_new_line();
+        let mut comments = vec![written.clone()];
+        let twice = modified().replace("+one more", "+new line").replace("@@ -3,5 +3,6 @@", "@@ -4,5 +4,6 @@");
+        follow(&mut comments, "src/a.rs", &parse(&twice));
+        // Nothing moves, as before: it is only said that the line is not where it was.
+        assert_eq!(comments[0], Comment { gone: true, ..written });
+    }
+
+    #[test]
+    fn what_an_agent_is_told_of_a_comment_is_the_change_as_it_is_now_or_that_it_is_not_there() {
+        let mut comments = vec![on_new_line()];
+        follow(&mut comments, "src/a.rs", &parse(&grown_above()));
+        let block = "```diff\n\
+                     @@ -4,6 +6,7 @@ fn first()\n\
+                     \x20keep zero\n\
+                     \x20keep one\n\
+                     -old line\n\
+                     +new line  <-- here\n\
+                     +one more\n\
+                     \x20keep two\n\
+                     ```\n\
+                     Use the constant here.\n";
+        assert_eq!(
+            review_for_agent(&comments),
+            format!("Review comments on the uncommitted changes (git diff):\n\n`src/a.rs`, line 8 (added):\n{block}")
+        );
+        // The line is written over: what is told is from before, and the agent is told that it is.
+        follow(&mut comments, "src/a.rs", &parse(&grown_above().replace("+new line", "+another line")));
+        assert_eq!(
+            review_for_agent(&comments),
+            format!(
+                "Review comments on the uncommitted changes (git diff):\n\n`src/a.rs`, line 8 (added):\n\
+                 (this line is no longer in the change)\n{block}"
+            )
+        );
     }
 
     #[test]
