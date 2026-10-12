@@ -1128,6 +1128,14 @@ impl Server {
             Request::Status { pane, state, message, task, activity, agent, subagent, session } => {
                 self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session });
             }
+            Request::RunSchedule { name } => match crate::scheduler::run_now(&name) {
+                Ok(text) => {
+                    client.reply(&Reply::Text { pane: 0, text });
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: None, message });
+                }
+            },
             Request::Shutdown => {
                 self.shutdown();
                 return false;
@@ -1500,8 +1508,10 @@ pub fn run_daemon() -> std::io::Result<()> {
 
     let server = Server::new(true);
     start_watching(&server);
+    // The schedules of the config are kept by this server: it is the one that runs when no window is open.
+    crate::scheduler::standing();
 
-    // Ends itself once nothing is left to keep: no panes and no window.
+    // Ends itself once nothing is left to keep: no panes, no window and no schedule that is on.
     {
         let server = server.clone();
         std::thread::Builder::new()
@@ -1513,7 +1523,7 @@ pub fn run_daemon() -> std::io::Result<()> {
                     let live = lock(&server.panes)
                         .values()
                         .any(|pane| lock(&pane.inner).exited.is_none());
-                    let empty = !live && lock(&server.clients).is_empty();
+                    let empty = !live && lock(&server.clients).is_empty() && !crate::scheduler::keeps_server();
                     idle = if empty { idle + 1 } else { 0 };
                     if idle >= 5 {
                         let _ = std::fs::remove_file(config::socket_path());
@@ -1718,6 +1728,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::List, Reply::Panes(_))
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::Read { .. }, Reply::Text { .. })
+            | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (
                 Request::Rename { .. }
                     | Request::Say { .. }
@@ -3017,6 +3028,87 @@ sleep 6
         assert!(tell_within(&dir.join("not-there.sock"), &word, Duration::from_millis(150)).is_err());
         assert!(started.elapsed() < Duration::from_millis(50));
         let _ = silent.join();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server that runs the schedules of a config, as the standing one does, with its history in its folder.
+    fn scheduled(name: &str, text: &str) -> Option<(PathBuf, PathBuf, PathBuf, crate::scheduler::Handle, Arc<Server>)> {
+        let dir = folder(name);
+        let (socket, server) = serve_with(&dir, None)?;
+        let config = config::Config::parse(text).unwrap();
+        assert!(config.schedules.problems.is_empty(), "{:?}", config.schedules.problems);
+        let history = dir.join("history.jsonl");
+        let setup = crate::scheduler::Setup {
+            socket: socket.clone(),
+            history: history.clone(),
+            config: Box::new(move || config.clone()),
+            watched: None,
+            tick: Duration::from_millis(100),
+        };
+        Some((dir, socket, history, crate::scheduler::start(setup), server))
+    }
+
+    /// The history, read again until `wanted` holds of it, for as long as `within`.
+    fn history_until(path: &Path, within: Duration, wanted: impl Fn(&[crate::runs::Run]) -> bool) -> Vec<crate::runs::Run> {
+        let deadline = Instant::now() + within;
+        loop {
+            let seen = crate::runs::load(path);
+            if wanted(&seen) || Instant::now() >= deadline {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn a_schedule_due_every_two_seconds_runs_twice_and_the_history_has_both() {
+        // A program that ends by itself stands in for an agent that finishes; a run that is still going when the next is
+        // due waits for it, so that no run is skipped on a slow shell.
+        let text = "[[schedule]]\nname = \"tick\"\nwhen = \"every 2s\"\ncommand = \"true\"\nproject = \"/tmp\"\non_overlap = \"queue\"\n";
+        let Some((dir, _, history, handle, _server)) = scheduled("sched-two", text) else { return };
+        let seen = history_until(&history, Duration::from_secs(90), |runs| runs.len() >= 2 && runs[..2].iter().all(|run| run.status.over()));
+        handle.stop();
+        assert!(seen.len() >= 2, "{seen:?}");
+        for (n, run) in seen.iter().take(2).enumerate() {
+            assert_eq!(run.status, crate::runs::Status::Done, "{run:?}");
+            assert_eq!(run.why, "schedule");
+            assert_eq!(run.seats[0].name, format!("tick-{}/run", n + 1), "a pane is named after its schedule and its run");
+            assert!(run.finished.unwrap() >= run.started);
+        }
+        assert!(seen[1].started >= seen[0].started + 2, "two seconds apart at least");
+        let lines = std::fs::read_to_string(&history).unwrap().lines().count();
+        assert!(lines >= 4, "a line for each start and each end, not only the last: {lines}");
+        assert_eq!(std::fs::metadata(&history).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_seat_that_asks_a_question_is_a_run_that_needs_the_person_until_it_is_done() {
+        use crate::runs::Status;
+        // `sleep` is in front of the pane, and what a program in front says about itself is kept (see above).
+        let text = "[[schedule]]\nname = \"ask\"\nwhen = \"every 100h\"\nagent = \"sleep 60\"\nproject = \"/tmp\"\n";
+        let Some((dir, socket, history, handle, _server)) = scheduled("sched-ask", text) else { return };
+        let said = handle.run_now("ask").unwrap();
+        assert_eq!(said, "run 1 of ask started");
+        assert!(handle.run_now("nope").unwrap_err().contains("no schedule is called nope"));
+        let pane = crate::runs::load(&history)[0].seats[0].pane;
+        let mut line = Line::over(UnixStream::connect(&socket).unwrap()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !crate::control::panes_of(&mut line).unwrap().iter().any(|one| one.id == pane && one.process == "sleep") {
+            assert!(Instant::now() < deadline, "the program never came up");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        tell(&socket, says(pane, Some(AgentState::Waiting), Some("Allow edits to src/lib.rs?".into()))).unwrap();
+        let seen = history_until(&history, Duration::from_secs(20), |runs| runs.iter().any(|run| run.status == Status::NeedsYou));
+        let waiting = seen.iter().find(|run| run.status == Status::NeedsYou).unwrap_or_else(|| panic!("{seen:?}"));
+        assert_eq!(waiting.note.as_deref(), Some("Allow edits to src/lib.rs?"));
+        let inbox = crate::runs::inbox(&seen);
+        assert_eq!((inbox.len(), inbox[0].schedule.as_str(), inbox[0].status), (1, "ask", Status::NeedsYou));
+        tell(&socket, says(pane, Some(AgentState::Done), None)).unwrap();
+        let seen = history_until(&history, Duration::from_secs(20), |runs| runs.iter().any(|run| run.status == Status::Done));
+        handle.stop();
+        assert!(seen.iter().any(|run| run.status == Status::Done), "{seen:?}");
+        assert_eq!(seen.len(), 1, "one run, and the question and the end are its changes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
