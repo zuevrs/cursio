@@ -1148,8 +1148,36 @@ fn an_agent_that_never_answers_is_not_waited_for_for_ever() {
     talk.later(Duration::from_secs(25));
     talk.ev(Ev::Tick);
     assert_eq!(talk.exit, Some(1));
-    assert!(talk.plain().contains("does it speak the Agent Client Protocol"), "{}", talk.plain());
-    assert!(talk.plain().contains("npm WARN something"), "what it printed instead is shown: {}", talk.plain());
+    // It printed something, and the first of it is what is said (a stack trace says what went wrong in its first line): the
+    // question is for an agent that said nothing.
+    assert!(talk.plain().contains("the first it printed was: npm WARN something"), "{}", talk.plain());
+    assert!(!talk.plain().contains("does it speak the Agent Client Protocol"), "{}", talk.plain());
+    let mut silent = Talk::new(options(true));
+    silent.ev(Ev::Start);
+    silent.later(Duration::from_secs(35));
+    silent.ev(Ev::Tick);
+    assert_eq!(silent.exit, Some(1));
+    assert!(silent.plain().contains("does it speak the Agent Client Protocol"), "{}", silent.plain());
+}
+
+#[test]
+fn an_agent_that_dies_on_a_stack_trace_says_what_it_printed_first_and_not_what_it_printed_last() {
+    let mut talk = Talk::new(options(true));
+    talk.ev(Ev::Start);
+    talk.ev(Ev::Log("node:internal/process: EPERM: operation not permitted, uv_cwd".into()));
+    for frame in 0..12 {
+        talk.ev(Ev::Log(format!("    at frame {frame} (node:internal/x:{frame})")));
+    }
+    talk.ev(Ev::Gone(Some(1)));
+    let screen = talk.plain();
+    assert!(screen.contains("the agent ended (exit code 1); the first it printed was: node:internal/process: EPERM"), "{screen}");
+    // An agent that was up and ends is worded as it was.
+    let mut up = Talk::new(Options { prompt: Some("go".into()), ..options(true) });
+    up.up();
+    up.ev(Ev::Log("Error: first".into()));
+    up.ev(Ev::Log("Error: second".into()));
+    up.ev(Ev::Gone(Some(1)));
+    assert!(up.plain().contains("the agent ended (exit code 1)") && !up.plain().contains("the first it printed"), "{}", up.plain());
 }
 
 #[test]
@@ -2474,16 +2502,20 @@ fn a_session_that_another_program_still_holds_is_asked_for_again_until_it_is_let
         talk.later(HELD_RETRY_AFTER);
         talk.ev(Ev::Tick);
     }
-    assert_eq!(talk.exit, Some(1));
+    // A window shows why, with the ways out, and the program stays for that.
+    assert_eq!(talk.exit, None);
     assert!(talk.plain().contains("no session: the session is in use by another client"), "{}", talk.plain());
     // It was said once that it waits, and not at every try.
     let told = talk.heard();
     assert_eq!(waiting_notes(&told), 1, "{told:?}");
+    // (The program is there still, and says so now and then.)
+    assert_eq!(told.iter().rev().find(|event| **event != chat::Event::Beat), Some(&chat::Event::Over), "{told:?}");
     // What is another kind of failure is not asked again.
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, json!({"loadSession": true}));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "no such session"}}));
-    assert_eq!(talk.exit, Some(1));
+    assert_eq!(talk.exit, None);
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load"]);
 }
 
 #[test]
@@ -2499,8 +2531,62 @@ fn a_session_is_resumed_where_it_cannot_be_loaded_and_not_at_all_where_it_can_be
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, json!({}));
     assert_eq!(talk.sent.len(), 1, "{:?}", talk.sent);
-    assert_eq!(talk.exit, Some(1));
+    // The window says why (the program stays for it); where nobody is there, it ends.
+    assert_eq!(talk.exit, None);
     assert!(talk.plain().contains("cannot go back to a session"), "{}", talk.plain());
+    let mut alone = Talk::new(Options { resume: Some("sess-9".into()), ..options(true) });
+    up_with(&mut alone, json!({}));
+    assert_eq!(alone.exit, Some(1));
+}
+
+#[test]
+fn a_session_that_could_not_be_gone_back_to_is_told_to_the_window_once_and_the_program_stays_until_it_is_let_go_of() {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "Internal error", "data": {"details": "ACP session load was cancelled: sess-9"}}}));
+    let told = talk.heard();
+    let bad: Vec<&str> = told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: true } => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(bad, ["no session: Internal error (ACP session load was cancelled: sess-9)"], "{told:?}");
+    assert_eq!(told.last(), Some(&chat::Event::Over), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{told:?}");
+    assert_eq!(talk.exit, None);
+    // The agent that is gone after that, and the time that goes by, say nothing more.
+    talk.ev(Ev::Gone(Some(1)));
+    talk.later(Duration::from_secs(60));
+    talk.ev(Ev::Tick);
+    let later = talk.heard();
+    assert!(!later.iter().any(|event| matches!(event, chat::Event::Note { .. } | chat::Event::Over)), "{later:?}");
+    assert_eq!(talk.exit, None);
+    // The window letting go of it (the terminal going away, or Ctrl-C there) is the end.
+    talk.ev(Ev::Key(Key::Ctrl('c')));
+    assert_eq!(talk.exit, Some(130));
+}
+
+#[test]
+fn a_session_that_was_gone_back_to_tells_the_window_how_it_went() {
+    // Loaded: what it told, counted.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    in_session(&mut talk, "sess-9", user_said("m1", "hello"));
+    in_session(&mut talk, "sess-9", said("Hi."));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Resumed { loaded: true, told: 2 }), "{told:?}");
+    // Loaded, and nothing told: that is said as it is.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(talk.heard().contains(&chat::Event::Resumed { loaded: true, told: 0 }));
+    // Only resumed: what was said is not shown, and that is said.
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, json!({"sessionCapabilities": {"resume": {}}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(talk.heard().contains(&chat::Event::Resumed { loaded: false, told: 0 }));
+    // A new session is not one that was gone back to.
+    let mut talk = Talk::new(chatty());
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Resumed { .. })));
 }
 
 #[test]

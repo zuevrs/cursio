@@ -237,6 +237,8 @@ impl Engine {
             }
             Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login => {
                 if matches!(key, Key::Ctrl('c') | Key::Ctrl('d')) {
+                    // The keys let go of a program that stays to show why a session could not be gone back to (see `fatal`).
+                    self.stays = false;
                     self.leave(130, out);
                 }
             }
@@ -309,10 +311,12 @@ impl Engine {
         }
         match self.phase {
             Phase::Init(_) if self.now.saturating_sub(self.since) > START_WITHIN => {
-                self.fatal(
-                    "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
-                    out,
-                );
+                // What it printed first says why better than a question does: that it died on a stack trace, say.
+                let words = match self.first_printed.first() {
+                    Some(first) => format!("the agent did not answer `initialize`; the first it printed was: {}", cut(first.trim(), 200)),
+                    None => "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
+                };
+                self.fatal(words, out);
             }
             Phase::Turn(_) => {
                 if let Some(since) = self.cancelling
@@ -343,6 +347,7 @@ impl Engine {
             Some(code) => format!("the agent ended (exit code {code})"),
             None => "the agent ended".to_string(),
         };
+        let words = self.with_first_printed(words);
         self.fatal(words, out);
     }
 }

@@ -10,27 +10,48 @@ use super::*;
 /// left out (the ones that other panes hold: a session is not in two agents at once). None where there is nothing to tell by:
 /// pi keeps its sessions where omp keeps its own when the two are told one folder, and whose is which cannot be said.
 pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
-    // The agents say where they were as the system tells them (never through a link), and the shell may say it as it was typed.
+    let roots = roots_of(cwd);
+    listed(product, homes, &roots)
+        .into_iter()
+        // In this folder and not in one inside it: that is another place, where another agent may have been.
+        .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
+        .filter(|past| past.at >= since && !not.contains(&past.id))
+        .max_by_key(|past| past.at)
+}
+
+/// The folder as the agents say it: as the system tells it (never through a link), and as the shell may have said it.
+fn roots_of(cwd: &Path) -> Vec<PathBuf> {
     let mut roots = vec![cwd.to_path_buf()];
     if let Ok(real) = cwd.canonicalize()
         && real != cwd
     {
         roots.push(real);
     }
+    roots
+}
+
+/// The sessions of `product` in these folders, the ones that are going on among them.
+fn listed(product: Product, homes: &Homes, roots: &[PathBuf]) -> Vec<Past> {
     let now = SystemTime::now();
-    let found = match product {
-        Product::Claude => claude_sessions(&roots, &homes.claude, true),
-        Product::Codex => codex_sessions(&roots, &homes.codex, now, true),
-        Product::Omp => omp_sessions(Product::Omp, &roots, &homes.omp, now, true),
-        Product::Pi if homes.pi != homes.omp => omp_sessions(Product::Pi, &roots, &homes.pi, now, true),
-        _ => return None,
-    };
-    found
-        .into_iter()
-        // In this folder and not in one inside it: that is another place, where another agent may have been.
-        .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
-        .filter(|past| past.at >= since && !not.contains(&past.id))
-        .max_by_key(|past| past.at)
+    match product {
+        Product::Claude => claude_sessions(roots, &homes.claude, true),
+        Product::Codex => codex_sessions(roots, &homes.codex, now, true),
+        Product::Omp => omp_sessions(Product::Omp, roots, &homes.omp, now, true),
+        Product::Pi if homes.pi != homes.omp => omp_sessions(Product::Pi, roots, &homes.pi, now, true),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the session `id` of `product`, which was in `cwd`, has something in it: it is one that its agent keeps, and something
+/// was asked in it (a session that was begun and not used is no more than a header). It is for a window that was told by an
+/// agent that it went back to a session and has nothing of it to show.
+pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> bool {
+    listed(product, homes, &roots_of(cwd)).iter().any(|past| past.id == id)
+}
+
+/// The same, among the agents of this computer.
+pub fn has_content_here(product: Product, cwd: &Path, id: &str) -> bool {
+    Homes::here().is_some_and(|homes| has_content(product, &homes, cwd, id))
 }
 
 /// The same, among the agents of this computer.
@@ -170,6 +191,27 @@ mod tests {
         }
         // They are not among the earlier sessions: that is what they are told apart by.
         assert!(earlier(&root, &homes, 10, now).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_has_something_in_it_when_its_file_says_that_something_was_asked() {
+        let dir = folder("content");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        claude_file(&homes, &root, "full", cwd, "something was asked", 3600, now);
+        // Begun and never used: a header, and nothing asked.
+        let header = format!(r#"{{"type":"summary","cwd":"{cwd}"}}"#);
+        write(&homes.claude.join("projects").join(claude_folder(&root)).join("empty.jsonl"), &[header], 3600, now);
+        omp_file(&homes, &root, "omp-full", cwd, "asked", 3600, now);
+        assert!(has_content(Product::Claude, &homes, &root, "full"));
+        assert!(!has_content(Product::Claude, &homes, &root, "empty"));
+        assert!(!has_content(Product::Claude, &homes, &root, "never-was"));
+        assert!(!has_content(Product::Claude, &homes, &dir.join("elsewhere"), "full"));
+        assert!(has_content(Product::Omp, &homes, &root, "omp-full"));
+        // An agent that is told by nothing here has nothing in it.
+        assert!(!has_content(Product::Codex, &homes, &root, "full"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

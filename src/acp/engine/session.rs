@@ -53,7 +53,28 @@ impl Engine {
         )));
     }
 
+    /// What a failure before the agent was up is worded with: what the agent printed first, when it printed something. A stack trace
+    /// says what went wrong in its first line, and the last lines that are told after it are its frames.
+    pub(super) fn with_first_printed(&self, words: String) -> String {
+        match self.first_printed.first().filter(|_| self.before_session()) {
+            Some(first) => format!("{words}; the first it printed was: {}", cut(first.trim(), 200)),
+            None => words,
+        }
+    }
+
+    /// The agent was asked for a session or to sign in, and has not been up yet.
+    fn before_session(&self) -> bool {
+        matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login)
+    }
+
     pub(super) fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
+        // Once it is said that a session could not be gone back to, it is said.
+        if self.stays {
+            return;
+        }
+        // A window shows what went wrong, and the two ways out (the other form of the same session, a chat that is new): the
+        // program stays for that, and ends when the window lets go of it (the pane is switched, or closed) or at Ctrl-C there.
+        self.stays = self.chat.on && self.opts.resume.is_some() && self.before_session();
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words.clone(), bad: true });
@@ -274,12 +295,16 @@ impl Engine {
         for draw in self.transcript.whole_asked() {
             self.show(draw, out);
         }
-        self.replaying = false;
+        // Whether the agent told what was said in the session: it did where it was asked to load it.
+        let loaded = std::mem::replace(&mut self.replaying, false);
         self.session = Some(session);
         self.learn_settings(&result, out);
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
+        if self.opts.resume.is_some() {
+            self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
+        }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
         if self.servers_refused {
             self.window(out, chat::Event::Note { text: self.no_tools_words(), bad: false });
