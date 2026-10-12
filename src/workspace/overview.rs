@@ -105,10 +105,35 @@ pub(super) struct Overview {
     /// many cards it drew, how many runs those were, how long the cards took to make, and how long to paint.
     drawn: Cell<usize>,
     runs: Cell<usize>,
+    /// How many runs or blocks each card that was drawn was made of, by its place.
+    marks: std::cell::RefCell<Vec<(usize, usize)>>,
     built: Cell<Duration>,
     painted: Rc<Cell<Duration>>,
     /// Makes the miniatures again every little while. It ends with the overview.
     _tick: Task<()>,
+}
+
+impl Overview {
+    /// Scrolls so that the card the keys are on is in view, with some room round it. How far the grid can go is worked
+    /// out here from how the cards lie, and not asked of the scroll area, which does not know it until it has been laid
+    /// out once: and the card of the tab in front has to be in view from the first frame, with forty tabs.
+    fn reveal(&self, cards: usize) {
+        let cols = self.cols.max(1);
+        let card_h = self.card_w * PICTURE_RATIO + TITLE_HEIGHT;
+        let row_h = card_h + CARD_GAP;
+        let top = PANEL_PAD + (self.cursor / cols) as f32 * row_h;
+        let bottom = top + card_h;
+        let seen = -f32::from(self.scroll.offset().y);
+        let seen = if top - PANEL_PAD < seen {
+            top - PANEL_PAD
+        } else if bottom + FOOT_ROOM > seen + self.room {
+            bottom + FOOT_ROOM - self.room
+        } else {
+            seen
+        };
+        let most = (PANEL_PAD + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
+        self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
+    }
 }
 
 impl Workspace {
@@ -157,6 +182,7 @@ impl Workspace {
             room: 0.0,
             drawn: Cell::new(0),
             runs: Cell::new(0),
+            marks: Default::default(),
             built: Cell::new(Duration::ZERO),
             painted: Rc::default(),
             _tick: tick,
@@ -199,6 +225,7 @@ impl Workspace {
             overview.cursor -= 1;
         }
         overview.cursor = overview.cursor.min(count);
+        overview.reveal(count + 1);
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
         cx.notify();
@@ -230,20 +257,7 @@ impl Workspace {
         cx.stop_propagation();
         let count = self.tabs.len() + 1;
         overview.cursor = step(overview.cursor, count, overview.cols, way);
-        // The card that is on is brought into view.
-        let row_h = overview.card_w * PICTURE_RATIO + TITLE_HEIGHT + CARD_GAP;
-        let row = overview.cursor / overview.cols.max(1);
-        let (top, bottom) = (row as f32 * row_h, row as f32 * row_h + row_h - CARD_GAP);
-        let seen = -f32::from(overview.scroll.offset().y);
-        let seen = if top < seen {
-            top
-        } else if bottom > seen + overview.room - FOOT_ROOM {
-            bottom - overview.room + FOOT_ROOM
-        } else {
-            seen
-        };
-        let most = f32::from(overview.scroll.max_offset().y);
-        overview.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most.max(0.0)))));
+        overview.reveal(count);
         cx.notify();
     }
 
@@ -263,10 +277,14 @@ impl Workspace {
             return;
         }
         let (cols, card_w) = columns_for((viewport.0 - 2.0 * PANEL_PAD).max(1.0));
-        overview.cols = cols;
-        overview.card_w = card_w;
-        overview.room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        let room = (viewport.1 - BAR_HEIGHT).max(0.0);
+        let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
+        (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
         overview.cursor = overview.cursor.min(self.tabs.len());
+        // The first frame, and a window that was made another size: the card the keys are on stays in view.
+        if moved {
+            overview.reveal(self.tabs.len() + 1);
+        }
     }
 
     /// The picture a pane has in a card.
@@ -299,10 +317,12 @@ impl Workspace {
         let count = self.tabs.len() + 1;
         let rows = count.div_ceil(cols);
         let room = (viewport.1 - BAR_HEIGHT).max(0.0);
-        let top = -f32::from(overview.scroll.offset().y);
+        // The rows start under the panel's padding.
+        let top = -f32::from(overview.scroll.offset().y) - PANEL_PAD;
         let (first, last) = visible_rows(top, room, row_h, rows);
         let began = Instant::now();
         overview.runs.set(0);
+        overview.marks.borrow_mut().clear();
         overview.painted.set(Duration::ZERO);
         let agents = self.agents(cx);
         let mut drawn = 0;
@@ -353,10 +373,12 @@ impl Workspace {
                     .text_color(theme.text_dim)
                     .child("Arrows to move  \u{b7}  Return to go to it  \u{b7}  Esc to close  \u{b7}  middle click closes a tab"),
             );
-        // The panes stay, dimmed: what is behind is still what the tabs are doing.
+        // The panes stay, dimmed so far that their text does not run between the cards: what is behind is still what the
+        // tabs are doing. Black does that on a dark window, but not on a light one, where dark text stays dark: there it
+        // is the paper, a little greyed so that the cards stand out of it.
         let dim = match theme.appearance {
-            Appearance::Dark => gpui_kit::black().opacity(0.62),
-            Appearance::Light => gpui_kit::black().opacity(0.30),
+            Appearance::Dark => gpui_kit::black().opacity(0.92),
+            Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(0.9),
         };
         div()
             .id("overview")
@@ -416,6 +438,7 @@ impl Workspace {
             })
             .sum();
         overview.runs.set(overview.runs.get() + made);
+        overview.marks.borrow_mut().push((ix, made));
         let mut badges = self.badges(&tab.root.leaves(), agents);
         badges.sort_by_key(|badge| badge.pane != tab.focused);
         // What it asks, then what failed, then what is at work, as the list of tabs puts them.
@@ -574,8 +597,9 @@ impl Workspace {
             .gap(px(6.0))
             .rounded(px(CARD_CORNER))
             .cursor_pointer()
-            .bg(theme.overlay.opacity(0.45))
-            .hover(|style| style.bg(theme.overlay.opacity(0.8)))
+            // Solid: what is under the panel must not show through a card.
+            .bg(mix(theme.overlay, gpui_kit::black(), if theme.appearance == Appearance::Dark { 0.3 } else { 0.04 }))
+            .hover(|style| style.bg(theme.overlay))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 let at = this.tabs.len();
@@ -615,8 +639,15 @@ impl Workspace {
                 .find(|look| badges.iter().any(|badge| badge.look == *look))
                 .map(|look| format!(" [{}]", look.word()))
                 .unwrap_or_default();
+            let marks = overview
+                .marks
+                .borrow()
+                .iter()
+                .find(|(card, _)| *card == ix)
+                .map(|(_, made)| format!(" ({made} marks)"))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "  {} card {ix}: {}{word}\n",
+                "  {} card {ix}: {}{word}{marks}\n",
                 if overview.cursor == ix { ">" } else { " " },
                 self.tab_label(ix, cx).0
             ));
@@ -665,12 +696,14 @@ fn paint_screen(window: &mut Window, area: Bounds<Pixels>, picture: &thumb::Pict
     if picture.cols == 0 || picture.lines == 0 {
         return;
     }
-    let (cell_w, cell_h) = (f32::from(area.size.width) / picture.cols as f32, f32::from(area.size.height) / picture.lines as f32);
+    // The screen is drawn a little in from the edge of the pane, as a terminal does, so that the text does not touch the
+    // card.
+    let pad = (f32::from(area.size.width).min(f32::from(area.size.height)) * 0.025).clamp(1.5, 6.0);
+    let (left, top) = (f32::from(area.origin.x) + pad, f32::from(area.origin.y) + pad);
+    let (inner_w, inner_h) = ((f32::from(area.size.width) - 2.0 * pad).max(1.0), (f32::from(area.size.height) - 2.0 * pad).max(1.0));
+    let (cell_w, cell_h) = (inner_w / picture.cols as f32, inner_h / picture.lines as f32);
     let place = |col: f32, row: f32, w: f32, h: f32, down: f32| {
-        Bounds::new(
-            point(area.origin.x + px(col * cell_w), area.origin.y + px(row * cell_h + down)),
-            size(px(w), px(h)),
-        )
+        Bounds::new(point(px(left + col * cell_w), px(top + row * cell_h + down)), size(px(w), px(h)))
     };
     // The text is a bar a little over half as high as a row, in the middle of it.
     let height = (cell_h * 0.55).max(1.0);
