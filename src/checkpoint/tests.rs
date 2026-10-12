@@ -1,0 +1,901 @@
+//! Tests of checkpoints, against real temporary repositories: what a person's own git says is what they are checked by.
+
+use super::*;
+use std::os::unix::fs::PermissionsExt as _;
+
+/// A repository in a folder of its own, taken away when the test is done. The test is skipped where there is no git.
+struct Project {
+    base: PathBuf,
+    dir: PathBuf,
+}
+
+impl Project {
+    fn new(name: &str) -> Option<Project> {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        if crate::disk::git().is_none() {
+            println!("SKIPPED: git is not here");
+            return None;
+        }
+        let base = std::env::temp_dir().join(format!("cursio-checkpoint-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("work")).unwrap();
+        let base = base.canonicalize().unwrap();
+        let project = Project { dir: base.join("work"), base };
+        project.run(&["init", "-q"]);
+        Some(project)
+    }
+
+    /// What git said, as the person's own git would say it: with an identity, and with nothing of the person's hooks.
+    fn git_in(&self, dir: &Path, args: &[&str]) -> std::process::Output {
+        Command::new(crate::disk::git().unwrap())
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
+            .args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(dir)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .output()
+            .unwrap()
+    }
+
+    fn git(&self, args: &[&str]) -> Vec<u8> {
+        let output = self.git_in(&self.dir, args);
+        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        output.stdout
+    }
+
+    fn run(&self, args: &[&str]) -> String {
+        String::from_utf8_lossy(&self.git(args)).trim().to_string()
+    }
+
+    fn ok(&self, args: &[&str]) -> bool {
+        self.git_in(&self.dir, args).status.success()
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.dir.join(rel)
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        self.write_bytes(rel, text.as_bytes());
+    }
+
+    fn write_bytes(&self, rel: &str, bytes: &[u8]) {
+        let path = self.path(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.path(rel)).unwrap()
+    }
+
+    fn remove(&self, rel: &str) {
+        std::fs::remove_file(self.path(rel)).unwrap();
+    }
+
+    fn exists(&self, rel: &str) -> bool {
+        std::fs::symlink_metadata(self.path(rel)).is_ok()
+    }
+
+    fn set_exec(&self, rel: &str, on: bool) {
+        std::fs::set_permissions(self.path(rel), std::fs::Permissions::from_mode(if on { 0o755 } else { 0o644 })).unwrap();
+    }
+
+    fn is_exec(&self, rel: &str) -> bool {
+        std::fs::metadata(self.path(rel)).unwrap().permissions().mode() & 0o111 != 0
+    }
+
+    fn commit_all(&self, message: &str) {
+        self.run(&["add", "-A"]);
+        self.run(&["commit", "-q", "-m", message]);
+    }
+
+    fn snap(&self, scope: &str, label: &str) -> Checkpoint {
+        snapshot(&self.dir, scope, label).unwrap()
+    }
+
+    /// The paths in a commit's tree.
+    fn paths_of(&self, commit: &str) -> Vec<String> {
+        let out = self.git(&["ls-tree", "-r", "--name-only", "-z", commit]);
+        out.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(|path| String::from_utf8_lossy(path).into_owned()).collect()
+    }
+
+    fn mode_of(&self, commit: &str, rel: &str) -> String {
+        self.run(&["ls-tree", commit, "--", rel]).split(' ').next().unwrap_or("").to_string()
+    }
+
+    fn show(&self, spec: &str) -> Vec<u8> {
+        self.git(&["cat-file", "blob", spec])
+    }
+
+    /// What a turn changed, as `M a.txt` lines, in the order git tells them.
+    fn changes(&self, a: &Checkpoint, b: &Checkpoint) -> Vec<String> {
+        turn_diff(&self.dir, &a.commit, &b.commit).unwrap().iter().map(|change| format!("{} {}", change.kind.letter(), change.path)).collect()
+    }
+
+    /// Another repository, added to this one as a submodule at `sub`.
+    fn add_submodule(&self) {
+        let other = self.base.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        self.git_in(&other, &["init", "-q"]);
+        std::fs::write(other.join("inner.txt"), "inner\n").unwrap();
+        self.git_in(&other, &["add", "-A"]);
+        let made = self.git_in(&other, &["commit", "-q", "-m", "inner"]);
+        assert!(made.status.success());
+        self.run(&["submodule", "add", "-q", other.to_str().unwrap(), "sub"]);
+        self.run(&["commit", "-q", "-m", "with a submodule"]);
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+/// A folder with no git in it.
+fn scratch(name: &str) -> PathBuf {
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("cursio-checkpoint-scratch-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+// ---- making one -------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_checkpoint_holds_the_files_git_would_add_and_changes_nothing_of_the_persons() {
+    let Some(p) = Project::new("holds") else { return };
+    p.write(".gitignore", "ignored/\n*.o\n");
+    p.write("a.txt", "one\n");
+    p.write("b.txt", "two\n");
+    p.write("script.sh", "#!/bin/sh\n");
+    p.set_exec("script.sh", true);
+    p.commit_all("first");
+    // The person's own state: an edit that is not staged, one that is, a new file, a binary, a big file, an
+    // executable, and what is ignored.
+    p.write("a.txt", "one, edited\n");
+    p.write("b.txt", "two, staged\n");
+    p.run(&["add", "b.txt"]);
+    p.write("new.txt", "new\n");
+    let binary: Vec<u8> = (0..=255u8).chain([0, 0, 255]).collect();
+    p.write_bytes("bin.dat", &binary);
+    p.write_bytes("big.txt", &vec![b'x'; 3 << 20]);
+    p.write("run.sh", "#!/bin/sh\n");
+    p.set_exec("run.sh", true);
+    p.write("ignored/x.txt", "x\n");
+    p.write("obj.o", "o\n");
+    p.run(&["status", "--porcelain"]); // refreshes the index, so that it does not change by itself under the checks below
+    let state = |p: &Project| {
+        (
+            p.run(&["rev-parse", "HEAD"]),
+            p.run(&["for-each-ref", "refs/heads", "refs/tags"]),
+            p.run(&["--no-optional-locks", "status", "--porcelain", "--ignored"]),
+            std::fs::read(p.path(".git/index")).unwrap(),
+        )
+    };
+    let before = state(&p);
+    let made = p.snap("pane-1", "1-start");
+    assert!(before == state(&p), "HEAD, the branches, the status and the index file are all as they were");
+
+    // What is in it: tracked and untracked files, not what is ignored; content and modes as they are in the tree.
+    assert_eq!(
+        p.paths_of(&made.commit),
+        [".gitignore", "a.txt", "b.txt", "big.txt", "bin.dat", "new.txt", "run.sh", "script.sh"]
+    );
+    assert_eq!(p.show(&format!("{}:a.txt", made.commit)), b"one, edited\n");
+    assert_eq!(p.show(&format!("{}:bin.dat", made.commit)), binary);
+    assert_eq!(p.show(&format!("{}:big.txt", made.commit)).len(), 3 << 20);
+    assert_eq!(p.mode_of(&made.commit, "script.sh"), "100755");
+    assert_eq!(p.mode_of(&made.commit, "run.sh"), "100755");
+    assert_eq!(p.mode_of(&made.commit, "a.txt"), "100644");
+    // It is HEAD's child, on no branch, and kept by one ref of its own.
+    assert_eq!(p.run(&["rev-parse", &format!("{}^", made.commit)]), before.0);
+    assert_eq!(p.run(&["branch", "--contains", &made.commit]), "");
+    assert_eq!(
+        p.run(&["for-each-ref", "--format=%(refname) %(objectname)", "refs/cursio"]),
+        format!("refs/cursio/checkpoints/pane-1/1 {}", made.commit)
+    );
+    assert_eq!((made.scope.as_str(), made.n, made.label.as_str(), made.kind, made.turn), ("pane-1", 1, "1-start", Kind::Start, Some(1)));
+    assert!(made.left_out.is_empty() && made.notes.is_empty());
+    // Two more are two more refs, counted up.
+    assert_eq!(p.snap("pane-1", "manual").n, 2);
+    assert_eq!(p.snap("pane-1", "manual").n, 3);
+}
+
+#[test]
+fn a_repository_with_no_commit_gets_a_checkpoint_with_no_parent() {
+    let Some(p) = Project::new("empty") else { return };
+    p.write("a.txt", "hello\n");
+    let made = p.snap("s", "1-start");
+    assert_eq!(p.run(&["rev-list", "--parents", "-n1", &made.commit]), made.commit, "no parent: there was no HEAD");
+    assert_eq!(p.paths_of(&made.commit), ["a.txt"]);
+    assert!(!p.ok(&["rev-parse", "--verify", "-q", "HEAD"]), "HEAD still has nothing");
+    // And an empty folder is a repository with nothing in it: a checkpoint of nothing.
+    let nothing = Project::new("nothing").unwrap();
+    assert!(nothing.paths_of(&nothing.snap("s", "manual").commit).is_empty());
+}
+
+#[test]
+fn a_detached_head_is_the_parent_and_stays_where_it_is() {
+    let Some(p) = Project::new("detached") else { return };
+    p.write("a.txt", "1\n");
+    p.commit_all("one");
+    p.write("a.txt", "2\n");
+    p.commit_all("two");
+    p.run(&["checkout", "-q", "--detach", "HEAD~1"]);
+    p.write("a.txt", "edited\n");
+    let head = p.run(&["rev-parse", "HEAD"]);
+    let made = p.snap("s", "1-start");
+    assert_eq!(p.run(&["rev-parse", &format!("{}^", made.commit)]), head);
+    assert_eq!(p.run(&["rev-parse", "HEAD"]), head);
+    assert!(!p.ok(&["symbolic-ref", "-q", "HEAD"]), "still detached");
+    assert_eq!(p.show(&format!("{}:a.txt", made.commit)), b"edited\n");
+}
+
+#[test]
+fn a_submodule_is_kept_as_the_commit_it_is_at_and_its_files_are_not_followed_or_moved_back() {
+    let Some(p) = Project::new("submodule") else { return };
+    p.write("main.txt", "main\n");
+    p.add_submodule();
+    p.commit_all("base");
+    let start = p.snap("s", "1-start");
+    assert_eq!(p.mode_of(&start.commit, "sub"), "160000");
+    assert!(!p.paths_of(&start.commit).iter().any(|path| path.starts_with("sub/")), "its files are its own");
+    // The agent changes a file here and makes a commit in the submodule, which moves it.
+    p.write("main.txt", "main, edited\n");
+    let sub = p.path("sub");
+    let moved = p.git_in(&sub, &["commit", "-q", "--allow-empty", "-m", "moved"]);
+    assert!(moved.status.success(), "{}", String::from_utf8_lossy(&moved.stderr));
+    let inner_head = String::from_utf8_lossy(&p.git_in(&sub, &["rev-parse", "HEAD"]).stdout).trim().to_string();
+    let end = p.snap("s", "1-end");
+    assert_eq!(p.changes(&start, &end), ["M main.txt", "M sub"]);
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["main.txt"]);
+    assert_eq!(report.skipped, [Skipped { path: "sub".into(), why: Why::Submodule }]);
+    assert_eq!(p.read("main.txt"), "main\n");
+    let after = String::from_utf8_lossy(&p.git_in(&sub, &["rev-parse", "HEAD"]).stdout).trim().to_string();
+    assert_eq!(after, inner_head, "the submodule is where the agent left it");
+}
+
+// ---- turns ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_turn_is_what_the_agent_changed_and_not_what_the_person_did_between_turns() {
+    let Some(p) = Project::new("turns") else { return };
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        p.write(name, "base\n");
+    }
+    p.commit_all("base");
+    let start1 = on_turn_start("pane-4", &p.dir).unwrap().unwrap();
+    p.write("a.txt", "agent\n");
+    p.write("e.txt", "made\n");
+    p.remove("b.txt");
+    let end1 = on_turn_end("pane-4", &p.dir).unwrap().unwrap();
+    p.write("d.txt", "the person\n");
+    let start2 = on_turn_start("pane-4", &p.dir).unwrap().unwrap();
+    p.write("c.txt", "agent again\n");
+    let end2 = on_turn_end("pane-4", &p.dir).unwrap().unwrap();
+
+    assert_eq!(p.changes(&start1, &end1), ["M a.txt", "D b.txt", "A e.txt"]);
+    assert_eq!(p.changes(&end1, &start2), ["M d.txt"], "what the person did between the turns is not the agent's");
+    assert_eq!(p.changes(&start2, &end2), ["M c.txt"]);
+    // They are counted up, and a turn's two belong together.
+    let labels: Vec<(u32, String)> = list(&p.dir, "pane-4").unwrap().into_iter().map(|one| (one.n, one.label)).collect();
+    assert_eq!(labels, [(1, "1-start".to_string()), (2, "1-end".into()), (3, "2-start".into()), (4, "2-end".into())]);
+    let turns = turns(&p.dir, "pane-4").unwrap();
+    assert_eq!(turns.iter().map(|turn| turn.n).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(turns[0].start.as_ref().map(|one| &one.commit), Some(&start1.commit));
+    assert_eq!(turns[1].end.as_ref().map(|one| &one.commit), Some(&end2.commit));
+    // A stop with no turn open (said twice, or heard from before the checkpoints were on) makes nothing.
+    assert_eq!(on_turn_end("pane-4", &p.dir).unwrap(), None);
+    assert_eq!(list(&p.dir, "pane-4").unwrap().len(), 4);
+    // The text of one file's change is asked for when it is wanted.
+    let change = turn_diff(&p.dir, &start1.commit, &end1.commit).unwrap().into_iter().next().unwrap();
+    let text = patch(&p.dir, &start1.commit, &end1.commit, &change).unwrap();
+    assert!(text.contains("-base") && text.contains("+agent") && text.contains("a/a.txt"), "{text}");
+}
+
+#[test]
+fn two_scopes_count_their_own_turns() {
+    let Some(p) = Project::new("scopes") else { return };
+    p.write("a.txt", "1\n");
+    p.commit_all("base");
+    let first = on_turn_start("pane-1", &p.dir).unwrap().unwrap();
+    let other = on_turn_start("pane-2", &p.dir).unwrap().unwrap();
+    on_turn_end("pane-2", &p.dir).unwrap();
+    let again = on_turn_start("pane-2", &p.dir).unwrap().unwrap();
+    assert_eq!((first.label.as_str(), first.n), ("1-start", 1));
+    assert_eq!((other.label.as_str(), other.n), ("1-start", 1), "each scope begins at one");
+    assert_eq!((again.label.as_str(), again.n), ("2-start", 3));
+    assert_eq!(scopes(&p.dir).unwrap(), ["pane-1", "pane-2"]);
+    assert_eq!(list(&p.dir, "pane-1").unwrap().len(), 1);
+    assert_eq!(list(&p.dir, "pane-2").unwrap().len(), 3);
+    assert!(list(&p.dir, "pane-3").unwrap().is_empty());
+    // `pane-1` is not a prefix of `pane-10`.
+    on_turn_start("pane-10", &p.dir).unwrap();
+    assert_eq!(list(&p.dir, "pane-1").unwrap().len(), 1);
+    // A turn left open in one scope is not another scope's to end.
+    assert!(on_turn_end("pane-1", &p.dir).unwrap().is_some());
+    assert_eq!(on_turn_end("pane-1", &p.dir).unwrap(), None);
+}
+
+// ---- undo -------------------------------------------------------------------------------------------------------
+
+/// A project and one turn of an agent in it: the files before, the files after.
+fn a_turn_of_an_agent(name: &str) -> Option<(Project, Checkpoint, Checkpoint)> {
+    let p = Project::new(name)?;
+    p.write("keep.txt", "keep\n");
+    p.write("edit.txt", "before\n");
+    p.write("gone.txt", "gone\n");
+    p.write("gone.sh", "#!/bin/sh\n");
+    p.set_exec("gone.sh", true);
+    p.write("tool.sh", "#!/bin/sh\n");
+    p.write("src/lib.txt", "lib\n");
+    p.commit_all("base");
+    p.write("person.txt", "the person's own, not committed\n");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write("edit.txt", "after\n");
+    p.remove("gone.txt");
+    p.remove("gone.sh");
+    p.write("made/deep/new.txt", "new\n");
+    p.write("src/also.txt", "also\n");
+    p.set_exec("tool.sh", true);
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    Some((p, start, end))
+}
+
+#[test]
+fn undo_puts_back_what_the_agent_changed_and_takes_away_what_it_made() {
+    let Some((p, start, end)) = a_turn_of_an_agent("undo") else { return };
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["edit.txt", "gone.sh", "gone.txt", "tool.sh"]);
+    assert_eq!(report.deleted, ["made/deep/new.txt", "src/also.txt"]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(p.read("edit.txt"), "before\n");
+    assert_eq!(p.read("gone.txt"), "gone\n");
+    assert!(p.is_exec("gone.sh") && !p.is_exec("tool.sh"), "the executable bit is as it was");
+    assert!(!p.exists("made"), "the folders that the agent made, and that are empty now, are gone with its file");
+    assert!(p.exists("src/lib.txt") && !p.exists("src/also.txt"));
+    assert_eq!(p.read("person.txt"), "the person's own, not committed\n");
+    assert_eq!(tree_now(&p.dir).unwrap(), start.tree, "the files are what they were when the turn began");
+    // The checkpoints around it, and that they are a turn of their own.
+    let (before, after) = (report.before.unwrap(), report.after.unwrap());
+    assert_eq!((before.label.as_str(), after.label.as_str()), ("1-before-undo", "1-after-undo"));
+    assert_eq!((before.kind, after.kind), (Kind::BeforeUndo, Kind::AfterUndo));
+    assert_eq!((before.tree.as_str(), after.tree.as_str()), (end.tree.as_str(), start.tree.as_str()));
+    // A plan says the same and writes nothing.
+    let plan = undo_plan(&p.dir, &start, &end, &[]).unwrap();
+    assert!(plan.restored.is_empty() && plan.deleted.is_empty(), "it is already back");
+}
+
+#[test]
+fn a_plan_says_what_undo_would_do_and_does_none_of_it() {
+    let Some((p, start, end)) = a_turn_of_an_agent("plan") else { return };
+    let checkpoints = list(&p.dir, "s").unwrap().len();
+    let plan = undo_plan(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(plan.restored, ["edit.txt", "gone.sh", "gone.txt", "tool.sh"]);
+    assert_eq!(plan.deleted, ["made/deep/new.txt", "src/also.txt"]);
+    assert!(plan.before.is_none() && plan.after.is_none());
+    assert_eq!(p.read("edit.txt"), "after\n");
+    assert!(p.exists("made/deep/new.txt") && !p.exists("gone.txt"));
+    assert_eq!(list(&p.dir, "s").unwrap().len(), checkpoints, "no checkpoint is made by a plan");
+}
+
+#[test]
+fn undo_leaves_what_the_person_changed_since_and_force_overwrites_it_per_path() {
+    let Some(p) = Project::new("conflict") else { return };
+    p.write("a.txt", "a\n");
+    p.write("b.txt", "b\n");
+    p.commit_all("base");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write("a.txt", "a, agent\n");
+    p.write("b.txt", "b, agent\n");
+    p.write("new.txt", "made by the agent\n");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    // Afterwards the person works on two of the three.
+    p.write("a.txt", "a, the person\n");
+    p.write("new.txt", "made by the agent, and kept by the person\n");
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["b.txt"]);
+    assert!(report.deleted.is_empty());
+    assert_eq!(report.skipped.iter().map(|one| (one.path.as_str(), one.why.clone())).collect::<Vec<_>>(), [("a.txt", Why::Changed), ("new.txt", Why::Changed)]);
+    assert_eq!(report.conflicts(), ["a.txt", "new.txt"]);
+    assert_eq!(p.read("a.txt"), "a, the person\n");
+    assert_eq!(p.read("new.txt"), "made by the agent, and kept by the person\n");
+    assert_eq!(p.read("b.txt"), "b\n");
+    // One of them is forced; the other is still left. What the force overwrote is in the checkpoint before.
+    let forced = undo(&p.dir, &start, &end, &["a.txt".to_string()]).unwrap();
+    assert_eq!(forced.restored, ["a.txt"]);
+    assert_eq!(p.read("a.txt"), "a\n");
+    assert_eq!(p.read("new.txt"), "made by the agent, and kept by the person\n");
+    assert_eq!(forced.conflicts(), ["new.txt"]);
+    assert_eq!(p.show(&format!("{}:a.txt", forced.before.unwrap().commit)), b"a, the person\n");
+    // Forcing what the agent made takes it away, and the checkpoint before has it too.
+    let last = undo(&p.dir, &start, &end, &["new.txt".to_string()]).unwrap();
+    assert_eq!(last.deleted, ["new.txt"]);
+    assert!(!p.exists("new.txt"));
+    assert_eq!(p.show(&format!("{}:new.txt", last.before.unwrap().commit)), b"made by the agent, and kept by the person\n");
+}
+
+#[test]
+fn undo_of_an_undo_brings_the_turn_back_and_still_guards_what_was_done_since() {
+    let Some((p, start, end)) = a_turn_of_an_agent("redo") else { return };
+    let first = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
+    let (before, after) = (first.before.unwrap(), first.after.unwrap());
+    let redo = undo(&p.dir, &before, &after, &[]).unwrap();
+    assert!(redo.skipped.is_empty(), "{:?}", redo.skipped);
+    assert_eq!(tree_now(&p.dir).unwrap(), end.tree, "the agent's turn is back, file for file");
+    assert_eq!(p.read("edit.txt"), "after\n");
+    assert_eq!(p.read("made/deep/new.txt"), "new\n");
+    // Take it back again; now the person edits a file that the redo would put back.
+    let second = undo(&p.dir, &start, &end, &[]).unwrap();
+    p.write("edit.txt", "the person, after the second undo\n");
+    let (before, after) = (second.before.unwrap(), second.after.unwrap());
+    let redo = undo(&p.dir, &before, &after, &[]).unwrap();
+    assert_eq!(redo.conflicts(), ["edit.txt"]);
+    assert_eq!(p.read("edit.txt"), "the person, after the second undo\n");
+    assert!(redo.restored.contains(&"made/deep/new.txt".to_string()));
+}
+
+#[test]
+fn undo_of_a_turn_that_is_back_says_so_and_makes_no_checkpoint() {
+    let Some((p, start, end)) = a_turn_of_an_agent("twice") else { return };
+    undo(&p.dir, &start, &end, &[]).unwrap();
+    let made = list(&p.dir, "s").unwrap().len();
+    let again = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert!(again.restored.is_empty() && again.deleted.is_empty());
+    assert_eq!(again.skipped.len(), 6);
+    assert!(again.skipped.iter().all(|one| one.why == Why::AlreadyBack), "{:?}", again.skipped);
+    assert!(again.before.is_none() && again.after.is_none());
+    assert_eq!(list(&p.dir, "s").unwrap().len(), made);
+}
+
+#[test]
+fn undo_handles_a_rename_a_link_a_file_that_became_a_link_and_the_executable_bit() {
+    let Some(p) = Project::new("kinds") else { return };
+    let body: String = (1..=12).map(|line| format!("line {line}\n")).collect();
+    p.write("old.txt", &body);
+    p.write("x.txt", "regular\n");
+    p.write("a.txt", "a\n");
+    p.write("tool.sh", "#!/bin/sh\n");
+    p.set_exec("tool.sh", true);
+    p.commit_all("base");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    std::fs::rename(p.path("old.txt"), p.path("new.txt")).unwrap();
+    p.write("new.txt", &body.replace("line 7", "line seven"));
+    p.remove("x.txt");
+    std::os::unix::fs::symlink("a.txt", p.path("x.txt")).unwrap();
+    std::os::unix::fs::symlink("a.txt", p.path("lnk")).unwrap();
+    p.set_exec("tool.sh", false);
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+
+    let changes = turn_diff(&p.dir, &start.commit, &end.commit).unwrap();
+    let of = |path: &str| changes.iter().find(|change| change.path == path).unwrap_or_else(|| panic!("no {path} in {changes:?}"));
+    assert_eq!((of("new.txt").kind, of("new.txt").from.as_deref()), (ChangeKind::Renamed, Some("old.txt")));
+    assert_eq!(of("x.txt").kind, ChangeKind::TypeChanged);
+    assert_eq!((of("x.txt").old_mode(), of("x.txt").new_mode()), (Some(0o100644), Some(0o120000)));
+    assert_eq!(of("lnk").kind, ChangeKind::Added);
+    assert!(of("tool.sh").mode_only() && (of("tool.sh").old_mode(), of("tool.sh").new_mode()) == (Some(0o100755), Some(0o100644)));
+
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(report.restored, ["old.txt", "tool.sh", "x.txt"]);
+    assert_eq!(report.deleted, ["lnk", "new.txt"]);
+    assert_eq!(p.read("old.txt"), body);
+    assert!(!p.exists("new.txt") && !p.exists("lnk"));
+    assert!(std::fs::symlink_metadata(p.path("x.txt")).unwrap().is_file(), "a regular file again, and not written through the link");
+    assert_eq!(p.read("x.txt"), "regular\n");
+    assert_eq!(p.read("a.txt"), "a\n");
+    assert!(p.is_exec("tool.sh"));
+    assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
+}
+
+#[test]
+fn a_file_over_the_limit_is_left_out_with_a_note_and_undo_does_not_touch_it() {
+    let Some(p) = Project::new("left") else { return };
+    p.write("small.txt", "s\n");
+    p.write("grows.txt", "tiny\n");
+    p.commit_all("base");
+    let limits = Limits { max_file: 100, ..Limits::default() };
+    let start = snapshot_with(&p.dir, "s", "1-start", &limits).unwrap();
+    assert!(start.left_out.is_empty());
+    p.write("grows.txt", &"g".repeat(500));
+    p.write("big_new.txt", &"b".repeat(500));
+    p.write("small.txt", "edited\n");
+    let end = snapshot_with(&p.dir, "s", "1-end", &limits).unwrap();
+    let mut left = end.left_out.clone();
+    left.sort();
+    assert_eq!(left, ["big_new.txt", "grows.txt"]);
+    assert_eq!(p.paths_of(&end.commit), ["small.txt"], "neither is in the tree, the tracked one is not kept at its old size either");
+    // The note is in the commit, and `list` reads it back.
+    let mut listed = list(&p.dir, "s").unwrap()[1].left_out.clone();
+    listed.sort();
+    assert_eq!(listed, left);
+    // The file the agent made large has no version to go back to; it is said and it stays.
+    let report = undo_with(&p.dir, &start, &end, &[], true, &limits).unwrap();
+    assert_eq!(report.restored, ["small.txt"]);
+    assert_eq!(report.skipped, [Skipped { path: "grows.txt".into(), why: Why::LeftOut }]);
+    assert_eq!(p.read("grows.txt").len(), 500);
+    assert_eq!(p.read("big_new.txt").len(), 500);
+    assert!(why_off(&p.dir).is_none(), "a file that is left out is not a project that is refused");
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_noted_and_the_rest_is_kept() {
+    let Some(p) = Project::new("unreadable") else { return };
+    p.write("ok.txt", "ok\n");
+    p.write("secret.txt", "s\n");
+    std::fs::set_permissions(p.path("secret.txt"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::File::open(p.path("secret.txt")).is_ok(); // a program that is root reads it anyway
+    let made = p.snap("s", "manual");
+    let paths = p.paths_of(&made.commit);
+    assert!(paths.contains(&"ok.txt".to_string()), "{paths:?}");
+    if !readable {
+        assert!(!paths.contains(&"secret.txt".to_string()));
+        assert!(made.notes.iter().any(|note| note.contains("secret.txt")), "{:?}", made.notes);
+        assert_eq!(list(&p.dir, "s").unwrap()[0].notes, made.notes, "the note is in the commit");
+    }
+    std::fs::set_permissions(p.path("secret.txt"), std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+// ---- writing safely ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_path_that_could_leave_the_project_or_touch_git_is_never_written() {
+    for bad in ["", "/etc/passwd", "../x", "a/../b", "./a", "a/./b", "a//b", ".git/config", ".GIT/hooks/pre-commit", "a/.git/x", "a\0b", "a/"] {
+        assert_eq!(safe_path(bad), None, "{bad:?}");
+    }
+    for good in ["a", "src/lib.rs", "a b/c d.txt", "ü/ñ.txt", ".github/workflows/ci.yml", ".gitignore", "x.git", "a/b/c"] {
+        assert_eq!(safe_path(good), Some(PathBuf::from(good)), "{good:?}");
+    }
+}
+
+#[test]
+fn a_link_on_the_way_is_not_followed_and_a_link_in_the_place_is_replaced_not_written_through() {
+    use std::os::unix::fs::symlink;
+    let base = scratch("links");
+    let (top, outside) = (base.join("top"), base.join("outside"));
+    std::fs::create_dir_all(&top).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("secret"), "secret").unwrap();
+    // A link that is a folder on the way: nothing is made behind it, nothing is taken from it.
+    symlink(&outside, top.join("link")).unwrap();
+    assert!(!way_is_plain(&top, Path::new("link/x.txt"), true).unwrap());
+    assert!(!outside.join("x.txt").exists());
+    // Folders that are not there are made, one by one, when it is asked for, and not otherwise.
+    assert!(!way_is_plain(&top, Path::new("zz/y.txt"), false).unwrap());
+    assert!(!top.join("zz").exists());
+    assert!(way_is_plain(&top, Path::new("a/b/c.txt"), true).unwrap() && top.join("a/b").is_dir());
+    // A link that is the file: it is replaced, and what it pointed at is as it was.
+    symlink(outside.join("secret"), top.join("l")).unwrap();
+    put(&top, Path::new("l"), 0o100644, b"new").unwrap();
+    assert!(std::fs::symlink_metadata(top.join("l")).unwrap().is_file());
+    assert_eq!(std::fs::read_to_string(top.join("l")).unwrap(), "new");
+    assert_eq!(std::fs::read_to_string(outside.join("secret")).unwrap(), "secret");
+    // Taking away a link takes the link.
+    symlink(outside.join("secret"), top.join("l2")).unwrap();
+    take_away(&top, Path::new("l2")).unwrap();
+    assert!(std::fs::symlink_metadata(top.join("l2")).is_err() && outside.join("secret").exists());
+    // A folder where a file was is not written over or taken away.
+    std::fs::create_dir(top.join("d")).unwrap();
+    assert!(put(&top, Path::new("d"), 0o100644, b"x").is_err());
+    assert!(take_away(&top, Path::new("d")).is_err());
+    // What a link and an executable are, as entries; and no half-written file is left behind.
+    put(&top, Path::new("s"), 0o120000, b"target").unwrap();
+    assert_eq!(std::fs::read_link(top.join("s")).unwrap(), Path::new("target"));
+    put(&top, Path::new("a/b/x.sh"), 0o100755, b"#!/bin/sh\n").unwrap();
+    assert!(std::fs::metadata(top.join("a/b/x.sh")).unwrap().permissions().mode() & 0o111 != 0);
+    assert!(std::fs::read_dir(top.join("a/b")).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with(".cursio-undo")));
+    // Taking away a file takes with it the folders that it leaves empty, and stops at the first that is not empty.
+    take_away(&top, Path::new("a/b/x.sh")).unwrap();
+    assert!(!top.join("a").exists(), "a/b and a were only there for it");
+    std::fs::create_dir_all(top.join("a/m/n")).unwrap();
+    std::fs::write(top.join("a/keep"), "k").unwrap();
+    std::fs::write(top.join("a/m/n/f"), "f").unwrap();
+    take_away(&top, Path::new("a/m/n/f")).unwrap();
+    assert!(!top.join("a/m").exists() && top.join("a/keep").exists() && top.is_dir());
+    take_away(&top, Path::new("a/nothing-here")).unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// ---- keeping them down ------------------------------------------------------------------------------------------
+
+#[test]
+fn prune_keeps_the_last_turns_and_what_is_recent_and_removes_the_rest_politely() {
+    let Some(p) = Project::new("prune") else { return };
+    p.write("a.txt", "0\n");
+    p.commit_all("base");
+    p.snap("s", "manual");
+    for turn in 1..=5 {
+        on_turn_start("s", &p.dir).unwrap().unwrap();
+        p.write("a.txt", &format!("{turn}\n"));
+        on_turn_end("s", &p.dir).unwrap().unwrap();
+    }
+    let all = list(&p.dir, "s").unwrap();
+    assert_eq!(all.len(), 11);
+    let by_label = |label: &str| all.iter().find(|one| one.label == label).unwrap().clone();
+    let policy = Policy { keep_turns: 2, keep_days: 7 };
+    let limits = Limits::default();
+    // Everything is under a week old, so the count does not matter yet: even none of the turns is kept by it alone.
+    let recent = prune_at(&p.dir, &Policy { keep_turns: 0, keep_days: 7 }, now(), &limits).unwrap();
+    assert_eq!((recent.removed, recent.kept, recent.scopes), (0, 11, 1));
+    // Eight days on, the last two turns are kept (a turn whole: its start and its end) and the rest goes, a manual one too.
+    let (planned, doomed) = prune_plan(&Repo::open(&p.dir, &limits).unwrap(), &policy, now() + 8 * 86_400).unwrap();
+    assert_eq!((planned.removed, planned.kept), (7, 4));
+    assert_eq!(doomed.len(), 7);
+    let dry = prune_plan_of(&p.dir, &policy).unwrap();
+    assert_eq!((dry.removed, dry.kept), (0, 11), "a plan of today removes nothing");
+    let pruned = prune_at(&p.dir, &policy, now() + 8 * 86_400, &limits).unwrap();
+    assert_eq!((pruned.removed, pruned.kept), (7, 4));
+    let left: Vec<String> = list(&p.dir, "s").unwrap().into_iter().map(|one| one.label).collect();
+    assert_eq!(left, ["4-start", "4-end", "5-start", "5-end"]);
+    // What is kept still reads, the repository is sound, and what was removed is not taken from git at once.
+    for label in ["4-start", "5-end"] {
+        assert!(p.ok(&["cat-file", "-e", &by_label(label).commit]), "{label}");
+    }
+    assert!(p.ok(&["fsck", "--connectivity-only", "--no-dangling"]));
+    assert!(p.ok(&["cat-file", "-e", &by_label("1-start").commit]), "unreachable, but young: gc leaves it to the usual expiry");
+    // The numbers are not used again, and a scope with nothing left is no scope.
+    assert_eq!(p.snap("s", "manual").n, 12);
+    let nothing = prune_at(&p.dir, &Policy { keep_turns: 0, keep_days: 0 }, now() + 30 * 86_400, &limits).unwrap();
+    assert_eq!(nothing.kept, 0);
+    assert!(scopes(&p.dir).unwrap().is_empty());
+}
+
+#[test]
+fn a_turn_that_ends_tidies_a_scope_that_has_grown_to_more_than_twice_what_is_kept() {
+    let Some(p) = Project::new("tidy") else { return };
+    p.write("a.txt", "0\n");
+    for turn in 1..=6 {
+        p.snap("s", &format!("{turn}-start"));
+        p.write("a.txt", &format!("{turn}\n"));
+        p.snap("s", &format!("{turn}-end"));
+    }
+    let repo = Repo::open(&p.dir, &Limits::default()).unwrap();
+    let policy = Policy { keep_turns: 3, keep_days: 7 };
+    let later = now() + 8 * 86_400;
+    // Six turns are not more than twice three: nothing is looked at.
+    tidy(&repo, &policy, 6, later);
+    assert_eq!(list(&p.dir, "s").unwrap().len(), 12);
+    // Seven are: what is old and past the last three goes, a turn whole.
+    tidy(&repo, &policy, 7, later);
+    let left: Vec<String> = list(&p.dir, "s").unwrap().into_iter().map(|one| one.label).collect();
+    assert_eq!(left, ["4-start", "4-end", "5-start", "5-end", "6-start", "6-end"]);
+    // What is under a week old stays, however many there are.
+    tidy(&repo, &policy, 100, now());
+    assert_eq!(list(&p.dir, "s").unwrap().len(), 6);
+    // And the end of a turn still makes its checkpoint where there is nothing to tidy.
+    p.snap("s", "7-start");
+    assert_eq!(on_turn_end("s", &p.dir).unwrap().unwrap().label, "7-end");
+}
+
+#[test]
+fn a_project_that_is_too_big_gets_no_checkpoint_and_says_why_once() {
+    let Some(p) = Project::new("big") else { return };
+    for i in 0..8 {
+        p.write(&format!("f{i}.txt"), "x\n");
+    }
+    let few = Limits { max_files: 5, ..Limits::default() };
+    match snapshot_with(&p.dir, "s", "1-start", &few) {
+        Err(Error::TooBig { files, what, .. }) => assert_eq!((files, what.as_str()), (8, "more than 5 files")),
+        other => panic!("{other:?}"),
+    }
+    assert!(list(&p.dir, "s").unwrap().is_empty(), "nothing was made");
+    // By a turn it is said the first time, and quietly after, without the project being walked again.
+    assert!(matches!(on_turn_start_with("s", &p.dir, &few), Err(Error::TooBig { .. })));
+    assert_eq!(on_turn_start_with("s", &p.dir, &few).unwrap(), None);
+    assert_eq!(on_turn_end_with("s", &p.dir, &few).unwrap(), None);
+    assert_eq!(why_off(&p.dir).as_deref(), Some("more than 5 files"));
+    // A note that is old, for the same reason, is looked at again and not said again.
+    let note = refused(&Repo::open(&p.dir, &few).unwrap());
+    std::fs::write(&note, format!("{}\nmore than 5 files\n", now() - 7200)).unwrap();
+    assert_eq!(on_turn_start_with("s", &p.dir, &few).unwrap(), None);
+    assert!(std::fs::read_to_string(&note).unwrap().split('\n').next().unwrap().parse::<i64>().unwrap() > now() - 60, "it is dated again");
+    // Another reason is said. And when the project is small enough again, the checkpoint is made and the note goes.
+    std::fs::write(&note, format!("{}\nmore than 3 files\n", now() - 7200)).unwrap();
+    assert!(matches!(on_turn_start_with("s", &p.dir, &few), Err(Error::TooBig { .. })));
+    std::fs::write(&note, format!("{}\nmore than 5 files\n", now() - 7200)).unwrap();
+    let made = on_turn_start_with("s", &p.dir, &Limits::default()).unwrap().unwrap();
+    assert_eq!(made.label, "1-start");
+    assert!(why_off(&p.dir).is_none());
+    // What was said under other limits is not the word of these, however fresh: limits that were raised are looked at at once.
+    std::fs::write(&note, format!("{}\nmore than 5 files\n", now())).unwrap();
+    let six = Limits { max_files: 6, ..Limits::default() };
+    assert!(matches!(on_turn_end_with("s", &p.dir, &six), Err(Error::TooBig { .. })));
+    let ended = on_turn_end_with("s", &p.dir, &Limits::default()).unwrap().unwrap();
+    assert_eq!(ended.label, "1-end");
+    assert!(why_off(&p.dir).is_none(), "the note goes with the first checkpoint that is made");
+    // The other limit is the size of what is in it.
+    let small = Limits { max_bytes: 10, ..Limits::default() };
+    match snapshot_with(&p.dir, "s", "manual", &small) {
+        Err(Error::TooBig { bytes, files, .. }) => assert_eq!((bytes, files), (16, 8)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_checkpoint_of_five_thousand_files_takes_a_moment() {
+    let Some(p) = Project::new("five") else { return };
+    for dir in 0..50 {
+        for file in 0..100 {
+            p.write(&format!("d{dir:02}/f{file:03}.txt"), &format!("file {dir} {file}\n"));
+        }
+    }
+    p.commit_all("5,000 files");
+    let time = |label: &str| {
+        let started = Instant::now();
+        let made = p.snap("s", label);
+        (made, started.elapsed())
+    };
+    let (first, first_took) = time("1-start");
+    for file in 0..20 {
+        p.write(&format!("d00/f{file:03}.txt"), "changed\n");
+    }
+    p.write("new.txt", "new\n");
+    let (second, second_took) = time("1-end");
+    let (_, third_took) = time("manual");
+    println!("snapshot of 5,000 files: first {first_took:?}, 21 files changed {second_took:?}, nothing changed {third_took:?}");
+    for took in [first_took, second_took, third_took] {
+        assert!(took < Duration::from_secs(20), "{took:?}");
+    }
+    assert_eq!(turn_diff(&p.dir, &first.commit, &second.commit).unwrap().len(), 21);
+}
+
+// ---- words, and what git tells ----------------------------------------------------------------------------------
+
+#[test]
+fn scopes_and_labels_are_plain_words() {
+    for good in ["pane-3", "session-0b1c-22", "3-start", "a.b_c", "x"] {
+        assert!(is_word(good), "{good}");
+    }
+    let long = "x".repeat(65);
+    for bad in ["", "a/b", "../x", "x y", ".hidden", "-x", "a..b", "x.lock", "x.", "tab\t", "new\nline", long.as_str()] {
+        assert!(!is_word(bad), "{bad:?}");
+    }
+    let Some(p) = Project::new("words") else { return };
+    p.write("a.txt", "a\n");
+    assert_eq!(snapshot(&p.dir, "a/b", "manual"), Err(Error::BadName("a/b".to_string())));
+    assert_eq!(snapshot(&p.dir, "s", "x y"), Err(Error::BadName("x y".to_string())));
+    assert_eq!(on_turn_start("../x", &p.dir), Err(Error::BadName("../x".to_string())));
+    assert!(matches!(list(&p.dir, "a b"), Err(Error::BadName(_))));
+    assert!(is_id("0123abcdef") && !is_id("--output=x") && !is_id("abc") && !is_id("xyz1234"));
+}
+
+#[test]
+fn what_is_not_a_project_is_said_and_not_a_panic() {
+    let dir = scratch("nowhere");
+    assert!(matches!(snapshot(&dir, "s", "manual"), Err(Error::NotARepo(_))));
+    assert!(matches!(snapshot(&dir.join("not-there"), "s", "manual"), Err(Error::NotARepo(_))));
+    let Some(p) = Project::new("bare") else { return };
+    p.run(&["init", "-q", "--bare", p.base.join("bare.git").to_str().unwrap()]);
+    assert!(matches!(snapshot(&p.base.join("bare.git"), "s", "manual"), Err(Error::NotARepo(_))));
+    assert!(matches!(turn_diff(&p.dir, "0123abcd", "0123abce"), Err(Error::Git(_)) | Err(Error::Missing(_))));
+    assert!(matches!(turn_diff(&p.dir, "--output=x", "abcd"), Err(Error::Missing(_))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_raw_diff_of_git_is_read_with_renames_types_odd_names_and_modes() {
+    let raw = b":100644 100755 aaaa111 aaaa111 M\0mode.sh\0\
+:000000 100644 0000000 cccc333 A\0new file.txt\0\
+:100644 000000 dddd444 0000000 D\0gone\nline.txt\0\
+:100644 100644 eeee555 ffff666 R087\0old name.rs\0new name.rs\0\
+:100644 120000 1111aaa 2222bbb T\0link\0\
+:100644 100644 aaaa111 bbbb222 M\0bad\xff.txt\0";
+    let changes = parse_raw(raw);
+    assert_eq!(changes.len(), 6);
+    assert!(changes[0].mode_only() && changes[0].kind == ChangeKind::Modified);
+    assert_eq!((changes[1].kind, changes[1].old.clone(), changes[1].new.as_ref().map(|new| new.mode)), (ChangeKind::Added, None, Some(0o100644)));
+    assert_eq!((changes[2].kind, changes[2].path.as_str(), changes[2].new.clone()), (ChangeKind::Deleted, "gone\nline.txt", None));
+    assert_eq!((changes[3].kind, changes[3].from.as_deref(), changes[3].path.as_str()), (ChangeKind::Renamed, Some("old name.rs"), "new name.rs"));
+    assert_eq!((changes[4].kind, changes[4].old_mode(), changes[4].new_mode()), (ChangeKind::TypeChanged, Some(0o100644), Some(0o120000)));
+    assert!(changes[..5].iter().all(|change| change.utf8) && !changes[5].utf8);
+    assert!(parse_raw(b"").is_empty() && parse_raw(b"nonsense\0x\0").is_empty());
+    assert_eq!(ChangeKind::Renamed.letter(), 'R');
+}
+
+#[test]
+fn a_label_says_which_turn_and_which_end_of_it() {
+    assert_eq!(label_parts("3-start"), (Some(3), Kind::Start));
+    assert_eq!(label_parts("12-end"), (Some(12), Kind::End));
+    assert_eq!(label_parts("3-before-undo"), (Some(3), Kind::BeforeUndo));
+    assert_eq!(label_parts("3-after-undo"), (Some(3), Kind::AfterUndo));
+    for other in ["manual", "x-start", "3-middle", "3", "-start"] {
+        assert_eq!(label_parts(other), (None, Kind::Other), "{other}");
+    }
+    assert_eq!(scope_of_pane(12), "pane-12");
+    assert!(is_word(&scope_of_pane(u32::MAX)));
+}
+
+#[test]
+fn the_list_of_git_is_read_with_notes_and_what_is_not_ours_is_passed_by() {
+    let text = "refs/cursio/checkpoints/pane-1/2\u{1f}bbbb\u{1f}tttt\u{1f}200\u{1f}cursio checkpoint pane-1 1-end\n\nleft-out: big.bin\nnote: not read: x\n\u{1e}\n\
+refs/cursio/checkpoints/pane-1/1\u{1f}aaaa\u{1f}tttt\u{1f}100\u{1f}cursio checkpoint pane-1 1-start\n\u{1e}\n\
+refs/cursio/checkpoints/pane-1/3\u{1f}cccc\u{1f}tttt\u{1f}300\u{1f}somebody else's commit message\n\u{1e}\n\
+refs/cursio/checkpoints/pane-1/x\u{1f}dddd\u{1f}tttt\u{1f}400\u{1f}cursio checkpoint pane-1 manual\n\u{1e}\n";
+    let found = parse_list(text);
+    assert_eq!(found.iter().map(|one| (one.n, one.label.as_str(), one.at)).collect::<Vec<_>>(), [(1, "1-start", 100), (2, "1-end", 200)]);
+    assert_eq!((found[1].left_out.clone(), found[1].notes.clone()), (vec!["big.bin".to_string()], vec!["not read: x".to_string()]));
+    assert_eq!(found[0].short(), "aaaa");
+    assert_eq!(turns_of(&found).len(), 1);
+    assert!(parse_list("").is_empty());
+}
+
+// ---- the hook, and the command line -----------------------------------------------------------------------------
+
+#[test]
+fn a_hook_makes_a_checkpoint_only_when_the_config_says_so() {
+    let Some(p) = Project::new("hook") else { return };
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        p.write(name, "base\n");
+    }
+    p.commit_all("base");
+    let root = p.dir.to_str().unwrap();
+    let wait = Duration::from_secs(60);
+    // Off, as it is unless asked: nothing is made and the project is not read.
+    assert!(hook_with(&Config::default(), 7, Some(root), Edge::Start, wait).is_none());
+    assert!(!Config::default().checkpoints);
+    assert!(scopes(&p.dir).unwrap().is_empty());
+    let on = Config::parse("checkpoints = true").unwrap();
+    let start = hook_with(&on, 7, Some(root), Edge::Start, wait).unwrap().unwrap().unwrap();
+    assert_eq!((start.scope.as_str(), start.label.as_str()), ("pane-7", "1-start"));
+    p.write("a.txt", "agent\n");
+    let end = hook_with(&on, 7, Some(root), Edge::End, wait).unwrap().unwrap().unwrap();
+    assert_eq!(end.label, "1-end");
+    assert_eq!(p.changes(&start, &end), ["M a.txt"]);
+    // A second stop makes nothing; another pane counts its own turns; a folder that is no project is said.
+    assert!(matches!(hook_with(&on, 7, Some(root), Edge::End, wait), Some(Ok(None))));
+    let other = hook_with(&on, 8, Some(root), Edge::Start, wait).unwrap().unwrap().unwrap();
+    assert_eq!((other.scope.as_str(), other.label.as_str()), ("pane-8", "1-start"));
+    let nowhere = scratch("hook");
+    assert!(matches!(hook_with(&on, 7, nowhere.to_str(), Edge::Start, wait), Some(Err(Error::NotARepo(_)))));
+    let _ = std::fs::remove_dir_all(nowhere);
+    // The limits are the config's.
+    let tiny = Config::parse("checkpoints = true\ncheckpoints_max_files = 2").unwrap();
+    assert_eq!(Limits::from_config(&tiny).max_files, 2);
+    assert_eq!(Limits::from_config(&Config::default()), Limits::default());
+    assert_eq!(Limits::from_config(&Config::parse("checkpoints_max_mib = 3").unwrap()).max_bytes, 3 << 20);
+    assert!(matches!(hook_with(&tiny, 9, Some(root), Edge::Start, wait), Some(Err(Error::TooBig { .. }))));
+}
+
+#[test]
+fn the_command_line_reads_its_options() {
+    let words = |items: &[&str]| parse_cli(&items.iter().map(|item| item.to_string()).collect::<Vec<_>>());
+    let cli = words(&["3", "--scope=pane-2", "--json", "--force", "a b.txt", "--force", "c", "--keep", "9", "--days", "1", "--dry-run", "--patch", "--force-all", "--root", "/x", "--label", "mine"]).unwrap();
+    assert_eq!(cli.words, ["3"]);
+    assert_eq!(cli.scope.as_deref(), Some("pane-2"));
+    assert_eq!(cli.force, ["a b.txt", "c"]);
+    assert_eq!((cli.keep, cli.days, cli.json, cli.dry_run, cli.patch, cli.force_all), (Some(9), Some(1), true, true, true, true));
+    assert_eq!((cli.root, cli.label.as_deref()), (Some(PathBuf::from("/x")), Some("mine")));
+    assert!(words(&["--scope"]).unwrap_err().contains("wants a value"));
+    assert!(words(&["--keep", "many"]).unwrap_err().contains("number"));
+    assert!(words(&["--nonsense"]).unwrap_err().contains("not an option"));
+    assert_eq!(words(&["3-end", "4-start"]).unwrap().words, ["3-end", "4-start"]);
+    // The usage says what the command is, and what it is not.
+    for text in ["save", "list", "diff", "undo", "prune", "refs/cursio/checkpoints", "not a checkpoint of the agent's conversation", "Exit:"] {
+        assert!(USAGE.contains(text), "{text}");
+    }
+    assert_eq!(command(&["--help".to_string()]), 0);
+    assert_eq!(command(&[]), 2);
+    assert_eq!(command(&["nonsense".to_string()]), 2);
+    assert_eq!(command(&["list".to_string(), "--nonsense".to_string()]), 2);
+    assert_eq!(command(&["save".to_string(), "--scope".to_string(), "a/b".to_string()]), 2);
+}
+
+#[test]
+fn how_long_ago_and_how_big_are_said_as_a_person_would() {
+    assert!(ago(now()).ends_with("s ago"));
+    assert_eq!(ago(now() - 600), "10m ago");
+    assert_eq!(ago(now() - 7200), "2h ago");
+    assert_eq!(ago(now() - 3 * 86_400), "3d ago");
+    assert_eq!(ago(now() + 1000), "0s ago");
+    assert_eq!(size_words(0), "0 B");
+    assert_eq!(size_words(1536), "1.5 KiB");
+    assert_eq!(size_words(2 << 30), "2.0 GiB");
+    assert!(Error::TooBig { what: "more than 5 files".into(), files: 8, bytes: 16 }.to_string().contains("8 files, 16 B"));
+}

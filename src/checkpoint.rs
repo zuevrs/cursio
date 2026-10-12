@@ -1,0 +1,1802 @@
+//! Checkpoints of a project's files: what stood in the working tree when an agent's turn began and when it ended, so that
+//! what the agent did in a turn can be shown apart from what the person did between turns, and taken back in one call.
+//!
+//! A checkpoint is a git commit that no branch has, made without touching the person's index, HEAD or files (a
+//! temporary index file takes the tree, `git commit-tree` makes the commit) and kept alive by a ref of its own,
+//! `refs/cursio/checkpoints/<scope>/<n>`. The scope is whatever the caller counts turns in (a pane: `pane-3`) and `n`
+//! counts up in it. Why git and not a copy of the files: the objects are shared with the project's own history, a tree
+//! of thousands of files costs what changed and no more, and `git diff` already says what changed.
+//!
+//! A turn has two, `N-start` (the person sent the prompt) and `N-end` (the agent stopped); the turn's own change is the
+//! difference between them. Undo of a turn puts a path back to its `N-start` version only while it still is what
+//! `N-end` had: a path that somebody touched since is a conflict, which is told and left alone unless the caller names
+//! it to be forced. Undo makes a checkpoint before it writes (`N-before-undo`) and one after (`N-after-undo`), so that
+//! an undo is itself a pair that undo can take back.
+//!
+//! What this is not: a checkpoint of the agent's conversation (each agent keeps its own: `claude --resume`, `/rewind`),
+//! and of files that git ignores (`target/`, `node_modules/`: they are what a build makes again). Agents that work
+//! side by side in one tree cannot be told apart by it: a turn's change is whatever changed in the tree meanwhile.
+//! Content is put back as git keeps it, so a path with a clean/smudge filter (LFS, say) is left to git, and said.
+
+use crate::config::Config;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::{Read as _, Write as _};
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Where the refs are: one folder of them for each scope.
+const NAMESPACE: &str = "refs/cursio/checkpoints/";
+
+/// What a project may be for a checkpoint to be made of it: more files than this, or more bytes in them, and none is made.
+pub const MAX_FILES: usize = 50_000;
+pub const MAX_BYTES: u64 = 2 << 30;
+/// A file larger than this is left out of the snapshot, with a note.
+pub const MAX_FILE: u64 = 50 << 20;
+
+/// How long a hook waits for a checkpoint before it lets the agent go on. Codex gives a hook three seconds in all.
+pub const HOOK_WAIT: Duration = Duration::from_millis(2500);
+
+/// How long a refusal for being too big is taken as said: a project that is too big is not walked again for each turn.
+const REFUSAL_FRESH: i64 = 3600;
+
+// ---- what can be asked, and what can go wrong -------------------------------------------------------------------
+
+/// How much of a project is taken, and how long git has for each thing it is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    pub max_files: usize,
+    pub max_bytes: u64,
+    pub max_file: u64,
+    pub timeout: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { max_files: MAX_FILES, max_bytes: MAX_BYTES, max_file: MAX_FILE, timeout: Duration::from_secs(60) }
+    }
+}
+
+impl Limits {
+    /// What the config says (`checkpoints_max_files`, `checkpoints_max_mib`); what it leaves out is the default.
+    pub fn from_config(config: &Config) -> Limits {
+        let more = Limits::default();
+        Limits {
+            max_files: config.checkpoints_max_files.unwrap_or(more.max_files),
+            max_bytes: config.checkpoints_max_mib.map_or(more.max_bytes, |mib| mib.saturating_mul(1 << 20)),
+            ..more
+        }
+    }
+}
+
+/// What is kept of the turns of a scope, and for how long.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Policy {
+    /// The last this many turns of each scope are kept, whatever their age.
+    pub keep_turns: usize,
+    /// Anything younger than this many days is kept, whatever the count.
+    pub keep_days: u32,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Policy { keep_turns: 50, keep_days: 7 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// There is no git on this computer.
+    NoGit,
+    /// The folder is not in a git repository with files in it.
+    NotARepo(String),
+    /// Too much to keep: `what` is the limit that was passed, in words that do not change from one turn to the next.
+    TooBig { what: String, files: usize, bytes: u64 },
+    /// A scope or a label that is not a plain word.
+    BadName(String),
+    /// There is no such checkpoint, or no such object.
+    Missing(String),
+    /// Git said no, or did not answer in time.
+    Git(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NoGit => write!(f, "git is not here"),
+            Error::NotARepo(why) => write!(f, "{why}"),
+            Error::TooBig { what, files, bytes } => {
+                write!(f, "no checkpoint: this folder has {what} ({files} files, {})", size_words(*bytes))
+            }
+            Error::BadName(name) => write!(f, "`{name}` is not a plain word (letters, digits, - _ . and at most 64)"),
+            Error::Missing(what) => write!(f, "{what}"),
+            Error::Git(said) => write!(f, "git: {said}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A size as a person says it.
+fn size_words(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut amount = bytes as f64;
+    let mut unit = 0;
+    while amount >= 1024.0 && unit < UNITS.len() - 1 {
+        amount /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 { format!("{bytes} B") } else { format!("{amount:.1} {}", UNITS[unit]) }
+}
+
+// ---- the values -------------------------------------------------------------------------------------------------
+
+/// What a checkpoint is of: which end of a turn, or one of the two around an undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Start,
+    End,
+    BeforeUndo,
+    AfterUndo,
+    /// Any other label: a checkpoint that a person asked for (`cursio checkpoint save`).
+    Other,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Start => "start",
+            Kind::End => "end",
+            Kind::BeforeUndo => "before-undo",
+            Kind::AfterUndo => "after-undo",
+            Kind::Other => "other",
+        }
+    }
+}
+
+/// One snapshot of the working tree, as `list` finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub scope: String,
+    /// Counts up in the scope, over all kinds: the name of the ref.
+    pub n: u32,
+    /// `3-start`, `3-end`, `3-before-undo`, or what a person called it.
+    pub label: String,
+    pub kind: Kind,
+    /// The turn it belongs to, when its label says (`3` for `3-end`).
+    pub turn: Option<u32>,
+    /// The commit that keeps it, and the tree of that commit (what is compared).
+    pub commit: String,
+    pub tree: String,
+    /// When, in seconds since 1970.
+    pub at: i64,
+    /// Paths that were not kept (too large, or not readable), by the note that is in the commit.
+    pub left_out: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl Checkpoint {
+    pub fn short(&self) -> &str {
+        &self.commit[..self.commit.len().min(10)]
+    }
+}
+
+/// A turn: the two checkpoints that bound it, as far as they were made. A turn that has no end was never finished
+/// (the agent was killed, or the end was not heard).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    pub n: u32,
+    pub start: Option<Checkpoint>,
+    pub end: Option<Checkpoint>,
+}
+
+/// What a path was, in a tree: the mode git keeps (`100644`, `100755`, `120000` a link, `160000` a submodule) and the
+/// object that has its content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub mode: u32,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    /// A file that became a link, or the other way.
+    TypeChanged,
+}
+
+impl ChangeKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            ChangeKind::Added => "added",
+            ChangeKind::Modified => "modified",
+            ChangeKind::Deleted => "deleted",
+            ChangeKind::Renamed => "renamed",
+            ChangeKind::TypeChanged => "type-changed",
+        }
+    }
+
+    /// The letter that `git status` writes.
+    pub fn letter(self) -> char {
+        match self {
+            ChangeKind::Added => 'A',
+            ChangeKind::Modified => 'M',
+            ChangeKind::Deleted => 'D',
+            ChangeKind::Renamed => 'R',
+            ChangeKind::TypeChanged => 'T',
+        }
+    }
+}
+
+/// One path that differs between two checkpoints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    /// By its path from the top of the project; the new path of a rename.
+    pub path: String,
+    /// Where a renamed file was.
+    pub from: Option<String>,
+    pub kind: ChangeKind,
+    pub old: Option<Entry>,
+    pub new: Option<Entry>,
+    /// False when the path is not valid UTF-8: it is shown with replacement characters and never written.
+    pub utf8: bool,
+}
+
+impl FileChange {
+    pub fn old_mode(&self) -> Option<u32> {
+        self.old.as_ref().map(|entry| entry.mode)
+    }
+
+    pub fn new_mode(&self) -> Option<u32> {
+        self.new.as_ref().map(|entry| entry.mode)
+    }
+
+    /// Only the executable bit moved.
+    pub fn mode_only(&self) -> bool {
+        self.kind == ChangeKind::Modified
+            && self.old.as_ref().zip(self.new.as_ref()).is_some_and(|(old, new)| old.id == new.id && old.mode != new.mode)
+    }
+}
+
+/// Why a path was left as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// Somebody changed it after the turn ended.
+    Changed,
+    /// It is as it was before the turn already.
+    AlreadyBack,
+    /// A checkpoint did not keep it (too large, or not readable): there is nothing to compare or to put back.
+    LeftOut,
+    /// A submodule: git moves those.
+    Submodule,
+    /// A clean/smudge filter (LFS, say) would have to run: git does that.
+    Filtered,
+    /// A path that is not one to write: it climbs out of the project, names `.git`, or goes through a link.
+    Unsafe,
+    /// Its name is not valid UTF-8.
+    NotUtf8,
+    /// Writing it failed.
+    Failed(String),
+}
+
+impl Why {
+    pub fn words(&self) -> String {
+        match self {
+            Why::Changed => "changed since the turn ended".to_string(),
+            Why::AlreadyBack => "is as it was before the turn".to_string(),
+            Why::LeftOut => "was not kept by a checkpoint (too large, or not readable)".to_string(),
+            Why::Submodule => "is a submodule: git moves those".to_string(),
+            Why::Filtered => "has a clean/smudge filter: git puts those back".to_string(),
+            Why::Unsafe => "is not a path to write in the project".to_string(),
+            Why::NotUtf8 => "has a name that is not valid UTF-8".to_string(),
+            Why::Failed(said) => format!("could not be written: {said}"),
+        }
+    }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Why::Changed => "changed",
+            Why::AlreadyBack => "already-back",
+            Why::LeftOut => "left-out",
+            Why::Submodule => "submodule",
+            Why::Filtered => "filtered",
+            Why::Unsafe => "unsafe",
+            Why::NotUtf8 => "not-utf8",
+            Why::Failed(_) => "failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub path: String,
+    pub why: Why,
+}
+
+/// What an undo did, or, asked as a plan, what it would do.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Report {
+    /// Put back as it was before the turn.
+    pub restored: Vec<String>,
+    /// What the agent made, taken away.
+    pub deleted: Vec<String>,
+    pub skipped: Vec<Skipped>,
+    /// The checkpoints around the undo (none for a plan, and none when there was nothing to write; `after` also none
+    /// when it could not be made, the undo having been done all the same): to undo the undo, give these to `undo` as the
+    /// start and the end.
+    pub before: Option<Checkpoint>,
+    pub after: Option<Checkpoint>,
+}
+
+impl Report {
+    /// The paths that were left because somebody changed them: what the person is to be asked about forcing.
+    pub fn conflicts(&self) -> Vec<String> {
+        self.skipped.iter().filter(|one| one.why == Why::Changed).map(|one| one.path.clone()).collect()
+    }
+}
+
+/// What `prune` did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pruned {
+    pub scopes: usize,
+    pub kept: usize,
+    pub removed: usize,
+}
+
+// ---- running git ------------------------------------------------------------------------------------------------
+
+/// What one run of git said.
+struct Said {
+    code: i32,
+    out: Vec<u8>,
+    err: String,
+}
+
+/// The most of what git prints that is held; the rest is read and let go, so that git is not left waiting to say it.
+const OUT_MOST: u64 = 256 << 20;
+
+/// Where git is asked things: a folder, how long it has, and perhaps an index file that is not the person's.
+#[derive(Clone)]
+struct Git {
+    dir: PathBuf,
+    timeout: Duration,
+    index: Option<PathBuf>,
+}
+
+impl Git {
+    fn new(dir: &Path, timeout: Duration) -> Git {
+        Git { dir: dir.to_path_buf(), timeout, index: None }
+    }
+
+    fn with_index(&self, index: &Path) -> Git {
+        Git { index: Some(index.to_path_buf()), ..self.clone() }
+    }
+
+    /// Runs git with an argument list (never a shell string), nothing to read from a terminal, English messages,
+    /// the paths as they are (no quoting), no file-system monitor, and none of the variables that would point git at
+    /// another repository than the folder. What it said, when it said it in time.
+    fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
+        let program = crate::disk::git().ok_or(Error::NoGit)?;
+        let mut command = Command::new(program);
+        command
+            .args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false"])
+            .args(args)
+            .current_dir(&self.dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("LC_ALL", "C")
+            .env("GIT_AUTHOR_NAME", "Cursio")
+            .env("GIT_AUTHOR_EMAIL", "checkpoints@cursio.invalid")
+            .env("GIT_COMMITTER_NAME", "Cursio")
+            .env("GIT_COMMITTER_EMAIL", "checkpoints@cursio.invalid")
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for var in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR",
+            "GIT_PREFIX",
+            "GIT_NAMESPACE",
+            "GIT_QUARANTINE_PATH",
+        ] {
+            command.env_remove(var);
+        }
+        if let Some(index) = &self.index {
+            command.env("GIT_INDEX_FILE", index);
+        }
+        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {error}")))?;
+        if let Some(bytes) = input
+            && let Some(mut stdin) = child.stdin.take()
+        {
+            // Written from a thread of its own, so that git, which writes as it reads, is never left waiting on both.
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            });
+        }
+        let reading = |mut stream: Box<dyn std::io::Read + Send>, most: u64| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = (&mut stream).take(most).read_to_end(&mut bytes);
+                let _ = std::io::copy(&mut stream, &mut std::io::sink());
+                bytes
+            })
+        };
+        let out = reading(Box::new(child.stdout.take().ok_or_else(|| Error::Git("no output".into()))?), OUT_MOST);
+        let err = reading(Box::new(child.stderr.take().ok_or_else(|| Error::Git("no output".into()))?), 64 << 10);
+        let deadline = Instant::now() + self.timeout;
+        let mut nap = Duration::from_micros(200);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(nap);
+                    nap = (nap * 2).min(Duration::from_millis(10));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(Error::Git(format!("git {} did not answer in {:?}", args.first().unwrap_or(&""), self.timeout)));
+                }
+            }
+        };
+        Ok(Said {
+            code: status.code().unwrap_or(-1),
+            out: out.join().unwrap_or_default(),
+            err: String::from_utf8_lossy(&err.join().unwrap_or_default()).trim().to_string(),
+        })
+    }
+
+    /// What git printed, when it succeeded; its own words when it did not.
+    fn ask(&self, args: &[&str]) -> Result<Vec<u8>> {
+        self.ask_with(args, None)
+    }
+
+    fn ask_with(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>> {
+        let said = self.say(args, input)?;
+        if said.code != 0 {
+            return Err(Error::Git(format!("{}: {}", args.first().unwrap_or(&""), said.err)));
+        }
+        Ok(said.out)
+    }
+
+    fn text(&self, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.ask(args)?).trim().to_string())
+    }
+}
+
+/// A project as git has it: the top of its working tree, the folder of its git data, and how git is asked about it.
+struct Repo {
+    top: PathBuf,
+    git_dir: PathBuf,
+    limits: Limits,
+}
+
+impl Repo {
+    fn open(root: &Path, limits: &Limits) -> Result<Repo> {
+        if !root.is_dir() {
+            return Err(Error::NotARepo(format!("{} is not a folder", root.display())));
+        }
+        let said = Git::new(root, limits.timeout).say(&["rev-parse", "--show-toplevel", "--absolute-git-dir"], None)?;
+        if said.code != 0 {
+            return Err(if said.err.contains("work tree") {
+                Error::NotARepo("a bare repository has no files to keep a checkpoint of".to_string())
+            } else if said.err.contains("not a git repository") {
+                Error::NotARepo(format!("{} is not in a git repository", root.display()))
+            } else {
+                Error::Git(said.err)
+            });
+        }
+        let text = String::from_utf8_lossy(&said.out);
+        let mut lines = text.lines();
+        match (lines.next(), lines.next()) {
+            (Some(top), Some(git_dir)) => {
+                Ok(Repo { top: PathBuf::from(top), git_dir: PathBuf::from(git_dir), limits: limits.clone() })
+            }
+            _ => Err(Error::Git("rev-parse said nothing".to_string())),
+        }
+    }
+
+    fn git(&self) -> Git {
+        Git::new(&self.top, self.limits.timeout)
+    }
+
+    /// The commit that HEAD is at; none in a repository that has no commit yet.
+    fn head(&self) -> Option<String> {
+        let said = self.git().say(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], None).ok()?;
+        (said.code == 0).then(|| String::from_utf8_lossy(&said.out).trim().to_string()).filter(|id| is_id(id))
+    }
+}
+
+/// An object name, as git writes one: only hexadecimal digits, so that it can never be taken for an option.
+fn is_id(text: &str) -> bool {
+    (4..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A scope or a label: a word that can be a part of a ref name and of a line of text.
+fn is_word(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 64
+        && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && !word.starts_with(['.', '-'])
+        && !word.ends_with('.')
+        && !word.ends_with(".lock")
+        && !word.contains("..")
+}
+
+fn word(name: &str) -> Result<()> {
+    if is_word(name) { Ok(()) } else { Err(Error::BadName(name.to_string())) }
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
+}
+
+/// A scope for a pane of the window.
+pub fn scope_of_pane(pane: u32) -> String {
+    format!("pane-{pane}")
+}
+
+// ---- the snapshot -----------------------------------------------------------------------------------------------
+
+/// What the working tree is: the tree git made of it, and what it did not take.
+struct Tree {
+    id: String,
+    left_out: Vec<String>,
+    notes: Vec<String>,
+}
+
+/// A temporary index file that is taken away when it goes out of scope, and its lock with it.
+struct TempIndex {
+    path: PathBuf,
+}
+
+impl TempIndex {
+    /// Begins from a copy of the person's own index, so that git knows which files have not changed (by their
+    /// times and sizes) and reads only the ones that have. Where there is none, from what HEAD has.
+    fn new(repo: &Repo) -> Result<TempIndex> {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
+        let path = repo.git_dir.join(format!("cursio-index-{}-{}-{nanos}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+        let index = TempIndex { path };
+        if std::fs::copy(repo.git_dir.join("index"), &index.path).is_err() {
+            let _ = std::fs::remove_file(&index.path);
+            if let Some(head) = repo.head() {
+                repo.git().with_index(&index.path).ask(&["read-tree", &head])?;
+            }
+        }
+        Ok(index)
+    }
+}
+
+impl Drop for TempIndex {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+        let mut lock = self.path.clone().into_os_string();
+        lock.push(".lock");
+        let _ = std::fs::remove_file(lock);
+    }
+}
+
+/// What a snapshot would be of: the paths git would keep (tracked ones, and untracked ones that are not ignored), too
+/// many of them or too large and it is not made, and a file over the limit of a file is left out.
+struct Survey {
+    left_out: Vec<Vec<u8>>,
+}
+
+fn survey(repo: &Repo) -> Result<Survey> {
+    let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
+    let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    let limits = &repo.limits;
+    if paths.len() > limits.max_files {
+        return Err(Error::TooBig { what: too_many_files(limits), files: paths.len(), bytes: 0 });
+    }
+    let mut bytes = 0u64;
+    let mut left_out = Vec::new();
+    for path in &paths {
+        // A repository inside this one is listed as a folder, and kept as the commit it is at.
+        let Ok(meta) = std::fs::symlink_metadata(repo.top.join(OsStr::from_bytes(path))) else { continue };
+        if meta.is_file() && meta.len() > limits.max_file {
+            left_out.push(path.to_vec());
+        } else if !meta.is_dir() {
+            bytes += meta.len();
+        }
+    }
+    if bytes > limits.max_bytes {
+        return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
+    }
+    Ok(Survey { left_out })
+}
+
+/// How a refusal words why, for these limits: the note that says it once is only about what is said here.
+fn too_many_files(limits: &Limits) -> String {
+    format!("more than {} files", limits.max_files)
+}
+
+fn too_many_bytes(limits: &Limits) -> String {
+    format!("more than {} of files", size_words(limits.max_bytes))
+}
+
+/// The tree of the working tree as it is now. Nothing of the person's is touched: git works on a copy of the index.
+fn write_tree(repo: &Repo) -> Result<Tree> {
+    let seen = survey(repo)?;
+    let index = TempIndex::new(repo)?;
+    let git = repo.git().with_index(&index.path);
+    let mut notes = Vec::new();
+    let mut left_out = Vec::new();
+    let said = if seen.left_out.is_empty() {
+        git.say(&["add", "-A", "--ignore-errors"], None)?
+    } else {
+        // What is left out is taken out of the index too (it may be a tracked file), and kept out of what is added.
+        let mut names = Vec::new();
+        for path in &seen.left_out {
+            names.extend_from_slice(path);
+            names.push(0);
+            left_out.push(String::from_utf8_lossy(path).into_owned());
+        }
+        git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(names))?;
+        let mut specs = b".\0".to_vec();
+        for path in &seen.left_out {
+            specs.extend_from_slice(b":(exclude,literal)");
+            specs.extend_from_slice(path);
+            specs.push(0);
+        }
+        git.say(&["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], Some(specs))?
+    };
+    if said.code != 0 {
+        // `--ignore-errors` adds what it can and still fails: the files it could not read are not in the tree, and are
+        // told. A failure that names no file is a real one.
+        let unread: Vec<&str> = said
+            .err
+            .lines()
+            .filter(|line| line.contains("unable to index") || line.contains("Permission denied") || line.contains("No such file"))
+            .collect();
+        if unread.is_empty() && !said.err.contains("adding files failed") {
+            return Err(Error::Git(format!("add: {}", said.err)));
+        }
+        for line in unread {
+            notes.push(format!("not read: {}", line.trim_start_matches("error: ")));
+        }
+    }
+    let id = git.text(&["write-tree"])?;
+    Ok(Tree { id, left_out, notes })
+}
+
+/// The commit message: a line that says what it is, then what was not kept.
+fn message_of(scope: &str, label: &str, tree: &Tree) -> String {
+    let mut message = format!("cursio checkpoint {scope} {label}\n\n");
+    let plain = |text: &str| !text.contains(|c: char| c.is_control());
+    for path in tree.left_out.iter().filter(|path| plain(path)).take(200) {
+        message.push_str(&format!("left-out: {path}\n"));
+    }
+    for note in tree.notes.iter().filter(|note| plain(note)).take(20) {
+        message.push_str(&format!("note: {note}\n"));
+    }
+    message
+}
+
+/// What the next number is in a scope.
+fn next_number(repo: &Repo, scope: &str) -> Result<u32> {
+    let names = repo.git().text(&["for-each-ref", "--format=%(refname)", &format!("{NAMESPACE}{scope}")])?;
+    Ok(names.lines().filter_map(|name| name.rsplit('/').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1)
+}
+
+/// Makes the commit of a tree and the ref that keeps it.
+fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree) -> Result<Checkpoint> {
+    let git = repo.git();
+    let mut args = vec!["-c", "commit.gpgsign=false", "commit-tree", tree.id.as_str()];
+    let head = repo.head();
+    if let Some(head) = &head {
+        args.extend(["-p", head.as_str()]);
+    }
+    args.extend(["-F", "-"]);
+    let commit = String::from_utf8_lossy(&git.ask_with(&args, Some(message_of(scope, label, tree).into_bytes()))?)
+        .trim()
+        .to_string();
+    for _ in 0..8 {
+        let n = next_number(repo, scope)?;
+        let name = format!("{NAMESPACE}{scope}/{n}");
+        // An empty old value is "there is no such ref": two makers at once do not take one number.
+        let said = git.say(&["update-ref", &name, &commit, ""], None)?;
+        if said.code == 0 {
+            let (turn, kind) = label_parts(label);
+            return Ok(Checkpoint {
+                scope: scope.to_string(),
+                n,
+                label: label.to_string(),
+                kind,
+                turn,
+                commit,
+                tree: tree.id.clone(),
+                at: now(),
+                left_out: tree.left_out.clone(),
+                notes: tree.notes.clone(),
+            });
+        }
+        if !said.err.contains("exists") && !said.err.contains("lock") {
+            return Err(Error::Git(format!("update-ref: {}", said.err)));
+        }
+    }
+    Err(Error::Git("update-ref: the number was always taken".to_string()))
+}
+
+/// The turn and the kind that a label says: `3-end` is the end of turn 3.
+fn label_parts(label: &str) -> (Option<u32>, Kind) {
+    let Some((turn, what)) = label.split_once('-') else { return (None, Kind::Other) };
+    let Ok(turn) = turn.parse::<u32>() else { return (None, Kind::Other) };
+    match what {
+        "start" => (Some(turn), Kind::Start),
+        "end" => (Some(turn), Kind::End),
+        "before-undo" => (Some(turn), Kind::BeforeUndo),
+        "after-undo" => (Some(turn), Kind::AfterUndo),
+        _ => (None, Kind::Other),
+    }
+}
+
+fn snapshot_in(repo: &Repo, scope: &str, label: &str) -> Result<Checkpoint> {
+    word(scope)?;
+    word(label)?;
+    let tree = write_tree(repo)?;
+    commit(repo, scope, label, &tree)
+}
+
+/// Takes a checkpoint of the project that `root` is in (the whole of it, from the top of its working tree), with
+/// the limits that are the default. Nothing in the working tree, the index or the branches changes by it.
+pub fn snapshot(root: &Path, scope: &str, label: &str) -> Result<Checkpoint> {
+    snapshot_with(root, scope, label, &Limits::default())
+}
+
+pub fn snapshot_with(root: &Path, scope: &str, label: &str, limits: &Limits) -> Result<Checkpoint> {
+    word(scope)?;
+    word(label)?;
+    snapshot_in(&Repo::open(root, limits)?, scope, label)
+}
+
+// ---- listing ----------------------------------------------------------------------------------------------------
+
+fn list_in(repo: &Repo, scope: &str) -> Result<Vec<Checkpoint>> {
+    word(scope)?;
+    let format = "--format=%(refname)%1f%(objectname)%1f%(tree)%1f%(committerdate:unix)%1f%(contents)%1e";
+    let text = repo.git().text(&["for-each-ref", format, &format!("{NAMESPACE}{scope}")])?;
+    Ok(parse_list(&text))
+}
+
+/// The checkpoints that `for-each-ref` told, in the order they were made.
+fn parse_list(text: &str) -> Vec<Checkpoint> {
+    let mut found = Vec::new();
+    for record in text.split('\u{1e}') {
+        let mut field = record.trim_start_matches('\n').split('\u{1f}');
+        let (Some(name), Some(commit), Some(tree), Some(at), Some(message)) =
+            (field.next(), field.next(), field.next(), field.next(), field.next())
+        else {
+            continue;
+        };
+        let Some((scope, n)) = name.strip_prefix(NAMESPACE).and_then(|rest| rest.rsplit_once('/')) else { continue };
+        let Ok(n) = n.parse::<u32>() else { continue };
+        let mut lines = message.lines();
+        let Some(label) = lines
+            .next()
+            .and_then(|head| head.strip_prefix("cursio checkpoint "))
+            .and_then(|head| head.strip_prefix(scope))
+            .and_then(|head| head.strip_prefix(' '))
+        else {
+            continue;
+        };
+        let (mut left_out, mut notes) = (Vec::new(), Vec::new());
+        for line in lines {
+            if let Some(path) = line.strip_prefix("left-out: ") {
+                left_out.push(path.to_string());
+            } else if let Some(note) = line.strip_prefix("note: ") {
+                notes.push(note.to_string());
+            }
+        }
+        let (turn, kind) = label_parts(label);
+        found.push(Checkpoint {
+            scope: scope.to_string(),
+            n,
+            label: label.to_string(),
+            kind,
+            turn,
+            commit: commit.to_string(),
+            tree: tree.to_string(),
+            at: at.trim().parse().unwrap_or(0),
+            left_out,
+            notes,
+        });
+    }
+    found.sort_by(|a, b| (&a.scope, a.n).cmp(&(&b.scope, b.n)));
+    found
+}
+
+/// The checkpoints of a scope, in the order they were made.
+pub fn list(root: &Path, scope: &str) -> Result<Vec<Checkpoint>> {
+    list_in(&Repo::open(root, &Limits::default())?, scope)
+}
+
+/// The scopes that have checkpoints in this project.
+pub fn scopes(root: &Path) -> Result<Vec<String>> {
+    scopes_in(&Repo::open(root, &Limits::default())?)
+}
+
+fn scopes_in(repo: &Repo) -> Result<Vec<String>> {
+    let names = repo.git().text(&["for-each-ref", "--format=%(refname)", NAMESPACE.trim_end_matches('/')])?;
+    let mut found: Vec<String> = names
+        .lines()
+        .filter_map(|name| name.strip_prefix(NAMESPACE)?.rsplit_once('/').map(|(scope, _)| scope.to_string()))
+        .collect();
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
+/// The turns of a scope, by their numbers, with the latest checkpoint of each kind.
+pub fn turns(root: &Path, scope: &str) -> Result<Vec<Turn>> {
+    Ok(turns_of(&list(root, scope)?))
+}
+
+fn turns_of(all: &[Checkpoint]) -> Vec<Turn> {
+    let mut by_number: BTreeMap<u32, Turn> = BTreeMap::new();
+    for one in all {
+        let Some(n) = one.turn else { continue };
+        let turn = by_number.entry(n).or_insert(Turn { n, start: None, end: None });
+        match one.kind {
+            Kind::Start => turn.start = Some(one.clone()),
+            Kind::End => turn.end = Some(one.clone()),
+            _ => {}
+        }
+    }
+    by_number.into_values().collect()
+}
+
+/// The latest checkpoint of a scope with this label.
+pub fn find(root: &Path, scope: &str, label: &str) -> Result<Checkpoint> {
+    list(root, scope)?
+        .into_iter()
+        .rev()
+        .find(|one| one.label == label)
+        .ok_or_else(|| Error::Missing(format!("{scope} has no checkpoint called {label}")))
+}
+
+// ---- what changed -----------------------------------------------------------------------------------------------
+
+/// `git diff-tree -z --raw` as it is read: `:100644 100755 OLD NEW M\0path\0`, and two paths for a rename.
+fn parse_raw(bytes: &[u8]) -> Vec<FileChange> {
+    let mut parts = bytes.split(|byte| *byte == 0);
+    let mut found = Vec::new();
+    let text = |bytes: &[u8]| (String::from_utf8_lossy(bytes).into_owned(), std::str::from_utf8(bytes).is_ok());
+    while let Some(meta) = parts.next() {
+        let Some(meta) = std::str::from_utf8(meta).ok().and_then(|meta| meta.strip_prefix(':')) else { continue };
+        let mut field = meta.split(' ');
+        let (Some(old_mode), Some(new_mode), Some(old_id), Some(new_id), Some(status)) =
+            (field.next(), field.next(), field.next(), field.next(), field.next())
+        else {
+            continue;
+        };
+        let renamed = status.starts_with(['R', 'C']);
+        let Some(first) = parts.next() else { break };
+        let second = if renamed { parts.next() } else { None };
+        let entry = |mode: &str, id: &str| {
+            let mode = u32::from_str_radix(mode, 8).ok().filter(|mode| *mode != 0)?;
+            Some(Entry { mode, id: id.to_string() })
+        };
+        let kind = match status.chars().next() {
+            Some('A') => ChangeKind::Added,
+            Some('D') => ChangeKind::Deleted,
+            Some('M') => ChangeKind::Modified,
+            Some('T') => ChangeKind::TypeChanged,
+            Some('R') => ChangeKind::Renamed,
+            Some('C') => ChangeKind::Added,
+            _ => continue,
+        };
+        let (path, path_ok) = text(second.unwrap_or(first));
+        let from = second.map(|_| text(first));
+        found.push(FileChange {
+            path,
+            utf8: path_ok && from.as_ref().is_none_or(|(_, from_ok)| *from_ok),
+            from: from.map(|(from, _)| from),
+            kind,
+            old: entry(old_mode, old_id),
+            new: entry(new_mode, new_id),
+        });
+    }
+    found
+}
+
+fn raw_diff(git: &Git, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange>> {
+    for id in [a, b] {
+        if !is_id(id) {
+            return Err(Error::Missing(format!("`{id}` is not an object name")));
+        }
+    }
+    let how = if renames { "-M" } else { "--no-renames" };
+    git.ask(&["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-commit-id", how, a, b]).map(|out| parse_raw(&out))
+}
+
+/// What differs between two checkpoints (by their commit or tree names): the files that the agent changed in a
+/// turn, when they are its start and its end. Renames are told as renames.
+pub fn turn_diff(root: &Path, a: &str, b: &str) -> Result<Vec<FileChange>> {
+    raw_diff(&Repo::open(root, &Limits::default())?.git(), a, b, true)
+}
+
+/// The text of one file's change between two checkpoints, as `git diff` writes it: asked for when a person opens the
+/// file, not for every file of every turn.
+pub fn patch(root: &Path, a: &str, b: &str, change: &FileChange) -> Result<String> {
+    for id in [a, b] {
+        if !is_id(id) {
+            return Err(Error::Missing(format!("`{id}` is not an object name")));
+        }
+    }
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--src-prefix=a/", "--dst-prefix=b/", a, b, "--"];
+    if let Some(from) = &change.from {
+        args.push(from);
+    }
+    args.push(&change.path);
+    let out = Repo::open(root, &Limits::default())?.git().ask(&args)?;
+    const MOST: usize = 4 << 20;
+    let mut text = String::from_utf8_lossy(&out[..out.len().min(MOST)]).into_owned();
+    if out.len() > MOST {
+        text.push_str("\n... the rest of the change is not shown\n");
+    }
+    Ok(text)
+}
+
+/// The tree that the working tree is now, for comparing with, without a checkpoint of it.
+pub fn tree_now(root: &Path) -> Result<String> {
+    write_tree(&Repo::open(root, &Limits::default())?).map(|tree| tree.id)
+}
+
+// ---- undo -------------------------------------------------------------------------------------------------------
+
+/// A path as it is written in a tree, made into one that is safe to join to the top of the project: plain names all
+/// along, none of them `.git` (in any case: a Mac does not tell them apart), and written exactly as it came.
+fn safe_path(path: &str) -> Option<PathBuf> {
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    let mut clean = PathBuf::new();
+    for part in Path::new(path).components() {
+        match part {
+            Component::Normal(name) if !name.as_bytes().eq_ignore_ascii_case(b".git") => clean.push(name),
+            _ => return None,
+        }
+    }
+    (clean.to_str() == Some(path)).then_some(clean)
+}
+
+/// Whether every folder on the way to `rel` is a folder and not a link, making the ones that are not there when
+/// `make` says so. A link on the way is not followed: what is behind it may be anywhere.
+fn way_is_plain(top: &Path, rel: &Path, make: bool) -> std::io::Result<bool> {
+    let mut at = top.to_path_buf();
+    for part in rel.parent().into_iter().flat_map(Path::components) {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && make => std::fs::create_dir(&at)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(true)
+}
+
+/// Writes a path as an entry says: made beside it and moved into place, so that a reader never sees half of it, and
+/// a link that is in the way is replaced and not written through.
+fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()> {
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let full = top.join(rel);
+    if std::fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir()) {
+        return Err(std::io::Error::other("it is a folder now"));
+    }
+    let temporary = full.with_file_name(format!(".cursio-undo-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+    let made = if mode == 0o120000 {
+        std::os::unix::fs::symlink(OsStr::from_bytes(content), &temporary)
+    } else {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(if mode & 0o111 != 0 { 0o777 } else { 0o666 })
+            .open(&temporary)
+            .and_then(|mut file| file.write_all(content))
+    };
+    made.and_then(|()| std::fs::rename(&temporary, &full)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
+}
+
+/// Takes a file away, and the folders that this leaves empty (up to the top of the project, no further).
+fn take_away(top: &Path, rel: &Path) -> std::io::Result<()> {
+    let full = top.join(rel);
+    match std::fs::symlink_metadata(&full) {
+        Ok(meta) if meta.is_dir() => return Err(std::io::Error::other("it is a folder now")),
+        Ok(_) => std::fs::remove_file(&full)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut up = rel.parent();
+    while let Some(folder) = up.filter(|folder| !folder.as_os_str().is_empty()) {
+        if std::fs::remove_dir(top.join(folder)).is_err() {
+            break;
+        }
+        up = folder.parent();
+    }
+    Ok(())
+}
+
+/// The content of objects, by their names: a batch at a time, so that a few large files are not all in memory at once.
+fn blobs(git: &Git, ids: &[String]) -> Result<HashMap<String, Vec<u8>>> {
+    const BATCH: u64 = 64 << 20;
+    let mut wanted: Vec<&String> = ids.iter().collect();
+    wanted.sort();
+    wanted.dedup();
+    let mut found = HashMap::new();
+    if wanted.is_empty() {
+        return Ok(found);
+    }
+    let lines = |ids: &[&String]| ids.iter().map(|id| format!("{id}\n")).collect::<String>().into_bytes();
+    let sizes = git.ask_with(&["cat-file", "--batch-check"], Some(lines(&wanted)))?;
+    let mut batch: Vec<&String> = Vec::new();
+    let mut sized = 0u64;
+    let fetch = |batch: &mut Vec<&String>, found: &mut HashMap<String, Vec<u8>>| -> Result<()> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let bytes = git.ask_with(&["cat-file", "--batch"], Some(lines(batch)))?;
+        let mut at = 0;
+        for id in batch.iter() {
+            let end = bytes[at..].iter().position(|byte| *byte == b'\n').map(|end| at + end);
+            let size = end
+                .and_then(|end| std::str::from_utf8(&bytes[at..end]).ok())
+                .and_then(|header| header.rsplit(' ').next())
+                .and_then(|size| size.parse::<usize>().ok())
+                .ok_or_else(|| Error::Git(format!("cat-file: no content for {id}")))?;
+            let start = end.unwrap_or(at) + 1;
+            let content = bytes.get(start..start + size).ok_or_else(|| Error::Git(format!("cat-file: short content for {id}")))?;
+            found.insert((*id).clone(), content.to_vec());
+            at = start + size + 1;
+        }
+        batch.clear();
+        Ok(())
+    };
+    for (id, line) in wanted.iter().zip(String::from_utf8_lossy(&sizes).lines()) {
+        let mut field = line.split(' ');
+        let size = match (field.next(), field.next(), field.next().and_then(|size| size.parse::<u64>().ok())) {
+            (_, Some("blob"), Some(size)) => size,
+            _ => return Err(Error::Missing(format!("{id} is not in the repository"))),
+        };
+        if !batch.is_empty() && sized + size > BATCH {
+            fetch(&mut batch, &mut found)?;
+            sized = 0;
+        }
+        batch.push(id);
+        sized += size;
+    }
+    fetch(&mut batch, &mut found)?;
+    Ok(found)
+}
+
+/// Which of these paths have a clean/smudge filter set for them: git runs it when it writes one, and this does not.
+fn filtered(git: &Git, paths: &[&str]) -> Result<HashSet<String>> {
+    if paths.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+    }
+    let out = git.ask_with(&["check-attr", "-z", "--stdin", "filter"], Some(input))?;
+    let mut parts = out.split(|byte| *byte == 0);
+    let mut found = HashSet::new();
+    while let (Some(path), Some(_), Some(value)) = (parts.next(), parts.next(), parts.next()) {
+        if value != b"unspecified" && value != b"unset" {
+            found.insert(String::from_utf8_lossy(path).into_owned());
+        }
+    }
+    Ok(found)
+}
+
+/// The paths that differ between two trees, with what the second has there (none: it has not).
+fn differing(git: &Git, a: &str, b: &str) -> Result<HashMap<String, Option<Entry>>> {
+    Ok(raw_diff(git, a, b, false)?.into_iter().map(|change| (change.path, change.new)).collect())
+}
+
+/// What undo is to do to one path.
+enum Act {
+    /// Write the entry it had.
+    Put(Entry),
+    /// Take away what the agent made.
+    Remove,
+}
+
+/// Takes back what a turn did: every path that differs between `start` and `end` goes back to its version in `start`,
+/// as long as it is still as `end` had it. A path that is not (somebody changed it) is reported and left, unless it is
+/// one of `force`. The files of the agent that the person has not touched are the whole of what changes; the person's
+/// own edits are not touched.
+///
+/// A checkpoint is made before anything is written, and another after (see `Report::before` and `after`): they are the
+/// start and the end of the undo, and undo of them is undo of this.
+pub fn undo(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String]) -> Result<Report> {
+    undo_with(root, start, end, force, true, &Limits::default())
+}
+
+/// What `undo` would do, and writes nothing, makes no checkpoint.
+pub fn undo_plan(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String]) -> Result<Report> {
+    undo_with(root, start, end, force, false, &Limits::default())
+}
+
+pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String], apply: bool, limits: &Limits) -> Result<Report> {
+    let repo = Repo::open(root, limits)?;
+    let git = repo.git();
+    let agent = raw_diff(&git, &start.tree, &end.tree, true)?;
+    let current = write_tree(&repo)?;
+    let since_end = differing(&git, &end.tree, &current.id)?;
+    let since_start = differing(&git, &start.tree, &current.id)?;
+    let left_out = |path: &str| [start, end].iter().any(|one| one.left_out.iter().any(|left| left == path)) || current.left_out.iter().any(|left| left == path);
+
+    // A rename is two things: the old path comes back and the new one goes.
+    let mut paths: Vec<(String, Option<Entry>, Option<Entry>, bool)> = Vec::new();
+    for change in agent {
+        match (&change.from, change.kind) {
+            (Some(from), ChangeKind::Renamed) => {
+                paths.push((from.clone(), change.old.clone(), None, change.utf8));
+                paths.push((change.path.clone(), None, change.new.clone(), change.utf8));
+            }
+            _ => paths.push((change.path.clone(), change.old.clone(), change.new.clone(), change.utf8)),
+        }
+    }
+
+    let mut report = Report::default();
+    let mut planned: Vec<(String, PathBuf, Act)> = Vec::new();
+    for (path, old, new, utf8) in paths {
+        let mut skip = |why: Why| report.skipped.push(Skipped { path: path.clone(), why });
+        let gitlink = |entry: &Option<Entry>| entry.as_ref().is_some_and(|entry| entry.mode == 0o160000);
+        if !utf8 {
+            skip(Why::NotUtf8);
+        } else if gitlink(&old) || gitlink(&new) {
+            skip(Why::Submodule);
+        } else if left_out(&path) {
+            skip(Why::LeftOut);
+        } else if !since_start.contains_key(&path) {
+            skip(Why::AlreadyBack);
+        } else if since_end.contains_key(&path) && !force.contains(&path) {
+            skip(Why::Changed);
+        } else if let Some(rel) = safe_path(&path) {
+            match old {
+                Some(entry) => planned.push((path, rel, Act::Put(entry))),
+                None => planned.push((path, rel, Act::Remove)),
+            }
+        } else {
+            skip(Why::Unsafe);
+        }
+    }
+
+    // A path that a filter would change is left to git.
+    let names: Vec<&str> = planned.iter().filter(|(_, _, act)| matches!(act, Act::Put(_))).map(|(path, _, _)| path.as_str()).collect();
+    let with_filter = filtered(&git, &names)?;
+    let mut doing = Vec::new();
+    for one in planned {
+        if with_filter.contains(&one.0) {
+            report.skipped.push(Skipped { path: one.0, why: Why::Filtered });
+        } else {
+            doing.push(one);
+        }
+    }
+
+    if !apply {
+        // What would be done, said as if it were.
+        for (path, _, act) in doing {
+            match act {
+                Act::Put(_) => report.restored.push(path),
+                Act::Remove => report.deleted.push(path),
+            }
+        }
+        return Ok(report);
+    }
+    if doing.is_empty() {
+        return Ok(report);
+    }
+
+    let scope = start.scope.as_str();
+    let turn = start.turn.unwrap_or(0);
+    report.before = Some(commit(&repo, scope, &format!("{turn}-before-undo"), &current)?);
+
+    // What the agent made goes first, the deepest first, so that a folder that it made is empty when its turn comes;
+    // then what it took away comes back, the shallowest first.
+    doing.sort_by(|a, b| match (&a.2, &b.2) {
+        (Act::Remove, Act::Put(_)) => std::cmp::Ordering::Less,
+        (Act::Put(_), Act::Remove) => std::cmp::Ordering::Greater,
+        (Act::Remove, Act::Remove) => b.0.cmp(&a.0),
+        (Act::Put(_), Act::Put(_)) => a.0.cmp(&b.0),
+    });
+    let ids: Vec<String> = doing.iter().filter_map(|(_, _, act)| if let Act::Put(entry) = act { Some(entry.id.clone()) } else { None }).collect();
+    let content = blobs(&git, &ids)?;
+    for (path, rel, act) in doing {
+        let done = match way_is_plain(&repo.top, &rel, matches!(act, Act::Put(_))) {
+            Ok(true) => match &act {
+                // (`blobs` fails for an object that git does not have, so this is never the case: but a file is never
+                // written empty for want of its content.)
+                Act::Put(entry) => match content.get(&entry.id) {
+                    Some(bytes) => put(&repo.top, &rel, entry.mode, bytes),
+                    None => Err(std::io::Error::other("its content is not in git")),
+                },
+                Act::Remove => take_away(&repo.top, &rel),
+            },
+            Ok(false) => {
+                report.skipped.push(Skipped { path, why: Why::Unsafe });
+                continue;
+            }
+            Err(error) => Err(error),
+        };
+        match (done, act) {
+            (Ok(()), Act::Put(_)) => report.restored.push(path),
+            (Ok(()), Act::Remove) => report.deleted.push(path),
+            (Err(error), _) => report.skipped.push(Skipped { path, why: Why::Failed(error.to_string()) }),
+        }
+    }
+    report.restored.sort();
+    report.deleted.sort();
+    // The undo is done: a checkpoint of it that cannot be made is no reason to say that it did not happen (the report
+    // then has no `after`, and the undo cannot be taken back with a command, though `before` still has what was there).
+    report.after = snapshot_in(&repo, scope, &format!("{turn}-after-undo")).ok();
+    Ok(report)
+}
+
+// ---- keeping them down ------------------------------------------------------------------------------------------
+
+/// Removes the checkpoints that are not among the last `keep_turns` turns of their scope and are older than
+/// `keep_days`; a turn goes whole, so that a start is never kept without its end. Then asks git to tidy up, if it
+/// thinks it should (`gc --auto`: never `--prune=now`, which could take an object from a git that is at work).
+pub fn prune(root: &Path, policy: &Policy) -> Result<Pruned> {
+    prune_at(root, policy, now(), &Limits::default())
+}
+
+/// What `prune` would do, as the refs it would remove and what it says of them.
+fn prune_plan(repo: &Repo, policy: &Policy, now: i64) -> Result<(Pruned, Vec<String>)> {
+    let mut pruned = Pruned::default();
+    let cutoff = now - i64::from(policy.keep_days) * 86_400;
+    let mut doomed: Vec<String> = Vec::new();
+    for scope in scopes_in(repo)? {
+        let all = list_in(repo, &scope)?;
+        pruned.scopes += 1;
+        // A group is a turn (all that has its number) or a checkpoint that has no turn; the newest groups are kept.
+        let mut groups: BTreeMap<(u32, u32), Vec<&Checkpoint>> = BTreeMap::new();
+        for one in &all {
+            groups.entry(one.turn.map_or((1, one.n), |turn| (0, turn))).or_default().push(one);
+        }
+        let mut order: Vec<(u32, &Vec<&Checkpoint>)> =
+            groups.values().map(|group| (group.iter().map(|one| one.n).max().unwrap_or(0), group)).collect();
+        order.sort_by_key(|(newest, _)| std::cmp::Reverse(*newest));
+        for (rank, (_, group)) in order.into_iter().enumerate() {
+            if rank < policy.keep_turns || group.iter().any(|one| one.at >= cutoff) {
+                pruned.kept += group.len();
+            } else {
+                pruned.removed += group.len();
+                doomed.extend(group.iter().map(|one| format!("{NAMESPACE}{}/{}", one.scope, one.n)));
+            }
+        }
+    }
+    Ok((pruned, doomed))
+}
+
+/// What `prune` would remove, and removes nothing.
+pub fn prune_plan_of(root: &Path, policy: &Policy) -> Result<Pruned> {
+    prune_plan(&Repo::open(root, &Limits::default())?, policy, now()).map(|(pruned, _)| pruned)
+}
+
+fn prune_at(root: &Path, policy: &Policy, now: i64, limits: &Limits) -> Result<Pruned> {
+    prune_in(&Repo::open(root, limits)?, policy, now)
+}
+
+fn prune_in(repo: &Repo, policy: &Policy, now: i64) -> Result<Pruned> {
+    let git = repo.git();
+    let (pruned, doomed) = prune_plan(repo, policy, now)?;
+    if !doomed.is_empty() {
+        let mut commands = Vec::new();
+        for name in &doomed {
+            commands.extend_from_slice(format!("delete {name}\0\0").as_bytes());
+        }
+        git.ask_with(&["update-ref", "--stdin", "-z"], Some(commands))?;
+        // Politely: git decides whether there is enough loose to be worth it, and what is not old enough stays.
+        let _ = git.say(&["gc", "--auto", "--quiet"], None);
+    }
+    // Index files that a run that died left behind.
+    if let Ok(entries) = std::fs::read_dir(&repo.git_dir) {
+        for entry in entries.flatten() {
+            let old = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(3600));
+            if old && entry.file_name().to_string_lossy().starts_with("cursio-index-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(pruned)
+}
+
+/// Keeps the checkpoints down as a turn ends, so that a project that makes them need not be tidied by hand: when a scope
+/// has more than twice the turns that are kept, what `prune` would remove is removed (so once in `keep_turns` turns, and
+/// the turns between cost nothing). A failure is nobody's concern: the next turn that ends tries again.
+fn tidy(repo: &Repo, policy: &Policy, turns: usize, now: i64) {
+    if turns > policy.keep_turns.saturating_mul(2) {
+        let _ = prune_in(repo, policy, now);
+    }
+}
+
+// ---- a turn begins, a turn ends ---------------------------------------------------------------------------------
+
+/// What an agent's report is the edge of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Start,
+    End,
+}
+
+/// A refusal for being too big is said once: a note that stays in the project's git folder says it, and a project that
+/// said so within the hour is not walked again.
+fn refused(repo: &Repo) -> PathBuf {
+    repo.git_dir.join("cursio-checkpoints-off")
+}
+
+/// Why checkpoints are not being made in this project, when they are not: it is too big, and was said so.
+pub fn why_off(root: &Path) -> Option<String> {
+    let repo = Repo::open(root, &Limits::default()).ok()?;
+    let text = std::fs::read_to_string(refused(&repo)).ok()?;
+    text.split_once('\n').map(|(_, why)| why.trim().to_string()).filter(|why| !why.is_empty())
+}
+
+/// Runs a turn's checkpoint, for a caller that wants the refusal said once and the rest quiet: a project that is too
+/// big says so the first time, and answers `Ok(None)` for the hour after, without looking at it.
+fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Result<Option<Checkpoint>>) -> Result<Option<Checkpoint>> {
+    let repo = Repo::open(root, limits)?;
+    let note = refused(&repo);
+    let said = std::fs::read_to_string(&note).ok().and_then(|text| {
+        let (when, why) = text.split_once('\n')?;
+        Some((when.trim().parse::<i64>().ok()?, why.trim().to_string()))
+    });
+    // A note about other limits than these is old news (the person raised them to be heard): the project is looked at again.
+    let current = |why: &str| why == too_many_files(limits) || why == too_many_bytes(limits);
+    if said.as_ref().is_some_and(|(when, why)| now() - when < REFUSAL_FRESH && current(why)) {
+        return Ok(None);
+    }
+    match make(&repo) {
+        Err(Error::TooBig { what, files, bytes }) => {
+            let again = said.as_ref().is_some_and(|(_, why)| *why == what);
+            let _ = std::fs::write(&note, format!("{}\n{what}\n", now()));
+            if again { Ok(None) } else { Err(Error::TooBig { what, files, bytes }) }
+        }
+        made => {
+            if made.as_ref().is_ok_and(Option::is_some) && said.is_some() {
+                let _ = std::fs::remove_file(&note);
+            }
+            made
+        }
+    }
+}
+
+/// The person sent a prompt: the checkpoint `N-start` of the next turn of the scope. For whoever knows a turn begins
+/// (the hook of an agent in a pane; a chat's engine): call it off the window's thread, it reads the whole project.
+/// The hook of a pane gives its own limits (`on_turn_start_with`); a chat's engine is to call this one, which is not
+/// yet, so that until then only the tests do.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn on_turn_start(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
+    on_turn_start_with(scope, root, &Limits::default())
+}
+
+pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
+    word(scope)?;
+    automatically(root, limits, |repo| {
+        let next = list_in(repo, scope)?.iter().filter_map(|one| one.turn).max().unwrap_or(0) + 1;
+        snapshot_in(repo, scope, &format!("{next}-start")).map(Some)
+    })
+}
+
+/// The agent stopped: the checkpoint `N-end` of the latest turn that began and did not end. None when there is no
+/// such turn (a stop that came after the checkpoints were switched on, or one that is said twice). A scope that has
+/// grown to more than twice the turns that are kept is pruned as its turn ends (`tidy`).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn on_turn_end(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
+    on_turn_end_with(scope, root, &Limits::default())
+}
+
+pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
+    word(scope)?;
+    automatically(root, limits, |repo| {
+        let turns = turns_of(&list_in(repo, scope)?);
+        let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
+        match open {
+            Some(turn) => {
+                let made = snapshot_in(repo, scope, &format!("{}-end", turn.n))?;
+                tidy(repo, &Policy::default(), turns.len(), now());
+                Ok(Some(made))
+            }
+            None => Ok(None),
+        }
+    })
+}
+
+/// What a hook of an agent in a pane does when it hears a turn begin or end: nothing, unless the config says
+/// `checkpoints = true`. The hook is a process of its own and never the window's thread; it is given `HOOK_WAIT` for
+/// the checkpoint, and what takes longer is lost, for the agent is not to be held up by it. The first refusal for a
+/// project that is too big is said on standard error, once.
+pub fn hook(pane: u32, cwd: Option<&str>, edge: Edge) {
+    let (config, _) = Config::load();
+    hook_with(&config, pane, cwd, edge, HOOK_WAIT);
+}
+
+fn hook_with(config: &Config, pane: u32, cwd: Option<&str>, edge: Edge, wait: Duration) -> Option<Result<Option<Checkpoint>>> {
+    if !config.checkpoints {
+        return None;
+    }
+    let root = cwd.map(PathBuf::from).or_else(|| std::env::current_dir().ok())?;
+    let limits = Limits::from_config(config);
+    let scope = scope_of_pane(pane);
+    let (done, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(match edge {
+            Edge::Start => on_turn_start_with(&scope, &root, &limits),
+            Edge::End => on_turn_end_with(&scope, &root, &limits),
+        });
+    });
+    let made = heard.recv_timeout(wait).ok()?;
+    if let Err(error) = &made
+        && (matches!(error, Error::TooBig { .. }) || std::env::var_os("CURSIO_DEBUG").is_some())
+    {
+        eprintln!("cursio: checkpoint: {error}");
+    }
+    Some(made)
+}
+
+// ---- the command line -------------------------------------------------------------------------------------------
+
+const USAGE: &str = "\
+usage: cursio checkpoint save    [--label WORD] [--scope S]
+       cursio checkpoint list    [--scope S] [--json]
+       cursio checkpoint diff    [TURN | A B] [--patch] [--scope S] [--json]
+       cursio checkpoint undo    [TURN] [--force PATH]... [--force-all] [--dry-run] [--scope S] [--json]
+       cursio checkpoint prune   [--keep TURNS] [--days DAYS] [--dry-run] [--json]
+
+A checkpoint is a snapshot of the project's files (what git would add: tracked files, and files that are not
+ignored), kept as a git commit that no branch has, under refs/cursio/checkpoints/SCOPE/N. Making one changes
+nothing in the working tree, the index or the branches. An agent's turn has two, `N-start` and `N-end` (in a
+pane they are made by its hooks, when `checkpoints = true` is in the config), and the turn's own change is the
+difference between them.
+
+  save     make one now (the label is `manual` unless given)
+  list     the checkpoints of a scope, or of every scope there is when none is named
+  diff     what a turn changed (TURN is its number); A and B are labels, such as `3-end 4-start` for what was
+           done between two turns, or `now`; --patch adds the text of each change
+  undo     take a turn back: each file goes back to its version before the turn, unless somebody has changed
+           it since (then it is told, and left; --force PATH, or --force-all, overwrite it). A checkpoint is
+           made before and after, so that an undo can be undone with `undo` of those (`3-before-undo`,
+           `3-after-undo`: `undo 3-before-undo 3-after-undo`). --dry-run says what it would do and does nothing
+  prune    remove all but the last 50 turns of each scope and what is under 7 days old (--keep, --days); a turn
+           that ends does it too, when its scope has more than 100 turns
+
+  --scope S    what the turns are counted in. By default the pane this runs in (`pane-N`), or the one scope the
+               project has
+  --root DIR   a folder in the project (by default this one)
+  --json       say it as JSON
+
+A project with more than 50,000 files or 2 GiB makes none (a note says so once); a file over 50 MiB is left out.
+This is not a checkpoint of the agent's conversation: that is the agent's own. Exit: 0 done, 1 failed, 2 not
+understood, 3 done but some files were left (see what it says).
+";
+
+#[derive(Debug, Default)]
+struct Cli {
+    scope: Option<String>,
+    root: Option<PathBuf>,
+    label: Option<String>,
+    json: bool,
+    patch: bool,
+    dry_run: bool,
+    force_all: bool,
+    force: Vec<String>,
+    keep: Option<usize>,
+    days: Option<u32>,
+    words: Vec<String>,
+}
+
+fn parse_cli(args: &[String]) -> std::result::Result<Cli, String> {
+    let mut cli = Cli::default();
+    let mut items = args.iter();
+    while let Some(item) = items.next() {
+        let (name, inline) = match item.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_string())),
+            _ => (item.as_str(), None),
+        };
+        let mut value = |what: &str| inline.clone().or_else(|| items.next().cloned()).ok_or_else(|| format!("{what} wants a value"));
+        match name {
+            "--json" => cli.json = true,
+            "--patch" => cli.patch = true,
+            "--dry-run" => cli.dry_run = true,
+            "--force-all" => cli.force_all = true,
+            "--scope" => cli.scope = Some(value("--scope")?),
+            "--root" => cli.root = Some(PathBuf::from(value("--root")?)),
+            "--label" => cli.label = Some(value("--label")?),
+            "--force" => cli.force.push(value("--force")?),
+            "--keep" => cli.keep = Some(value("--keep")?.parse().map_err(|_| "--keep wants a number".to_string())?),
+            "--days" => cli.days = Some(value("--days")?.parse().map_err(|_| "--days wants a number".to_string())?),
+            _ if item.starts_with("--") => return Err(format!("{item} is not an option of this command")),
+            _ => cli.words.push(item.clone()),
+        }
+    }
+    Ok(cli)
+}
+
+fn json_of_checkpoint(one: &Checkpoint) -> serde_json::Value {
+    serde_json::json!({
+        "scope": one.scope, "n": one.n, "label": one.label, "kind": one.kind.word(), "turn": one.turn,
+        "commit": one.commit, "tree": one.tree, "at": one.at, "left_out": one.left_out, "notes": one.notes,
+    })
+}
+
+fn json_of_change(change: &FileChange) -> serde_json::Value {
+    let mode = |mode: Option<u32>| mode.map(|mode| format!("{mode:o}"));
+    serde_json::json!({
+        "path": change.path, "from": change.from, "kind": change.kind.word(),
+        "old_mode": mode(change.old_mode()), "new_mode": mode(change.new_mode()), "mode_only": change.mode_only(),
+    })
+}
+
+fn json_of_report(report: &Report) -> serde_json::Value {
+    serde_json::json!({
+        "restored": report.restored,
+        "deleted": report.deleted,
+        "skipped": report.skipped.iter().map(|one| serde_json::json!({"path": one.path, "why": one.why.word(), "words": one.why.words()})).collect::<Vec<_>>(),
+        "before": report.before.as_ref().map(json_of_checkpoint),
+        "after": report.after.as_ref().map(json_of_checkpoint),
+    })
+}
+
+/// How long ago, as a person says it.
+fn ago(then: i64) -> String {
+    let seconds = (now() - then).max(0);
+    match seconds {
+        0..=89 => format!("{seconds}s ago"),
+        90..=5399 => format!("{}m ago", seconds / 60),
+        5400..=129_599 => format!("{}h ago", seconds / 3600),
+        _ => format!("{}d ago", seconds / 86_400),
+    }
+}
+
+/// The scope a command is about: the one it was given; or the pane it runs in; or, when the project has just one, that one.
+fn scope_for(root: &Path, given: Option<&str>) -> Result<String> {
+    if let Some(scope) = given {
+        word(scope)?;
+        return Ok(scope.to_string());
+    }
+    if let Some(pane) = std::env::var("CURSIO_PANE").ok().and_then(|pane| pane.trim().parse::<u32>().ok()) {
+        return Ok(scope_of_pane(pane));
+    }
+    match scopes(root)?.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => Err(Error::Missing("this project has no checkpoints yet".to_string())),
+        several => Err(Error::Missing(format!("which scope? --scope one of: {}", several.join(", ")))),
+    }
+}
+
+/// `A` or `B` of `diff`: a label of the scope, or `now`.
+fn tree_of(root: &Path, scope: &str, label: &str) -> Result<(String, String)> {
+    if label == "now" {
+        let tree = tree_now(root)?;
+        return Ok((tree.clone(), tree));
+    }
+    let one = find(root, scope, label)?;
+    Ok((one.tree, one.commit))
+}
+
+/// The turn that a word names: a number, or `last` for the latest that has an end.
+fn turn_named(root: &Path, scope: &str, word: Option<&str>) -> Result<Turn> {
+    let all = turns(root, scope)?;
+    let found = match word {
+        None | Some("last") => all.into_iter().rev().find(|turn| turn.end.is_some()),
+        Some(number) => {
+            let number: u32 = number.parse().map_err(|_| Error::Missing(format!("`{number}` is not a turn number")))?;
+            all.into_iter().find(|turn| turn.n == number)
+        }
+    };
+    found.ok_or_else(|| Error::Missing(format!("{scope} has no such turn")))
+}
+
+/// `cursio checkpoint ...`.
+pub fn command(args: &[String]) -> i32 {
+    let Some((sub, rest)) = args.split_first() else {
+        eprint!("{USAGE}");
+        return 2;
+    };
+    if matches!(sub.as_str(), "--help" | "-h" | "help") {
+        print!("{USAGE}");
+        return 0;
+    }
+    let cli = match parse_cli(rest) {
+        Ok(cli) => cli,
+        Err(message) => {
+            eprint!("cursio: checkpoint: {message}\n\n{USAGE}");
+            return 2;
+        }
+    };
+    let root = cli.root.clone().or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."));
+    match run_command(sub, &cli, &root) {
+        Ok(code) => code,
+        Err(Error::BadName(name)) => {
+            eprintln!("cursio: checkpoint: `{name}` is not a plain word (letters, digits, - _ . and at most 64)");
+            2
+        }
+        Err(error) => {
+            eprintln!("cursio: checkpoint: {error}");
+            1
+        }
+    }
+}
+
+fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
+    let say = |value: serde_json::Value| println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+    match sub {
+        "save" => {
+            let scope = match &cli.scope {
+                Some(scope) => scope.clone(),
+                None => std::env::var("CURSIO_PANE")
+                    .ok()
+                    .and_then(|pane| pane.trim().parse::<u32>().ok())
+                    .map_or_else(|| "manual".to_string(), scope_of_pane),
+            };
+            let made = snapshot(root, &scope, cli.label.as_deref().unwrap_or("manual"))?;
+            if cli.json {
+                say(json_of_checkpoint(&made));
+            } else {
+                println!("{}/{} {} {}", made.scope, made.n, made.label, made.short());
+                for note in made.left_out.iter().map(|path| format!("left out (too large): {path}")).chain(made.notes.iter().cloned()) {
+                    println!("  {note}");
+                }
+            }
+            Ok(0)
+        }
+        "list" => {
+            let wanted = match &cli.scope {
+                Some(scope) => vec![scope.clone()],
+                None => scopes(root)?,
+            };
+            let mut all = Vec::new();
+            for scope in &wanted {
+                all.extend(list(root, scope)?);
+            }
+            if cli.json {
+                say(serde_json::json!({
+                    "checkpoints": all.iter().map(json_of_checkpoint).collect::<Vec<_>>(),
+                    "off": why_off(root),
+                }));
+            } else {
+                if all.is_empty() {
+                    println!("no checkpoints");
+                }
+                for one in &all {
+                    println!("{:<12} {:>4}  {:<14} {}  {}", one.scope, one.n, one.label, one.short(), ago(one.at));
+                }
+                if let Some(why) = why_off(root) {
+                    println!("not being made: {why}");
+                }
+            }
+            Ok(0)
+        }
+        "diff" => {
+            let scope = scope_for(root, cli.scope.as_deref())?;
+            let (a, b, title) = match cli.words.as_slice() {
+                [a, b] => (tree_of(root, &scope, a)?, tree_of(root, &scope, b)?, format!("{a} to {b} of {scope}")),
+                words if words.len() <= 1 => {
+                    let turn = turn_named(root, &scope, words.first().map(String::as_str))?;
+                    let start = turn.start.clone().ok_or_else(|| Error::Missing(format!("turn {} has no start", turn.n)))?;
+                    let end = match &turn.end {
+                        Some(end) => (end.tree.clone(), end.commit.clone()),
+                        None => tree_of(root, &scope, "now")?,
+                    };
+                    let open = if turn.end.is_none() { " (not ended: against the files now)" } else { "" };
+                    ((start.tree, start.commit), end, format!("turn {} of {scope}{open}", turn.n))
+                }
+                _ => return Err(Error::Missing("diff wants a turn, or two labels".to_string())),
+            };
+            let changes = turn_diff(root, &a.0, &b.0)?;
+            if cli.json {
+                let patches: Vec<serde_json::Value> = changes
+                    .iter()
+                    .map(|change| {
+                        let mut one = json_of_change(change);
+                        if cli.patch {
+                            one["patch"] = patch(root, &a.0, &b.0, change).unwrap_or_default().into();
+                        }
+                        one
+                    })
+                    .collect();
+                say(serde_json::json!({ "title": title, "changes": patches }));
+            } else {
+                println!("{title}: {} files", changes.len());
+                for change in &changes {
+                    let only = if change.mode_only() { " (mode only)" } else { "" };
+                    match &change.from {
+                        Some(from) => println!("{} {from} -> {}{only}", change.kind.letter(), change.path),
+                        None => println!("{} {}{only}", change.kind.letter(), change.path),
+                    }
+                    if cli.patch {
+                        print!("{}", patch(root, &a.0, &b.0, change)?);
+                    }
+                }
+            }
+            Ok(0)
+        }
+        "undo" => {
+            let scope = scope_for(root, cli.scope.as_deref())?;
+            let (start, end) = match cli.words.as_slice() {
+                // The pair of an undo, to take it back: `undo 3-before-undo 3-after-undo`.
+                [a, b] => (find(root, &scope, a)?, find(root, &scope, b)?),
+                words if words.len() <= 1 => {
+                    let turn = turn_named(root, &scope, words.first().map(String::as_str))?;
+                    match (turn.start, turn.end) {
+                        (Some(start), Some(end)) => (start, end),
+                        _ => return Err(Error::Missing(format!("turn {} has not ended: there is nothing to take back yet", turn.n))),
+                    }
+                }
+                _ => return Err(Error::Missing("undo wants a turn, or two labels".to_string())),
+            };
+            let mut force = cli.force.clone();
+            if cli.force_all {
+                force.extend(undo_plan(root, &start, &end, &[])?.conflicts());
+            }
+            let report =
+                if cli.dry_run { undo_plan(root, &start, &end, &force)? } else { undo(root, &start, &end, &force)? };
+            if cli.json {
+                say(json_of_report(&report));
+            } else {
+                let would = if cli.dry_run { "would be " } else { "" };
+                for path in &report.restored {
+                    println!("{would}restored  {path}");
+                }
+                for path in &report.deleted {
+                    println!("{would}deleted   {path}");
+                }
+                for one in &report.skipped {
+                    println!("left      {}: {}", one.path, one.why.words());
+                }
+                if report.restored.is_empty() && report.deleted.is_empty() && report.skipped.is_empty() {
+                    println!("nothing to take back");
+                }
+                if let (Some(before), Some(after)) = (&report.before, &report.after) {
+                    println!("to take it back: cursio checkpoint undo {} {} --scope {}", before.label, after.label, before.scope);
+                }
+            }
+            let left = report.skipped.iter().any(|one| one.why != Why::AlreadyBack);
+            Ok(if left { 3 } else { 0 })
+        }
+        "prune" => {
+            let defaults = Policy::default();
+            let policy = Policy { keep_turns: cli.keep.unwrap_or(defaults.keep_turns), keep_days: cli.days.unwrap_or(defaults.keep_days) };
+            let pruned = if cli.dry_run { prune_plan_of(root, &policy)? } else { prune(root, &policy)? };
+            if cli.json {
+                say(serde_json::json!({"scopes": pruned.scopes, "kept": pruned.kept, "removed": pruned.removed, "dry_run": cli.dry_run}));
+            } else {
+                let would = if cli.dry_run { "would remove" } else { "removed" };
+                println!("{would} {} checkpoints, kept {}, in {} scopes", pruned.removed, pruned.kept, pruned.scopes);
+            }
+            Ok(0)
+        }
+        other => {
+            eprint!("cursio: checkpoint: `{other}` is not a command\n\n{USAGE}");
+            Ok(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
