@@ -1,6 +1,7 @@
 //! What the dialogs have in common, so that a button is the same thing
 //! wherever it is, and a card the same card.
 
+use crate::config::AgentIcons;
 use crate::theme::Theme;
 use crate::workspace::soft_shadow;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -16,7 +17,7 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 /// The corners of what is clicked or typed in.
@@ -706,14 +707,79 @@ pub fn initials_size(disc: f32, letters: usize) -> f32 {
     if disc >= 16.0 { wanted.max(8.5) } else { wanted }
 }
 
-/// The disc an agent is told by: its colour, filled, with its letters or the
-/// picture that was chosen for it drawn on it. A ring in the colour of how it
-/// stands goes round it when it is at work, wants something, or failed. It is
+/// How the marks of agents are drawn (the config's `agent_icons`). A window takes it when it opens and each time the file
+/// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it.
+static AGENT_ICONS: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_agent_icons(icons: AgentIcons) {
+    AGENT_ICONS.store(icons as u8, Ordering::Relaxed);
+}
+
+pub fn agent_icons() -> AgentIcons {
+    match AGENT_ICONS.load(Ordering::Relaxed) {
+        1 => AgentIcons::Brand,
+        2 => AgentIcons::Colour,
+        _ => AgentIcons::Plain,
+    }
+}
+
+/// The colour of a disc, and whether a person chose a colour or a picture for the pane it stands for. What was chosen is a
+/// filled disc whichever way the agent icons are set; what was not follows the setting (see `mark::drawn`). A plain number
+/// is a colour that nobody chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tint {
+    pub rgb: u32,
+    pub chosen: bool,
+}
+
+impl From<u32> for Tint {
+    fn from(rgb: u32) -> Tint {
+        Tint { rgb, chosen: false }
+    }
+}
+
+/// What the quiet icons stand on: a solid grey a little off the card, so that a tile is seen on the bar, the card and a
+/// tab that is lit, and discs can lie over one another (a chip is see-through).
+pub fn quiet_tile(theme: Theme) -> gpui_kit::Hsla {
+    use crate::theme::{Appearance, mix};
+    let solid = |colour: gpui_kit::Hsla| gpui_kit::Hsla { a: 1.0, ..colour };
+    mix(solid(theme.card), solid(theme.text), if theme.appearance == Appearance::Dark { 0.16 } else { 0.10 })
+}
+
+/// An agent's own colour as it is drawn on the quiet tile: itself where it stands out against the tile, else moved towards the
+/// text's colour, in small steps, until it does (3 to 1 is what a picture needs to be seen). Amber and lime are what that is for,
+/// on the light theme.
+pub fn brand_ink(brand: gpui_kit::Hsla, tile: gpui_kit::Hsla, text: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    use crate::theme::{contrast, mix};
+    let text = gpui_kit::Hsla { a: 1.0, ..text };
+    (0..=10).map(|step| mix(brand, text, step as f32 * 0.1)).find(|ink| contrast(*ink, tile) >= 3.0).unwrap_or(text)
+}
+
+/// The disc an agent is told by. With the agent icons `colour`, or for a mark that a person chose, it is the colour, filled,
+/// with its letters or its picture drawn on it in white or dark, whichever reads. With `plain` it is a quiet tile with the same
+/// in the colour of the text, and with `brand` the same with them in the agent's own colour: nothing in the window shouts but
+/// what was asked to. A ring in the colour of how it stands goes round it when it is at work, wants something, or failed. It is
 /// not see-through, so that discs can lie over one another.
-pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    let tint = tint.into();
+    disc_as(crate::mark::drawn(agent_icons(), tint.chosen), size, tint.rgb, face, ring, theme)
+}
+
+/// What a disc is filled with and what is drawn on it, for one of the three looks and an agent's colour.
+fn paint(look: AgentIcons, rgb: u32, theme: Theme) -> (gpui_kit::Background, gpui_kit::Hsla) {
+    let tint: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
+    let quiet = quiet_tile(theme);
+    match look {
+        AgentIcons::Colour => (tile(tint), on_tint(tint)),
+        AgentIcons::Plain => (quiet.into(), theme.text),
+        AgentIcons::Brand => (quiet.into(), brand_ink(tint, quiet, theme.text)),
+    }
+}
+
+/// A disc as one of the three looks draws it.
+fn disc_as(look: AgentIcons, size: f32, rgb: u32, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
     use crate::theme::Appearance;
-    let tint: gpui_kit::Hsla = gpui_kit::rgb(tint).into();
-    let on = on_tint(tint);
+    let (fill, on) = paint(look, rgb, theme);
     // The rim that sets a disc off from what is under it.
     let rim = match theme.appearance {
         Appearance::Dark => gpui_kit::white().opacity(0.22),
@@ -726,7 +792,7 @@ pub fn disc(size: f32, tint: u32, face: Face, ring: Option<gpui_kit::Hsla>, them
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(tile(tint))
+        .bg(fill)
         .map(|disc| match ring {
             Some(ring) => disc.border_2().border_color(ring),
             None => disc.border_1().border_color(rim),
@@ -875,6 +941,63 @@ mod tests {
         // More than all of it, or less than none, is all, or none.
         assert!((mix(black, white, 3.0).to_rgb().r - 1.0).abs() < 1e-4);
         assert_eq!(mix(black, white, -2.0).to_rgb().r, 0.0);
+    }
+
+    #[test]
+    fn the_three_looks_draw_in_the_text_colour_in_the_agents_own_and_on_a_filled_disc() {
+        let theme = Theme::from_scheme(crate::theme::schemes::default_for(crate::theme::Appearance::Dark));
+        let coral = 0xE8765A;
+        let (_, plain) = paint(AgentIcons::Plain, coral, theme);
+        assert_eq!(plain, theme.text, "plain is one colour, the text's");
+        // Where the agent's own colour is seen against the tile it is drawn as it is.
+        let (_, brand) = paint(AgentIcons::Brand, coral, theme);
+        let own: gpui_kit::Hsla = gpui_kit::rgb(coral).into();
+        assert_eq!(brand.to_rgb(), own.to_rgb(), "brand keeps the colour where it reads");
+        let (_, on) = paint(AgentIcons::Colour, coral, theme);
+        assert_eq!(on, on_tint(own), "colour is white or dark on a filled disc");
+        // A colour that is chosen for a pane is a disc whatever is set; one that was not follows the setting.
+        assert_eq!(Tint::from(coral), Tint { rgb: coral, chosen: false });
+        for icons in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour] {
+            assert_eq!(crate::mark::drawn(icons, true), AgentIcons::Colour);
+            assert_eq!(crate::mark::drawn(icons, false), icons);
+        }
+    }
+
+    #[test]
+    fn a_quiet_tile_is_solid_apart_from_the_card_and_what_is_drawn_on_it_is_read_on_every_look() {
+        use crate::mark::TINTS;
+        use crate::theme::{Theme, contrast, schemes};
+        let mut themes = Vec::new();
+        for scheme in schemes::all() {
+            themes.push((scheme.name, Theme::from_scheme(scheme)));
+            themes.push((scheme.name, Theme::from_scheme(scheme).glassy()));
+        }
+        for (name, theme) in themes {
+            let tile = quiet_tile(theme);
+            assert_eq!(tile.a, 1.0, "{name}: discs lie over one another, so a tile is not see-through");
+            let card = gpui_kit::Hsla { a: 1.0, ..theme.card };
+            assert!(contrast(tile, card) >= 1.08, "{name}: the tile is seen on the card ({})", contrast(tile, card));
+            // Solarized sets its own text at about 5 to 1 on its ground: as readable as that scheme's words are.
+            assert!(contrast(theme.text, tile) >= 4.5, "{name}: plain letters on the tile ({})", contrast(theme.text, tile));
+            for (colour, rgb) in TINTS {
+                let (_, ink) = paint(AgentIcons::Brand, rgb, theme);
+                assert!(contrast(ink, tile) >= 3.0, "{name}: {colour} on the tile ({})", contrast(ink, tile));
+            }
+        }
+        // The light theme is what amber and lime are moved for: darker than they are, and still theirs in kind (not grey).
+        let light = Theme::from_scheme(schemes::default_for(crate::theme::Appearance::Light));
+        let amber: gpui_kit::Hsla = gpui_kit::rgb(0xE0A030).into();
+        let (_, ink) = paint(AgentIcons::Brand, 0xE0A030, light);
+        assert!(crate::theme::luminance(ink) < crate::theme::luminance(amber));
+        assert!(ink.to_rgb().r > ink.to_rgb().b, "still warm");
+    }
+
+    #[test]
+    fn the_look_of_the_agent_icons_is_kept_for_every_window_to_draw_by() {
+        for icons in [AgentIcons::Brand, AgentIcons::Colour, AgentIcons::Plain] {
+            set_agent_icons(icons);
+            assert_eq!(agent_icons(), icons);
+        }
     }
 
     #[test]

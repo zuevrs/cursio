@@ -159,9 +159,13 @@ impl Agent {
         monogram(self.title())
     }
 
-    /// The colour it is told by: the one that was chosen, else its kind's own.
-    pub fn tint(&self) -> u32 {
-        self.mark.tint_rgb().unwrap_or_else(|| crate::mark::auto_rgb(&self.name))
+    /// The colour it is told by: the one that was chosen, else its kind's own; and whether anything was chosen for its pane, which
+    /// is a filled disc however the agent icons are set.
+    pub fn tint(&self) -> crate::widgets::Tint {
+        crate::widgets::Tint {
+            rgb: self.mark.tint_rgb().unwrap_or_else(|| crate::mark::auto_rgb(&self.name)),
+            chosen: !self.mark.is_empty(),
+        }
     }
 
     /// The logo of the program it is, when it is one that is known.

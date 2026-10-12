@@ -167,7 +167,7 @@ impl Workspace {
                     None => Some(Badge {
                         pane: *id,
                         face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
-                        tint: pane.mark.tint_rgb().unwrap_or(SHELL_GREY),
+                        tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
                         look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
                         said: if pane.attention { "Shell \u{b7} wants you".to_string() } else { "Shell".to_string() },
                     }),

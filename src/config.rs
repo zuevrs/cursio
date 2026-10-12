@@ -386,6 +386,31 @@ pub enum TabsLayout {
     Vertical,
 }
 
+/// How an agent is told by its mark in the tabs, the rail, the card and the chat: `plain` is a quiet tile with its logo in
+/// the colour of the text, `brand` the same with the logo in the agent's own colour, `colour` a disc filled with it. A
+/// mark that a person chose in the mark menu (a colour or a picture) is a coloured disc whichever of the three is on:
+/// it was chosen to be seen.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentIcons {
+    #[default]
+    Plain,
+    Brand,
+    #[serde(alias = "color")]
+    Colour,
+}
+
+impl AgentIcons {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            AgentIcons::Plain => "plain",
+            AgentIcons::Brand => "brand",
+            AgentIcons::Colour => "colour",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -654,6 +679,9 @@ pub struct Config {
     pub glass: bool,
     /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar).
     pub tabs: TabsLayout,
+    /// `plain` (a quiet tile and the logo in the text's colour, the default), `brand` (the logo in the agent's own colour) or
+    /// `colour` (a disc filled with it). What a person chose for a pane is always a coloured disc.
+    pub agent_icons: AgentIcons,
     pub font: FontConfig,
     pub terminal: TerminalConfig,
     pub window: WindowConfig,
@@ -1745,6 +1773,17 @@ mod tests {
         let plain = serde_json::to_string(&State::default()).unwrap();
         assert!(!plain.contains("sidebar"));
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+    }
+
+    #[test]
+    fn the_agent_icons_are_quiet_unless_the_config_says_more() {
+        assert_eq!(Config::parse("").unwrap().agent_icons, AgentIcons::Plain);
+        assert_eq!(Config::default().agent_icons, AgentIcons::Plain);
+        for (word, icons) in [("plain", AgentIcons::Plain), ("brand", AgentIcons::Brand), ("colour", AgentIcons::Colour), ("color", AgentIcons::Colour)] {
+            assert_eq!(Config::parse(&format!("agent_icons = \"{word}\"")).unwrap().agent_icons, icons, "{word}");
+            assert_eq!(Config::parse(&format!("agent_icons = \"{}\"", icons.word())).unwrap().agent_icons, icons, "{word}");
+        }
+        assert!(Config::parse("agent_icons = \"loud\"").is_err(), "a word that is not one of the three is a mistake of the file");
     }
 
     #[test]

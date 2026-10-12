@@ -233,7 +233,7 @@ const SHELL_GREY: u32 = 0x8b92a1;
 struct Badge {
     pane: PaneId,
     face: widgets::Face,
-    tint: u32,
+    tint: widgets::Tint,
     look: rail::Look,
     /// What it is and how it is, in a line, for the tooltip.
     said: String,
@@ -502,7 +502,7 @@ struct Recipient {
     name: String,
     /// The name of the tab, or the folder it is in.
     place: Option<String>,
-    tint: u32,
+    tint: widgets::Tint,
     face: widgets::Face,
     look: rail::Look,
 }
