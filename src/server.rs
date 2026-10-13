@@ -53,8 +53,6 @@ struct Client {
     alive: Arc<AtomicBool>,
     /// Whether it said it wants to hear of the agents that run outside Cursio.
     outside: bool,
-    /// Whether it has asked anything of tmux: it hears of the attached sessions from then on.
-    tmux: AtomicBool,
 }
 
 impl Client {
@@ -1197,14 +1195,12 @@ impl Server {
                 }
             },
             Request::Tmux(ask) => {
-                client.tmux.store(true, Ordering::Relaxed);
                 match tmuxsrv::attach(self.clone(), &self.tmux, &ask) {
                     Ok(link) => client.reply(&Reply::TmuxAttached { link }),
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
                 };
             }
             Request::TmuxDo { link, op } => {
-                client.tmux.store(true, Ordering::Relaxed);
                 match tmuxsrv::act(&self.tmux, link, &op) {
                     Ok(()) => client.reply(&Reply::Ok),
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
@@ -1217,9 +1213,8 @@ impl Server {
                 };
             }
             Request::TmuxSync => {
-                client.tmux.store(true, Ordering::Relaxed);
                 for state in tmuxsrv::states(&self.tmux) {
-                    client.reply(&Reply::Tmux(state));
+                    client.reply(&tmuxsrv::told(&state));
                 }
             }
             Request::Shutdown => {
@@ -1267,7 +1262,6 @@ impl Server {
             stream,
             alive: alive.clone(),
             outside,
-            tmux: AtomicBool::new(false),
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -1423,13 +1417,7 @@ impl tmuxsrv::Host for Server {
     }
 
     fn tell(&self, reply: Reply) {
-        let frame = Arc::new(wire::control(&reply));
-        for client in lock(&self.clients).clone() {
-            // News of tmux goes to the windows that have taken part in it: another build's window knows no such word.
-            if !matches!(reply, Reply::Tmux(_)) || client.tmux.load(Ordering::Relaxed) {
-                client.send(frame.clone());
-            }
-        }
+        self.tell_everyone(&reply);
     }
 }
 

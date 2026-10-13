@@ -429,8 +429,8 @@ pub enum Request {
     TmuxDo { link: u32, op: crate::tmuxcc::Op },
     /// The sessions of the tmux server at `tmux -L socket` (none: the default one), answered with `TmuxSessions`.
     TmuxSessions { socket: Option<String> },
-    /// A window that wants to hear of the attached sessions: it is told each now, and each change after. A window that
-    /// never asks is told none, so that one of an older build never meets news it does not know.
+    /// Asks for what every attached session is now, told as news (`tmuxsrv::told`): for a window that has come to a server
+    /// that has attachments already.
     TmuxSync,
 }
 
@@ -499,8 +499,6 @@ pub enum Reply {
     Elsewhere(Vec<Elsewhere>),
     /// The answer to `Runs`: the runs, oldest first.
     Runs(Vec<crate::runs::Run>),
-    /// An attached tmux session, whole: told to the windows that sent `TmuxSync` or any other tmux request.
-    Tmux(crate::tmuxcc::State),
     /// The answer to `Tmux`: the number the attachment has.
     TmuxAttached { link: u32 },
     /// The answer to `TmuxSessions`.
@@ -966,13 +964,6 @@ mod tests {
                 read: false,
             }]),
             Reply::Runs(Vec::new()),
-            Reply::Tmux(crate::tmuxcc::State {
-                link: 1,
-                session: "work".into(),
-                active: Some(0),
-                windows: Vec::new(),
-                ended: None,
-            }),
             Reply::TmuxAttached { link: 1 },
             Reply::TmuxSessions(vec![crate::tmuxcc::SessionRow { id: 0, name: "work".into(), windows: 2, attached: 0 }]),
         ];

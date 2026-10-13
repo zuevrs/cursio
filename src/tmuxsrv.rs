@@ -43,6 +43,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The pane number that marks news of an attached session. The state travels in a `Reply::Text` that is about this "pane":
+/// a window of a build before this one ignores a text it did not ask for, where it would stop listening at a word it does
+/// not know.
+pub const STATE_PANE: u32 = u32::MAX - 1;
+
+/// An attached session, as news.
+pub fn told(state: &State) -> Reply {
+    Reply::Text { pane: STATE_PANE, text: serde_json::to_string(state).unwrap_or_default() }
+}
+
+/// The session that news tells of, if it is such news.
+pub fn heard(pane: u32, text: &str) -> Option<State> {
+    if pane != STATE_PANE {
+        return None;
+    }
+    serde_json::from_str(text).ok()
+}
+
 /// What a link asks of the server it lives in.
 pub trait Host: Send + Sync + 'static {
     /// A pane of tmux appears: a screen of this size, with this much history. What is typed on it comes out of the
@@ -631,7 +649,7 @@ impl Link {
         let state = inner.model.state(self.id, inner.ended.clone());
         if inner.told.as_ref() != Some(&state) {
             inner.told = Some(state.clone());
-            self.host.tell(Reply::Tmux(state));
+            self.host.tell(told(&state));
         }
     }
 

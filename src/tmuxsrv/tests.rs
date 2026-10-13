@@ -38,7 +38,7 @@ impl Host for Fake {
 impl Fake {
     fn state(&self) -> Option<State> {
         lock(&self.told).iter().rev().find_map(|reply| match reply {
-            Reply::Tmux(state) => Some(state.clone()),
+            Reply::Text { pane, text } => heard(*pane, text),
             _ => None,
         })
     }
@@ -225,4 +225,13 @@ fn a_session_of_a_real_tmux_is_followed_typed_into_changed_and_let_go() {
     wait_until("the end", || host.state().is_some_and(|s| s.ended.is_some()));
     assert!(tmux.run(&["has-session", "-t", "work"]).0, "the session is still there");
     assert!(act(&links, link, &Op::NewWindow { cwd: None }).is_err(), "an attachment that is over does nothing");
+}
+
+#[test]
+fn the_state_of_a_session_is_told_as_a_text_that_only_a_session_is_heard_in() {
+    let state = State { link: 3, session: "work".into(), active: Some(1), windows: Vec::new(), ended: None };
+    let Reply::Text { pane, text } = told(&state) else { panic!("it is told as a text") };
+    assert_eq!(heard(pane, &text), Some(state));
+    assert_eq!(heard(pane - 1, &text), None, "the text of a pane is not a state");
+    assert_eq!(heard(pane, "{not a state"), None);
 }
