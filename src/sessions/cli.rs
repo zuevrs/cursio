@@ -137,6 +137,12 @@ fn folder(path: &Path, home: Option<&Path>) -> String {
     path.display().to_string()
 }
 
+/// A cell of the table with no control character in it: an id, a folder or a title is what an agent or a file said, and an escape
+/// sequence in it would be run by the terminal that the table is printed to, and a line feed in it would make a row of two.
+fn plain(cell: &str) -> String {
+    cell.chars().map(|ch| if ch.is_control() { '?' } else { ch }).collect()
+}
+
 /// The sessions as lines: id, agent, folder, when, and the title last (it is the one that is as long as it is).
 fn table(found: &[Past]) -> String {
     let home = crate::procinfo::home();
@@ -144,7 +150,7 @@ fn table(found: &[Past]) -> String {
         .iter()
         .map(|past| {
             let title = if past.archived { format!("{} (archived)", past.title) } else { past.title.clone() };
-            [past.id.clone(), past.product.key().to_string(), folder(&past.cwd, home.as_deref()), when(past.at), title]
+            [past.id.clone(), past.product.key().to_string(), folder(&past.cwd, home.as_deref()), when(past.at), title].map(|cell| plain(&cell))
         })
         .collect();
     let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0)).collect();
@@ -233,5 +239,24 @@ mod tests {
             let error = said(&fixture, args).expect_err(&format!("{args:?}"));
             assert!(error.contains(said_so), "{args:?}: {error}");
         }
+    }
+
+    #[test]
+    fn what_a_session_file_says_of_itself_cannot_reach_the_terminal_as_a_control_character() {
+        let past = Past {
+            product: crate::sessions::Product::Codex,
+            id: "a\u{1b}]52;c;AA==\u{7}".into(),
+            title: "a\u{1b}[2Jtitle\nnext".into(),
+            cwd: PathBuf::from("/w/x\u{1b}]0;t\u{7}\ny"),
+            at: UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+            file: None,
+            archived: false,
+            named: false,
+        };
+        let text = table(&[past]);
+        assert!(!text.chars().any(|ch| ch.is_control() && ch != '\n'), "{text:?}");
+        assert_eq!(text.lines().count(), 1, "a newline in a folder does not make a row of its own: {text:?}");
+        assert!(text.starts_with("a?]52;c;AA==?  "), "{text:?}");
+        assert!(text.contains("/w/x?]0;t??y"), "{text:?}");
     }
 }
