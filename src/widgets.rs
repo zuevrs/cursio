@@ -1406,3 +1406,12 @@ mod tests {
         assert!((0.0..=1.0).contains(&short));
     }
 }
+
+impl RoundButton {
+    /// Whether the Tab key stops at the button. It does not unless this says so (Tab belongs to the terminal): the buttons under a
+    /// message in the chat do, so that the keyboard can reach them.
+    pub fn tab_stop(mut self, yes: bool) -> Self {
+        self.button = self.button.tab_stop(yes);
+        self
+    }
+}
