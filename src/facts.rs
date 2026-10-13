@@ -283,7 +283,7 @@ pub fn chip(branch: &Branch, room: usize) -> Vec<Piece> {
     // Three letters of the name are worth more than the count: when there is not room for both, the count goes.
     let dirty = (branch.dirty > 0)
         .then(|| format!("{DOT}{}", branch.dirty))
-        .filter(|dirty| room >= mark.chars().count() + 3 + dirty.chars().count() + 1);
+        .filter(|dirty| room > mark.chars().count() + 3 + dirty.chars().count());
     let spent = mark.chars().count() + dirty.as_ref().map_or(0, |dirty| dirty.chars().count() + 1);
     let name = cut_middle(&branch.name, room.saturating_sub(spent).max(3));
     let mut pieces = vec![Piece::calm(format!("{mark}{name}"))];
@@ -377,8 +377,10 @@ pub fn line(facts: &Facts, shown: Shown, room: usize) -> Vec<Piece> {
         let spent = used(&parts);
         if let Some(last) = &facts.last {
             let left = room.saturating_sub(spent + if parts.is_empty() { 0 } else { sep });
-            // Two quotes go round it.
-            if left >= LEAST_LAST + 2 || (spent == 0 && left >= 3) {
+            // Two quotes go round it. A few words are worth the line when all of them fit; a cut one needs room for a dozen
+            // characters to say something.
+            let whole = last.text.chars().count() + 2 <= left;
+            if left >= LEAST_LAST + 2 || whole || (spent == 0 && left >= 3) {
                 parts.push(vec![Piece::calm(format!("\"{}\"", cut_chars(&last.text, left - 2)))]);
                 return say(parts);
             }
@@ -767,11 +769,13 @@ pub fn socket_inode(link: &str) -> Option<u64> {
 
 // ---- when to look --------------------------------------------------------------------------------------------------
 
-/// How long what `git status` said of a folder is taken to be so while the tab in front is in it, and while only tabs
-/// behind are: the counts of a tab nobody is working in are not worth a `git status` every few seconds when there are
-/// two dozen of them.
+/// The fastest that `git status` is asked about a folder: not within this of the last time, whatever was heard.
 pub const STATUS_EVERY: Duration = Duration::from_secs(5);
-pub const STATUS_QUIET: Duration = Duration::from_secs(30);
+/// How long what it said is taken to be so when nothing was heard to change (`HEAD` or the index written, an agent in the
+/// folder saying something): for a folder that a tab in front is in, and for the folders of tabs behind. A file edited by
+/// hand is only found by looking, and two dozen tabs are not worth a `git status` each every few seconds.
+pub const STATUS_FRONT: Duration = Duration::from_secs(30);
+pub const STATUS_QUIET: Duration = Duration::from_secs(180);
 /// How long the ports found are taken to be so.
 pub const PORTS_EVERY: Duration = Duration::from_secs(10);
 /// For how long after a program in a pane changed it is looked at more often: a server takes a moment to listen.
@@ -779,18 +783,20 @@ pub const PORTS_SETTLE: Duration = Duration::from_secs(12);
 /// How often, in that time.
 pub const PORTS_SOON: Duration = Duration::from_secs(2);
 
-/// Whether `git status` is to be asked about a folder: not while it is being asked (never twice at once for one folder),
-/// not within `STATUS_EVERY` of the last time (`STATUS_QUIET` when no tab in front is in it), unless the branch is not the
-/// one it was last asked about (`changed`): that one is looked at again at once.
+/// Whether `git status` is to be asked about a folder: never while it is being asked (not twice at once for one folder),
+/// never within `STATUS_EVERY` of the last time; then at once when something was heard to change (`changed`: another
+/// branch, `HEAD` or the index written, an agent in it said something), and else only when the last time is old
+/// (`STATUS_FRONT`, or `STATUS_QUIET` when no tab in front is in the folder).
 pub fn status_due(last: Option<Instant>, asking: bool, changed: bool, front: bool, now: Instant) -> bool {
     if asking {
         return false;
     }
-    match last {
-        None => true,
-        Some(_) if changed => true,
-        Some(at) => now.saturating_duration_since(at) >= if front { STATUS_EVERY } else { STATUS_QUIET },
+    let Some(at) = last else { return true };
+    let since = now.saturating_duration_since(at);
+    if since < STATUS_EVERY {
+        return false;
     }
+    changed || since >= if front { STATUS_FRONT } else { STATUS_QUIET }
 }
 
 /// Whether the ports of a pane are to be looked for: at once for what has not been looked at, and when the program in
@@ -900,6 +906,10 @@ mod tests {
         assert_eq!(none, "fix-login \u{25cf}3 \u{b7} :3000 :5173");
         let none = plain(&line(&all, Shown::all(), 30));
         assert_eq!(none, "fix-login \u{25cf}3 \u{b7} :3000 :5173");
+        // A few words that fit whole are kept, though a dozen characters of room were not left.
+        let short = facts("fix-login", 2, &[], Some("All set."));
+        assert_eq!(plain(&line(&short, Shown::default(), 25)), "fix-login \u{25cf}2 \u{b7} \"All set.\"");
+        assert_eq!(plain(&line(&short, Shown::default(), 24)), "fix-login \u{25cf}2", "one short of it: gone, not cut to a stub");
         // Then the ports.
         assert_eq!(plain(&line(&all, Shown::all(), 22)), "fix-login \u{25cf}3");
         // Last, the name, cut in the middle.
@@ -1115,19 +1125,21 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_asked_about_git_not_twice_at_once_and_not_more_than_every_five_seconds() {
+    fn a_folder_is_asked_about_git_not_twice_at_once_not_oftener_than_every_five_seconds_and_rarely_when_nothing_changed() {
         let start = Instant::now();
         let later = |secs| start + Duration::from_secs(secs);
         assert!(status_due(None, false, false, true, start), "never asked: ask");
         assert!(!status_due(None, true, false, true, start), "asking now: never twice at once");
-        assert!(!status_due(Some(start), false, false, true, later(4)));
-        assert!(status_due(Some(start), false, false, true, later(5)));
-        // Only tabs behind: every half minute.
-        assert!(!status_due(Some(start), false, false, false, later(29)));
-        assert!(status_due(Some(start), false, false, false, later(30)));
-        // Another branch than the one that was asked about: at once, but still not while it is being asked.
-        assert!(status_due(Some(start), false, true, false, later(1)));
-        assert!(!status_due(Some(start), true, true, true, later(1)));
+        // Nothing heard: the folder in front every half minute, the others every three.
+        assert!(!status_due(Some(start), false, false, true, later(29)));
+        assert!(status_due(Some(start), false, false, true, later(30)));
+        assert!(!status_due(Some(start), false, false, false, later(179)));
+        assert!(status_due(Some(start), false, false, false, later(180)));
+        // Something heard to change (another branch, HEAD or the index written, an agent said something): at once, but
+        // not within five seconds of the last time, nor while it is being asked.
+        assert!(!status_due(Some(start), false, true, false, later(4)));
+        assert!(status_due(Some(start), false, true, false, later(5)));
+        assert!(!status_due(Some(start), true, true, true, later(60)));
     }
 
     #[test]
