@@ -1131,11 +1131,21 @@ mod tests {
 
     #[test]
     fn a_login_that_prints_one_line_for_ever_is_given_up_on_and_not_waited_for_until_the_time_is_out() {
-        // 2 MB and not one newline, and then it hangs, as a login that is stuck does.
-        let fake = Fake::new("ssh-one-line", "head -c 2000000 /dev/zero | tr '\\0' x\nexec sleep 30");
-        let started = std::time::Instant::now();
-        let error = connect_with(fake.program(), &machine(), Duration::from_secs(8)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}: {error}", started.elapsed());
+        // 2 MB and not one newline, and then it hangs, as a login that is stuck does. The stand-in notes when it began (a
+        // redirect of the shell's own, no program to run) and prints with the shell's own `printf`: how long a machine that is
+        // busy takes to run a program that is new to it (this script, `head`, `tr`) is not what is measured. What is: how long
+        // the connection is held once the far end talks. The time given to it is far longer than any wait of a busy machine, so
+        // that the end it comes to is the line that is too long, and not the clock.
+        let began = std::env::temp_dir().join(format!("cursio-remote-test-{}-one-line-began", std::process::id()));
+        let fake = Fake::new(
+            "ssh-one-line",
+            &format!(": > '{}'\ni=0\nwhile [ $i -lt 2000 ]; do printf '%01000d' 0; i=$((i+1)); done\nexec sleep 30", began.display()),
+        );
+        let error = connect_with(fake.program(), &machine(), Duration::from_secs(60)).unwrap_err();
+        let talked = std::fs::metadata(&began).and_then(|meta| meta.modified()).expect("the stand-in ran").elapsed().unwrap_or_default();
+        let _ = std::fs::remove_file(&began);
+        assert!(talked < Duration::from_secs(5), "it was waited for {talked:?} after the far end began: {error}");
+        assert!(error.to_string().contains("without saying why"), "it ended for another reason than the long line: {error}");
     }
 
     /// A folder of its own for a test of putting a program somewhere, and the

@@ -365,12 +365,14 @@ fn listen(mut reader: impl Read + Send + 'static, out: Out, tx: Sender<Incoming>
 }
 
 impl Link {
-    /// A connection over a reader and a writer (the proxy's output and input), upgraded and ready to speak.
-    fn connect(
+    /// A connection over a reader and a writer (the proxy's output and input), upgraded and ready to speak, the daemon being given
+    /// `upgrade_within` to answer the upgrade.
+    fn connect_within(
         reader: impl Read + Send + 'static,
         writer: impl Write + Send + 'static,
         framing: Framing,
         proxy: Proxy,
+        upgrade_within: Duration,
     ) -> Result<Link, String> {
         let out = Out { writer: Arc::new(Mutex::new(Some(Box::new(writer)))), framing };
         let (tx, incoming) = mpsc::channel();
@@ -384,7 +386,7 @@ impl Link {
             if let Err(error) = out.write(ws::upgrade_request().as_bytes()) {
                 return failed(format!("writing to the Codex server: {error}"));
             }
-            match incoming.recv_timeout(UPGRADE_WITHIN) {
+            match incoming.recv_timeout(upgrade_within) {
                 Ok(Incoming::Ready) => {}
                 Ok(Incoming::Closed(why)) => {
                     return failed(why.unwrap_or_else(|| "the Codex server closed the connection at once".to_string()));
@@ -468,6 +470,11 @@ struct Target {
     codex: String,
     path: Option<OsString>,
     framing: Framing,
+    /// How long the daemon is given to answer the upgrade, and how long all the asking may take. The program's own are
+    /// `UPGRADE_WITHIN` and `ASK_WITHIN`; a test that runs a stand-in for `codex` gives itself ceilings that a loaded machine
+    /// does not reach, for what it waits for is the stand-in's answer and not a time.
+    upgrade_within: Duration,
+    ask_within: Duration,
 }
 
 impl Target {
@@ -481,7 +488,14 @@ impl Target {
                 homes(var("CODEX_HOME"), var("HOME")).iter().flat_map(|home| sockets_of(home, Path::new("/tmp"), uid)).collect()
             }
         };
-        Target { sockets, codex: codex_program(), path: var("PATH"), framing: framing_from_env() }
+        Target {
+            sockets,
+            codex: codex_program(),
+            path: var("PATH"),
+            framing: framing_from_env(),
+            upgrade_within: UPGRADE_WITHIN,
+            ask_within: ASK_WITHIN,
+        }
     }
 }
 
@@ -581,7 +595,7 @@ fn open(target: &Target) -> Result<(Link, PathBuf), String> {
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
     let proxy = Proxy(Some(child));
     match (stdout, stdin) {
-        (Some(stdout), Some(stdin)) => Ok((Link::connect(stdout, stdin, target.framing, proxy)?, socket)),
+        (Some(stdout), Some(stdin)) => Ok((Link::connect_within(stdout, stdin, target.framing, proxy, target.upgrade_within)?, socket)),
         _ => Err("the proxy has no input or output".to_string()),
     }
 }
@@ -658,7 +672,7 @@ fn parse(args: &[String]) -> Result<(Option<String>, Vec<String>), String> {
 /// run.
 fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String> {
     let (link, socket) = open(target)?;
-    Ok(holds(&link, thread, Instant::now() + ASK_WITHIN)?.then_some(socket))
+    Ok(holds(&link, thread, Instant::now() + target.ask_within)?.then_some(socket))
 }
 
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon
@@ -756,6 +770,11 @@ fn serve(target: &Target, input: impl BufRead + Send + 'static, output: impl Wri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A link made with the program's own time for the daemon to answer the upgrade.
+    fn connect(reader: impl Read + Send + 'static, writer: impl Write + Send + 'static, framing: Framing, proxy: Proxy) -> Result<Link, String> {
+        Link::connect_within(reader, writer, framing, proxy, UPGRADE_WITHIN)
+    }
     use std::collections::VecDeque;
     use std::os::unix::net::UnixListener;
     use std::sync::Condvar;
@@ -854,7 +873,7 @@ mod tests {
         let loaded: Vec<String> = loaded.iter().map(|id| id.to_string()).collect();
         let note = heard.clone();
         let thread = std::thread::spawn(move || daemon(to_daemon_reader, from_daemon, &loaded, page, answers, &note));
-        let link = Link::connect(from_daemon_reader, to_daemon, Framing::Socket, Proxy(None)).unwrap();
+        let link = connect(from_daemon_reader, to_daemon, Framing::Socket, Proxy(None)).unwrap();
         (link, StandIn { heard, thread })
     }
 
@@ -1034,12 +1053,12 @@ mod tests {
         let (reader, writer) = pipe();
         let (_unused, to_daemon) = pipe();
         drop(writer);
-        let ended = Link::connect(reader, to_daemon, Framing::Socket, Proxy(None)).err().unwrap();
+        let ended = connect(reader, to_daemon, Framing::Socket, Proxy(None)).err().unwrap();
         assert!(ended.contains("ended"), "{ended}");
         let (reader, mut writer) = pipe();
         let (_unused, to_daemon) = pipe();
         writer.write_all(b"HTTP/1.1 404 Not Found\r\n\r\n").unwrap();
-        let refused = Link::connect(reader, to_daemon, Framing::Socket, Proxy(None)).err().unwrap();
+        let refused = connect(reader, to_daemon, Framing::Socket, Proxy(None)).err().unwrap();
         assert!(refused.contains("404"), "{refused}");
     }
 
@@ -1047,7 +1066,7 @@ mod tests {
     fn a_proxy_that_speaks_lines_is_asked_in_lines() {
         let (to_proxy_reader, to_proxy) = pipe();
         let (from_proxy_reader, mut from_proxy) = pipe();
-        let link = Link::connect(from_proxy_reader, to_proxy, Framing::Lines, Proxy(None)).unwrap();
+        let link = connect(from_proxy_reader, to_proxy, Framing::Lines, Proxy(None)).unwrap();
         let answer = std::thread::spawn(move || {
             let mut said = String::new();
             let mut one = [0u8; 1];
@@ -1103,7 +1122,7 @@ mod tests {
         let (reader, mut daemon) = pipe();
         let (_unused, to_daemon) = pipe();
         daemon.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
-        let link = Link::connect(reader, to_daemon, Framing::Socket, Proxy(None)).unwrap();
+        let link = connect(reader, to_daemon, Framing::Socket, Proxy(None)).unwrap();
         daemon.write_all(&from_server(ws::TEXT, true, b"{\"id\": 1,\n \"result\": {}}")).unwrap();
         daemon.write_all(&from_server(ws::CLOSE, true, &[3, 232])).unwrap();
         let sink = Sink::default();
@@ -1195,10 +1214,19 @@ mod tests {
             std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
         }
 
-        /// Looking for the home in here, and a `codex` that is looked for in `bin` first.
+        /// Looking for the home in here, and a `codex` that is looked for in `bin` first. The stand-in is a program that is run
+        /// fresh, and a machine that has a dozen builds on it is slow to run one for longer than the program's own time to
+        /// answer (4 s for the upgrade): a test is given a ceiling that is not that, and ends when the stand-in has answered.
         fn target(&self) -> Target {
             let path = format!("{}:/usr/bin:/bin", self.0.join("bin").display());
-            Target { sockets: sockets_of(&self.0.join("home"), &self.0, UID).to_vec(), codex: "codex".into(), path: Some(path.into()), framing: Framing::Socket }
+            Target {
+                sockets: sockets_of(&self.0.join("home"), &self.0, UID).to_vec(),
+                codex: "codex".into(),
+                path: Some(path.into()),
+                framing: Framing::Socket,
+                upgrade_within: Duration::from_secs(60),
+                ask_within: Duration::from_secs(120),
+            }
         }
 
         fn lines(&self, file: &str) -> Vec<String> {
@@ -1367,8 +1395,8 @@ mod tests {
         assert_eq!(find_socket(std::slice::from_ref(&socket), CONNECT_WITHIN).unwrap(), socket, "it takes the connection");
         assert!(place.started().is_empty(), "looking is not running codex");
         // The server says nothing, so nothing is learned; but the proxy was run, for that socket and no other.
-        assert!(daemon_holds(&place.target(), "t").is_err());
-        assert_eq!(place.started(), [format!("app-server proxy --sock {}", socket.display())]);
+        let why = daemon_holds(&place.target(), "t").unwrap_err();
+        assert_eq!(place.started(), [format!("app-server proxy --sock {}", socket.display())], "asking said: {why}");
     }
 
     #[test]
@@ -1392,6 +1420,27 @@ mod tests {
     }
 
     #[test]
+    fn the_time_to_answer_is_the_programs_own_unless_a_target_says_another() {
+        let here = Target::here();
+        assert_eq!((here.upgrade_within, here.ask_within), (UPGRADE_WITHIN, ASK_WITHIN), "what the program runs with");
+        assert_eq!((UPGRADE_WITHIN, ASK_WITHIN), (Duration::from_secs(4), Duration::from_secs(8)), "and they are what they were");
+        let Some(place) = Place::new() else { return };
+        if !stand_in_codex(&place) {
+            return;
+        }
+        let Some(listener) = listen(&place, 0o700) else { return };
+        // A server that takes the connection and never says a word.
+        std::thread::spawn(move || listener.incoming().flatten().for_each(std::mem::forget));
+        let target = Target { upgrade_within: Duration::from_millis(300), ..place.target() };
+        let why = daemon_holds(&target, "t").unwrap_err();
+        assert!(why.contains("did not answer the upgrade in time"), "{why}");
+        assert_eq!(place.started().len(), 1, "the proxy was run once, and not left running");
+        for pid in place.lines("pids") {
+            assert!(!alive(pid.parse().unwrap()), "the proxy {pid} is still running");
+        }
+    }
+
+    #[test]
     fn a_proxy_that_is_let_go_of_is_gone() {
         // One that does not end by itself is killed and waited for.
         let child = Command::new("sleep").arg("30").spawn().unwrap();
@@ -1408,7 +1457,7 @@ mod tests {
         // letting go that has to close the input, for that is what ends a proxy that started another program.
         let (from_proxy, _proxy_output) = pipe();
         let (to_proxy_reader, to_proxy) = pipe();
-        let link = Link::connect(from_proxy, to_proxy, Framing::Lines, Proxy(None)).unwrap();
+        let link = connect(from_proxy, to_proxy, Framing::Lines, Proxy(None)).unwrap();
         drop(link);
         let (lock, _) = &*(to_proxy_reader.0).0;
         assert!(lock.lock().unwrap().1, "the input of the proxy is closed");
