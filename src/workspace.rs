@@ -17,6 +17,7 @@ mod overview;
 mod palette;
 mod pane_view;
 mod panes;
+mod peek;
 mod project_follow;
 mod tab_facts;
 mod rail_agents;
