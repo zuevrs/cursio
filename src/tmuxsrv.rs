@@ -1,7 +1,7 @@
 //! The session server's side of tmux control mode. For every attached session the server runs one `tmux -C attach` of its
 //! own, on the computer of the tmux, and keeps a pane of its own for each pane of tmux: a screen that is fed by tmux's
 //! `%output` where a pane of a shell is fed by a pty. A window, on this computer or on another, sees them as the panes of
-//! the server they are, and is told in `Reply::Tmux` how tmux arranged them in windows.
+//! the server they are, and is told (`told`) how tmux arranged them in windows.
 //!
 //! The logic is here and nothing of the server is: `Host` is what a `Link` asks of the server, and a test gives it a
 //! stand-in. `src/tmuxcc.rs` is the language (parsing, quoting, the model); this file is what listens, remembers what is
@@ -10,6 +10,9 @@
 //! What a pane of tmux needs before it can be shown is its past: tmux does not repeat what a pane printed before this
 //! client came. So a new pane is asked for its state, its screen and its history, in that order, and the three are written
 //! to its screen as one piece (`replay`) before anything it prints from then on.
+
+// The window that shows a session is only built with the gui: without it, what only that window calls is not dead code.
+#![cfg_attr(not(feature = "gui"), allow(dead_code))]
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
