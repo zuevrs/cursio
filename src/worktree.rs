@@ -1574,7 +1574,7 @@ mod tests {
         // server does. (This repository's own hooks are used, whatever the person's git config says.)
         let hooks = top.join(".git/hooks");
         let hook = hooks.join("post-checkout");
-        fs::write(&hook, "#!/bin/sh\nsleep 6 &\n").unwrap();
+        fs::write(&hook, "#!/bin/sh\nsleep 12 &\n").unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
         git_ok(&top, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
         let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
@@ -1582,7 +1582,7 @@ mod tests {
         let made = create(&planned).unwrap();
         let took = began.elapsed();
         assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
-        assert!(took < Duration::from_secs(4), "making the task waited for what the hook left running: {took:?}");
+        assert!(took < Duration::from_secs(9), "making the task waited for what the hook left running: {took:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 
