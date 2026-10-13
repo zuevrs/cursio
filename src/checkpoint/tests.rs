@@ -25,18 +25,19 @@ impl Project {
         Some(project)
     }
 
-    /// What git said, as the person's own git would say it: with an identity, and with nothing of the person's hooks.
+    /// What git said, as a person's own git would say it: with an identity, with nothing of the person's hooks and nothing of
+    /// their global settings (a home that signs every commit with a key that is not loaded stops a fixture without saying so).
     fn git_in(&self, dir: &Path, args: &[&str]) -> std::process::Output {
-        Command::new(crate::disk::git().unwrap())
+        let mut command = Command::new(crate::disk::git().unwrap());
+        command
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
             .args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always", "-c", "core.autocrlf=false"])
             .args(args)
             .current_dir(dir)
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .output()
-            .unwrap()
+            .env_remove("GIT_INDEX_FILE");
+        crate::testkit::git::hermetic(&mut command).output().unwrap()
     }
 
     fn git(&self, args: &[&str]) -> Vec<u8> {
