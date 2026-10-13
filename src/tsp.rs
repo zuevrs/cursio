@@ -446,6 +446,9 @@ impl Surface {
                 if !self.nodes.contains_key(id) || !self.nodes.contains_key(parent) {
                     return Err(format!("move of an unknown node {id}"));
                 }
+                if self.depth_under(parent, id)? + self.span(id) > MAX_DEPTH {
+                    return Err(format!("deeper than {MAX_DEPTH} levels"));
+                }
                 self.unlink(id);
                 self.link(parent, before, id);
                 if let Some(node) = self.nodes.get_mut(id) {
@@ -462,14 +465,36 @@ impl Surface {
         }
     }
 
-    fn add(&mut self, parent: &str, before: Option<&str>, node: &Value, depth: usize) -> Result<(), String> {
-        if depth > MAX_DEPTH {
-            return Err(format!("deeper than {MAX_DEPTH} levels"));
+    fn depth_under(&self, parent: &str, id: &str) -> Result<usize, String> {
+        if id == self.id {
+            return Err("cannot move the root".into());
         }
+        let (mut depth, mut cur) = (0, Some(parent));
+        while let Some(here) = cur {
+            if here == id {
+                return Err(format!("cannot place {id} inside itself"));
+            }
+            depth += 1;
+            if depth > MAX_DEPTH {
+                return Err(format!("deeper than {MAX_DEPTH} levels"));
+            }
+            cur = self.nodes.get(here).and_then(|node| node.parent.as_deref());
+        }
+        Ok(depth)
+    }
+
+    fn span(&self, id: &str) -> usize {
+        self.nodes.get(id).map_or(0, |node| node.children.iter().map(|c| 1 + self.span(c)).max().unwrap_or(0))
+    }
+
+    fn add(&mut self, parent: &str, before: Option<&str>, node: &Value, depth: usize) -> Result<(), String> {
         if !self.nodes.contains_key(parent) {
             return Err(format!("unknown parent {parent}"));
         }
         let id = node.get("id").and_then(Value::as_str).ok_or("a node without an id")?;
+        if depth > MAX_DEPTH || self.depth_under(parent, id)? > MAX_DEPTH {
+            return Err(format!("deeper than {MAX_DEPTH} levels"));
+        }
         if self.nodes.len() >= MAX_NODES && !self.nodes.contains_key(id) {
             return Err(format!("more than {MAX_NODES} nodes"));
         }
@@ -2014,5 +2039,16 @@ mod tests {
         assert_eq!(menu.options, ["Submit", "Skip"]);
         assert_eq!(confirm.answer(0), confirm.act("submit"));
         assert_eq!(confirm.answer(1), confirm.act("cancel"));
+    }
+
+    #[test]
+    fn a_node_moved_into_itself_or_a_child_is_refused_with_an_error() {
+        let mut tsp = Tsp::new(SIZE, true);
+        open_with(&mut tsp, json!(["add", "main", "s:1", null, { "id": "main", "k": "col", "c": [{ "id": "a", "k": "text", "p": { "text": "ok" } }] }]));
+        for bad in [json!(["move", "main", "main", null]), json!(["move", "main", "a", null]), json!(["move", "s:1", "main", null])] {
+            let reply = events(&feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": [bad] })).reply);
+            assert_eq!(reply[0]["ev"], "error");
+        }
+        assert!(String::from_utf8(tsp.paint()).unwrap().contains("ok"));
     }
 }
