@@ -105,7 +105,7 @@ impl Workspace {
                         .child(SharedString::from(asking.to_string())),
                 )
             })
-            .child(glyph(assets::CHEVRON_RIGHT, 9.0, colour.opacity(0.8)));
+            .child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, colour.opacity(0.8)));
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
@@ -372,7 +372,7 @@ impl Workspace {
                             }))
                             .child(div().size(px(5.0)).flex_none().rounded_full().bg(colour))
                             .child(SharedString::from(label))
-                            .child(glyph(assets::CHEVRON_DOWN, 8.0, colour.opacity(0.75))),
+                            .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, colour.opacity(0.75))),
                         move || format!("tab-fold-{ix}"),
                     ))
                 })
@@ -407,7 +407,7 @@ impl Workspace {
                                 cx.stop_propagation();
                                 this.set_pin(id, None, cx);
                             }))
-                            .child(glyph(assets::PIN, 10.0, colour)),
+                            .child(glyph(assets::PIN, controls::ICON_SMALL, colour)),
                         move || format!("tab-pin-{ix}"),
                     ))
                 })

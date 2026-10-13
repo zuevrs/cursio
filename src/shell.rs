@@ -2842,7 +2842,7 @@ impl Shell {
             .items_center()
             .gap(px(10.0))
             .child(if failure.is_some() {
-                glyph(assets::ALERT, 18.0, theme.danger).into_any_element()
+                glyph(assets::ALERT, crate::controls::ICON_LARGE, theme.danger).into_any_element()
             } else {
                 widgets::breathing(div().size(px(9.0)).flex_none().rounded_full().bg(theme.accent), ("connecting-dot", ix))
             })

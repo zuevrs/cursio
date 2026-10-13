@@ -21,7 +21,7 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
             .text_size(px(11.0))
             .text_color(theme.text_dim)
             .tooltip(widgets::tip_of(branch.clone(), Some("The branch the project is on"), theme))
-            .child(glyph(assets::GIT_BRANCH, 11.0, theme.text_dim))
+            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))
             .child(div().min_w_0().truncate().child(SharedString::from(branch))),
         move || id.to_string(),
     )
@@ -90,7 +90,7 @@ impl Workspace {
                             .active(|style| style.bg(theme.pill_active))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
                     })
-                    .child(glyph(assets::FOLDER, 13.0, theme.text_dim))
+                    .child(glyph(assets::FOLDER, controls::ICON, theme.text_dim))
                     .child(
                         div()
                             .min_w_0()
@@ -100,7 +100,7 @@ impl Workspace {
                             .text_color(theme.text)
                             .child(SharedString::from(name)),
                     )
-                    .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint))),
+                    .when(switchable, |this| this.child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))),
                 || "sessions-project".to_string(),
             ))
             .children(branch.map(|branch| branch_chip("sessions-branch", branch, theme)))
@@ -226,7 +226,7 @@ impl Workspace {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(glyph(assets::SEARCH, 13.0, theme.text_dim))
+                    .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
                     .child(match field {
                         Some(field) => div()
                             .flex_1()

@@ -20,11 +20,10 @@ use crate::theme::{Theme, schemes};
 use crate::welcome;
 use crate::widgets::{self, Kind};
 use crate::workspace::glyph;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::sidebar::{SidebarItem as _, SidebarMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Disableable as _, Sizable as _, Size};
+use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
@@ -1387,13 +1386,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
-        let button = |which: usize, label: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
+        let button = |which: usize, icon: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
             named(
-                Button::new((id, which))
-                    .label(label)
-                    .with_size(Size::Small)
-                    .size(px(controls::CONTROL))
-                    .text_size(px(15.0))
+                controls::icon_button((id, which), icon, theme)
                     .disabled(pick.is_none())
                     .when_some(pick, |button, pick| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
@@ -1406,7 +1401,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(controls::XS))
-            .child(button(0, "\u{2212}", down, cx))
+            .child(button(0, assets::MINUS, down, cx))
             .child(
                 div()
                     .w(px(54.0))
@@ -1417,7 +1412,7 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child(SharedString::from(shown)),
             )
-            .child(button(1, "+", up, cx))
+            .child(button(1, assets::PLUS, up, cx))
     }
 
     /// A setting: its name, what it does in words that can be read, and the
@@ -2157,7 +2152,9 @@ impl SettingsView {
                     let alias = host.name.clone();
                     if host.is_used(&used) {
                         return named(
-                            widgets::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(format!("\u{2713} {alias}")), true, theme)
+                            controls::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(alias.clone()), theme)
+                                .icon(assets::CHECK)
+                                .selected(true)
                                 .opacity(0.7),
                             move || format!("ssh-used-{alias}"),
                         )
@@ -2461,9 +2458,9 @@ impl SettingsView {
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .map(|badge| match mark {
-                        Mark::Done => badge.bg(theme.ok).child(glyph(assets::CHECK, 11.0, theme.on_fill)),
-                        Mark::Missing => badge.bg(theme.waiting).text_color(theme.on_fill).child("!"),
-                        Mark::Failed => badge.bg(theme.danger).text_color(theme.on_fill).child("!"),
+                        Mark::Done => badge.bg(theme.ok).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)),
+                        Mark::Missing => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),
+                        Mark::Failed => badge.bg(theme.danger).child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.on_fill)),
                         Mark::Now => {
                             badge.border_2().border_color(theme.accent).text_color(theme.accent).child((ix + 1).to_string())
                         }

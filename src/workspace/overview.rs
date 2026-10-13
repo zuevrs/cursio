@@ -686,7 +686,7 @@ impl Workspace {
                                 cx.stop_propagation();
                                 this.close_card(ix, window, cx);
                             }))
-                            .child(glyph(assets::CLOSE, 10.0, theme.text_dim)),
+                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
                         move || format!("overview-close-{ix}"),
                     )),
             )
@@ -718,7 +718,7 @@ impl Workspace {
                 let at = this.tabs.len();
                 this.pick_card(at, window, cx);
             }))
-            .child(glyph(assets::PLUS, 22.0, theme.text_dim))
+            .child(glyph(assets::PLUS, controls::ICON_LARGE, theme.text_dim))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("New tab"))
             .child(self.card_outline(picked, false));
         probe::named(card, || "overview-new".to_string()).into_any_element()

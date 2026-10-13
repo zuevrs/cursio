@@ -87,10 +87,10 @@ impl Workspace {
                     .when(chosen, |this| this.bg(theme.pill_active).border_color(theme.accent))
                     .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(theme.pill_active)))
                     .child(match choice {
-                        Some(ix) => glyph(mark::GLYPHS[ix].1, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
+                        Some(ix) => glyph(mark::GLYPHS[ix].1, controls::ICON, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
                         // Its own: the logo of the program, when it has one.
                         None => match &own {
-                            widgets::Face::Logo(path) => glyph(path, 15.0, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
+                            widgets::Face::Logo(path) => glyph(path, controls::ICON, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
                             _ => div()
                                 .text_size(px(11.0))
                                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)

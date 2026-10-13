@@ -436,7 +436,7 @@ impl RenderOnce for Chip {
                     .child(self.label),
             )
             .children(self.after)
-            .when(self.chevron, |el| el.child(glyph(crate::assets::CHEVRON_DOWN, 10.0, theme.text_faint)))
+            .when(self.chevron, |el| el.child(glyph(crate::assets::CHEVRON_DOWN, ICON_SMALL, theme.text_faint)))
     }
 }
 
@@ -1009,5 +1009,123 @@ mod state_block_tests {
                 assert!(!lower.contains("oops") && !lower.contains("whoops") && !line.contains("!\"") && !line.contains("! "), "{line}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use std::path::{Path, PathBuf};
+
+    /// A leading character that is a picture, not a word and not a key: shapes, dingbats, ticks and crosses, a few arrows
+    /// that are not on a key, and the dots and the cross that are typed for a button.
+    fn is_picture(ch: char) -> bool {
+        matches!(ch as u32, 0x25a0..=0x25ff | 0x2600..=0x27bf | 0x2b00..=0x2bff | 0x21a9 | 0x21b3 | 0x21c6 | 0x22ef | 0x2022)
+            || matches!(ch, '\u{d7}' | '\u{203a}' | '\u{2039}' | '\u{276f}')
+    }
+
+    /// Whether what is said is a picture made of letters of the font: it begins with one (a mark before words) or is nothing else.
+    fn says_a_picture(text: &str) -> bool {
+        let text = text.trim();
+        text.chars().next().is_some_and(is_picture)
+    }
+
+    fn decoded(raw: &str) -> String {
+        let mut out = String::new();
+        let mut chars = raw.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch != '\\' {
+                out.push(ch);
+                continue;
+            }
+            match chars.next() {
+                Some('u') if chars.peek() == Some(&'{') => {
+                    chars.next();
+                    let hex: String = chars.by_ref().take_while(|ch| *ch != '}').collect();
+                    out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                }
+                Some('n') => out.push('\n'),
+                Some(other) => out.push(other),
+                None => {}
+            }
+        }
+        out
+    }
+
+    /// The words (as written, with the escapes undone) that are given straight to `.child(`, `SharedString::from(`, `.label(`
+    /// or `.text(` in a source, with the line they are on.
+    fn given_words(source: &str) -> Vec<(usize, String)> {
+        let mut found = Vec::new();
+        for opener in [".child(", "SharedString::from(", ".label(", ".text("] {
+            for (at, _) in source.match_indices(opener) {
+                let mut rest = source[at + opener.len()..].trim_start();
+                if let Some(inner) = rest.strip_prefix("SharedString::from(") {
+                    rest = inner.trim_start();
+                }
+                let Some(body) = rest.strip_prefix('"') else { continue };
+                let mut end = 0;
+                let mut escaped = false;
+                for (ix, ch) in body.char_indices() {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        end = ix;
+                        break;
+                    }
+                }
+                found.push((source[..at].matches('\n').count() + 1, decoded(&body[..end])));
+            }
+        }
+        found
+    }
+
+    fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, into);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                into.push(path);
+            }
+        }
+    }
+
+    /// What there is already, which is not for the picture set to answer for: the chat's (`chat_states.rs` draws a triangle
+    /// before "Details", and wants the chevron icon), and the keys written out as words.
+    const KNOWN: &[(&str, &str)] = &[];
+
+    #[test]
+    fn a_picture_is_an_icon_of_the_set_and_not_a_letter_of_the_font() {
+        let mut files = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut offenders = Vec::new();
+        for file in files {
+            let source = std::fs::read_to_string(&file).unwrap();
+            let name = file.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_string_lossy().into_owned();
+            // Tests may write what they like.
+            let code = source.split("#[cfg(test)]").next().unwrap_or("");
+            for (line, words) in given_words(code) {
+                if says_a_picture(&words) && !KNOWN.iter().any(|(known, text)| name.ends_with(known) && *text == words) {
+                    offenders.push(format!("{name}:{line}  {words:?}"));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "a picture is drawn with an icon of the set (assets.rs, or the kit's own), not typed as a character:\n{}",
+            offenders.join("\n")
+        );
+    }
+
+    #[test]
+    fn what_is_a_picture_is_told_from_what_is_a_key_or_a_word() {
+        for typed in ["\u{25cf}", "\u{25b8} Details", "\u{2713} name", "\u{d7}", "\u{2715}", "\u{25be}"] {
+            assert!(says_a_picture(typed), "{typed:?}");
+        }
+        for written in ["\u{2318}\u{21b5}", "\u{21b5}", "\u{2191}\u{2193} choose", "Details", "\u{2026}", "+", "", "  \u{b7} words"] {
+            assert!(!says_a_picture(written), "{written:?}");
+        }
+        assert_eq!(decoded("a\\u{2713}b\\n\\\"q\\\""), "a\u{2713}b\n\"q\"");
     }
 }

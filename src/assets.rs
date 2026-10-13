@@ -32,42 +32,44 @@ macro_rules! logo {
     };
 }
 
-pub const PLUS: &str = "cursio/plus.svg";
-pub const CLOSE: &str = "cursio/close.svg";
+pub const PLUS: &str = "icons/plus.svg";
+pub const CLOSE: &str = "icons/close.svg";
 pub const SPLIT_RIGHT: &str = "cursio/split-right.svg";
 pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
 pub const SEARCH: &str = "cursio/search.svg";
 pub const COMMAND: &str = "cursio/command.svg";
-pub const BOT: &str = "cursio/bot.svg";
+pub const BOT: &str = "icons/bot.svg";
 pub const ZAP: &str = "cursio/zap.svg";
-pub const CHEVRON_UP: &str = "cursio/chevron-up.svg";
-pub const CHEVRON_DOWN: &str = "cursio/chevron-down.svg";
+pub const CHEVRON_UP: &str = "icons/chevron-up.svg";
+pub const CHEVRON_DOWN: &str = "icons/chevron-down.svg";
 pub const SERVER: &str = "cursio/server.svg";
-pub const ALERT: &str = "cursio/alert.svg";
+pub const ALERT: &str = "icons/triangle-alert.svg";
 pub const ARC: &str = "cursio/arc.svg";
 pub const SWAP: &str = "cursio/swap.svg";
-pub const CHECK: &str = "cursio/check.svg";
-pub const SEND: &str = "cursio/send.svg";
+pub const CHECK: &str = "icons/check.svg";
+pub const SEND: &str = "icons/arrow-up.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
-pub const UNDO: &str = "cursio/undo.svg";
+pub const UNDO: &str = "icons/undo-2.svg";
 pub const SCAN: &str = "cursio/scan.svg";
-pub const FOLDER: &str = "cursio/folder.svg";
-pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
+pub const FOLDER: &str = "icons/folder.svg";
+pub const FOLDER_OPEN: &str = "icons/folder-open.svg";
 pub const FILE: &str = "cursio/file.svg";
-pub const CHEVRON_RIGHT: &str = "cursio/chevron-right.svg";
+pub const CHEVRON_RIGHT: &str = "icons/chevron-right.svg";
 pub const SETTINGS: &str = "cursio/settings.svg";
 pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
 pub const CHAT: &str = "cursio/chat.svg";
-pub const EYE: &str = "cursio/eye.svg";
-pub const MORE: &str = "cursio/more.svg";
+pub const EYE: &str = "icons/eye.svg";
+pub const MORE: &str = "icons/ellipsis.svg";
+/// A dash: what takes one off. The kit's own file, like the ones above that start with `icons/`.
+pub const MINUS: &str = "icons/minus.svg";
 
 /// What a tool call is, by its kind in the conversation (see `chat_ui::kind_icon`): the page of a fetch, a thought, any other
 /// tool.
-pub const GLOBE: &str = "cursio/globe.svg";
+pub const GLOBE: &str = "icons/globe.svg";
 pub const THINK: &str = "cursio/think.svg";
 pub const WRENCH: &str = "cursio/wrench.svg";
 /// A filled square: what the send button becomes while the agent is at work, to stop it.
@@ -89,22 +91,7 @@ pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
 pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
 
 const ICONS: &[(&str, &str)] = &[
-    // An eye: to look only at what is going on.
-    icon!(
-        "eye",
-        r#"<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>"#
-    ),
-    // Three dots in a row: more to do with it.
-    icon!(
-        "more",
-        r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
-    ),
     icon!("square", r#"<rect width="12" height="12" x="6" y="6" rx="2.5" fill="currentColor"/>"#),
-    // A globe: a page that was fetched.
-    icon!(
-        "globe",
-        r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
-    ),
     // A bulb: a thought.
     icon!(
         "think",
@@ -133,18 +120,9 @@ const ICONS: &[(&str, &str)] = &[
         r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="2.5"/>"#
     ),
     icon!(
-        "folder",
-        r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
-    ),
-    icon!(
-        "folder-open",
-        r#"<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>"#
-    ),
-    icon!(
         "file",
         r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>"#
     ),
-    icon!("chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#),
     // A gear: the settings.
     icon!(
         "settings",
@@ -155,8 +133,6 @@ const ICONS: &[(&str, &str)] = &[
         "pencil",
         r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
     ),
-    icon!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
-    icon!("close", r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#),
     icon!(
         "split-right",
         r#"<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M12 3v18"/>"#
@@ -176,10 +152,6 @@ const ICONS: &[(&str, &str)] = &[
         r#"<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>"#
     ),
     icon!(
-        "bot",
-        r#"<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>"#
-    ),
-    icon!(
         "zap",
         r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
     ),
@@ -187,28 +159,16 @@ const ICONS: &[(&str, &str)] = &[
         "pin",
         r#"<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>"#
     ),
-    icon!("chevron-up", r#"<path d="m18 15-6-6-6 6"/>"#),
-    icon!("chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#),
     icon!(
         "server",
         r#"<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>"#
     ),
     icon!(
-        "alert",
-        r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
-    ),
-    icon!(
         "swap",
         r#"<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>"#
     ),
-    icon!("check", r#"<path d="M20 6 9 17l-5-5"/>"#),
-    icon!("send", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#),
     icon!("open", r#"<path d="M7 7h10v10"/><path d="M7 17 17 7"/>"#),
     icon!("stop", r#"<rect width="12" height="12" x="6" y="6" rx="2.5"/>"#),
-    icon!(
-        "undo",
-        r#"<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>"#
-    ),
     // A third of a ring, which turns round a circle of 36 points: an agent
     // at work.
     (
@@ -409,6 +369,17 @@ mod tests {
         assert_eq!(ring(100), ring(400));
         let loaded = Assets.load("cursio/ring-100.svg").unwrap().expect("a ring is loaded by its path");
         assert!(std::str::from_utf8(&loaded).unwrap().starts_with("<svg"));
+    }
+
+    #[test]
+    fn the_icons_that_are_the_kits_own_are_found_by_their_paths() {
+        // They were drawn here once, shape for shape the same; now the kit's file is the one that is drawn.
+        for path in [PLUS, CLOSE, BOT, CHEVRON_UP, CHEVRON_DOWN, ALERT, CHECK, SEND, UNDO, FOLDER, FOLDER_OPEN, CHEVRON_RIGHT, EYE, MORE, GLOBE, MINUS] {
+            assert!(path.starts_with("icons/"), "{path}");
+            let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
+            let svg = std::str::from_utf8(&svg).unwrap().to_string();
+            assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
+        }
     }
 
     #[test]

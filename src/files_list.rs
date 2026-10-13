@@ -315,7 +315,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
         .gap(px(4.0))
         .children(guides)
         .child(if dir {
-            glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 11.0, theme.text_faint).into_any_element()
+            glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint).into_any_element()
         } else {
             div().size(px(11.0)).flex_none().into_any_element()
         })

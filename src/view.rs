@@ -825,7 +825,7 @@ impl TerminalView {
                 )
                 .child(
                     div().size(px(14.0)).flex_none().flex().items_center().justify_center().when(candidate.dir, |icon| {
-                        icon.child(crate::workspace::glyph("icons/folder.svg", 13.0, theme.text_dim))
+                        icon.child(crate::workspace::glyph("icons/folder.svg", crate::controls::ICON, theme.text_dim))
                     }),
                 )
                 .child(
