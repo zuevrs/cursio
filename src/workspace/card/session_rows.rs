@@ -337,7 +337,7 @@ impl Workspace {
         let search = probe::named(
             div()
                 .id("session-filter")
-                .h(px(28.0))
+                .h(px(controls::CONTROL))
                 .px(px(9.0))
                 .flex_none()
                 .flex()
@@ -355,7 +355,7 @@ impl Workspace {
                         cx.stop_propagation();
                     }),
                 )
-                .child(glyph(assets::SEARCH, 13.0, theme.text_dim))
+                .child(glyph(assets::SEARCH, controls::ICON, theme.text_dim))
                 .child(match field {
                     Some(field) => div()
                         .flex_1()
@@ -496,7 +496,7 @@ impl Workspace {
         let offset = sessions::utc_offset(now);
         let mut ix = 0;
         if !arranged.pinned.is_empty() {
-            list = list.child(heading_with(Some(div().flex_none().child(glyph(assets::PIN, 10.0, theme.text_faint))), "Pinned", theme));
+            list = list.child(heading_with(Some(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))), "Pinned", theme));
             for &at in &arranged.pinned {
                 list = list.child(self.session_row(ix, &items[at], &rows[at], now, cx));
                 ix += 1;
@@ -643,7 +643,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(5.0))
-                .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, 11.0, theme.accent))))
+                .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.accent))))
                 .child(top_line(title, theme).flex_1().min_w_0())
                 .into_any_element(),
         };

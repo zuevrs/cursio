@@ -339,7 +339,7 @@ impl Workspace {
             .gap(px(10.0))
             .border_b_1()
             .border_color(theme.overlay_border)
-            .child(glyph(assets::FILE_TEXT, 15.0, theme.text_dim))
+            .child(glyph(assets::FILE_TEXT, controls::ICON, theme.text_dim))
             .child(
                 div()
                     .min_w_0()

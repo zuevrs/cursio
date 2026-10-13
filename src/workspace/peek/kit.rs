@@ -299,7 +299,7 @@ pub(super) fn composer_row(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .h(px(28.0))
+                        .h(px(controls::CONTROL))
                         .px(px(10.0))
                         .flex()
                         .items_center()

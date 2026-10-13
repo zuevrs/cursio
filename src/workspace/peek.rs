@@ -996,7 +996,7 @@ impl Workspace {
         div()
             .flex_none()
             .w_full()
-            .h(px(30.0))
+            .h(px(controls::ROW))
             .mt(px(if ix == 0 { 0.0 } else { 10.0 }))
             .px(px(controls::MD))
             .flex()

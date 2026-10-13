@@ -3318,7 +3318,9 @@ impl SettingsView {
             config::FontWeight::Regular => gpui_kit::FontWeight::NORMAL,
             config::FontWeight::Medium => gpui_kit::FontWeight::MEDIUM,
         };
-        let sample = |text: &'static str| div().h(px(line)).flex().items_center().whitespace_nowrap().child(text);
+        // The panes' own text is not scaled (a pane is drawn at the size the person chose for it, whatever the size of the
+        // interface), so the sample of it is not either: its lengths are real ones, `scale::raw`, and not `px`.
+        let sample = |text: &'static str| div().h(crate::scale::raw(line)).flex().items_center().whitespace_nowrap().child(text);
         let mut body = div()
             .id("font-preview-text")
             .flex_none()
@@ -3331,7 +3333,7 @@ impl SettingsView {
             .font_family(SharedString::from(font.family.clone()))
             .font_features(features)
             .font_weight(weight)
-            .text_size(px(size))
+            .text_size(crate::scale::raw(size))
             .overflow_hidden()
             .child(sample("The quick brown fox -> => != == === >= <= :: |> <| ... www"))
             .child(sample("\u{e0b0} \u{e0a0} \u{f015} \u{f121}  symbols of the Nerd Fonts"))
@@ -3340,10 +3342,10 @@ impl SettingsView {
             .child(sample("\u{251c}\u{2500}\u{2500} \u{2514}\u{2500}\u{2500}  e\u{301} n\u{303} a\u{308}"))
             .child(
                 div()
-                    .h(px(line))
+                    .h(crate::scale::raw(line))
                     .flex()
                     .items_center()
-                    .gap(px(size * 0.6))
+                    .gap(crate::scale::raw(size * 0.6))
                     .child(div().font_weight(gpui_kit::FontWeight::BOLD).child("bold"))
                     .child(div().italic().child("italic"))
                     .child(div().underline().child("underline"))
