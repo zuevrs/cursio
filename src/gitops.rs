@@ -30,7 +30,10 @@ use std::time::{Duration, Instant};
 mod cli;
 mod gh;
 pub mod watcher;
-pub use cli::{answer, command};
+pub use cli::command;
+/// What the window asks of the command line in this process; the headless server has no window to ask.
+#[cfg(feature = "gui")]
+pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 
 /// A commit's name: its hash, in full.
