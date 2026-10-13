@@ -176,6 +176,11 @@ pub enum Command {
     SendFile,
     /// A file of the computer that the tab in front is on fetched here.
     FetchFile,
+    /// A prompt of the library, its variables asked for one line each, typed where the keyboard is: the composer of a chat, or
+    /// the line of a terminal (without Enter).
+    InsertPrompt,
+    /// What is selected, kept in the library as a prompt, under a name that is asked for.
+    SaveSelectionAsPrompt,
 }
 
 impl Command {
@@ -257,6 +262,8 @@ impl Command {
         Command::UpdateThere,
         Command::SendFile,
         Command::FetchFile,
+        Command::InsertPrompt,
+        Command::SaveSelectionAsPrompt,
     ];
 
     pub fn title(self) -> &'static str {
@@ -338,6 +345,8 @@ impl Command {
             Command::UpdateThere => "Update Cursio There",
             Command::SendFile => "Send a File There...",
             Command::FetchFile => "Fetch a File from There...",
+            Command::InsertPrompt => "Insert Prompt...",
+            Command::SaveSelectionAsPrompt => "Save Selection as Prompt...",
         }
     }
 
@@ -420,6 +429,8 @@ impl Command {
             | Command::UpdateThere
             | Command::SendFile
             | Command::FetchFile
+            | Command::InsertPrompt
+            | Command::SaveSelectionAsPrompt
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -441,6 +452,7 @@ impl Command {
                 | Command::FindFile
                 | Command::Projects
                 | Command::ReopenClosedTabs
+                | Command::InsertPrompt
         )
     }
 
@@ -534,6 +546,8 @@ impl Command {
             Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",
             Command::SendFile => "upload send copy transfer file remote computer machine scp drop put push",
             Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
+            Command::InsertPrompt => "library prompt snippet template saved text paste type composer chat terminal variable fill reuse",
+            Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
         }
     }
 }
@@ -621,6 +635,8 @@ pub enum Choice {
     SshHost(String),
     /// Bring back the closed tab at this place among the tabs that were closed lately, the latest first.
     Closed(usize),
+    /// A prompt of the library, by its name: its variables are asked for, and its text is typed where the keyboard is.
+    Prompt(String),
 }
 
 impl Choice {
@@ -636,7 +652,7 @@ impl Choice {
             Choice::Session(_) => Kind::Session,
             Choice::File(_) => Kind::File,
             Choice::History(_) => Kind::History,
-            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) => return None,
+            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) | Choice::Prompt(_) => return None,
         })
     }
 
@@ -834,6 +850,24 @@ impl Entry {
         }
     }
 
+    /// A prompt of the library: its name, and what it says it is for, and which variables it asks for.
+    pub fn prompt(name: &str, description: &str, variables: &[String]) -> Entry {
+        let mut detail = description.to_string();
+        if !variables.is_empty() {
+            detail.push_str(&format!("{}{{{{{}}}}}", if detail.is_empty() { "" } else { "  " }, variables.join("}} {{")));
+        }
+        Entry {
+            choice: Choice::Prompt(name.to_string()),
+            title: name.to_string(),
+            detail: (!detail.is_empty()).then_some(detail),
+            keywords: format!("library prompt snippet template {description}"),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
     /// A command that was run before.
     pub fn history(command: &str) -> Entry {
         Entry {
@@ -995,9 +1029,24 @@ pub enum PaletteEvent {
     Dismiss,
     /// The chosen row is a scheme, and the window is to wear it while it is: nothing is kept until it is run.
     Preview(&'static str),
+    /// A palette that asks for one line (see `Palette::asking`) was answered: `what` and `state` are what it was given, `text` is
+    /// what was typed.
+    Answer { what: &'static str, state: String, text: String },
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
+
+/// What a palette that asks for one line is asking, and what it carries to the answer.
+pub struct Ask {
+    /// Which question it is: the window knows what to do with the answer by it.
+    pub what: &'static str,
+    /// What the window wants back with the answer (it keeps nothing of its own between one question and the next).
+    pub state: String,
+    /// What is said in the place of the list: what is asked, and what the keys do.
+    pub hint: String,
+    /// What is in the line to begin with.
+    pub preset: String,
+}
 
 /// What a palette that lists the commands that were run before says and uses.
 struct Past {
@@ -1054,8 +1103,12 @@ pub struct Palette {
     past: Option<Past>,
     /// Set when the entries are the projects: what is said when there are none.
     note: Option<String>,
+    /// Set when the palette is not a list at all but a line that is asked for: Enter answers it.
+    ask: Option<(&'static str, String)>,
     /// Set when the entries are the tabs, and nothing else.
     tabs: bool,
+    /// Set when the entries are the prompts of the library.
+    prompts: bool,
     /// Set when the entries are the schemes of colour: which one the window is in, to be ticked.
     themes: Option<&'static str>,
     /// Set when this is the one search: the prefixes narrow it, and it looks through more than its entries.
@@ -1115,6 +1168,25 @@ impl Palette {
     /// first. `nothing` is what is said when there are none.
     pub fn projects(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "Go to a project", None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the prompts of the library, by name. `nothing` is what is said when there are none, and why.
+    pub fn prompts(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, "Insert a prompt", None, Some(nothing), theme, window, cx);
+        palette.prompts = true;
+        palette
+    }
+
+    /// A line that is asked for, in the place of a list: what is said (`ask.hint`) is where the rows would be, Enter answers
+    /// (`PaletteEvent::Answer`) and Esc leaves it.
+    pub fn asking(ask: Ask, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(Vec::new(), "Type it, then Enter", None, Some(ask.hint), theme, window, cx);
+        palette.ask = Some((ask.what, ask.state));
+        if !ask.preset.is_empty() {
+            palette.field.update(cx, |field, cx| field.preset(&ask.preset, window, cx));
+            palette.field.update(cx, |field, cx| field.select_all(window, cx));
+        }
+        palette
     }
 
     /// A palette of the tabs, and nothing else: a way to go to one by its name.
@@ -1189,7 +1261,9 @@ impl Palette {
             theme,
             past,
             note,
+            ask: None,
             tabs: false,
+            prompts: false,
             themes: None,
             one: None,
             narrow: Narrow::All,
@@ -1208,7 +1282,7 @@ impl Palette {
 
     /// Whether this lists the projects.
     pub fn is_projects(&self) -> bool {
-        self.note.is_some()
+        self.note.is_some() && self.ask.is_none() && !self.prompts
     }
 
     /// Whether this lists the tabs, and nothing else.
@@ -1262,6 +1336,10 @@ impl Palette {
             "palette: {}, query {:?}, {count} result{}\n",
             if self.past.is_some() {
                 "history"
+            } else if self.ask.is_some() {
+                "question"
+            } else if self.prompts {
+                "prompts"
             } else if self.note.is_some() {
                 "projects"
             } else if self.tabs {
@@ -1496,6 +1574,14 @@ impl Palette {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let m = &keystroke.modifiers;
+        // A line that is asked for is answered with Enter, and has no rows to move over.
+        if let Some((what, state)) = &self.ask
+            && keystroke.key == "enter"
+        {
+            cx.emit(PaletteEvent::Answer { what, state: state.clone(), text: self.query(cx) });
+            cx.stop_propagation();
+            return;
+        }
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
             ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
             ("enter", _, false, true) => self.copy(self.selected, window, cx),
@@ -1734,6 +1820,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Prefix(narrow) => return format!("palette-prefix-{}", narrow.slug()),
         Choice::Scheme(_) => "scheme",
         Choice::Closed(_) => "closed",
+        Choice::Prompt(_) => "prompt",
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -1937,6 +2024,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::File(_) => assets::FILE,
         Choice::More { .. } => assets::CHEVRON_RIGHT,
         Choice::Prefix(_) => assets::SEARCH,
+        Choice::Prompt(_) => assets::PROMPT,
     }
 }
 
@@ -2377,6 +2465,7 @@ impl Palette {
             Choice::Project(_) => ("go there", Some("new tab")),
             Choice::More { .. } => ("show all", None),
             Choice::Prefix(_) => ("use it", None),
+            Choice::Prompt(_) => ("insert", None),
             _ => ("run", None),
         };
         (enter, alt, row.entry.copy.is_some())
@@ -2962,6 +3051,7 @@ mod tests {
             Command::Projects,
             Command::ChangeTheme,
             Command::ReopenClosedTabs,
+            Command::InsertPrompt,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

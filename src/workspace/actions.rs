@@ -154,6 +154,8 @@ impl Workspace {
             Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),
             Command::SendFile => self.computer_do(crate::settings_ui::Computing::Send, cx),
             Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
+            Command::InsertPrompt => self.open_prompts(window, cx),
+            Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
         }
     }
 

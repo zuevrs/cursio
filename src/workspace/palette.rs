@@ -77,6 +77,10 @@ impl Workspace {
                     this.run_choice(choice, alternate, other, window, cx);
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
+                PaletteEvent::Answer { what, state, text } => {
+                    this.close_palette(window, cx);
+                    this.answered(what, state.clone(), text.clone(), window, cx);
+                }
             },
         ));
         self.palette = Some(palette);
@@ -532,6 +536,7 @@ impl Workspace {
             Choice::File(path) => self.mention_path(&path, window, cx),
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
+            Choice::Prompt(name) => self.use_prompt(&name, window, cx),
         }
     }
 
