@@ -1407,6 +1407,8 @@ mod tests {
     }
 }
 
+// Added at the end of the file on purpose (other work adds to the middle of it, and an addition at the end does not meet it in a merge).
+#[allow(clippy::items_after_test_module)]
 impl RoundButton {
     /// Whether the Tab key stops at the button. It does not unless this says so (Tab belongs to the terminal): the buttons under a
     /// message in the chat do, so that the keyboard can reach them.
