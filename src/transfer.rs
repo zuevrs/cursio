@@ -14,6 +14,7 @@
 use crate::remote::{Executed, Ssh, quote};
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -135,6 +136,27 @@ pub fn megabytes(bytes: u64) -> String {
     if megabytes >= 100.0 { format!("{megabytes:.0} MB") } else { format!("{megabytes:.1} MB") }
 }
 
+/// What was at the place a fetch goes to when its plan was made. The yes that the person gave was for that: when the file has
+/// come, what is there is looked at again, and anything else is not written over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    Nothing,
+    /// A file, a link or whatever it is (not a folder: that stops the plan), by its kind, size and time of change.
+    Something { kind: u32, size: u64, modified: Option<std::time::SystemTime> },
+}
+
+impl Seen {
+    fn of(meta: &std::fs::Metadata) -> Seen {
+        use std::os::unix::fs::MetadataExt as _;
+        Seen::Something { kind: meta.mode() & 0o170_000, size: meta.len(), modified: meta.modified().ok() }
+    }
+
+    /// What is at `path` now: a link is itself and not what it points at, because it is the link that a rename replaces.
+    fn at(path: &Path) -> Seen {
+        std::fs::symlink_metadata(path).map_or(Seen::Nothing, |meta| Seen::of(&meta))
+    }
+}
+
 /// What is to be done, once it is known where to and what the far end holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -145,6 +167,8 @@ pub struct Plan {
     pub size: u64,
     /// What is to be said yes to before it is moved.
     pub confirm: Vec<Confirm>,
+    /// For a fetch: what was at `to` here when it was planned. A send has none: the far end writes over by one rename of its own.
+    pub seen: Option<Seen>,
 }
 
 /// Whether what a far end called a file is a name that can be a file here: one name, not a place, nothing in it that is
@@ -213,7 +237,7 @@ pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Res
     if size > BIG {
         confirm.push(Confirm::Big(size));
     }
-    Ok(Plan { direction: Direction::Send, from: local.to_string_lossy().into_owned(), to: target, size, confirm })
+    Ok(Plan { direction: Direction::Send, from: local.to_string_lossy().into_owned(), to: target, size, confirm, seen: None })
 }
 
 /// What it takes to fetch `typed` from the far end into the folder `into` here: it must be a file there, and the folder
@@ -238,15 +262,26 @@ pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Res
     }
     let target = into.join(name);
     let mut confirm = Vec::new();
+    let mut seen = Seen::Nothing;
     match std::fs::symlink_metadata(&target) {
         Ok(meta) if meta.is_dir() => return Err(format!("{} is a folder here: choose another folder.", target.display())),
-        Ok(_) => confirm.push(Confirm::Overwrite(target.to_string_lossy().into_owned())),
+        Ok(meta) => {
+            seen = Seen::of(&meta);
+            confirm.push(Confirm::Overwrite(target.to_string_lossy().into_owned()));
+        }
         Err(_) => {}
     }
     if size > BIG {
         confirm.push(Confirm::Big(size));
     }
-    Ok(Plan { direction: Direction::Fetch, from: found.path, to: target.to_string_lossy().into_owned(), size, confirm })
+    Ok(Plan {
+        direction: Direction::Fetch,
+        from: found.path,
+        to: target.to_string_lossy().into_owned(),
+        size,
+        confirm,
+        seen: Some(seen),
+    })
 }
 
 /// Why a transfer did not finish.
@@ -365,9 +400,13 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         return Err(Failure::Said(format!("{} is not a place a file can go to.", plan.to)));
     };
     let part = folder.join(format!(".{name}.cursio-part-{}", std::process::id()));
+    // What comes from another computer is the person's, and is private until they say otherwise: the file that is made for it is
+    // not readable by others while it comes, nor after.
+    let mode = 0o600;
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
+        .mode(mode)
         .open(&part)
         .map_err(|error| Failure::Said(format!("cannot write in {}: {error}", folder.display())))?;
     let gone = |failure: Failure| {
@@ -393,6 +432,17 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
             "{written} bytes came and {} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.",
             plan.size
         ))));
+    }
+    // The yes was given for what was there when the plan was made, minutes ago perhaps: a file that was made or changed since is not
+    // taken away by a rename that has no say in it.
+    if let Some(seen) = &plan.seen {
+        let changed = Seen::at(&target) != *seen;
+        if changed {
+            return Err(gone(Failure::Said(format!(
+                "{} changed while you looked: what came was not put in place. Fetch it again to see what is there now.",
+                target.display()
+            ))));
+        }
     }
     std::fs::rename(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {error}", target.display()))))
 }
@@ -738,6 +788,74 @@ mod tests {
         assert_eq!(done.code, SHORT);
         assert!(!world.there("inbox/s.txt").exists());
         assert_eq!(world.left(), ["here:s.txt", "there:inbox/grow.txt"]);
+    }
+
+    #[test]
+    fn what_came_is_not_put_over_a_file_that_is_not_the_one_the_yes_was_for() {
+        let world = World::new("changed");
+        std::fs::write(world.there("inbox/a.txt"), b"fetched").unwrap();
+        let over = world.over();
+        let here = world.root.join("here");
+        let said = |outcome: &Result<(), Failure>| matches!(outcome, Err(Failure::Said(said)) if said.contains("changed while you looked"));
+        // Nothing was there when it was planned, and something is there when the file has come.
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
+        assert_eq!(plan.seen, Some(Seen::Nothing));
+        std::fs::write(world.here("a.txt"), b"made by the person meanwhile").unwrap();
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        assert!(said(&outcome), "{outcome:?}");
+        assert_eq!(std::fs::read(world.here("a.txt")).unwrap(), b"made by the person meanwhile");
+        assert_eq!(world.left(), ["here:a.txt", "there:inbox/a.txt"], "what came is not left as a part file either");
+        // The file that the yes was for, as it was, is written over.
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
+        assert!(matches!(plan.seen, Some(Seen::Something { .. })));
+        fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read(world.here("a.txt")).unwrap(), b"fetched");
+        // Another size by then.
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
+        std::fs::write(world.here("a.txt"), b"longer than what was there").unwrap();
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        assert!(said(&outcome), "{outcome:?}");
+        assert_eq!(std::fs::read(world.here("a.txt")).unwrap(), b"longer than what was there");
+        // The same size and another time of change.
+        std::fs::write(world.here("a.txt"), b"same size").unwrap();
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        File::options().write(true).open(world.here("a.txt")).unwrap().set_modified(later).unwrap();
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        assert!(said(&outcome), "{outcome:?}");
+        assert_eq!(std::fs::read(world.here("a.txt")).unwrap(), b"same size");
+        // A link in its place, which a rename would replace.
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/a.txt", &here).unwrap();
+        std::fs::remove_file(world.here("a.txt")).unwrap();
+        std::fs::write(world.root.join("scratch.txt"), b"scratch").unwrap();
+        std::os::unix::fs::symlink(world.root.join("scratch.txt"), world.here("a.txt")).unwrap();
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        assert!(said(&outcome), "{outcome:?}");
+        assert!(std::fs::symlink_metadata(world.here("a.txt")).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(world.root.join("scratch.txt")).unwrap(), b"scratch");
+    }
+
+    #[test]
+    fn a_file_that_is_fetched_is_private_while_it_comes_and_after() {
+        let world = World::new("private");
+        let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(world.there("inbox/key.bin"), &body).unwrap();
+        let over = world.over();
+        let here = world.root.join("here");
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/key.bin", &here).unwrap();
+        // Looked at while the bytes are coming: the part file is there, and nobody else can read it.
+        let mut modes = Vec::new();
+        fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {
+            for entry in std::fs::read_dir(&here).unwrap().flatten() {
+                if entry.file_name().to_string_lossy().contains(".cursio-part-") {
+                    modes.push(entry.metadata().unwrap().permissions().mode() & 0o777);
+                }
+            }
+        })
+        .unwrap();
+        assert!(!modes.is_empty(), "the part file was not seen");
+        assert!(modes.iter().all(|mode| *mode == 0o600), "the modes of the part file (decimal): {modes:?}");
+        assert_eq!(std::fs::metadata(world.here("key.bin")).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     /// Answers in place of the far end, and says what it was asked.
