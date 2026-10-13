@@ -817,7 +817,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
         .map_err(|problem| format!("{} {problem}", config_file.display()))?;
     // The config as it was, whatever it said, before anything is written.
     let backup = match &before {
-        Some(text) => Some(backup_of(config_file, text, unix_seconds)?),
+        Some(text) => Some(backup_of(config_file, text.as_bytes(), unix_seconds)?),
         None => None,
     };
     let mut scheme_file = None;
@@ -842,7 +842,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
 }
 
 /// A copy of the config's text, in a file of its own beside it, that nothing else has the name of.
-fn backup_of(config_file: &Path, text: &str, unix_seconds: u64) -> Result<PathBuf, String> {
+fn backup_of(config_file: &Path, bytes: &[u8], unix_seconds: u64) -> Result<PathBuf, String> {
     use std::io::Write as _;
     let mut base = config_file.file_name().unwrap_or_default().to_os_string();
     base.push(format!(".cursio-backup-{}", stamp(unix_seconds)));
@@ -857,7 +857,7 @@ fn backup_of(config_file: &Path, text: &str, unix_seconds: u64) -> Result<PathBu
         }
         // With the mode the config has, from its first moment: it may have a token in it.
         let mut file = crate::install::staging_file(&path, config_file).map_err(|error| format!("cannot keep {}: {error}", path.display()))?;
-        file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).map_err(|error| format!("cannot keep {}: {error}", path.display()))?;
+        file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|error| format!("cannot keep {}: {error}", path.display()))?;
         return Ok(path);
     }
     Err("cannot find a name for the copy of the config".into())
@@ -872,15 +872,20 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
         .and_then(|text| serde_json::from_str(&text).map_err(|error| format!("what was kept for the undo cannot be read ({error})")))?;
     let path_of = |key: &str| record.get(key).and_then(|value| value.as_str()).map(PathBuf::from);
     let config = path_of("config").ok_or("what was kept for the undo has no config")?;
-    let unchanged = std::fs::read(&config).ok().map(|now| crate::sha256::hex(&now)) == record.get("after").and_then(|value| value.as_str()).map(str::to_string);
+    let now = match std::fs::read(&config) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("cannot read {}: {error}", config.display())),
+    };
+    let unchanged = now.as_deref().map(crate::sha256::hex) == record.get("after").and_then(|value| value.as_str()).map(str::to_string);
     let mut said = Vec::new();
     match path_of("backup") {
         Some(backup) => {
             let text = std::fs::read_to_string(&backup).map_err(|error| format!("cannot read {}: {error}", backup.display()))?;
             if !unchanged
-                && let Ok(now) = std::fs::read_to_string(&config)
+                && let Some(now) = &now
             {
-                let kept = backup_of(&config, &now, unix_seconds + 1)?;
+                let kept = backup_of(&config, now, unix_seconds + 1)?;
                 said.push(format!("The config had been changed since, and is kept in {}.", crate::install::shown(&kept)));
             }
             crate::install::rewrite(&config, |_| Ok(Some(text))).map_err(|problem| format!("cannot put the config back: {problem}"))?;
@@ -1315,7 +1320,7 @@ mod tests {
         assert!(scheme_path.ends_with("schemes/imported-ghostty-nord.toml"), "{scheme_path:?}");
         assert!(read_schemes(&dir.join("schemes")).0.iter().any(|file| file.id == "imported-ghostty-nord"));
         // A second import in the same second keeps its own copy.
-        let second = backup_of(&config, "x", 1_791_900_000).unwrap();
+        let second = backup_of(&config, b"x", 1_791_900_000).unwrap();
         assert_ne!(second, backup);
         // Undo: the config as it was, the look gone.
         let said = undo_in(&data, 1_791_900_100).unwrap();
@@ -1335,11 +1340,17 @@ mod tests {
         let mut now = std::fs::read_to_string(&config).unwrap();
         now.push_str("\nglass = true\n");
         std::fs::write(&config, &now).unwrap();
-        let said = undo_in(&data, 1_791_900_100).unwrap();
+        // When the copy of the changed config cannot be written, the config is not overwritten.
+        for n in 0..100 {
+            let suffix = if n == 0 { String::new() } else { format!("-{n}") };
+            std::fs::write(dir.join(format!("config.toml.cursio-backup-20261013-140141{suffix}")), "full").unwrap();
+        }
+        assert!(undo_in(&data, 1_791_900_100).is_err());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), now);
+        let said = undo_in(&data, 1_791_900_200).unwrap();
         assert!(said.contains("had been changed since"), "{said}");
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "[font]\nsize = 11\n");
-        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|entry| std::fs::read_to_string(entry.path()).is_ok_and(|text| text == now)).collect();
-        assert!(!kept.is_empty(), "the changed config is kept somewhere");
+        assert_eq!(std::fs::read_to_string(dir.join("config.toml.cursio-backup-20261013-140321")).unwrap(), now);
     }
 
     #[test]
