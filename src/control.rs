@@ -30,10 +30,11 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio keys PANE KEY...
                               press keys: enter esc tab up down left right
                               backspace space ctrl-c alt-x f1 ... or a character
-       cursio answer PANE [OPTION]
+       cursio answer PANE [OPTION [--label TEXT]]
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
-                              option (or yes, no), the keys that choose it
+                              option (or yes, no), the keys that choose it, and with
+                              --label only when that option is TEXT (else exit 1)
        cursio wait PANE [--for STATE] [--timeout SECONDS]
                               wait until the agent is done, waiting for you or has
                               failed (or --for working, exit, quiet)
@@ -882,12 +883,58 @@ fn names_of(presses: &[menu::Press]) -> Vec<String> {
         .collect()
 }
 
-/// `cursio answer PANE [OPTION]`: what the agent in a pane is asking, read off
-/// its screen, and with an option the keys that choose it.
+/// What `cursio answer` does with the screen it read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Answering {
+    /// Nothing is asked on the screen.
+    Nothing,
+    /// No option was given: the question and its options, as lines.
+    Lines(String),
+    /// The option is not the one that `--label` says: it is another question now, and nothing is pressed.
+    Another,
+    /// Which option is the picked one cannot be told from the screen, so how far to go is not known.
+    Unclear(usize),
+    /// The keys that choose an option, by its number and its words.
+    Press { at: usize, option: String, keys: Vec<String> },
+}
+
+/// What `answer` does with one reading of the screen. What is checked against `label` and what the keys are made for are the same
+/// reading, so that a question that is moved on from between a check and a press (the agent goes on, or it is answered at the keyboard)
+/// cannot get keys that were made for another one.
+pub(crate) fn answering(screen: &str, option: Option<&str>, label: Option<&str>) -> Result<Answering, String> {
+    let Some(menu) = menu::find(screen) else {
+        return Ok(Answering::Nothing);
+    };
+    let Some(word) = option else {
+        return Ok(Answering::Lines(menu_lines(&menu)));
+    };
+    let at = match choice_of(word, &menu) {
+        Ok(at) => at,
+        // With a label, a number that is not an option now is a question that is another one.
+        Err(_) if label.is_some() && word.trim().parse::<usize>().is_ok() => return Ok(Answering::Another),
+        Err(error) => return Err(error),
+    };
+    if label.is_some_and(|label| menu.options[at - 1] != label) {
+        return Ok(Answering::Another);
+    }
+    let keys = names_of(&menu::answer(&menu, at - 1));
+    if keys.is_empty() {
+        return Ok(Answering::Unclear(at));
+    }
+    Ok(Answering::Press { at, option: menu.options[at - 1].clone(), keys })
+}
+
+/// `cursio answer PANE [OPTION [--label TEXT]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
+/// that choose it. With `--label` the keys are pressed only when the option is that text, as read on the one reading of the screen
+/// that the keys are made from: a window on another computer checks and presses in one call this way, and not in two.
 fn answer(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &[])?;
+    let args = Args::read(rest, &[], &["--label"])?;
     if args.words.len() > 2 {
-        return Err("cursio answer PANE [OPTION]".into());
+        return Err("cursio answer PANE [OPTION [--label TEXT]]".into());
+    }
+    let label = args.option(&["--label"]);
+    if label.is_some() && args.words.len() < 2 {
+        return Err("--label goes with an option: cursio answer PANE OPTION --label TEXT".into());
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
@@ -896,22 +943,28 @@ fn answer(rest: &[String]) -> Done {
         Reply::Error { message, .. } => return Err(message),
         _ => return Err("the server answered something else".into()),
     };
-    let Some(menu) = menu::find(&screen) else {
-        eprintln!("cursio: nothing is being asked in pane {pane} (what it shows is in `cursio read {pane}`)");
-        return Ok(1);
-    };
-    let Some(word) = args.words.get(1) else {
-        println!("{}", menu_lines(&menu));
-        return Ok(0);
-    };
-    let at = choice_of(word, &menu)?;
-    let keys = names_of(&menu::answer(&menu, at - 1));
-    if keys.is_empty() {
-        return Err(format!("cannot tell which of the options is the picked one in pane {pane}, so how far to go to {at}"));
+    match answering(&screen, args.words.get(1).map(String::as_str), label)? {
+        Answering::Nothing => {
+            eprintln!("cursio: nothing is being asked in pane {pane} (what it shows is in `cursio read {pane}`)");
+            Ok(1)
+        }
+        Answering::Lines(text) => {
+            println!("{text}");
+            Ok(0)
+        }
+        Answering::Another => {
+            eprintln!("cursio: it asks something else now: option {} of pane {pane} is not the one that was picked", args.words[1]);
+            Ok(1)
+        }
+        Answering::Unclear(at) => {
+            Err(format!("cannot tell which of the options is the picked one in pane {pane}, so how far to go to {at}"))
+        }
+        Answering::Press { at, option, keys } => {
+            expect_ok(line.call(&Request::Keys { pane, keys }).map_err(io)?)?;
+            println!("chose {at}. {option}");
+            Ok(0)
+        }
     }
-    expect_ok(line.call(&Request::Keys { pane, keys }).map_err(io)?)?;
-    println!("chose {at}. {}", menu.options[at - 1]);
-    Ok(0)
 }
 
 fn wait(rest: &[String]) -> Done {
@@ -1261,6 +1314,31 @@ mod tests {
         for key in names_of(&menu::answer(&list, 1)) {
             assert!(key_bytes(&key, false).is_some(), "{key}");
         }
+    }
+
+    #[test]
+    fn an_option_with_a_label_is_pressed_only_on_the_screen_that_has_that_label_there() {
+        let run_it = "Run it?\n  > 1. Yes\n    2. No\n";
+        let delete_it = "Delete it?\n  > 1. Delete\n    2. Yes\n";
+        let press = |screen, option: &str, label| answering(screen, Some(option), label);
+        // The option that was picked is where it was: pressed, as it is without a label.
+        assert!(matches!(press(run_it, "2", Some("No")), Ok(Answering::Press { at: 2, ref option, ref keys }) if option == "No" && !keys.is_empty()));
+        assert_eq!(press(run_it, "2", None), press(run_it, "2", Some("No")));
+        // The same number on the question that took its place, a number that is no option there, and no question: nothing is pressed.
+        assert_eq!(press(delete_it, "2", Some("No")), Ok(Answering::Another));
+        assert_eq!(press(delete_it, "3", Some("No")), Ok(Answering::Another));
+        assert_eq!(press("nothing asked\n", "2", Some("No")), Ok(Answering::Nothing));
+        // Without a label what is not an option is an error, as it was.
+        assert!(press(delete_it, "3", None).is_err());
+        // A word that is no number is an error with a label as well.
+        assert!(press(run_it, "maybe", Some("No")).is_err());
+        // The label is told apart by every character: words that only begin the same are another option.
+        assert_eq!(press(run_it, "1", Some("Ye")), Ok(Answering::Another));
+        // The option is read as `--label` and the words, wherever it is said, and what a Cursio from before knows nothing of is refused.
+        let read = |items: &[&str]| Args::read(&args(items), &[], &["--label"]);
+        let parsed = read(&["--label", "-1 more", "7", "2"]).unwrap();
+        assert_eq!((parsed.option(&["--label"]), parsed.words.as_slice()), (Some("-1 more"), ["7".to_string(), "2".to_string()].as_slice()));
+        assert_eq!(Args::read(&args(&["--label", "No", "7", "2"]), &[], &[]).err().as_deref(), Some("--label is not an option of this command"));
     }
 
     #[test]

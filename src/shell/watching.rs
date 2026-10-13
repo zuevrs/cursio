@@ -24,7 +24,7 @@ struct FarMenu {
 
 /// What can be sent to an agent over ssh, from the card.
 pub(super) enum FarJob {
-    /// An option of what it asks, which is read again there first and pressed only when it is the one that was picked.
+    /// An option of what it asks, pressed there only when it is the one that was picked (`cursio answer --label`).
     Choose { option: usize, label: String },
     /// Words typed to it, and Enter.
     Text(String),
@@ -115,34 +115,32 @@ fn poll(spec: &MachineConfig) -> Result<Vec<farwatch::Row>, String> {
     farwatch::parse(&done.stdout)
 }
 
-/// Whether what `cursio answer PANE` says over there is still a question whose option number `option` is `label`: an
-/// answer is pressed only for the question it was picked for.
-fn still_asks(said: &str, option: usize, label: &str) -> Result<(), String> {
-    let menu = farwatch::menu_of(said).ok_or_else(|| "what it asks cannot be read".to_string())?;
-    if menu.options.get(option).map(String::as_str) == Some(label) {
-        Ok(())
-    } else {
-        Err("it asks something else now".to_string())
-    }
-}
-
 /// What is said to an agent, and whether it got there.
 fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), String> {
+    send_by(&mut |args| far_exec(spec, args), pane, job)
+}
+
+/// The same over whatever runs Cursio there, one command for each call: a test answers in the computer's place.
+fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob) -> Result<(), String> {
     let pane = pane.to_string();
-    let ended = |done: remote::Executed| if done.code == 0 { Ok(()) } else { Err(why_of(&done)) };
+    let mut ended = |args: &[&str]| there(args).and_then(|done| if done.code == 0 { Ok(()) } else { Err(why_of(&done)) });
     match job {
         FarJob::Choose { option, label } => {
-            // What it asks is read again there first: it may have moved on, or been answered at the keyboard, and keys for a
-            // question that is not there would be typed into whatever the agent shows instead.
-            let asked = far_exec(spec, &["answer", &pane])?;
-            if asked.code != 0 {
-                return Err("nothing is being asked there any more".to_string());
+            // One call, which reads what it asks there and presses the option only when that option is `label`: it may have moved on,
+            // or been answered at the keyboard, and keys for a question that is not there would be typed into whatever the agent shows
+            // instead. A call to read it and another to press were two readings, with the question free to change between them.
+            let done = there(&["answer", "--label", label, &pane, &(option + 1).to_string()])?;
+            match done.code {
+                0 => Ok(()),
+                1 if done.stderr.contains("nothing is being asked") => Err("nothing is being asked there any more".to_string()),
+                1 => Err("it asks something else now".to_string()),
+                // A Cursio there from before `--label` does not know the word, and presses nothing: it is not asked again as two calls.
+                _ if done.stderr.contains("--label") => Err("update Cursio there".to_string()),
+                _ => Err(why_of(&done)),
             }
-            still_asks(&asked.stdout, *option, label)?;
-            ended(far_exec(spec, &["answer", &pane, &(option + 1).to_string()])?)
         }
-        FarJob::Text(text) => ended(far_exec(spec, &["send", "--", &pane, text])?),
-        FarJob::Stop => ended(far_exec(spec, &["keys", "--", &pane, "esc"])?),
+        FarJob::Text(text) => ended(&["send", "--", &pane, text]),
+        FarJob::Stop => ended(&["keys", "--", &pane, "esc"]),
     }
 }
 
@@ -544,11 +542,51 @@ mod tests {
         assert_eq!(why_of(&said_on_stdout), "nothing is being asked (exit 2)");
     }
 
+    fn said(code: i32, stderr: &str) -> remote::Executed {
+        remote::Executed { code, stdout: String::new(), stderr: stderr.to_string() }
+    }
+
     #[test]
-    fn an_answer_is_pressed_only_for_the_question_it_was_picked_for() {
-        assert_eq!(still_asks("Run it?\n  > 1. Yes\n    2. No\n", 1, "No"), Ok(()));
-        assert_eq!(still_asks("Delete it?\n  > 1. Delete\n    2. Yes\n", 1, "No"), Err("it asks something else now".to_string()));
-        assert_eq!(still_asks("Run it?\n    1. Yes\n    2. No\n", 2, "Maybe"), Err("it asks something else now".to_string()));
-        assert_eq!(still_asks("nothing is being asked", 0, "Yes"), Err("what it asks cannot be read".to_string()));
+    fn an_option_is_chosen_on_another_computer_in_one_call_that_checks_and_presses_and_never_in_two() {
+        let choose = FarJob::Choose { option: 1, label: "No, \"never\"".to_string() };
+        let moved = "cursio: it asks something else now: option 2 of pane 7 is not the one that was picked\n";
+        let nothing = "cursio: nothing is being asked in pane 7 (what it shows is in `cursio read 7`)\n";
+        for (code, stderr, wanted) in [
+            (0, "", Ok(())),
+            (1, moved, Err("it asks something else now")),
+            (1, nothing, Err("nothing is being asked there any more")),
+            // A Cursio from before `--label` refuses the word, and has pressed nothing: it is told to be updated, and not tried again.
+            (2, "cursio: --label is not an option of this command\n", Err("update Cursio there")),
+            (2, "cursio: there is no pane 7\n", Err("there is no pane 7 (exit 2)")),
+        ] {
+            let calls = std::cell::RefCell::new(Vec::<Vec<String>>::new());
+            let sent = send_by(
+                &mut |args| {
+                    calls.borrow_mut().push(args.iter().map(|arg| arg.to_string()).collect());
+                    Ok(said(code, stderr))
+                },
+                7,
+                &choose,
+            );
+            assert_eq!(sent, wanted.map_err(str::to_string), "exit {code}: {stderr}");
+            let want: Vec<String> = ["answer", "--label", "No, \"never\"", "7", "2"].map(str::to_string).to_vec();
+            assert_eq!(*calls.borrow(), vec![want], "one call, with the words of the option in it, for exit {code}");
+        }
+        // A computer that cannot be reached is not asked a second time either.
+        let mut asked = 0;
+        let sent = send_by(&mut |_| { asked += 1; Err("no answer in 50 s".to_string()) }, 7, &choose);
+        assert_eq!((sent, asked), (Err("no answer in 50 s".to_string()), 1));
+    }
+
+    #[test]
+    fn words_and_esc_are_sent_in_one_command_as_before() {
+        let mut calls = Vec::<Vec<String>>::new();
+        let mut record = |args: &[&str]| {
+            calls.push(args.iter().map(|arg| arg.to_string()).collect());
+            Ok(said(0, ""))
+        };
+        assert_eq!(send_by(&mut record, 3, &FarJob::Text("yes, please".into())), Ok(()));
+        assert_eq!(send_by(&mut record, 3, &FarJob::Stop), Ok(()));
+        assert_eq!(calls, [vec!["send", "--", "3", "yes, please"], vec!["keys", "--", "3", "esc"]]);
     }
 }
