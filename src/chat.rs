@@ -258,6 +258,10 @@ pub enum Event {
         #[serde(default)]
         told: u64,
     },
+    /// Whether the agent says that it can fork a session (`session/fork`), which is what lets a message have a Fork button. It is a
+    /// thing about the agent and no part of the conversation: the program says it once, after `initialize`, and what is told
+    /// last is what is.
+    Forkable { can: bool },
 }
 
 /// What a session cost so far, as the agent says.
@@ -291,7 +295,7 @@ fn compact(count: u64) -> String {
 }
 
 /// A count with its thousands set apart: `42,000`.
-fn grouped(count: u64) -> String {
+pub(crate) fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut grouped = String::new();
     for (at, digit) in digits.chars().enumerate() {
@@ -620,9 +624,17 @@ pub struct ChatLog {
     pub resumed: Option<(bool, u64)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
+    /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
+    /// `Event::Forkable`). It stays false for an agent that does not say so.
+    pub can_fork: bool,
 }
 
 impl ChatLog {
+    /// The one place that says whether the agent can fork a session: what the program told (`Event::Forkable`) lands here.
+    pub fn set_can_fork(&mut self, can: bool) {
+        self.can_fork = can;
+    }
+
     /// Takes in what happened.
     pub fn apply(&mut self, event: Event) {
         if event == Event::Beat {
@@ -631,8 +643,10 @@ impl ChatLog {
         self.told += 1;
         match event {
             Event::Reset => {
-                *self = ChatLog { told: self.told, ..ChatLog::default() };
+                // What the agent can do is not part of what was said, and is not told again with it.
+                *self = ChatLog { told: self.told, can_fork: self.can_fork, ..ChatLog::default() };
             }
+            Event::Forkable { can } => self.set_can_fork(can),
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
                 // the conversation once the agent is up; what went wrong (`bad`) stays.
@@ -799,8 +813,17 @@ impl ChatLog {
 
     /// Where the turn that is going on began: after what the user said that it answers. What was said while it
     /// goes on (and waits) is not what it answers.
-    fn turn_start(&self) -> usize {
+    pub(crate) fn turn_start(&self) -> usize {
         self.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1)
+    }
+
+    /// What the user said at the row `at`, and what went along with it, to be said again as a turn of its own: nothing for a row that is no
+    /// message of the user's, or one that waits for its turn (it is not yet said, and has its own way to be taken back).
+    pub fn said_at(&self, at: usize) -> Option<(String, Vec<String>)> {
+        match self.items.get(at)? {
+            Item::User { text, files, queued: false } => Some((text.clone(), files.clone())),
+            _ => None,
+        }
     }
 
     /// A tool of this turn: what an agent numbers its tools by is its own, and may begin again with the next

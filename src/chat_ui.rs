@@ -18,6 +18,7 @@ use crate::acp::{Detail, Step, StepStatus};
 use crate::actions::{OfferAccept, OfferClose, OfferDown, OfferUp};
 use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
+use crate::chat_msgs::{self, Action};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_states::{self, States, Way};
 use crate::highlight;
@@ -41,6 +42,7 @@ use gpui_kit::{
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
     HighlightStyle, StyleRefinement, StyledText, Subscription, WeakEntity, Window, div, px, relative, rems,
 };
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -332,6 +334,20 @@ pub struct ChatView {
     /// Where the files in `index` are, and where they are being looked for.
     indexed_for: Option<PathBuf>,
     indexing_for: Option<PathBuf>,
+    /// The first item that is built into a row. In a very long conversation the ones before it are left out until the reader asks for
+    /// them (see `chat_msgs::first_from`), so that a conversation of thousands of items costs what its last rows cost. 0 is all of it.
+    from: usize,
+    /// The reader asked for earlier rows, or a jump went to one: the first built item stays where it is while the conversation grows,
+    /// where otherwise the rows at the top are let go as the end moves on (see `sync`).
+    widened: bool,
+    /// The pins of this conversation and whose they are (the agent and the session), to be read again when either is another.
+    pins: chat_msgs::Pins,
+    pinned_for: Option<(String, String)>,
+    /// The message that was copied a moment ago, and when: its button says so for a while (see `COPIED`).
+    copied: Option<(usize, Instant)>,
+    /// Where the keyboard is when it is in the buttons under a message, by the row: made when the row is first drawn and kept, because
+    /// a place for the keyboard that is made again each frame is never where the keyboard was.
+    strips: RefCell<HashMap<usize, FocusHandle>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -345,12 +361,15 @@ impl ChatView {
         });
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         let count = terminal.read(cx).chat().map_or(0, |log| log.items.len());
-        let list = cx.new(|cx| MessageScrollerState::new(count, cx));
+        // A long conversation is built from its last rows on: the way to the rest is the first row (see `chat_msgs::first_from`).
+        let from = terminal.read(cx).chat().map_or(0, |log| chat_msgs::first_from(&log.items));
+        let rows = count.saturating_sub(from) + usize::from(from > 0);
+        let list = cx.new(|cx| MessageScrollerState::new(rows, cx));
         // A conversation that is there before the window shows it is one that was taken up again: its first turn has the head of the agent.
         let heads = if count > 0 { vec![0] } else { Vec::new() };
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let slots = terminal.read(cx).chat().map(|log| slots(&log.items, &heads)).unwrap_or_default();
-        let sigs = terminal.read(cx).chat().map(|log| signatures(log, &slots)).unwrap_or_default();
+        let sigs = terminal.read(cx).chat().map(|log| signatures_from(log, &slots, from)).unwrap_or_default();
         let mut took = HashMap::new();
         if let Some(log) = terminal.read(cx).chat() {
             note_times(&mut took, &log.items);
@@ -382,6 +401,7 @@ impl ChatView {
             // What the program tells, and what the pane does, change what is shown.
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
+                this.pins_read(cx);
                 this.address(window, cx);
                 cx.notify();
             }),
@@ -436,9 +456,16 @@ impl ChatView {
             index: None,
             indexed_for: None,
             indexing_for: None,
+            from,
+            widened: false,
+            pins: chat_msgs::Pins::default(),
+            pinned_for: None,
+            copied: None,
+            strips: RefCell::new(HashMap::new()),
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
+        view.pins_read(cx);
         view
     }
 
@@ -531,44 +558,65 @@ impl ChatView {
             self.heads.insert(0, 0);
         }
         let slots = slots(&log.items, &self.heads);
-        let sigs = signatures(log, &slots);
+        let from = self.from;
+        let sigs = signatures_from(log, &slots, from);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
+        // The rows are those of the items from `from` on, so that the ones that came are the items from here.
+        let seen = from + before.len();
         if widgets::moves() {
             note_arrivals(&mut self.arrived, before.len(), &sigs, Instant::now());
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay.
-        for (at, item) in log.items.iter().enumerate().skip(before.len()) {
+        for (at, item) in log.items.iter().enumerate().skip(seen) {
             if matches!(item, Item::Footer { .. }) {
                 self.stamps.insert(at, SystemTime::now());
             }
         }
-        self.stamps.retain(|at, _| *at < sigs.len());
+        self.stamps.retain(|at, _| *at < log.items.len());
         note_times(&mut self.took, &log.items);
         // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
-        let said = log.items.get(before.len()..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
+        let said = log.items.get(seen..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
         self.told = told;
-        self.slots = slots;
         if said > 0 && self.list.read(cx).is_scrolled_up() {
             self.unread += said;
         }
-        if sigs.len() < before.len() {
-            // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was
-            // opened stays open. Any other loss of rows is that it began again.
-            let kept = before.iter().zip(&sigs).take_while(|(then, now)| then == now).count();
-            if before.len() - kept <= waiting {
-                self.list.update(cx, |list, cx| list.splice(kept..before.len(), sigs.len() - kept, cx));
-                return;
+        // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
+        // open. Any other loss of rows is that it began again.
+        let shrank = sigs.len() < before.len();
+        let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
+        let taken_back = shrank && before.len() - kept <= waiting;
+        let began = shrank && !taken_back;
+        // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
+        // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
+        let target = (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items));
+        // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
+        // scrolled up either).
+        let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
+        let rebuilt = target.filter(|_| began || moves_on).map(|target| (target, signatures_from(log, &slots, target)));
+        self.slots = slots;
+        // The row that is the way to the earlier ones is the first of the list while rows are left out.
+        let lead = usize::from(from > 0);
+        if taken_back {
+            self.list.update(cx, |list, cx| list.splice(lead + kept..lead + before.len(), sigs.len() - kept, cx));
+            return;
+        }
+        if let Some((target, rows)) = rebuilt {
+            if began {
+                // It began again: all of it is to be told as new, and what was opened is shut.
+                self.flipped.clear();
+                self.folds.clear();
+                self.stamps.clear();
+                self.opened = None;
+                self.heads.clear();
+                self.spoke = false;
+                self.widened = false;
             }
-            // It began again: all of it is to be told as new, and what was opened is shut.
-            self.flipped.clear();
-            self.folds.clear();
-            self.stamps.clear();
             self.arrived.clear();
-            self.opened = None;
-            self.heads.clear();
-            self.spoke = false;
-            self.list.update(cx, |list, cx| list.reset(sigs.len(), cx));
+            self.from = target;
+            self.sigs = rows;
+            let count = self.sigs.len() + usize::from(target > 0);
+            self.list.update(cx, |list, cx| list.reset(count, cx));
             return;
         }
         let changed: Vec<usize> = (0..before.len()).filter(|&at| before[at] != sigs[at]).collect();
@@ -580,7 +628,7 @@ impl ChatView {
         }
         for at in changed {
             self.list.update(cx, |list, cx| {
-                list.remeasure_items(at..at + 1, cx);
+                list.remeasure_items(lead + at..lead + at + 1, cx);
             });
         }
     }
@@ -646,8 +694,196 @@ impl ChatView {
     /// What the agent was told in the last turn, which did not end well, is told again, as if it was written and sent once more.
     fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(retry) = self.terminal.read(cx).chat().and_then(|log| log.retry()) else { return };
-        self.terminal.read(cx).send_chat(&chat::Input::Say { text: retry.text, files: retry.files });
+        self.say_again(retry.text, retry.files, cx);
+    }
+
+    /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
+    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well, and what "Send again" does under
+    /// a message of the user.
+    fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+        self.spoke = true;
+        self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+    }
+
+    // ---- what is done with a message (see `chat_msgs`) ----
+
+    /// The pins of the conversation are read from their file once its session is known, and again when the agent or the session is
+    /// another than the pins in hand are of.
+    fn pins_read(&mut self, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(session) = log.session.as_deref() else { return };
+        if self.pinned_for.as_ref().is_some_and(|(who, was)| *who == log.who && was == session) {
+            return;
+        }
+        let key = (log.who.clone(), session.to_string());
+        self.pins = chat_msgs::load(&crate::config::data_dir(), &key.0, &key.1);
+        self.pinned_for = Some(key);
+    }
+
+    /// Whether the message at `ix` is pinned. A conversation with no pins does not even look for the key of the message.
+    fn is_pinned(&self, ix: usize, cx: &App) -> bool {
+        if self.pins.pins.is_empty() {
+            return false;
+        }
+        let key = self.terminal.read(cx).chat().and_then(|log| chat_msgs::pin_key(&log.items, ix));
+        key.is_some_and(|key| self.pins.has(&key))
+    }
+
+    /// The message at `ix` is pinned, or let go when it was. A file that cannot be written leaves the pin for this window only.
+    fn toggle_pin(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.pins_read(cx);
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let (key, words) = (chat_msgs::pin_key(&log.items, ix), log.items.get(ix).and_then(chat_msgs::plain));
+        let (Some(key), Some(words)) = (key, words) else { return };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        self.pins.toggle(&key, &words, now);
+        chat_msgs::save(&crate::config::data_dir(), &self.pins).ok();
+        cx.notify();
+    }
+
+    /// A pin is let go of by its key (from the list of pins, where the message may be left out of the rows). The list goes with its last
+    /// pin, and the keyboard that was in it goes back to the field.
+    fn unpin(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pins.remove(key) {
+            chat_msgs::save(&crate::config::data_dir(), &self.pins).ok();
+            if self.pins.pins.is_empty() {
+                window.focus(&self.focus, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// The message at `ix` goes to the clipboard, as the words it shows or as the Markdown it is written in, and its button says so for
+    /// a moment.
+    fn copy_message(&mut self, ix: usize, markdown: bool, cx: &mut Context<Self>) {
+        let item = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix));
+        let text = item.and_then(|item| if markdown { chat_msgs::markdown(item).map(str::to_string) } else { chat_msgs::plain(item) });
+        let Some(text) = text else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied = Some((ix, Instant::now()));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            this.update(cx, |this, cx| {
+                if this.copied.is_some_and(|(_, since)| since.elapsed() >= COPIED) {
+                    this.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The message at `ix` goes into the field as a Markdown quote, and the keyboard goes there for what is to be said about it.
+    fn quote_message(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let words = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)).and_then(chat_msgs::markdown).map(chat_msgs::quote);
+        let Some(words) = words else { return };
+        self.add_text(&words, window, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    /// What the user said at `ix` comes back to the field, with its files, to be changed and sent: as a new turn (see `say_again`), so
+    /// that the conversation is not rewritten.
+    fn edit_message(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((text, files)) = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix)) else { return };
+        self.files.clear();
+        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        self.composer.update(cx, |input, cx| {
+            input.set_value(text.clone(), window, cx);
+            input.set_cursor_position(end_of(&text), window, cx);
+        });
+        self.empty = text.trim().is_empty();
+        self.offering = None;
+        self.recall.at = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// What the user said at `ix` is said again, as it was, as a new turn.
+    fn repeat_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some((text, files)) = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix)) else { return };
+        self.say_again(text, files, cx);
+    }
+
+    /// The conversation goes on from the message at `ix` in a session of its own, for the agents that say they can (`ChatLog::can_fork`).
+    /// The engine of this build never says so, and the button is not drawn; this is the one place that asks for it once it does.
+    fn fork_message(&mut self, _ix: usize, _cx: &mut Context<Self>) {}
+
+    /// The list goes to the message pinned as `key`, and builds the rows before it when they were left out.
+    fn jump_to_pin(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(at) = self.terminal.read(cx).chat().and_then(|log| chat_msgs::pinned_at(&log.items, key)) else { return };
+        self.reveal(at, cx);
+    }
+
+    /// The list goes to the item at `ix`. Rows that were left out are built first, with a step of what is before it for company.
+    fn reveal(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.from {
+            self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
+        }
+        if let Some(row) = chat_msgs::row_of(ix, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.scroll_to_item(row, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// The way to the rows that were left out was clicked: the next step of them is built, or all of them.
+    fn show_earlier(&mut self, all: bool, cx: &mut Context<Self>) {
+        let len = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
+        let to = if all { 0 } else { chat_msgs::window(len, self.from, chat_msgs::STEP).start };
+        self.widen_to(to, cx);
+    }
+
+    /// The rows from the item `to` on are built, where those from `self.from` on were. The new ones go in under the way to them, and the
+    /// list is put to stand on the row that was the first of the content, so that what the reader looks at stays where it was looked at.
+    fn widen_to(&mut self, to: usize, cx: &mut Context<Self>) {
+        let old = self.from;
+        if to >= old {
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let sigs = signatures_from(log, &self.slots, to);
+        self.sigs = sigs;
+        self.from = to;
+        self.widened = true;
+        self.arrived.clear();
+        let (count, anchor) = (old - to, chat_msgs::row_after(1, old, to));
+        self.list.update(cx, |list, cx| {
+            // The way to the rows goes with the last of them.
+            list.splice(if to == 0 { 0..1 } else { 1..1 }, count, cx);
+            list.scroll_to_item(anchor, cx);
+        });
+        cx.notify();
+    }
+
+    /// `Pinned (3)` at the top right of the conversation, which opens the list of the pinned messages: the first line of each, which
+    /// takes the list to it, and a way to let go of it. Nothing while there are no pins.
+    fn pins_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.pins.pins.is_empty() {
+            forget_named("chat-pins");
+            return None;
+        }
+        let theme = self.theme;
+        let look = ButtonCustomVariant::new(cx).color(field_ground(theme)).foreground(dim(theme)).hover(theme.pill_hover).active(theme.pill_active);
+        let button = Button::new("chat-pins")
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded(px(CHIP / 2.0))
+            .text_size(px(META))
+            .border_1()
+            .border_color(theme.card_border)
+            .dropdown_caret(true)
+            .tab_stop(false)
+            .child(glyph(assets::PIN, 12.0, dim(theme)))
+            .child(SharedString::from(format!("Pinned ({})", self.pins.pins.len())));
+        let chip = button.dropdown_menu_with_anchor(Anchor::TopRight, pins_menu(&self.pins, theme, &cx.entity().downgrade()));
+        Some(div().absolute().top(px(S2)).right(px(S4)).child(named(div().flex_none().child(chip), || "chat-pins".to_string())).into_any_element())
     }
 
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
@@ -943,9 +1179,11 @@ impl ChatView {
             }
             None => picks.push(offer),
         }
-        self.list.update(cx, |list, cx| {
-            list.remeasure_items(row..row + 1, cx);
-        });
+        if let Some(row) = chat_msgs::row_of(row, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
         cx.notify();
     }
 
@@ -1065,9 +1303,11 @@ impl ChatView {
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
-        self.list.update(cx, |list, cx| {
-            list.remeasure_items(row..row + 1, cx);
-        });
+        if let Some(row) = chat_msgs::row_of(row, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + 1, cx);
+            });
+        }
         cx.notify();
     }
 
@@ -1085,7 +1325,8 @@ impl ChatView {
     /// What tells the fade-in of the row at `ix` from that of the row that was in its place before, while it is on: the row came a
     /// moment ago, and motion is wanted. A row that came longer ago, or was there when the window began, is as it is.
     fn arrival(&self, ix: usize) -> Option<usize> {
-        let (sig, at) = self.arrived.get(&ix)?;
+        // `arrived` is by the place among the rows that are built, which begin at `from`.
+        let (sig, at) = self.arrived.get(&ix.checked_sub(self.from)?)?;
         (widgets::moves() && at.elapsed() < ARRIVED).then(|| fade_key(ix, *sig))
     }
 
@@ -1104,9 +1345,11 @@ impl ChatView {
         if !open {
             self.opened = Some((first, self.opened.map_or(0, |(_, count, _)| count + 1), Instant::now()));
         }
-        self.list.update(cx, |list, cx| {
-            list.remeasure_items(first..first + count, cx);
-        });
+        if let Some(row) = chat_msgs::row_of(first, self.from) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(row..row + count, cx);
+            });
+        }
         cx.notify();
     }
 
@@ -1140,11 +1383,7 @@ impl ChatView {
             .text_size(px(META))
             .text_color(dim(theme))
             .tooltip(widgets::tip("Plan", Some("Go to the plan in the conversation"), None, theme))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.list.update(cx, |list, cx| {
-                    list.scroll_to_item(item, cx);
-                });
-            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.reveal(item, cx)))
             .child(widgets::ring(percent, 14.0, theme.accent))
             .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(progress.words())))
             .when_some(progress.step(), |this, step| this.child(div().min_w_0().truncate().child(SharedString::from(step))));
@@ -1252,6 +1491,8 @@ impl Render for ChatView {
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-retry");
+        forget_named("msg-");
+        forget_named("chat-earlier");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -1279,12 +1520,17 @@ impl Render for ChatView {
         let rows = {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
+            // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
+            let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let jump = ButtonCustomVariant::new(cx)
                 .color(theme.accent)
                 .foreground(theme.on_fill)
                 .hover(mix(theme.accent, gpui_kit::white(), 0.14))
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
-            MessageScroller::new("chat-list", self.list.clone(), move |ix, window, cx| {
+            MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
+                let Some(ix) = chat_msgs::item_at(at, built) else {
+                    return earlier_row(earlier, theme, &view);
+                };
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(ix)).cloned();
                 match item {
                     Some(item) => row(&item, ix, theme, &mono, &view, window, cx),
@@ -1419,6 +1665,7 @@ impl Render for ChatView {
             .child(Textarea::new(&self.composer).appearance(false).bordered(false).disabled(!usable).text_size(px(PROSE)));
         // What is going on, and the plan, are pills that sit on the top edge of the field (the column the field is in is what they
         // are placed in).
+        let pins = self.pins_chip(cx);
         let (status, plan) = (self.edge(cx), self.plan_pill(cx));
         let edge = (status.is_some() || plan.is_some()).then(|| {
             div()
@@ -1501,7 +1748,7 @@ impl Render for ChatView {
                         .flex_1()
                         .min_h_0()
                         .relative()
-                        .when(!hides, |this| this.child(rows))
+                        .when(!hides, |this| this.child(rows).children(pins))
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone()),
@@ -2226,11 +2473,19 @@ fn signature(item: &Item) -> u64 {
 /// What tells each row of the conversation apart from what it was: what it says, and how it is set among the others (a head above
 /// it, a fold that it is the line of, the room above it). The end of the turn that can be tried again has a button that no other has,
 /// and is measured again when it has not.
+#[cfg(test)]
 fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
+    signatures_from(log, slots, 0)
+}
+
+/// The same for the items from `from` on, which are the ones that are built into rows (see `ChatView::from`). `slots` is of all the
+/// items, so that how a row is set does not depend on how many rows before it are built.
+fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64> {
     let again = log.retry().map(|retry| retry.row);
     log.items
         .iter()
         .enumerate()
+        .skip(from)
         .map(|(at, item)| {
             let mut hasher = DefaultHasher::new();
             signature(item).hash(&mut hasher);
@@ -2272,6 +2527,230 @@ fn retry_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
         || "chat-retry".to_string(),
     )
     .into_any_element()
+}
+
+/// How long a button that copied says so.
+const COPIED: Duration = Duration::from_millis(1600);
+/// How big the buttons under a message are.
+const STRIP: f32 = 24.0;
+
+/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
+/// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
+fn closes_last_turn(items: &[Item], ix: usize) -> bool {
+    if !matches!(items.get(ix), Some(Item::Said(_))) {
+        return false;
+    }
+    let last = items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
+    for (at, item) in items.iter().enumerate().skip(ix + 1) {
+        match item {
+            Item::Footer { .. } => return Some(at) == last,
+            Item::Said(_) | Item::User { queued: false, .. } => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The buttons under a message: copy, quote, pin and, for what the user said, edit and say again (`chat_msgs::actions` says which a
+/// message has now). They are in the row all the time, so that nothing moves when they show: they are faded in while the pointer is over
+/// the message (`group` is its column) or the keyboard is among them, and are there for good under the last answer of a turn that is
+/// over. A script knows each as `msg-NAME-N`, N being the place of the message among the items.
+fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+    let (actions, pinned, copied, last, focus) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat()?;
+            let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+            // A pin is kept for the session, which is known once the agent has said which it is.
+            if this.pinned_for.is_none() {
+                actions.retain(|action| *action != Action::Pin);
+            }
+            let copied = this.copied.is_some_and(|(at, since)| at == ix && since.elapsed() < COPIED);
+            let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
+            Some((actions, this.is_pinned(ix, cx), copied, closes_last_turn(&log.items, ix), focus))
+        })
+        .ok()
+        .flatten()?;
+    if actions.is_empty() {
+        return None;
+    }
+    let by_user = matches!(item, Item::User { .. });
+    let buttons: Vec<AnyElement> = actions
+        .into_iter()
+        .enumerate()
+        .map(|(n, action)| {
+            let (name, label, about) = (action.name(), action.label(pinned), action.about(pinned));
+            let icon = match action {
+                Action::Copy if copied => assets::CHECK,
+                Action::Copy => "icons/copy.svg",
+                Action::Quote => assets::CHAT,
+                Action::Pin => assets::PIN,
+                Action::Edit => assets::PENCIL,
+                Action::Again => "icons/rotate-cw.svg",
+                Action::Fork => assets::GIT_BRANCH,
+            };
+            let on = view.clone();
+            let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP)
+                .tab_stop(true)
+                .tooltip(widgets::tip(label, Some(about), None, theme))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    on.update(cx, |this, cx| match action {
+                        Action::Copy => this.copy_message(ix, false, cx),
+                        Action::Quote => this.quote_message(ix, window, cx),
+                        Action::Pin => this.toggle_pin(ix, cx),
+                        Action::Edit => this.edit_message(ix, window, cx),
+                        Action::Again => this.repeat_message(ix, cx),
+                        Action::Fork => this.fork_message(ix, cx),
+                    })
+                    .ok();
+                });
+            let button = named(button, move || format!("msg-{name}-{ix}"));
+            // A message that is pinned has its pin lit, and what was copied has its tick, for a moment.
+            let lit = (action == Action::Pin && pinned) || (action == Action::Copy && copied);
+            let one = div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button);
+            if action != Action::Copy {
+                return one.into_any_element();
+            }
+            // The copy has a menu beside it, for what is not the words as they are seen but the Markdown they are written in.
+            let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(theme.pill_active);
+            let caret = Button::new(("msg-copy-more", ix))
+                .custom(look)
+                .compact()
+                .with_size(Size::XSmall)
+                .h(px(STRIP))
+                .w(px(S3 + 2.0))
+                .px(px(0.0))
+                .rounded(px(STRIP / 2.0))
+                .tab_stop(true)
+                .child(glyph(assets::CHEVRON_DOWN, 10.0, theme.text_faint))
+                .dropdown_menu_with_anchor(Anchor::BottomLeft, copy_menu(ix, view));
+            let caret = named(div().flex_none().child(caret), move || format!("msg-copy-more-{ix}"));
+            div().flex_none().flex().items_center().child(one).child(caret).into_any_element()
+        })
+        .collect();
+    let line = div()
+        .id(("msg-strip", ix))
+        .track_focus(&focus)
+        .w_full()
+        .h(px(STRIP))
+        .mt(px(-S2))
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .when(by_user, |this| this.justify_end())
+        .when(!last, |this| this.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)))
+        .children(buttons)
+        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(META)).text_color(theme.text_faint).child("Copied")));
+    Some(line.into_any_element())
+}
+
+/// What the menu beside the copy of a message offers: the words, or the Markdown.
+fn copy_menu(ix: usize, view: &WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let view = view.clone();
+    move |mut menu, _, _| {
+        for (markdown, label, name) in [(false, "Copy as plain text", "msg-copy-text"), (true, "Copy as Markdown", "msg-copy-markdown")] {
+            let view = view.clone();
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).child(label), move || format!("{name}-{ix}")))
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.copy_message(ix, markdown, cx)).ok();
+                    }),
+            );
+        }
+        menu
+    }
+}
+
+/// The first row of a long conversation while its earlier rows are not built: how many there are, the way to the next of them and,
+/// when they are not too many to be all drawn at once, the way to all of them.
+fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let Some(earlier) = earlier else { return div().into_any_element() };
+    let fill = mix(theme.chip, theme.text, 0.07);
+    let pill = |id: &'static str, words: String, all: bool| {
+        let view = view.clone();
+        named(
+            div()
+                .id(id)
+                .h(px(PILL))
+                .px(px(S3))
+                .flex_none()
+                .flex()
+                .items_center()
+                .rounded(px(PILL / 2.0))
+                .bg(fill)
+                .cursor_pointer()
+                .hover(move |style| style.bg(theme.pill_hover))
+                .text_size(px(META))
+                .text_color(dim(theme))
+                .child(SharedString::from(words))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    view.update(cx, |this, cx| this.show_earlier(all, cx)).ok();
+                }),
+            move || id.to_string(),
+        )
+    };
+    div()
+        .w_full()
+        .flex()
+        .flex_wrap()
+        .justify_center()
+        .gap(px(S2))
+        .pb(px(S3))
+        // Also known by how many rows are left out, which is what a script reads to see that the window moved.
+        .child(named(pill("chat-earlier", earlier.words(), false), move || format!("chat-earlier-of-{}", earlier.hidden)))
+        .when(earlier.all, |this| this.child(pill("chat-earlier-all", "Show all".to_string(), true)))
+        .into_any_element()
+}
+
+/// The list of pins: the first line of each message, newest first, which takes the list to the message, and a way to let go of it.
+fn pins_menu(
+    pins: &chat_msgs::Pins,
+    theme: Theme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let listed: Vec<(String, String)> = pins.pins.iter().rev().map(|pin| (pin.key.clone(), pin.first.clone())).collect();
+    let view = view.clone();
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(280.0)).max_h(px(340.0)).scrollable(true);
+        menu = menu.item(PopupMenuItem::label("Pinned messages"));
+        for (n, (key, first)) in listed.iter().enumerate() {
+            let (go, drop) = (view.clone(), view.clone());
+            let (go_key, drop_key, first) = (key.clone(), key.clone(), first.clone());
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    let (drop, drop_key) = (drop.clone(), drop_key.clone());
+                    let let_go = div()
+                        .id(("chat-pin-drop", n))
+                        .flex_none()
+                        .size(px(18.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(theme.pill_hover))
+                        .child(glyph(assets::CLOSE, 10.0, dim(theme)))
+                        .on_click(move |_: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            drop.update(cx, |this, cx| this.unpin(&drop_key, window, cx)).ok();
+                        });
+                    named(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(S2))
+                            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(SharedString::from(first.clone())))
+                            .child(named(let_go, move || format!("chat-pin-drop-{n}"))),
+                        move || format!("chat-pin-{n}"),
+                    )
+                })
+                .on_click(move |_, _, cx| {
+                    go.update(cx, |this, cx| this.jump_to_pin(&go_key, cx)).ok();
+                }),
+            );
+        }
+        menu
+    }
 }
 
 /// What is written of how a conversation ended is a mark and some words.
@@ -2366,6 +2845,10 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
     });
     // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
+    // What can be done with a message is a row of buttons under it, which shows while the pointer is over the message (its whole
+    // column is the group) or the keyboard is among the buttons.
+    let group: SharedString = format!("msg-{ix}").into();
+    let strip = if matches!(item, Item::User { .. } | Item::Said(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
     let outer = div()
         .w_full()
         .flex()
@@ -2375,12 +2858,14 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .w_full()
                 .max_w(px(COLUMN))
                 .pt(px(slot.gap))
+                .group(group)
                 .flex()
                 .flex_col()
                 .gap(px(S2))
                 .when(inside, |this| this.pl(px(S4)))
                 .children(head)
-                .child(body),
+                .child(body)
+                .children(strip),
         );
     fade_in(outer, whole, "chat-row-in")
 }
@@ -5445,5 +5930,62 @@ mod tests {
         assert_eq!((one.total, other.total, one_again.total), (2, 3, 2));
         assert_eq!(&*one_again.lines[1].text, "let b = 2;");
         assert_eq!(&*other.lines[1].text, "let c = 3;");
+    }
+
+    // ---- a long conversation: only its last rows are built ----
+
+    /// A conversation of `turns` turns of four items each: what the user said, a tool, an answer of about `size` bytes, the end.
+    fn long_log(turns: usize, size: usize) -> chat::ChatLog {
+        let mut items = Vec::new();
+        for turn in 0..turns {
+            items.push(user(&format!("question {turn}")));
+            items.push(tool(&format!("t{turn}"), "Read src/main.rs", "read", ToolState::Done));
+            items.push(Item::Said(format!("answer {turn}: {}", "words, `code` and more words. ".repeat(size / 30 + 1))));
+            items.push(footer());
+        }
+        chat::ChatLog { items, ..Default::default() }
+    }
+
+    #[test]
+    fn the_signatures_of_the_built_rows_are_the_end_of_those_of_all_the_items() {
+        let log = long_log(30, 200);
+        let slots = slots(&log.items, &[]);
+        let all = signatures(&log, &slots);
+        for from in [0, 1, 7, 60, 119, 120, 500] {
+            assert_eq!(signatures_from(&log, &slots, from), all.get(from..).unwrap_or_default(), "from {from}");
+        }
+    }
+
+    #[test]
+    fn a_look_at_a_conversation_of_five_thousand_items_costs_what_its_built_part_costs() {
+        let log = long_log(1_250, 1_200);
+        assert_eq!(log.items.len(), 5_000);
+        // The least of three, so that a machine that is busy does not say that the work is more than it is.
+        fn least(mut work: impl FnMut()) -> Duration {
+            (0..3).map(|_| {
+                let started = Instant::now();
+                work();
+                started.elapsed()
+            })
+            .min()
+            .unwrap()
+        }
+        let slots_all = slots(&log.items, &[]);
+        let from = chat_msgs::first_from(&log.items);
+        let slots_took = least(|| drop(slots(&log.items, &[])));
+        let whole = least(|| drop(signatures_from(&log, &slots_all, 0)));
+        let built = least(|| drop(signatures_from(&log, &slots_all, from)));
+        let times = least(|| note_times(&mut HashMap::new(), &log.items));
+        let text: usize = log.items.iter().map(|item| if let Item::Said(text) = item { text.len() } else { 0 }).sum();
+        eprintln!(
+            "5,000 items ({} KB of answers): slots {slots_took:?}, signatures of all {whole:?}, of the {} built from item {from} {built:?}, \
+             times of tools {times:?}; the rows are {} bytes of signatures against {}",
+            text / 1024,
+            log.items.len() - from,
+            (log.items.len() - from) * 8,
+            log.items.len() * 8,
+        );
+        assert!(log.items.len() - from <= chat_msgs::FIRST + chat_msgs::STEP);
+        assert!(built * 4 < whole, "the built part ({built:?}) is a fraction of all ({whole:?})");
     }
 }
