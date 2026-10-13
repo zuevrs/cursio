@@ -304,7 +304,7 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
             continue;
         }
         let ran = mark.started.is_some() || mark.ended.is_some();
-        let later = at + 1 < found.len() || (reach < grid.bottommost_line() && !marks::scan(grid, Line(reach.0 + 1), grid.bottommost_line()).is_empty());
+        let later = at + 1 < found.len() || (reach < grid.bottommost_line() && marks::any(grid, Line(reach.0 + 1), grid.bottommost_line()));
         let typed = later && !grid.blank_from(mark.line, usize::from(mark.column));
         if !ran && !typed {
             continue;

@@ -199,6 +199,13 @@ pub fn scan(grid: &Grid<Cell>, from: Line, to: Line) -> Vec<Mark> {
     (from.0.max(grid.topmost_line().0)..=to.0.min(grid.bottommost_line().0)).filter_map(|line| link(grid, Line(line))).collect()
 }
 
+/// Whether there is a prompt on any of these rows. It stops at the first and reads no mark: a question about the rows below the screen
+/// is asked in every frame, and `scan` would read all of them for one answer of yes or no.
+pub fn any(grid: &Grid<Cell>, from: Line, to: Line) -> bool {
+    (from.0.max(grid.topmost_line().0)..=to.0.min(grid.bottommost_line().0))
+        .any(|line| grid[Line(line)][Column(0)].hyperlink().is_some_and(|link| link.uri() == URI))
+}
+
 /// The prompts there are in the history and on the screen, the oldest first. A scan of the rows, which a key press can
 /// afford and a frame cannot.
 pub fn marks<T: EventListener>(term: &Term<T>) -> Vec<Mark> {
@@ -480,5 +487,29 @@ mod tests {
         osc::advance(&mut fresh.parser, &mut fresh.term, &mut fresh.taps, None, &bytes);
         assert_eq!(marks(&fresh.term), marks(&shell.term));
         assert!(marks(&fresh.term).iter().any(|mark| mark.exit == Some(2) && mark.cwd.as_deref() == Some("/Users/me/proj")));
+    }
+
+    #[test]
+    fn a_question_whether_a_prompt_is_on_some_rows_is_answered_as_a_scan_of_them_would() {
+        let mut marked = Shell::new(40, 6, 100);
+        session(&mut marked);
+        let mut bare = Shell::new(40, 6, 100);
+        bare.feed("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n");
+        let (mut yes, mut no) = ([0; 2], [0; 2]);
+        for (which, shell) in [&marked, &bare].into_iter().enumerate() {
+            let grid = shell.term.grid();
+            // Rows beyond both ends too: what is asked about is a few rows below the screen, and there may be fewer.
+            let (first, last) = (grid.topmost_line().0 - 2, grid.bottommost_line().0 + 2);
+            for from in first..=last {
+                for to in from - 1..=last {
+                    let found = !scan(grid, Line(from), Line(to)).is_empty();
+                    assert_eq!(any(grid, Line(from), Line(to)), found, "screen {which}, rows {from} to {to}");
+                    if found { yes[which] += 1 } else { no[which] += 1 }
+                }
+            }
+        }
+        // Both answers were given on the screen that has prompts, and only no on the one that has none.
+        assert!(yes[0] > 0 && no[0] > 0, "{yes:?} {no:?}");
+        assert!(yes[1] == 0 && no[1] > 0, "{yes:?} {no:?}");
     }
 }
