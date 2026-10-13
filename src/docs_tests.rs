@@ -1,0 +1,118 @@
+//! The documents (`README.md` and `docs/`) say what the command line has: every verb of `cursio --help` is in them, and every
+//! `cursio VERB` they show in code is a verb of it. A verb added without a word in the documents, or a document that
+//! teaches a verb that is gone, fails here. The documents are read from the repository at the time of the test.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// The verbs of the usage text: the word right after `cursio ` on the lines that begin a usage (flags such as `--list` are not
+/// verbs, and neither is the first line, where `cursio` is followed by a gap and what it does).
+fn verbs() -> BTreeSet<String> {
+    crate::help()
+        .lines()
+        .filter_map(|line| line.strip_prefix("       cursio ").or_else(|| line.strip_prefix("usage: cursio ")))
+        .filter(|rest| rest.starts_with(|ch: char| ch.is_ascii_lowercase()))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .map(str::to_string)
+        .collect()
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The README and every file of `docs/`, with their paths.
+fn documents() -> Vec<(PathBuf, String)> {
+    let mut paths = vec![root().join("README.md")];
+    if let Ok(entries) = std::fs::read_dir(root().join("docs")) {
+        let mut found: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "md")).collect();
+        found.sort();
+        paths.extend(found);
+    }
+    paths.into_iter().map(|path| { let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())); (path, text) }).collect()
+}
+
+/// What a document shows as code: the lines inside fences, and what is between backticks on the other lines.
+fn code_of(text: &str) -> Vec<String> {
+    let mut code = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if fenced {
+            code.push(line.to_string());
+        } else {
+            code.extend(line.split('`').skip(1).step_by(2).map(str::to_string));
+        }
+    }
+    code
+}
+
+/// The words that follow `cursio ` in a piece of code, where the word is a verb in the way of writing (lowercase letters and dashes).
+fn after_cursio(code: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut rest = code;
+    while let Some(at) = rest.find("cursio ") {
+        let before_ok = rest[..at].chars().next_back().is_none_or(|ch| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '/' || ch == '.'));
+        rest = &rest[at + "cursio ".len()..];
+        if !before_ok {
+            continue;
+        }
+        let word: String = rest.chars().take_while(|ch| ch.is_ascii_lowercase() || *ch == '-').collect();
+        if word.len() > 1 && !word.starts_with('-') {
+            words.push(word);
+        }
+    }
+    words
+}
+
+#[test]
+fn every_verb_of_the_usage_is_in_the_documents() {
+    let verbs = verbs();
+    assert!(verbs.len() > 20, "the usage text has its verbs: {verbs:?}");
+    let shown: BTreeSet<String> = documents().iter().flat_map(|(_, text)| code_of(text)).flat_map(|code| after_cursio(&code)).collect();
+    let missing: Vec<&String> = verbs.iter().filter(|verb| !shown.contains(*verb)).collect();
+    assert!(missing.is_empty(), "verbs of `cursio --help` that no document shows as `cursio VERB`: {missing:?}");
+}
+
+#[test]
+fn every_verb_the_documents_show_is_in_the_usage() {
+    let verbs = verbs();
+    for (path, text) in documents() {
+        for code in code_of(&text) {
+            for word in after_cursio(&code) {
+                assert!(verbs.contains(&word), "{} shows `cursio {word}`, which is not a verb of `cursio --help` (in: {code})", path.display());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pictures_the_documents_show_are_there_and_small() {
+    for (path, text) in documents() {
+        for (at, _) in text.match_indices("](") {
+            let link: String = text[at + 2..].chars().take_while(|ch| *ch != ')').collect();
+            if link.starts_with("http") || link.starts_with('#') || !link.starts_with("docs/img/") && !link.starts_with("img/") {
+                continue;
+            }
+            let file = if link.starts_with("img/") { root().join("docs").join(&link) } else { root().join(&link) };
+            let size = std::fs::metadata(&file).unwrap_or_else(|error| panic!("{} shows {link}, which is not there ({error})", path.display())).len();
+            assert!(size < 400 * 1024, "{link} is {size} bytes: pictures are under 400 KB");
+        }
+    }
+}
+
+#[test]
+fn the_links_between_the_documents_lead_to_files() {
+    for (path, text) in documents() {
+        for (at, _) in text.match_indices("](") {
+            let link: String = text[at + 2..].chars().take_while(|ch| *ch != ')').collect();
+            let target = link.split('#').next().unwrap_or("");
+            if target.is_empty() || target.starts_with("http") {
+                continue;
+            }
+            let base = path.parent().unwrap_or(Path::new("."));
+            assert!(base.join(target).exists(), "{} links to {link}, which is not there", path.display());
+        }
+    }
+}

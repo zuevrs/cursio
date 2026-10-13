@@ -1,0 +1,87 @@
+# Agents, and how each one is connected
+
+Cursio shows how every agent stands (working, waiting for you, done, failed) and lets you answer one without going to its tab.
+For that the agent has to say how it is. There are three ways, and a program that uses none of them still gets a tab; Cursio
+then guesses from the silence of its output.
+
+Look at what is set up for each agent at any time, without changing anything:
+
+```sh
+cursio doctor
+cursio hooks look
+```
+
+## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi, OpenCode
+
+These agents can run a command at the start and end of a turn, when they ask for permission and so on. `cursio hooks install`
+puts such commands in the agent's own settings; each one runs Cursio's own hook command, which reads the agent's report and
+turns it into one word on the pane (`cursio status` says the same word by hand).
+
+```sh
+cursio hooks install claude --dry-run
+cursio hooks install claude
+cursio hooks status
+cursio hooks uninstall claude
+```
+
+- `--dry-run` says which file would change and how, and writes nothing.
+- What is already in the agent's settings stays where it was, and the file as it was is kept beside it
+  (`settings.json.cursio-backup` for Claude Code, `config.toml.cursio-backup` for Codex). `uninstall` takes out only what
+  `install` put in.
+- Codex has to be told to trust the hooks; `install` does it, unless you say `--no-trust`.
+- `cursio hooks install claude --usage` also has Cursio run the status line of Claude Code, to show how much of its 5-hour and
+  weekly limits is used in the card and the rail. Yours is run inside it, and `uninstall` puts yours back as it was.
+- With `--machine NAME` the same is done on another computer ([remote.md](remote.md)).
+
+The welcome (and the palette's `Set Up Agents`) does the same with a button each: Set up hooks shows what would change first,
+Apply does it, Take out puts it back.
+
+Where the agents' settings live is the agents' own business, and each has a variable that moves it: `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME`, `PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`. Cursio follows them.
+
+## ACP: any agent that speaks the Agent Client Protocol
+
+An agent that speaks ACP (Gemini CLI, Cursor Agent, OpenCode, and others) can be a conversation in a pane instead of a
+terminal screen: it has its tab, it is on the rail, it is driven from the command line, it keeps running when the window is
+closed, and it may be on another computer. The pane's program is `cursio acp`, which starts the agent and speaks to it:
+
+```sh
+cursio acp --help
+```
+
+`acp_agents` in `[tools]` lists the agents that the palette starts as a chat (`["Cursor Agent", "Gemini CLI"]` in the template;
+Settings, Agents turns them on). The others start as they are, in their own screen; the other form is a key away (Alt-Enter in
+the palette), and an agent in a pane can be switched to it. `cursio acp -- AGENT...` is the same by hand; it starts that agent,
+so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and
+`--prompt TEXT --once` sends one prompt and ends.
+
+A chat can be given Cursio's own tools (panes, browser, screen, through MCP) with `chat_tools` in `[tools]`
+(`none`, `read`, `panes` or `all`; `none` by default).
+
+## TSP: omp
+
+omp needs nothing: it says how it is by itself, and `cursio hooks` has no settings of its to change. It is a chat unless
+`own_screen_agents` in `[tools]` has it. Besides that, omp, when `TERM_PROGRAM` says `tern`, can describe its screen as a tree of
+nodes in the Tern Surface Protocol instead of printing it. A pane that was started for that (`tsp_agents` in `[tools]`) has the
+messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written into the pane as plain
+text, so that a pane is never blank. That is off by default: it has only been tried against stand-ins.
+
+## Tools the other way: MCP
+
+Agents can use Cursio too. `cursio mcp` is a Model Context Protocol server with the panes, the browser and the screen as tools;
+`cursio mcp install` adds it to the agents' own lists of servers, and `cursio mcp tools` lists the tools. `--read-only` leaves
+out every tool that types into a pane. A tool never types into, answers or ends the pane of the agent that calls it.
+
+```sh
+cursio mcp tools
+cursio mcp status
+```
+
+One library of prompts, skills and MCP servers can serve every agent at once (`cursio library`): `install` gives a skill (a link
+in the agent's skills folder) or a server (an entry in the agent's own list) to the agents and takes back only what it gave, and
+`import` takes in what an agent already has.
+
+```sh
+cursio library list prompt
+cursio library import --dry-run
+```
