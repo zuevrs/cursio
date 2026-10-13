@@ -67,7 +67,7 @@ impl Workspace {
     fn deliver(&mut self, pane: PaneId, send: Send, window: &mut Window, cx: &mut Context<Self>) {
         let said = send.said();
         let text = match &send {
-            Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text) => text.clone(),
+            Send::Ask(text) | Send::Hunk(text) | Send::Review(text) | Send::Picture(text, _) => text.clone(),
             Send::Mention(path) => {
                 let base = self.current_directory(cx).unwrap_or_default();
                 files::mention(path, &base, true)
@@ -82,8 +82,22 @@ impl Workspace {
         // A line is left with a space after it, for what follows.
         let text = if text.ends_with('\n') { text } else { format!("{text} ") };
         let chat = self.panes.get(&pane).filter(|found| found.shows_chat()).and_then(|found| found.chat.clone());
+        let mut said = said;
         if let Some(chat) = chat {
-            chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+            // A picture goes along with the next message as a pasted one does, and no path is typed into the field. A chat
+            // that cannot take files (its agent is on another computer) is typed the path, as a terminal is.
+            let attached = match &send {
+                Send::Picture(_, picture) => chat.update(cx, |chat, cx| {
+                    chat.attach(std::slice::from_ref(picture), cx);
+                    chat.attached().iter().any(|file| Path::new(file) == picture.as_path())
+                }),
+                _ => false,
+            };
+            if attached {
+                said = "Picture attached to the message: say what about it";
+            } else {
+                chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
+            }
         } else if let Some(found) = self.panes.get(&pane) {
             found.terminal.update(cx, |terminal, _| terminal.paste(&text));
         }
@@ -134,20 +148,21 @@ impl Workspace {
     /// or, with several, the one that is picked from a list (`choose`) or else
     /// the one in front of the others in the list. With no agent it is put on
     /// the line of the pane in front, as a path is.
-    pub fn show_agent(&mut self, typed: &str, choose: bool, window: &mut Window, cx: &mut Context<Self>) -> Shown {
+    pub fn show_agent(&mut self, typed: &str, picture: &Path, choose: bool, window: &mut Window, cx: &mut Context<Self>) -> Shown {
         let (who, choices) = self.who(cx);
+        let send = || Send::Picture(typed.to_string(), picture.to_path_buf());
         match (who, choices.first().map(|first| first.pane)) {
             (Who::Here(name) | Who::One(name), Some(pane)) => {
-                self.deliver(pane, Send::Picture(typed.to_string()), window, cx);
+                self.deliver(pane, send(), window, cx);
                 Shown::Agent(name)
             }
             (Who::Many, Some(pane)) if !choose => {
                 let name = choices.first().map(|first| first.name.clone()).unwrap_or_default();
-                self.deliver(pane, Send::Picture(typed.to_string()), window, cx);
+                self.deliver(pane, send(), window, cx);
                 Shown::Agent(name)
             }
             (Who::Many, _) => {
-                self.open_pick(Send::Picture(typed.to_string()), choices, window, cx);
+                self.open_pick(send(), choices, window, cx);
                 Shown::Asking
             }
             _ if self.paste_into_focused(typed, cx) => Shown::Pane,

@@ -596,8 +596,9 @@ enum Send {
     Hunk(String),
     /// The comments written on the lines of the changes, as one message.
     Review(String),
-    /// Where the picture of a part of the screen was put.
-    Picture(String),
+    /// The picture of a part of the screen: where it is, as it is typed, and the file. A chat takes the file along with
+    /// the next message, as a pasted picture is; a terminal is typed the path.
+    Picture(String, PathBuf),
 }
 
 impl Send {
@@ -607,7 +608,7 @@ impl Send {
             Send::Ask(_) => "Ask which agent?",
             Send::Mention(_) => "Put the name in which agent's prompt?",
             Send::Hunk(_) | Send::Review(_) => "Send to which agent?",
-            Send::Picture(_) => "Show the picture to which agent?",
+            Send::Picture(..) => "Show the picture to which agent?",
         }
     }
 
@@ -618,7 +619,7 @@ impl Send {
             Send::Mention(_) => "Name put on the line",
             Send::Hunk(_) => "Put on the line: add to it, and send it",
             Send::Review(_) => "Comments put on the line: add to them, and send",
-            Send::Picture(_) => "Picture put on the line: say what about it",
+            Send::Picture(..) => "Picture put on the line: say what about it",
         }
     }
 }
