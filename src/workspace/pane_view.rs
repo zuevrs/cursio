@@ -1,6 +1,299 @@
 use super::*;
 
+/// How much of a chip in the header of a pane is drawn when the pane is narrow:
+/// its words in full, a word of it cut to an ellipsis, its icon alone with a
+/// tooltip, or none of it (the pane's menu has it instead).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ChipFit {
+    Hidden,
+    Icon,
+    Ellipsis,
+    Full,
+}
+
+impl ChipFit {
+    fn step_down(self) -> Option<Self> {
+        match self {
+            Self::Full => Some(Self::Ellipsis),
+            Self::Ellipsis => Some(Self::Icon),
+            Self::Icon => Some(Self::Hidden),
+            Self::Hidden => None,
+        }
+    }
+}
+
+/// What chips a pane's header has to show, before the width of the pane is asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct HeaderChips {
+    /// How many letters the name of the pane has.
+    pub heading_chars: usize,
+    /// The pane is the zoomed one of a tab with more than one pane.
+    pub zoomed: bool,
+    /// The Chat / Terminal switch.
+    pub form: bool,
+    /// How many letters the git branch has, when the pane is in a git repo.
+    pub branch_chars: Option<usize>,
+    /// What the agent says of itself ("working", "waiting", "done", "failed").
+    pub said: bool,
+    /// How many subagents are at work.
+    pub helpers: usize,
+    /// The agent does not report its state: `Some(true)` when it has a "Set up" button, `Some(false)` when it needs a restart.
+    pub silence: Option<bool>,
+    /// The program looks like an agent and offers to track it.
+    pub suggestion: bool,
+    /// The tab has more than one pane, so the header's right-hand controls include the zoom button.
+    pub zoomable: bool,
+}
+
+/// How each chip of a pane's header is drawn at a given width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HeaderFit {
+    pub zoomed: ChipFit,
+    pub form: ChipFit,
+    pub branch: ChipFit,
+    pub said: ChipFit,
+    pub helpers: ChipFit,
+    pub silence: ChipFit,
+    pub suggestion: ChipFit,
+    /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
+    pub heading_max: f32,
+}
+
+/// What a line of the pane's menu does when a chip of the pane's header had no
+/// room and went behind the menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum HeaderMenuDo {
+    SwitchForm(Form),
+    SetUp,
+    Track(String),
+    NotAnAgent(String),
+    Info,
+}
+
+/// Cuts a word to at most `keep` letters and an ellipsis when it is longer.
+fn ellipsised_word(word: &str, keep: usize) -> String {
+    let chars: Vec<char> = word.chars().collect();
+    if chars.len() <= keep {
+        word.to_string()
+    } else {
+        format!("{}\u{2026}", chars[..keep.max(1)].iter().collect::<String>())
+    }
+}
+
+/// How the chips of a pane's header give way as the pane narrows: the least needed
+/// first (`helpers`, `branch`, `said`, `silence`, `suggestion`, `zoomed`, `form`),
+/// each stepping from its full words to an ellipsis, then to its icon with a
+/// tooltip, and then behind the pane's menu, so nothing overlaps or pushes the
+/// close button out.
+pub(super) fn header_fit(width: f32, chips: HeaderChips) -> HeaderFit {
+    let present = |on: bool| if on { ChipFit::Full } else { ChipFit::Hidden };
+    let mut fit = HeaderFit {
+        zoomed: present(chips.zoomed),
+        form: present(chips.form),
+        branch: present(chips.branch_chars.is_some()),
+        said: present(chips.said),
+        helpers: present(chips.helpers > 0),
+        silence: present(chips.silence.is_some()),
+        suggestion: present(chips.suggestion),
+        heading_max: 340.0,
+    };
+    let controls_w = if chips.zoomable { 128.0 } else { 102.0 };
+    let chrome_w = 22.0 + 8.0 + controls_w;
+    let heading_w = (chips.heading_chars as f32 * 7.0 + 15.0).clamp(48.0, 96.0);
+    let chips_width = |fit: &HeaderFit| -> f32 {
+        let helpers_w = match fit.helpers {
+            ChipFit::Full => 86.0,
+            ChipFit::Ellipsis => 58.0,
+            ChipFit::Icon => 30.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let branch_full = (chips.branch_chars.unwrap_or(0) as f32 * 6.5 + 14.0).clamp(38.0, 120.0);
+        let branch_w = match fit.branch {
+            ChipFit::Full => branch_full + 8.0,
+            ChipFit::Ellipsis => branch_full.min(56.0) + 8.0,
+            ChipFit::Icon => 30.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let said_w = match fit.said {
+            ChipFit::Full => 62.0,
+            ChipFit::Ellipsis => 48.0,
+            ChipFit::Icon => 30.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let silence_w = match fit.silence {
+            ChipFit::Full => if chips.silence == Some(true) { 236.0 } else { 164.0 },
+            ChipFit::Ellipsis => if chips.silence == Some(true) { 114.0 } else { 76.0 },
+            ChipFit::Icon => 32.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let suggestion_w = match fit.suggestion {
+            ChipFit::Full => 196.0,
+            ChipFit::Ellipsis => 120.0,
+            ChipFit::Icon => 32.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let zoomed_w = match fit.zoomed {
+            ChipFit::Full => 64.0,
+            ChipFit::Ellipsis => 52.0,
+            ChipFit::Icon => 30.0,
+            ChipFit::Hidden => 0.0,
+        };
+        let form_w = match fit.form {
+            ChipFit::Full => 112.0,
+            ChipFit::Ellipsis => 92.0,
+            ChipFit::Icon => 60.0,
+            ChipFit::Hidden => 0.0,
+        };
+        helpers_w + branch_w + said_w + silence_w + suggestion_w + zoomed_w + form_w
+    };
+    while chrome_w + heading_w + chips_width(&fit) > width {
+        let order = [
+            &mut fit.helpers,
+            &mut fit.branch,
+            &mut fit.said,
+            &mut fit.silence,
+            &mut fit.suggestion,
+            &mut fit.zoomed,
+            &mut fit.form,
+        ];
+        let Some(slot) = order.into_iter().find(|slot| **slot != ChipFit::Hidden) else {
+            break;
+        };
+        if let Some(next) = slot.step_down() {
+            *slot = next;
+        }
+    }
+    fit.heading_max = (width - chrome_w - chips_width(&fit)).clamp(36.0, 340.0);
+    fit
+}
+
 impl Workspace {
+    /// The lines the pane's menu gets for header chips that had no room in a narrow pane.
+    pub(super) fn header_menu_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, HeaderMenuDo, bool)> {
+        let Some(pane) = self.panes.get(&id) else {
+            return Vec::new();
+        };
+        let Some(width) = self.layout.rect_of(id).map(|rect| rect.w) else {
+            return Vec::new();
+        };
+        let shows_chat = pane.shows_chat();
+        let has_chat = pane.chat.is_some();
+        let switch_to = self.form_to_switch_to(id, cx);
+        let (heading, exited, lost, status, process) = {
+            let terminal = pane.terminal.read(cx);
+            (
+                terminal.heading(),
+                terminal.exited,
+                terminal.lost,
+                terminal.status.clone(),
+                terminal.process.clone(),
+            )
+        };
+        let silence = self
+            .silence_of(process.as_deref(), status.is_some(), pane.seen.is_some())
+            .filter(|_| exited.is_none() && !lost);
+        let said = match &status {
+            Some(status) if status.state == AgentState::Working && pane.seen == Some(Seen::Asking) => Some("waiting"),
+            Some(status) => Some(match status.state {
+                AgentState::Working => "working",
+                AgentState::Waiting => "waiting",
+                AgentState::Done => "done",
+                AgentState::Error => "failed",
+            }),
+            None => match pane.seen {
+                Some(Seen::Working) => Some("working"),
+                Some(Seen::Asking) => Some("waiting"),
+                None => None,
+            },
+        }
+        .filter(|_| exited.is_none() && !lost);
+        let branch = pane.project.as_ref().and_then(|project| project.branch.clone()).filter(|_| exited.is_none() && !lost);
+        let helpers = if exited.is_none() && !lost {
+            status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
+        } else {
+            0
+        };
+        let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
+        let zoom = self.zoom_state(id);
+        let fit = header_fit(
+            width,
+            HeaderChips {
+                heading_chars: heading.chars().count(),
+                zoomed: zoom == Some(true),
+                form: has_chat || switch_to.is_some(),
+                branch_chars: branch.as_ref().map(|branch| branch.chars().count()),
+                said: said.is_some(),
+                helpers,
+                silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
+                suggestion: suggestion.is_some(),
+                zoomable: zoom.is_some(),
+            },
+        );
+        let mut rows = Vec::new();
+        if fit.form == ChipFit::Hidden && (has_chat || switch_to.is_some()) {
+            let (label, key, target) = if shows_chat {
+                ("Show Terminal".to_string(), "form-screen".to_string(), Form::Terminal)
+            } else {
+                ("Show Chat".to_string(), "form-chat".to_string(), Form::Chat)
+            };
+            rows.push((label, key, HeaderMenuDo::SwitchForm(target), true));
+        }
+        if fit.silence == ChipFit::Hidden
+            && let Some(silence) = silence
+        {
+            match silence {
+                rail::Silence::SetUp(which) => {
+                    rows.push((format!("Set up {}", which.title()), "set-up".to_string(), HeaderMenuDo::SetUp, true));
+                }
+                rail::Silence::Restart(_) => {
+                    rows.push(("Restart it to see its state".to_string(), "restart-state".to_string(), HeaderMenuDo::Info, false));
+                }
+            }
+        }
+        if fit.suggestion == ChipFit::Hidden
+            && let Some(program) = suggestion
+        {
+            rows.push(("Track as agent".to_string(), "track-agent".to_string(), HeaderMenuDo::Track(program.clone()), true));
+            rows.push(("Not an agent".to_string(), "not-agent".to_string(), HeaderMenuDo::NotAnAgent(program), true));
+        }
+        if fit.branch == ChipFit::Hidden
+            && let Some(branch) = branch
+        {
+            rows.push((format!("Branch: {branch}"), "branch".to_string(), HeaderMenuDo::Info, false));
+        }
+        if fit.said == ChipFit::Hidden
+            && let Some(word) = said
+        {
+            rows.push((format!("Status: {word}"), "status".to_string(), HeaderMenuDo::Info, false));
+        }
+        if fit.helpers == ChipFit::Hidden && helpers > 0 {
+            rows.push((
+                format!("{helpers} subagent{}", if helpers == 1 { "" } else { "s" }),
+                "subagents".to_string(),
+                HeaderMenuDo::Info,
+                false,
+            ));
+        }
+        rows
+    }
+
+    pub(super) fn header_menu_do(&mut self, what: HeaderMenuDo, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane_menu = None;
+        self.focus_current(window, cx);
+        match what {
+            HeaderMenuDo::SwitchForm(want) => match self.form_to_switch_to(id, cx) {
+                Some(to) if to == want => self.switch_form_with(id, false, window, cx),
+                Some(_) => {}
+                None => self.show_chat(id, want == Form::Chat, window, cx),
+            },
+            HeaderMenuDo::SetUp => self.set_up_pane(id, cx),
+            HeaderMenuDo::Track(program) => self.teach(&program, id, cx),
+            HeaderMenuDo::NotAnAgent(program) => self.not_an_agent(&program, cx),
+            HeaderMenuDo::Info => {}
+        }
+        cx.notify();
+    }
+
     pub(super) fn render_pane(
         &self,
         id: PaneId,
@@ -110,9 +403,26 @@ impl Workspace {
             ));
 
         let drag_label = SharedString::from(heading.clone());
+        let active_said = said.filter(|_| exited.is_none() && !lost);
+        let active_helpers = if exited.is_none() && !lost { helpers } else { 0 };
+        let fit = header_fit(
+            rect.w,
+            HeaderChips {
+                heading_chars: heading.chars().count(),
+                zoomed: zoom == Some(true),
+                form: has_chat || switch_to.is_some(),
+                branch_chars: branch.as_ref().map(|branch| branch.chars().count()),
+                said: active_said.is_some(),
+                helpers: active_helpers,
+                silence: silence.map(|silence| matches!(silence, rail::Silence::SetUp(_))),
+                suggestion: suggestion.is_some(),
+                zoomable: zoom.is_some(),
+            },
+        );
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
+            .overflow_hidden()
             .pl(px(14.0))
             .pr(px(8.0))
             .flex()
@@ -129,7 +439,7 @@ impl Workspace {
                 div()
                     .id(("pane-drag", id))
                     .min_w_0()
-                    .max_w(px(340.0))
+                    .max_w(px(fit.heading_max))
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -164,7 +474,7 @@ impl Workspace {
                     .child(
                         div()
                             .min_w_0()
-                            .max_w(px(320.0))
+                            .max_w(px((fit.heading_max - 15.0).max(20.0)))
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -176,11 +486,39 @@ impl Workspace {
                 move || format!("pane-drag-{id}"),
             ))
             // Said quietly, and a click puts the panes back.
-            .when(zoom == Some(true), |this| this.child(self.zoomed_chip(id, cx)))
+            .when(zoom == Some(true) && fit.zoomed != ChipFit::Hidden, |this| {
+                match fit.zoomed {
+                    ChipFit::Full => this.child(self.zoomed_chip(id, cx)),
+                    ChipFit::Ellipsis | ChipFit::Icon => this.child(probe::named(
+                        div()
+                            .id(("pane-zoomed", id))
+                            .flex_none()
+                            .h(px(18.0))
+                            .px(px(if fit.zoomed == ChipFit::Icon { 5.0 } else { 7.0 }))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme.chip)
+                            .hover(|style| style.bg(theme.pill_hover))
+                            .text_size(px(11.0))
+                            .text_color(theme.text_dim)
+                            .tooltip(widgets::tip("Put the panes back", None, Some("\u{21e7}\u{2318}\u{21a9}".to_string()), theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.toggle_zoom(id, window, cx);
+                            }))
+                            .when(fit.zoomed == ChipFit::Ellipsis, |chip| chip.child("Zoom\u{2026}"))
+                            .when(fit.zoomed == ChipFit::Icon, |chip| chip.child(glyph(assets::MINIMIZE, controls::ICON_SMALL, theme.text_dim))),
+                        move || format!("pane-zoomed-{id}"),
+                    )),
+                    ChipFit::Hidden => this,
+                }
+            })
             // A conversation that the agent tells is shown in its own way; its screen is the other choice. An agent
             // that has both forms (Claude Code, Codex, omp) is in either at any time: the other one is put in the
             // place of this one, and goes on from the session.
-            .when(has_chat || switch_to.is_some(), |this| {
+            .when((has_chat || switch_to.is_some()) && fit.form != ChipFit::Hidden, |this| {
                 // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
                 let choose = |want: Form| {
                     cx.listener(move |this, event: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
@@ -189,157 +527,249 @@ impl Workspace {
                         None => this.show_chat(id, want == Form::Chat, window, cx),
                     })
                 };
+                let chat_seg = match fit.form {
+                    ChipFit::Full | ChipFit::Ellipsis => controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme),
+                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-chat", id), "", shows_chat, theme)
+                        .px(px(6.0))
+                        .child(glyph(assets::CHAT, controls::ICON_SMALL, if shows_chat { theme.text } else { theme.text_dim }))
+                        .tooltip(widgets::tip("Chat", None, None, theme)),
+                };
+                let screen_seg = match fit.form {
+                    ChipFit::Full => controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme),
+                    ChipFit::Ellipsis => controls::segment(("pane-view-screen", id), "Term\u{2026}", !shows_chat, theme)
+                        .tooltip(widgets::tip("Terminal", None, None, theme)),
+                    ChipFit::Icon | ChipFit::Hidden => controls::segment(("pane-view-screen", id), "", !shows_chat, theme)
+                        .px(px(6.0))
+                        .child(glyph(assets::PROMPT, controls::ICON_SMALL, if !shows_chat { theme.text } else { theme.text_dim }))
+                        .tooltip(widgets::tip("Terminal", None, None, theme)),
+                };
                 this.child(
                     controls::segmented(theme)
-                        .child(probe::named(
-                            controls::segment(("pane-view-chat", id), "Chat", shows_chat, theme).on_click(choose(Form::Chat)),
-                            move || format!("pane-chat-{id}"),
-                        ))
-                        .child(probe::named(
-                            controls::segment(("pane-view-screen", id), "Terminal", !shows_chat, theme).on_click(choose(Form::Terminal)),
-                            move || format!("pane-screen-{id}"),
-                        )),
+                        .child(probe::named(chat_seg.on_click(choose(Form::Chat)), move || format!("pane-chat-{id}")))
+                        .child(probe::named(screen_seg.on_click(choose(Form::Terminal)), move || format!("pane-screen-{id}"))),
                 )
             })
-            .when_some(branch, |this, branch| {
+            .when_some(branch.filter(|_| fit.branch != ChipFit::Hidden), |this, branch| {
+                let tip_branch = branch.clone();
+                let short = ellipsised_word(&branch, 6);
                 this.child(probe::named(
                     div()
+                        .id(("pane-branch", id))
                         .flex_none()
-                        .max_w(px(120.0))
+                        .max_w(px(if fit.branch == ChipFit::Ellipsis { 56.0 } else { 120.0 }))
                         .truncate()
-                        .px(px(7.0))
+                        .px(px(if fit.branch == ChipFit::Icon { 5.0 } else { 7.0 }))
                         .py(px(1.0))
+                        .flex()
+                        .items_center()
                         .rounded_full()
                         .bg(theme.chip)
                         .text_size(px(11.0))
                         .text_color(theme.text_dim)
-                        .child(SharedString::from(branch)),
+                        .when(fit.branch != ChipFit::Full, |chip| chip.tooltip(widgets::tip_of(tip_branch, None, theme)))
+                        .when(fit.branch == ChipFit::Full, |chip| chip.child(SharedString::from(branch)))
+                        .when(fit.branch == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
+                        .when(fit.branch == ChipFit::Icon, |chip| chip.child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))),
                     move || format!("pane-branch-{id}"),
                 ))
             })
-            .when_some(said.filter(|_| exited.is_none() && !lost), |this, (word, color)| {
+            .when_some(active_said.filter(|_| fit.said != ChipFit::Hidden), |this, (word, color)| {
+                let short = ellipsised_word(word, 4);
+                let icon = if matches!(word, "waiting" | "failed") { assets::ALERT } else { assets::ZAP };
                 this.child(
                     div()
+                        .id(("pane-said", id))
                         .flex_none()
-                        .px(px(7.0))
+                        .px(px(if fit.said == ChipFit::Icon { 5.0 } else { 7.0 }))
                         .py(px(1.0))
+                        .flex()
+                        .items_center()
                         .rounded_full()
                         .bg(color.opacity(0.14))
                         .text_size(px(11.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(color)
-                        .child(word),
+                        .when(fit.said != ChipFit::Full, |chip| chip.tooltip(widgets::tip(word, None, None, theme)))
+                        .when(fit.said == ChipFit::Full, |chip| chip.child(word))
+                        .when(fit.said == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
+                        .when(fit.said == ChipFit::Icon, |chip| chip.child(glyph(icon, controls::ICON_SMALL, color))),
                 )
             })
-            .when(helpers > 0 && exited.is_none() && !lost, |this| {
+            .when(active_helpers > 0 && fit.helpers != ChipFit::Hidden, |this| {
+                let full = format!("{active_helpers} subagent{}", if active_helpers == 1 { "" } else { "s" });
+                let short = format!("{active_helpers} sub\u{2026}");
                 this.child(
                     div()
+                        .id(("pane-helpers", id))
                         .flex_none()
-                        .px(px(7.0))
+                        .px(px(if fit.helpers == ChipFit::Icon { 5.0 } else { 7.0 }))
                         .py(px(1.0))
+                        .flex()
+                        .items_center()
                         .rounded_full()
                         .bg(theme.accent.opacity(0.14))
                         .text_size(px(11.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme.accent)
-                        .child(SharedString::from(format!(
-                            "{helpers} subagent{}",
-                            if helpers == 1 { "" } else { "s" }
-                        ))),
+                        .when(fit.helpers != ChipFit::Full, |chip| chip.tooltip(widgets::tip_of(full.clone(), None, theme)))
+                        .when(fit.helpers == ChipFit::Full, |chip| chip.child(SharedString::from(full)))
+                        .when(fit.helpers == ChipFit::Ellipsis, |chip| chip.child(SharedString::from(short)))
+                        .when(fit.helpers == ChipFit::Icon, |chip| chip.child(glyph(assets::BOT, controls::ICON_SMALL, theme.accent))),
                 )
             })
-            .when_some(silence, |this, silence| {
+            .when_some(silence.filter(|_| fit.silence != ChipFit::Hidden), |this, silence| {
                 let which = silence.agent();
-                this.child(
-                    div()
-                        .id(("pane-silent", id))
-                        .flex_none()
-                        .h(px(20.0))
-                        .pl(px(8.0))
-                        .pr(px(3.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .rounded_full()
-                        .bg(theme.warn.opacity(0.14))
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.warn)
-                        .child(match silence {
-                            rail::Silence::SetUp(_) => "Can\u{2019}t see its state",
-                            rail::Silence::Restart(_) => "Restart it to see its state",
-                        })
-                        .when(matches!(silence, rail::Silence::SetUp(_)), |this| {
-                            this.child(
+                let is_setup = matches!(silence, rail::Silence::SetUp(_));
+                let full_note = match silence {
+                    rail::Silence::SetUp(_) => "Can\u{2019}t see its state",
+                    rail::Silence::Restart(_) => "Restart it to see its state",
+                };
+                if fit.silence == ChipFit::Icon {
+                    this.child(
+                        div()
+                            .id(("pane-silent", id))
+                            .flex_none()
+                            .h(px(20.0))
+                            .px(px(5.0))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .bg(theme.warn.opacity(0.14))
+                            .when(is_setup, |chip| {
+                                chip.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.set_up_pane(id, cx);
+                                }))
+                            })
+                            .when(is_setup, |chip| {
+                                chip.tooltip(widgets::tip_with(full_note.to_string(), format!("Set up {}", which.title()), theme))
+                            })
+                            .when(!is_setup, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
+                            .child(glyph(assets::ALERT, controls::ICON_SMALL, theme.warn)),
+                    )
+                } else {
+                    let note = match (fit.silence, silence) {
+                        (ChipFit::Ellipsis, rail::Silence::SetUp(_)) => "State\u{2026}",
+                        (ChipFit::Ellipsis, rail::Silence::Restart(_)) => "Restart\u{2026}",
+                        _ => full_note,
+                    };
+                    let button_label = if fit.silence == ChipFit::Ellipsis {
+                        "Set up".to_string()
+                    } else {
+                        format!("Set up {}", which.title())
+                    };
+                    this.child(
+                        div()
+                            .id(("pane-silent", id))
+                            .flex_none()
+                            .h(px(20.0))
+                            .pl(px(8.0))
+                            .pr(px(if is_setup { 3.0 } else { 8.0 }))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded_full()
+                            .bg(theme.warn.opacity(0.14))
+                            .text_size(px(11.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.warn)
+                            .when(fit.silence == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
+                            .child(note)
+                            .when(is_setup, |this| {
+                                this.child(
+                                    widgets::pill(
+                                        ("pane-set-up", id),
+                                        15.0,
+                                        widgets::Colours {
+                                            fill: theme.warn,
+                                            text: theme.on_fill,
+                                            hover: theme.warn.opacity(0.85),
+                                            press: theme.warn.opacity(0.7),
+                                        },
+                                    )
+                                        .px(px(7.0))
+                                        .text_size(px(11.0))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .child(SharedString::from(button_label))
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.set_up_pane(id, cx);
+                                        })),
+                                )
+                            }),
+                    )
+                }
+            })
+            .when_some(suggestion.filter(|_| fit.suggestion != ChipFit::Hidden), |this, program| {
+                let track = program.clone();
+                if fit.suggestion == ChipFit::Icon {
+                    this.child(
+                        div()
+                            .id(("pane-looks", id))
+                            .flex_none()
+                            .h(px(20.0))
+                            .px(px(5.0))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme.accent.opacity(0.12))
+                            .tooltip(widgets::tip("Looks like an agent", Some("Click to track"), None, theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.teach(&track, id, cx);
+                            }))
+                            .child(glyph(assets::BOT, controls::ICON_SMALL, theme.accent)),
+                    )
+                } else {
+                    let note = if fit.suggestion == ChipFit::Ellipsis { "Agent\u{2026}" } else { "Looks like an agent" };
+                    this.child(
+                        div()
+                            .id(("pane-looks", id))
+                            .flex_none()
+                            .h(px(20.0))
+                            .pl(px(8.0))
+                            .pr(px(3.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .rounded_full()
+                            .bg(theme.accent.opacity(0.12))
+                            .text_size(px(11.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.accent)
+                            .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip("Looks like an agent", None, None, theme)))
+                            .child(note)
+                            .child(
                                 widgets::pill(
-                                    ("pane-set-up", id),
+                                    ("pane-track", id),
                                     15.0,
                                     widgets::Colours {
-                                        fill: theme.warn,
+                                        fill: theme.accent,
                                         text: theme.on_fill,
-                                        hover: theme.warn.opacity(0.85),
-                                        press: theme.warn.opacity(0.7),
+                                        hover: theme.accent.opacity(0.85),
+                                        press: theme.accent.opacity(0.7),
                                     },
                                 )
                                     .px(px(7.0))
                                     .text_size(px(11.0))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .child(SharedString::from(format!("Set up {}", which.title())))
+                                    .child("Track")
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
-                                        this.set_up_pane(id, cx);
+                                        this.teach(&track, id, cx);
                                     })),
                             )
-                        }),
-                )
-            })
-            .when_some(suggestion, |this, program| {
-                let track = program.clone();
-                this.child(
-                    div()
-                        .id(("pane-looks", id))
-                        .flex_none()
-                        .h(px(20.0))
-                        .pl(px(8.0))
-                        .pr(px(3.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.0))
-                        .rounded_full()
-                        .bg(theme.accent.opacity(0.12))
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.accent)
-                        .child("Looks like an agent")
-                        .child(
-                            widgets::pill(
-                                ("pane-track", id),
-                                15.0,
-                                widgets::Colours {
-                                    fill: theme.accent,
-                                    text: theme.on_fill,
-                                    hover: theme.accent.opacity(0.85),
-                                    press: theme.accent.opacity(0.7),
-                                },
-                            )
-                                .px(px(7.0))
-                                .text_size(px(11.0))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .child("Track")
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.teach(&track, id, cx);
-                                })),
-                        )
-                        .child(
-                            round_button(("pane-not-agent", id), assets::CLOSE, theme, 17.0).on_click(
-                                cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.not_an_agent(&program, cx);
-                                }),
+                            .child(
+                                round_button(("pane-not-agent", id), assets::CLOSE, theme, 17.0).on_click(
+                                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.not_an_agent(&program, cx);
+                                    }),
+                                ),
                             ),
-                        ),
-                )
+                    )
+                }
             })
             .child(
                 div()
@@ -540,5 +970,65 @@ mod tests {
         assert_eq!(headline, "Cannot reconnect to devbox: host key changed.");
         assert_eq!(rest, "Find out first.");
         assert_eq!(button, "Try again");
+    }
+
+    #[test]
+    fn narrow_pane_header_steps_chips_down_in_order_and_keeps_close_inside() {
+        let crowded = HeaderChips {
+            heading_chars: 10,
+            zoomed: true,
+            form: true,
+            branch_chars: Some(18),
+            said: true,
+            helpers: 3,
+            silence: Some(true),
+            suggestion: true,
+            zoomable: true,
+        };
+        let wide = header_fit(1200.0, crowded);
+        assert_eq!(wide.zoomed, ChipFit::Full);
+        assert_eq!(wide.form, ChipFit::Full);
+        assert_eq!(wide.branch, ChipFit::Full);
+        assert_eq!(wide.said, ChipFit::Full);
+        assert_eq!(wide.helpers, ChipFit::Full);
+        assert_eq!(wide.silence, ChipFit::Full);
+        assert_eq!(wide.suggestion, ChipFit::Full);
+
+        // At 140% scale, a 440..560 pt pane is 314..400 design pt wide.
+        let narrow_140 = header_fit(314.0, crowded);
+        assert_eq!(narrow_140.helpers, ChipFit::Hidden);
+        assert_eq!(narrow_140.branch, ChipFit::Hidden);
+        assert_eq!(narrow_140.said, ChipFit::Hidden);
+        assert_eq!(narrow_140.silence, ChipFit::Hidden);
+        // The most important chip (`form`) stays on the bar in compact form,
+        // while `heading_max` is capped so the right-hand controls (`pane-close`, `pane-menu`) never overflow the pane.
+        assert_ne!(narrow_140.form, ChipFit::Hidden);
+        assert!(narrow_140.heading_max >= 36.0 && narrow_140.heading_max <= 180.0);
+
+        // Stepping down across widths is monotonic: no chip grows more verbose as the pane narrows.
+        let rank = |fit: ChipFit| match fit {
+            ChipFit::Hidden => 0,
+            ChipFit::Icon => 1,
+            ChipFit::Ellipsis => 2,
+            ChipFit::Full => 3,
+        };
+        let mut prev = wide;
+        for w in (180..=1200).rev().step_by(10) {
+            let cur = header_fit(w as f32, crowded);
+            assert!(rank(cur.helpers) <= rank(prev.helpers));
+            assert!(rank(cur.branch) <= rank(prev.branch));
+            assert!(rank(cur.said) <= rank(prev.said));
+            assert!(rank(cur.silence) <= rank(prev.silence));
+            assert!(rank(cur.suggestion) <= rank(prev.suggestion));
+            assert!(rank(cur.zoomed) <= rank(prev.zoomed));
+            assert!(rank(cur.form) <= rank(prev.form));
+            prev = cur;
+        }
+    }
+
+    #[test]
+    fn ellipsised_word_shortens_only_when_longer_than_the_cap() {
+        assert_eq!(ellipsised_word("main", 6), "main");
+        assert_eq!(ellipsised_word("par/scale2-very-long-branch", 7), "par/sca\u{2026}");
     }
 }

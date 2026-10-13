@@ -339,10 +339,12 @@ impl Workspace {
             Shown::Reading | Shown::Said(_) => None,
         };
         let compact = area.w < 620.0;
+        let show_esc_hint = area.w >= 420.0;
         let local = !preview.far;
         let header = div()
             .flex_none()
             .h(px(40.0))
+            .overflow_hidden()
             .px(px(14.0))
             .flex()
             .items_center()
@@ -353,12 +355,14 @@ impl Workspace {
             .child(
                 div()
                     .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .items_baseline()
                     .gap(px(6.0))
                     .child(
                         div()
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(13.5))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
@@ -406,7 +410,9 @@ impl Workspace {
                 |this, _, cx| this.preview_copy(cx),
                 cx,
             ))
-            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Esc closes"))
+            .when(show_esc_hint, |header| {
+                header.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Esc closes"))
+            })
             .child(probe::named(
                 round_button("preview-close", assets::CLOSE, theme, 24.0)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
