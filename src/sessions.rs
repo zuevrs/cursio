@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
+mod codex_fixture;
 mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
