@@ -250,6 +250,9 @@ usage: cursio                 open the window
                               runs that start by themselves, on a time or an event,
                               kept by the session server (`[[schedule]]` in the
                               config; cursio schedule --help)
+       cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
+                              the sessions that agents had before, a project's or all
+                              of Codex's, newest first (cursio sessions --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -317,6 +320,9 @@ fn main() {
         }
         Some("schedule") => {
             std::process::exit(on_machine("schedule", &rest()).unwrap_or_else(|| schedule_cmd::command(&rest())))
+        }
+        Some("sessions") => {
+            std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
         }
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))

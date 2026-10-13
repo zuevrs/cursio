@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod cli;
 mod codex;
 #[cfg(test)]
 mod codex_fixture;
@@ -29,6 +30,8 @@ mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
 pub use live::{Back, back_to, has_content_here, live_here};
+
+pub use cli::command;
 
 /// The most of a file that is read to find what was asked first in it.
 const HEAD: u64 = 384 * 1024;
