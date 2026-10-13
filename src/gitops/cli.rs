@@ -26,6 +26,9 @@ usage: cursio git [--root DIR] [--json] [--machine NAME] VERB ...
   pr [view]                   the pull request of the branch, with its checks
   pr create --title TEXT [--body TEXT | --body-file FILE] [--base BRANCH] [--draft]
   checks                      what the checks of the pull request say
+  author                      who a commit would be by, as git knows it
+  message                     the message of the last commit
+  diff [--staged] PATH        what git says of one file: what is not staged yet, or with --staged what is
 
 It works through git, and through gh for pull requests (signed in as you are). --root is the project's folder (the
 current one by default); --json says it as JSON.
@@ -368,6 +371,22 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             let checks = checks(root)?;
             Ok(said(checks_text(&checks), "checks", checks))
         }
+        "author" => {
+            line.rest()?;
+            let who = author(root)?;
+            Ok(said(format!("{who}\n"), "author", who))
+        }
+        "message" => {
+            line.rest()?;
+            let text = head_message(root)?;
+            Ok(said(format!("{text}\n"), "message", text))
+        }
+        "diff" => {
+            let staged = line.flag("--staged");
+            let [path]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("diff: name one file".to_string()))?;
+            let text = diff_text(root, &path, if staged { Scope::Staged } else { Scope::Unstaged })?;
+            Ok(said(text.clone(), "diff", text))
+        }
         other => Err(Told::Usage(format!("not something to do: {other}"))),
     }
 }
@@ -553,6 +572,34 @@ mod tests {
         let (code, out, _) = git_in(&repo, &["discard", "--yes", "f.txt"]);
         assert_eq!((code, out.as_str()), (0, "discarded 1 path\n"));
         assert!(place.git(&repo, &["diff"]).is_empty());
+    }
+
+    #[test]
+    fn who_a_commit_is_by_and_the_last_message_and_one_part_of_a_file_are_asked_by_their_verbs() {
+        let Some(place) = Place::new("cliwho") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "f.txt", "one\n");
+        place.save(&repo, "first\n\nwith more");
+        let (code, said) = json_in(&repo, &["author"]);
+        assert_eq!((code, said["author"].as_str()), (0, Some("Test Person <test@example.com>")));
+        assert_eq!(git_in(&repo, &["author"]).1, "Test Person <test@example.com>\n");
+        let (_, said) = json_in(&repo, &["message"]);
+        assert_eq!(said["message"], "first\n\nwith more");
+        place.write(&repo, "f.txt", "one\ntwo\n");
+        let (_, said) = json_in(&repo, &["diff", "f.txt"]);
+        assert!(said["diff"].as_str().unwrap().contains("+two"), "{said}");
+        let (_, said) = json_in(&repo, &["diff", "--staged", "f.txt"]);
+        assert_eq!(said["diff"], "", "nothing is staged yet");
+        place.git(&repo, &["add", "f.txt"]);
+        let (_, said) = json_in(&repo, &["diff", "--staged", "f.txt"]);
+        assert!(said["diff"].as_str().unwrap().contains("+two"));
+        let (_, said) = json_in(&repo, &["diff", "f.txt"]);
+        assert_eq!(said["diff"], "", "all of it is staged now");
+        assert_eq!(git_in(&repo, &["diff"]).0, 2, "a file is to be named");
+        // Where git has no name for the person, the error says what to run.
+        place.identify(false);
+        let (code, said) = json_in(&repo, &["author"]);
+        assert_eq!((code, said["error"]["kind"].as_str()), (1, Some("no_identity")));
     }
 
     #[test]
