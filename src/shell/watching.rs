@@ -91,6 +91,11 @@ fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, Str
 /// about it after them.
 fn first_line(said: &str) -> String {
     let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it failed without a word");
+    // `ssh: connect to host box port 22: Connection refused` is "Connection refused" where the computer is named already.
+    let line = match line.strip_prefix("ssh: connect to host ") {
+        Some(rest) => rest.rsplit_once(": ").map_or(rest, |(_, why)| why),
+        None => line,
+    };
     line.chars().take(140).collect()
 }
 
@@ -110,6 +115,17 @@ fn poll(spec: &MachineConfig) -> Result<Vec<farwatch::Row>, String> {
     farwatch::parse(&done.stdout)
 }
 
+/// Whether what `cursio answer PANE` says over there is still a question whose option number `option` is `label`: an
+/// answer is pressed only for the question it was picked for.
+fn still_asks(said: &str, option: usize, label: &str) -> Result<(), String> {
+    let menu = farwatch::menu_of(said).ok_or_else(|| "what it asks cannot be read".to_string())?;
+    if menu.options.get(option).map(String::as_str) == Some(label) {
+        Ok(())
+    } else {
+        Err("it asks something else now".to_string())
+    }
+}
+
 /// What is said to an agent, and whether it got there.
 fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), String> {
     let pane = pane.to_string();
@@ -122,10 +138,7 @@ fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), String> {
             if asked.code != 0 {
                 return Err("nothing is being asked there any more".to_string());
             }
-            let menu = farwatch::menu_of(&asked.stdout).ok_or_else(|| "what it asks cannot be read".to_string())?;
-            if menu.options.get(*option) != Some(label) {
-                return Err("it asks something else now".to_string());
-            }
+            still_asks(&asked.stdout, *option, label)?;
             ended(far_exec(spec, &["answer", &pane, &(option + 1).to_string()])?)
         }
         FarJob::Text(text) => ended(far_exec(spec, &["send", "--", &pane, text])?),
@@ -507,5 +520,30 @@ impl Shell {
             out.push_str(&format!("asks: {}\n", self.far.asks));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_went_wrong_is_said_in_a_line_and_ssh_does_not_name_the_computer_twice() {
+        assert_eq!(first_line("ssh: connect to host box port 22: Connection refused\n\nme@box cannot be reached."), "Connection refused");
+        assert_eq!(first_line("\n  me@box: Permission denied (publickey).\nmore"), "me@box: Permission denied (publickey).");
+        assert_eq!(first_line(""), "it failed without a word");
+        assert_eq!(first_line(&"x".repeat(300)).len(), 140);
+        let done = remote::Executed { code: 1, stdout: String::new(), stderr: "cursio: there is no pane 3\n".to_string() };
+        assert_eq!(why_of(&done), "there is no pane 3 (exit 1)");
+        let said_on_stdout = remote::Executed { code: 2, stdout: "nothing is being asked\n".to_string(), stderr: String::new() };
+        assert_eq!(why_of(&said_on_stdout), "nothing is being asked (exit 2)");
+    }
+
+    #[test]
+    fn an_answer_is_pressed_only_for_the_question_it_was_picked_for() {
+        assert_eq!(still_asks("Run it?\n  > 1. Yes\n    2. No\n", 1, "No"), Ok(()));
+        assert_eq!(still_asks("Delete it?\n  > 1. Delete\n    2. Yes\n", 1, "No"), Err("it asks something else now".to_string()));
+        assert_eq!(still_asks("Run it?\n    1. Yes\n    2. No\n", 2, "Maybe"), Err("it asks something else now".to_string()));
+        assert_eq!(still_asks("nothing is being asked", 0, "Yes"), Err("what it asks cannot be read".to_string()));
     }
 }

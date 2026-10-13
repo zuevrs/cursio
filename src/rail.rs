@@ -1886,7 +1886,7 @@ mod tests {
         assert_eq!(shown_count(&[]), 0);
         assert_eq!(shown_count(&[gone(0)]), 0);
         assert_eq!(shown_count(&[gone(2)]), 1);
-        assert_eq!(shown_count(&[gone(0), agent(1, Look::Working)]), 2, "shown beside what is there");
+        assert_eq!(shown_count(&[gone(0), agent(1, Look::Working)]), 1, "it is on the rail beside what is there, and is not counted");
         assert!(!wanted(Show::Always, shown_count(&[gone(0)]), false, false));
         assert!(wanted(Show::Always, shown_count(&[gone(3)]), false, false));
     }

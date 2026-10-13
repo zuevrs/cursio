@@ -176,7 +176,7 @@ pub fn gone_agent(machine: &str, gone: Gone) -> Agent {
         key: (Some(machine.to_string()), rail::UNREACHABLE),
         name: machine.to_string(),
         seat: None,
-        place: Some(format!("unreachable \u{b7} {}", gone.seen_words())),
+        place: Some(gone.seen_words()),
         look: Look::Idle,
         message: Some(gone.words()),
         task: None,
@@ -585,7 +585,7 @@ mod tests {
         let gone = entry.gone.clone().unwrap();
         assert_eq!((gone.last_seen_secs, gone.agents, gone.waiting, gone.stuck), (Some(70), 1, 1, false));
         assert_eq!(gone.why.as_deref(), Some("ssh: connect to host devbox port 22: Connection refused"));
-        assert_eq!(entry.place.as_deref(), Some("unreachable \u{b7} last seen 1m ago"));
+        assert_eq!(entry.place.as_deref(), Some("last seen 1m ago"));
         // It is back and moved on while away: what it says now is what is on the rail, and nothing is told.
         let back = watch.answered(Ok(vec![row(1, Some(AgentState::Done))]), at(80, start));
         assert!(back.is_empty());
@@ -612,7 +612,7 @@ mod tests {
         let entry = watch.gone(at(2, start)).unwrap();
         let gone = entry.gone.unwrap();
         assert_eq!((gone.last_seen_secs, gone.stuck, gone.why.as_deref()), (None, true, Some("needs a login")));
-        assert_eq!(entry.place.as_deref(), Some("unreachable \u{b7} not reached yet"));
+        assert_eq!(entry.place.as_deref(), Some("not reached yet"));
         // A plain refusal is asked again, slowly.
         let mut other = Watch::new("mini", start);
         other.answered(Err("Connection refused".to_string()), at(1, start));
