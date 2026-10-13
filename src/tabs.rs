@@ -160,6 +160,37 @@ pub fn cell_width(room: f32, count: usize) -> Option<f32> {
     Some((room + GAP) / shown - GAP)
 }
 
+/// Which tabs in the strip are shown when `width` (in real points, at `scale`) cannot hold them all: the unpinned
+/// tabs fold away first, the last of them first, then the pinned (or kept) ones last of all, and the current tab
+/// (`front`) never. Returned in the order of the row.
+pub fn shown_in_strip(pinned: &[bool], front: usize, width: f32, scale: f32) -> Vec<usize> {
+    let count = pinned.len();
+    let all: Vec<usize> = (0..count).collect();
+    let room = width / scale.max(0.01);
+    if count < 2 || room < MIN_WIDTH {
+        return all;
+    }
+    let needed = count as f32 * MIN_WIDTH + (count - 1) as f32 * GAP;
+    if needed <= room {
+        return all;
+    }
+    let fit = (((room + GAP) / (MIN_WIDTH + GAP)).floor().max(1.0) as usize).min(count);
+    let mut fold_away = count - fit;
+    let mut kept = vec![true; count];
+    for pass_pinned in [false, true] {
+        for ix in (0..count).rev() {
+            if fold_away == 0 {
+                break;
+            }
+            if ix != front && pinned[ix] == pass_pinned && kept[ix] {
+                kept[ix] = false;
+                fold_away -= 1;
+            }
+        }
+    }
+    all.into_iter().filter(|ix| kept[*ix]).collect()
+}
+
 /// The name of a project as the label of its tabs is, and how wide that is.
 pub fn label_of(name: &str) -> (String, f32) {
     const MOST: usize = 14;
@@ -912,5 +943,22 @@ mod tests {
         assert_eq!(fold_tip(&names, 1, 0, 0), "2 tabs, 1 ask something of you");
         assert_eq!(fold_tip(&names, 0, 2, 0), "2 tabs, 2 at work");
         assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 ask something of you, 1 at work, 1 stopped with an error");
+    }
+
+    #[test]
+    fn the_strip_folds_unpinned_tabs_last_first_and_pinned_tabs_last_of_all() {
+        // Four tabs, the last kept with a project (`pinned`), the third in front: at 100% all four fit in 412 pt,
+        // and at 140% only three fit, so the unpinned tab before the front folds away and the kept tab stays.
+        let pins = [false, false, false, true];
+        assert_eq!(shown_in_strip(&pins, 2, 412.0, 1.0), vec![0, 1, 2, 3]);
+        assert_eq!(shown_in_strip(&pins, 2, 412.0, 1.4), vec![0, 2, 3]);
+        // In an even narrower strip that fits two at 140%, the remaining unpinned tab (0) goes before the kept tab (3).
+        assert_eq!(shown_in_strip(&pins, 2, 290.0, 1.4), vec![2, 3]);
+        // With only room for one, the pinned tab finally gives way to the current tab, which never folds away.
+        assert_eq!(shown_in_strip(&pins, 2, 160.0, 1.4), vec![2]);
+        // Among several unpinned tabs, the last ones fold away first; among several pinned tabs, the last ones too.
+        let many = [true, false, true, false, false];
+        assert_eq!(shown_in_strip(&many, 1, 300.0, 1.0), vec![0, 1, 2]);
+        assert_eq!(shown_in_strip(&many, 1, 200.0, 1.0), vec![0, 1]);
     }
 }
