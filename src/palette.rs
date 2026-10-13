@@ -3042,7 +3042,7 @@ mod tests {
     #[test]
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
-        assert_eq!(lists.len(), 7);
+        assert_eq!(lists.len(), 8);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
