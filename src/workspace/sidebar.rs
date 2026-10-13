@@ -6,9 +6,7 @@ use super::*;
 use crate::sidebar as model;
 use model::Row;
 
-/// How tall a row is with the second line, and with the title alone.
-const ROW_TWO: f32 = 48.0;
-const ROW_ONE: f32 = 34.0;
+// How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
 /// What a line of facts under the others adds to a row.
 const ROW_FACTS: f32 = 15.0;
 /// The heading of a project, and the heading of a machine.
@@ -188,7 +186,7 @@ impl Workspace {
     /// when they are along the top, or when a panel has the sidebar's room. The keys that go to the next tab, or to the
     /// third, count along this and not along the tabs, which the list has regrouped by project.
     pub(super) fn listed_tabs(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<usize>> {
-        if self.side_width(f32::from(window.viewport_size().width)) == 0.0 {
+        if self.side_width(f32::from(crate::scale::viewport(window).width)) == 0.0 {
             return None;
         }
         let rows = self.sidebar_rows(cx);
@@ -258,7 +256,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.sidebar.width = Some(model::clamp_width(f32::from(event.position.x)));
+        self.sidebar.width = Some(model::clamp_width(crate::scale::design(f32::from(event.position.x))));
         cx.notify();
     }
 
@@ -526,11 +524,7 @@ impl Workspace {
             .mx(px(SIDE))
             .pl(px(10.0))
             .pr(px(6.0))
-            .h(px(match (two, with_facts) {
-                (false, false) => ROW_ONE,
-                (true, false) | (false, true) => ROW_TWO,
-                (true, true) => ROW_TWO + ROW_FACTS,
-            }))
+            .h(px(crate::scale::row_height(if two { crate::scale::Row::TabTwo } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }))
             .flex_none()
             .flex()
             .items_center()
@@ -1010,7 +1004,7 @@ impl Workspace {
             TabDo::Rename => self.start_rename(ix, window, cx),
             TabDo::Mark => {
                 let pane = self.tabs[ix].focused;
-                let at = self.side_width(f32::from(window.viewport_size().width)) + 24.0;
+                let at = self.side_width(f32::from(crate::scale::viewport(window).width)) + 24.0;
                 self.open_mark_menu(pane, at, window, cx);
             }
             TabDo::Pin => {

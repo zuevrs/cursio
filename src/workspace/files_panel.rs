@@ -156,7 +156,7 @@ impl Workspace {
 
     /// Whether a panel is open and is drawn, in the window as it is now.
     pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
-        let width = f32::from(window.viewport_size().width);
+        let width = f32::from(crate::scale::viewport(window).width);
         let (sessions, files) = self.docks(width - self.side_width(width));
         match side {
             Side::Left => sessions > 0.0,
@@ -683,7 +683,7 @@ impl Workspace {
         let left = self.side_width(window_width);
         let avail = window_width - left;
         let (sessions, files) = self.docks(avail);
-        let pointer = f32::from(event.position.x);
+        let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
             Side::Left => self.files.sessions.width = Some(dragged_width(pointer - left - INSET, avail, files)),
             Side::Right => self.files.width = Some(dragged_width(window_width - INSET - pointer, avail, sessions)),

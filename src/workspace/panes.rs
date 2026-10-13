@@ -279,7 +279,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> PaneId {
         let theme = self.theme;
-        let font_size = px(self.font_size);
+        let font_size = gpui_kit::px(self.font_size);
         let family = SharedString::from(self.config.font.family.clone());
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;

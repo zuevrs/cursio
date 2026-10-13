@@ -63,12 +63,13 @@ use crate::wire::{AgentState, PaneInfo, Request};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
     Entity, EventEmitter, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Render, ScrollHandle, ScrollStrategy, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
-    canvas, point, px, svg,
+    canvas, point, svg,
 };
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -1049,7 +1050,9 @@ impl Render for Workspace {
         }
         self.card_keep_keyboard(window, cx);
         self.ship_keep(window, cx);
-        let viewport = window.viewport_size();
+        // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
+        crate::scale::apply(window);
+        let viewport = crate::scale::viewport(window);
         self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");
@@ -1138,6 +1141,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_bigger))
             .on_action(cx.listener(Self::on_smaller))
             .on_action(cx.listener(Self::on_reset_size))
+            .on_action(cx.listener(Self::on_zoom_interface_in))
+            .on_action(cx.listener(Self::on_zoom_interface_out))
+            .on_action(cx.listener(Self::on_zoom_interface_reset))
             .on_action(cx.listener(Self::on_minimize))
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_toggle_palette))
@@ -1155,7 +1161,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_sessions))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
-                this.drag_docks(event, f32::from(window.viewport_size().width), cx);
+                this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.drag_sidebar(event, cx);
             }))
             .on_mouse_up(

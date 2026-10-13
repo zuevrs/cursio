@@ -791,7 +791,7 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
         |_, _, _| {},
         move |bounds, _, window, _| {
             let began = Instant::now();
-            let width = f32::from(bounds.size.width);
+            let width = crate::scale::design(f32::from(bounds.size.width));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for art in &arts {
                     let corners = corners_of(&art.rect, width);

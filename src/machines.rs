@@ -6,9 +6,10 @@ use crate::assets;
 use crate::theme::Theme;
 use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, Hsla, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, px, svg,
+    SharedString, StatefulInteractiveElement, Styled, div, svg,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

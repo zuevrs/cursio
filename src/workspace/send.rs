@@ -158,7 +158,7 @@ impl Workspace {
     /// Opens the list of agents that something is to be sent to one of, with
     /// the keyboard in it.
     fn open_pick(&mut self, send: Send, choices: Vec<Recipient>, window: &mut Window, cx: &mut Context<Self>) {
-        let size = window.viewport_size();
+        let size = crate::scale::viewport(window);
         let at = (f32::from(size.width) / 2.0 - 140.0, f32::from(size.height) * 0.26);
         self.pick = Some(AgentPick { send, choices, cursor: 0, at });
         self.pane_menu = None;

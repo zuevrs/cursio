@@ -1,0 +1,216 @@
+//! How big the interface is, and how roomy its lists are.
+//!
+//! The chrome (the bars, the rows, the panels, the menus, the settings) is written in points as `px(14.0)`, some 1,800 of
+//! them. Rather than a second spelling of each, a file of the chrome takes `px` from here in place of GPUI's
+//! (`use crate::scale::px`): it is GPUI's `px` times the scale the person chose (`ui_scale`), so every length that is
+//! written as a literal follows it, and so does every named length that goes through it (`controls::SM`, `BAR_HEIGHT`).
+//!
+//! So inside the chrome a length is in design points, the points of an interface at 100 per cent. What comes in from the
+//! window (its size, where the pointer is, the bounds something was drawn in) is real points and is turned into design
+//! points first (`viewport`, `design`); what goes out is real again when it is drawn. Layout arithmetic (how wide the
+//! panels are, how many rows fit) is done in design points and needs no knowing of the scale.
+//!
+//! GPUI's rem size is set to the same factor (`apply`), so what the component library draws in rems (the height of its
+//! buttons, its text) follows as well.
+//!
+//! What does not follow: the text of the panes (`element.rs` and `view.rs` keep GPUI's own `px`: the terminal has its own
+//! size), what the system draws (the traffic lights, the menus of the menu bar, notifications), and the files that have not
+//! taken `px` from here (the chat, `chat_ui.rs` and `chat_states.rs`, and the welcome).
+//!
+//! Density is the second choice here: comfortable or compact rows. Each list asks `row_height` for its row, which is one
+//! table with the two numbers of each.
+
+use crate::config::{Density, UiScale};
+use gpui_kit::{Pixels, Size, Window, size};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+static PERCENT: AtomicU32 = AtomicU32::new(UiScale::WHOLE);
+static COMPACT: AtomicBool = AtomicBool::new(false);
+
+/// What the interface is drawn at from now on, in every window. The caller asks for a new frame.
+pub fn set(scale: UiScale, density: Density) {
+    PERCENT.store(UiScale::snapped(i64::from(scale.0)).0, Ordering::Relaxed);
+    COMPACT.store(density == Density::Compact, Ordering::Relaxed);
+}
+
+/// The scale in per cent.
+pub fn percent() -> u32 {
+    PERCENT.load(Ordering::Relaxed)
+}
+
+/// What every length is multiplied by.
+pub fn factor() -> f32 {
+    percent() as f32 / 100.0
+}
+
+/// How roomy the lists are now.
+pub fn density() -> Density {
+    if COMPACT.load(Ordering::Relaxed) { Density::Compact } else { Density::Comfortable }
+}
+
+/// A line of this many points or fewer is a hair (a rule, a ring): it is not made thicker, which would only blur it.
+const HAIR_LINE: f32 = 1.5;
+
+/// `points` of design, as many points as they are at this factor, to the half point: a whole device pixel on the screens
+/// that have two to the point, so that edges stay sharp. A hair is left as it is, and so is everything at 100 per cent.
+fn scaled(points: f32, factor: f32) -> f32 {
+    if (factor - 1.0).abs() < f32::EPSILON || points.abs() <= HAIR_LINE {
+        return points;
+    }
+    (points * factor * 2.0).round() / 2.0
+}
+
+/// A length of design, in the real points it is drawn at now. For arithmetic that is compared with what the window says.
+pub fn lens(points: f32) -> f32 {
+    scaled(points, factor())
+}
+
+/// GPUI's `px` for a length of the chrome: the scale follows it.
+pub fn px(points: f32) -> Pixels {
+    gpui_kit::px(lens(points))
+}
+
+/// A length that is already real: where something is in the window, what the system decided. It does not scale.
+pub fn raw(points: f32) -> Pixels {
+    gpui_kit::px(points)
+}
+
+/// Real points, as design points: how wide the window is, in the units the chrome lays itself out in.
+pub fn design(real: f32) -> f32 {
+    real / factor()
+}
+
+/// The window's size in design points.
+pub fn viewport(window: &Window) -> Size<Pixels> {
+    let real = window.viewport_size();
+    size(raw(design(f32::from(real.width))), raw(design(f32::from(real.height))))
+}
+
+/// Gives the window the rem size that goes with the scale, which the component library draws by.
+pub fn apply(window: &mut Window) {
+    window.set_rem_size(gpui_kit::px(16.0 * factor()));
+}
+
+/// A list whose rows density changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// A session in the panel at the left.
+    Session,
+    /// A changed file in the panel at the right.
+    Change,
+    /// A line of the files.
+    File,
+    /// A tab of the sidebar that has one line, and one that has two.
+    Tab,
+    TabTwo,
+    /// A row of the palette.
+    Palette,
+    /// A setting in a page, and a line of a list that grows (the computers, the programs).
+    Setting,
+    Listed,
+}
+
+/// The comfortable height of each row and its compact one, in design points: a little under a sixth lower, as a list
+/// that is kept open beside the panes wants.
+const ROWS: [(Row, f32, f32); 8] = [
+    (Row::Session, 46.0, 39.0),
+    (Row::Change, 34.0, 29.0),
+    (Row::File, 24.0, 20.0),
+    (Row::Tab, 34.0, 29.0),
+    (Row::TabTwo, 48.0, 41.0),
+    (Row::Palette, crate::controls::ROW, 26.0),
+    (Row::Setting, 52.0, 44.0),
+    (Row::Listed, 44.0, 37.0),
+];
+
+/// The room above and below the words of the rows that have some, comfortable and compact: a row whose words are two lines
+/// is as tall as they and this make it, whatever its least height says.
+const PADS: [(Row, f32, f32); 3] = [(Row::Setting, 9.0, 6.0), (Row::Change, 3.0, 2.0), (Row::Listed, 8.0, 5.0)];
+
+impl Density {
+    /// How tall a row of this list is, in design points.
+    pub fn row_height(self, row: Row) -> f32 {
+        let (_, comfortable, compact) = ROWS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 32.0, 27.0));
+        if self == Density::Compact { compact } else { comfortable }
+    }
+
+    /// The room above and below the words of a row of this list, in design points.
+    pub fn row_pad(self, row: Row) -> f32 {
+        let (_, comfortable, compact) = PADS.iter().find(|(known, ..)| *known == row).copied().unwrap_or((row, 4.0, 3.0));
+        if self == Density::Compact { compact } else { comfortable }
+    }
+}
+
+/// How tall a row of this list is now, in design points.
+pub fn row_height(row: Row) -> f32 {
+    density().row_height(row)
+}
+
+/// The room above and below the words of a row of this list now.
+pub fn row_pad(row: Row) -> f32 {
+    density().row_pad(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_length_is_multiplied_and_kept_to_the_half_point() {
+        assert_eq!(scaled(28.0, 1.0), 28.0);
+        assert_eq!(scaled(28.0, 1.4), 39.0);
+        assert_eq!(scaled(28.0, 0.85), 24.0);
+        // 13.5 at 85 per cent is 11.475: the nearest half point.
+        assert_eq!(scaled(13.5, 0.85), 11.5);
+        for percent in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
+            for points in [4.0_f32, 8.0, 12.0, 13.5, 24.0, 38.0, 244.0] {
+                let made = scaled(points, percent as f32 / 100.0);
+                assert!((made * 2.0 - (made * 2.0).round()).abs() < 1e-4, "{points} at {percent}: {made}");
+                assert!((made - points * percent as f32 / 100.0).abs() <= 0.25 + 1e-4, "{points} at {percent}: {made}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hair_keeps_its_thickness_at_any_scale() {
+        for factor in [0.85, 1.0, 1.4] {
+            assert_eq!(scaled(1.0, factor), 1.0);
+            assert_eq!(scaled(0.5, factor), 0.5);
+            assert_eq!(scaled(0.0, factor), 0.0);
+        }
+        // What is just over a hair is a length like another.
+        assert_eq!(scaled(2.0, 1.4), 3.0);
+    }
+
+    #[test]
+    fn something_that_is_twice_as_long_stays_twice_as_long() {
+        // The proportions of the chrome hold at the extremes, within the half point that edges are kept to.
+        for factor in [0.85_f32, 1.15, 1.4] {
+            for points in [8.0_f32, 14.0, 22.0, 38.0, 100.0] {
+                let (short, long) = (scaled(points, factor), scaled(points * 2.0, factor));
+                assert!((long - 2.0 * short).abs() <= 0.5 + 1e-4, "{points} at {factor}: {short} {long}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_is_about_a_sixth_lower_when_compact_and_never_a_row_that_cannot_be_hit() {
+        for (row, comfortable, compact) in ROWS {
+            assert_eq!(Density::Comfortable.row_height(row), comfortable);
+            assert_eq!(Density::Compact.row_height(row), compact);
+            let cut = 1.0 - compact / comfortable;
+            assert!((0.12..=0.18).contains(&cut), "{row:?} loses {:.0}%", cut * 100.0);
+            assert!(compact >= 20.0, "{row:?} is {compact}");
+        }
+        // A row is told once: the table has no row twice.
+        for (ix, (row, ..)) in ROWS.iter().enumerate() {
+            assert!(!ROWS[ix + 1..].iter().any(|(other, ..)| other == row), "{row:?}");
+        }
+    }
+
+    #[test]
+    fn the_rows_the_old_code_drew_are_the_comfortable_ones() {
+        assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
+        assert_eq!(Density::Comfortable.row_height(Row::File), 24.0);
+    }
+}

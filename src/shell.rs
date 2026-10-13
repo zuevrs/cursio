@@ -238,6 +238,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
+        crate::scale::set(config.ui_scale, config.density);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
         if config.terminal.tab_menu && !scripted {
             crate::complete::refresh_aliases();
@@ -939,6 +940,11 @@ impl Shell {
         let old = std::mem::replace(&mut self.config, new.clone());
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
+        // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
+        if new.ui_scale != old.ui_scale || new.density != old.density {
+            crate::scale::set(new.ui_scale, new.density);
+            cx.notify();
+        }
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));

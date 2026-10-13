@@ -291,6 +291,8 @@ impl Workspace {
         match command {
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
+            Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
+            Command::ZoomInterfaceReset => entry.showing(Show::Value(format!("{}%", crate::scale::percent()))),
             Command::ToggleAppearance => entry.showing(Show::Value(self.theme.appearance.name().to_string())),
             Command::ChangeTheme => {
                 let name = crate::theme::schemes::find(self.theme.scheme).map_or("", |scheme| scheme.name);

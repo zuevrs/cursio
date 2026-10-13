@@ -12,10 +12,11 @@ use crate::search::{self, Match};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
 use alacritty_terminal::grid::Dimensions as _;
+use crate::scale::px;
 use gpui_kit::{
     AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point, px, svg,
+    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, point, svg,
 };
 use std::time::Duration;
 

@@ -123,7 +123,7 @@ impl Workspace {
         }
         self.font_size = size;
         self.touch(cx);
-        let size = px(self.font_size);
+        let size = gpui_kit::px(self.font_size);
         for pane in self.panes.values() {
             pane.view.update(cx, |view, cx| view.set_font_size(size, cx));
         }

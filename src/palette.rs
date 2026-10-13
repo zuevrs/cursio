@@ -10,11 +10,12 @@ use crate::theme::{Scheme, Theme, schemes};
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     App, AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle, HighlightStyle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled, StyledText, Subscription, WeakEntity, Window,
-    div, point, px, svg,
+    div, point, svg,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -27,7 +28,9 @@ use goto::{Kind, Narrow};
 
 /// Rows shown at once.
 const ROWS: usize = 8;
-const ROW_HEIGHT: f32 = controls::ROW;
+fn row_height() -> f32 {
+    crate::scale::row_height(crate::scale::Row::Palette)
+}
 /// The line a group of rows is named on.
 const HEAD_HEIGHT: f32 = 28.0;
 /// The narrowest the card is, and the widest it grows to for long titles.
@@ -133,6 +136,12 @@ pub enum Command {
     /// The switch of the menu bar's "Over Full-Screen Apps": Cursio, and the rail with it, may be shown over an app that
     /// has the whole screen, at the price of its Dock icon.
     RailOverFullScreen,
+    /// The whole interface a step bigger or smaller, or as big as it was; the text of the panes keeps its own size (Bigger Text).
+    ZoomInterfaceIn,
+    ZoomInterfaceOut,
+    ZoomInterfaceReset,
+    /// The rows of the lists lower (compact), or as roomy as they were.
+    ToggleDensity,
 }
 
 impl Command {
@@ -193,6 +202,10 @@ impl Command {
         Command::StageAll,
         Command::NextWaiting,
         Command::RailOverFullScreen,
+        Command::ZoomInterfaceIn,
+        Command::ZoomInterfaceOut,
+        Command::ZoomInterfaceReset,
+        Command::ToggleDensity,
     ];
 
     pub fn title(self) -> &'static str {
@@ -253,6 +266,10 @@ impl Command {
             Command::StageAll => "Stage All",
             Command::NextWaiting => "Go to the Next Agent That Waits for You",
             Command::RailOverFullScreen => "Show the Rail Over Full-Screen Apps",
+            Command::ZoomInterfaceIn => "Zoom In the Interface",
+            Command::ZoomInterfaceOut => "Zoom Out the Interface",
+            Command::ZoomInterfaceReset => "Reset the Interface Zoom",
+            Command::ToggleDensity => "Toggle Compact Rows",
         }
     }
 
@@ -322,6 +339,10 @@ impl Command {
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
+            Command::ZoomInterfaceIn => "⌥⌘+",
+            Command::ZoomInterfaceOut => "⌥⌘−",
+            Command::ZoomInterfaceReset => "⌥⌘0",
+            Command::ToggleDensity => return None,
         })
     }
 
@@ -407,6 +428,10 @@ impl Command {
             Command::RailOverFullScreen => {
                 "rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above"
             }
+            Command::ZoomInterfaceIn => "ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes",
+            Command::ZoomInterfaceOut => "ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes",
+            Command::ZoomInterfaceReset => "ui scale size default hundred percent actual interface chrome zoom reset",
+            Command::ToggleDensity => "density compact comfortable tight rows spacing lists dense roomy lower smaller",
         }
     }
 }
@@ -1766,8 +1791,8 @@ fn sections(lines: &[Line]) -> (Vec<usize>, Vec<&'static str>) {
 /// How tall the list is for `rows` rows under `heads` headings: all of it, up to `ROWS` rows and a half one, and two headings,
 /// and the padding. The half row is what says there is more to scroll to; a sliver of one would look like a mistake.
 fn list_height(rows: usize, heads: usize) -> f32 {
-    let content = rows as f32 * ROW_HEIGHT + heads as f32 * HEAD_HEIGHT;
-    let most = (ROWS as f32 + 0.5) * ROW_HEIGHT + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
+    let content = rows as f32 * row_height() + heads as f32 * HEAD_HEIGHT;
+    let most = (ROWS as f32 + 0.5) * row_height() + if heads > 0 { 2.0 * HEAD_HEIGHT } else { 0.0 };
     content.min(most) + 2.0 * controls::SM
 }
 
@@ -2072,7 +2097,7 @@ impl ListDelegate for Rows {
         let title_most = (self.width * 0.62).max(160.0);
         let content = div()
             .w_full()
-            .h(px(ROW_HEIGHT))
+            .h(px(row_height()))
             .px(px(controls::MD))
             .flex()
             .items_center()
@@ -2139,7 +2164,7 @@ impl ListDelegate for Rows {
         let content = probe::named(content, || line.probe.clone());
         Some(
             ListItem::new(("palette-row", row))
-                .h(px(ROW_HEIGHT))
+                .h(px(row_height()))
                 .mx(px(controls::SM))
                 .px(px(0.0))
                 .py(px(0.0))
@@ -2236,7 +2261,7 @@ impl Palette {
 impl Render for Palette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let viewport = window.viewport_size();
+        let viewport = crate::scale::viewport(window);
         let width = self.width();
         // The list of the library is given the rows when they are not the ones it has, and told which is chosen.
         if std::mem::take(&mut self.remake) {
@@ -3094,12 +3119,12 @@ mod tests {
 
     #[test]
     fn the_list_is_as_tall_as_its_rows_up_to_a_few_and_all_rows_are_the_height_of_a_row() {
-        assert_eq!(ROW_HEIGHT, controls::ROW);
+        assert_eq!(row_height(), controls::ROW);
         // Three rows, no headings: the rows and the padding round them.
-        assert_eq!(list_height(3, 0), 3.0 * ROW_HEIGHT + 2.0 * controls::SM);
+        assert_eq!(list_height(3, 0), 3.0 * row_height() + 2.0 * controls::SM);
         // Never taller than eight rows and a half, and two headings when there are headings.
-        assert_eq!(list_height(100, 0), (ROWS as f32 + 0.5) * ROW_HEIGHT + 2.0 * controls::SM);
-        assert_eq!(list_height(100, 6), (ROWS as f32 + 0.5) * ROW_HEIGHT + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
+        assert_eq!(list_height(100, 0), (ROWS as f32 + 0.5) * row_height() + 2.0 * controls::SM);
+        assert_eq!(list_height(100, 6), (ROWS as f32 + 0.5) * row_height() + 2.0 * HEAD_HEIGHT + 2.0 * controls::SM);
         // Eight rows are all there is room for without the half one; nine already show it.
         assert!(list_height(8, 0) < list_height(9, 0));
         assert_eq!(list_height(9, 0), list_height(100, 0));
