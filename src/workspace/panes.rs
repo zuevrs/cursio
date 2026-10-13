@@ -132,6 +132,7 @@ impl Workspace {
             _quiet: None,
             _news: None,
             elsewhere: elsewhere::Elsewhere::default(),
+            runs: schedules::Runs::default(),
             remote_history: None,
             browser: browser_view::Browser::new(cx),
             _subscriptions: subscriptions,

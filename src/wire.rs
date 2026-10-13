@@ -416,6 +416,11 @@ pub enum Request {
     },
     /// Starts a schedule's run now, as if it were due. Answered with `Text` (what was started) or `Error`.
     RunSchedule { name: String },
+    /// The runs the schedules of this computer did, from its history file: those that are news for the person (over and
+    /// not read, or waiting on an answer) when `news`, else every one that is kept. Answered with `Runs`.
+    Runs { news: bool },
+    /// The person has read these runs: they are news no more. Answered with `Ok`.
+    ReadRuns { ids: Vec<u64> },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -481,6 +486,8 @@ pub enum Reply {
     /// The agents that run outside Cursio, all of them as they are now: told to the windows that said they want to
     /// hear of them, when it changes, and once when they join.
     Elsewhere(Vec<Elsewhere>),
+    /// The answer to `Runs`: the runs, oldest first.
+    Runs(Vec<crate::runs::Run>),
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -884,6 +891,9 @@ mod tests {
             Request::Hello { version: VERSION, outside: true },
             Request::Hello { version: VERSION, outside: false },
             outside_word(),
+            Request::Runs { news: true },
+            Request::Runs { news: false },
+            Request::ReadRuns { ids: vec![3, 9] },
         ];
         for request in requests {
             let bytes = control(&request);
@@ -915,6 +925,18 @@ mod tests {
             Reply::Panes(vec![info]),
             Reply::Elsewhere(vec![elsewhere_row()]),
             Reply::Elsewhere(Vec::new()),
+            Reply::Runs(vec![crate::runs::Run {
+                id: 4,
+                schedule: "nightly".into(),
+                started: 1_760_000_000,
+                finished: Some(1_760_000_042),
+                status: crate::runs::Status::Failed,
+                why: "schedule".into(),
+                seats: vec![crate::runs::Seat { pane: 1 << 20, name: "nightly-4/run".into(), machine: None, watch: true }],
+                note: Some("exit 3".into()),
+                read: false,
+            }]),
+            Reply::Runs(Vec::new()),
         ];
         for reply in replies {
             let bytes = control(&reply);
