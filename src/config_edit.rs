@@ -1184,8 +1184,8 @@ mod tests {
         assert!(on.contains("# the other one"), "{on}");
         let off = apply(&on, &Pick::WatchMachine("mini".into(), false).changes()).unwrap();
         assert_eq!(Config::parse(&off).unwrap().machines.iter().map(|one| one.watch).collect::<Vec<_>>(), [false, false]);
-        // A name that is not there leaves the file as it was.
-        assert_eq!(apply(&before, &Pick::WatchMachine("nothing".into(), true).changes()).unwrap(), before);
+        // A name that is not there is no change, and says so.
+        assert!(apply(&before, &Pick::WatchMachine("nothing".into(), true).changes()).unwrap_err().contains("nothing"));
     }
 
     #[test]
