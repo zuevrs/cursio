@@ -3540,6 +3540,11 @@ fn part_id(row: usize, at: usize) -> usize {
     (((row as u64 & 0xF_FFFF) << 44) | ((at as u64 & 0xFF_FFFF) << 20)) as usize
 }
 
+/// The row that a part's id (see `part_id`) was made in.
+fn row_of_part(id: usize) -> usize {
+    ((id as u64) >> 44) as usize
+}
+
 /// What tells an item of a list from the others of the list and of the conversation: the id of the list and the place of the item.
 fn item_id(list: usize, at: usize) -> usize {
     list | (at & 0xF_FFFF)
@@ -3787,7 +3792,7 @@ fn code_lines(plan: &CodePlan) -> Vec<Div> {
 /// lines shows that many, with a control under them for more (and for fewer again).
 fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let row = id / 1000;
+    let row = row_of_part(id);
     // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
     let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("code-{id}-{step}"), false)).unwrap_or(false)).count();
     let plan = code_plan(lang, code, id, theme, steps);
@@ -5090,6 +5095,17 @@ mod tests {
             let list = part_id(row, 5);
             for at in 0..1_200 {
                 assert!(items.insert(item_id(list, at)), "item {at} of the list at row {row} has the id of another");
+            }
+        }
+    }
+
+    #[test]
+    fn the_row_that_a_part_was_made_in_is_read_back_from_its_id() {
+        // A block of code keeps what is open of it under its row: the ids are not `row * 1000 + place` any more, and a row that is read
+        // as that is another row (or none).
+        for row in [0usize, 1, 2, 999, 1000, 4_000, 123_456] {
+            for at in [0usize, 1, 5, 999, 1_000, 1_199, 70_000] {
+                assert_eq!(row_of_part(part_id(row, at)), row, "part {at} of row {row}");
             }
         }
     }
