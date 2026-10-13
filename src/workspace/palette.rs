@@ -458,7 +458,10 @@ impl Workspace {
             .map(|chip| (chip.name.to_string(), chip.host.as_deref().unwrap_or_default().to_string()))
             .chain(machines.known.iter().map(|known| (known.name.to_string(), known.host.to_string())))
             .collect();
-        entries.extend(crate::palette::ssh_rows(&crate::machines::ssh_hosts(), &used));
+        // ssh's files are read out of the way of the window (see `machines::KeptHosts`): the palette has what was read last, and
+        // what is read now is for the next time it is opened.
+        cx.background_executor().spawn(async { crate::machines::read_ssh_hosts() }).detach();
+        entries.extend(crate::palette::ssh_rows(&crate::machines::ssh_hosts_kept(), &used));
         entries.extend(Setup::ALL.iter().map(|setup| Entry::setup(*setup)));
         for rig in self.config.rigs.iter().filter(|rig| !rig.seats.is_empty()) {
             entries.push(Entry::rig(&rig.name, rig.seats.len(), false));

@@ -81,6 +81,9 @@ pub fn run() {
     // event loop, and is carried out in the app.
     let (commands, mut asked) = futures::channel::mpsc::unbounded();
     summon::install(commands);
+    // ssh's own names are read now, out of the window's way, so that the palette and the settings have them the first
+    // time they are opened (`machines::KeptHosts`).
+    std::thread::spawn(|| drop(crate::machines::read_ssh_hosts()));
 
     let application = gpui_kit::application().with_assets(assets::Assets);
     // The Dock icon was clicked while the window was away.

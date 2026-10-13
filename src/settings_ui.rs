@@ -506,7 +506,7 @@ impl SettingsView {
             standing: HashMap::new(),
             builds: HashMap::new(),
             connecting: None,
-            ssh_hosts: crate::machines::ssh_hosts(),
+            ssh_hosts: crate::machines::ssh_hosts_kept(),
             agents_there: None,
             there: HashMap::new(),
             there_said: HashMap::new(),
@@ -546,7 +546,23 @@ impl SettingsView {
         if view.page == Page::Agents {
             view.catalogue_open(cx);
         }
+        view.look_at_ssh_hosts(cx);
         view
+    }
+
+    /// ssh's own names are read out of the way of the window (their files are in the home, which may be on a volume that does not
+    /// answer), and are shown when they have been read: until then, what was read last.
+    fn look_at_ssh_hosts(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async { crate::machines::read_ssh_hosts() }).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.ssh_hosts != found {
+                    this.ssh_hosts = found;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// The file says this now.
@@ -556,7 +572,7 @@ impl SettingsView {
         self.catalogue_refresh();
         self.chosen = chosen;
         self.problem = None;
-        self.ssh_hosts = crate::machines::ssh_hosts();
+        self.look_at_ssh_hosts(cx);
         if roots_changed {
             self.look_in_roots(cx);
         }
