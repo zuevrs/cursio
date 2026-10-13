@@ -1431,8 +1431,9 @@ mod tests {
         let Some(listener) = listen(&place, 0o700) else { return };
         // A server that takes the connection and never says a word.
         std::thread::spawn(move || listener.incoming().flatten().for_each(std::mem::forget));
-        // Long enough for the stand-in to be started and to write its line: 300 ms was not, on a Mac with other builds going.
-        let target = Target { upgrade_within: Duration::from_secs(2), ..place.target() };
+        // Long enough for the stand-in to be started and to write its line: 300 ms was not, on a Mac with other builds
+        // going, and 2 s was not at a load average of 40.
+        let target = Target { upgrade_within: Duration::from_secs(6), ..place.target() };
         let why = daemon_holds(&target, "t").unwrap_err();
         assert!(why.contains("did not answer the upgrade in time"), "{why}");
         assert_eq!(place.started().len(), 1, "the proxy was run once, and not left running");
