@@ -2683,10 +2683,98 @@ fn quoted(line: &str) -> Option<&str> {
     Some(after.strip_prefix(' ').unwrap_or(after))
 }
 
+/// How many container marks (a quotation's `>`, an item's `-` `*` `+`, `3.` or `3)`) may stand in front of the words of one line
+/// and be left to the library to nest. It reads a line of them in a time that grows with the square of their number (4 KB of
+/// `- - - ...` is a third of a second, 16 KB is five seconds, on the thread that draws), and a page that a model quotes can hold
+/// such a line, so what is past the eighth is set as plain text.
+const MOST_MARKS: usize = 8;
+
+/// The most bytes of text that one text view is handed (see `pieces`): the library's time must stay a bound for what no container
+/// makes slow either (`*a*a*a ...` grows in the same way).
+const MOST_PIECE: usize = 16 << 10;
+
+/// Where in `line` the first mark that is past `allowed` of them begins, when there is one: the marks at the front of the line, with
+/// no more than a code block's room between them (more than four columns is not a nesting), each a `>`, a `-` `*` `+` before a blank,
+/// or one to nine digits with a `.` or `)` before a blank. The place is that of the character that makes it a mark (the dot of `3.`).
+fn first_mark_past(line: &str, allowed: usize) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let blank = |at: usize| bytes.get(at).is_none_or(|byte| matches!(byte, b' ' | b'\t'));
+    let (mut at, mut seen) = (0, 0);
+    loop {
+        let mut room = 0;
+        while let Some(byte) = bytes.get(at).filter(|byte| matches!(byte, b' ' | b'\t')) {
+            room += if *byte == b'\t' { 4 } else { 1 };
+            at += 1;
+        }
+        let mark = match bytes.get(at) {
+            Some(b'>') => at,
+            Some(b'-' | b'*' | b'+') if blank(at + 1) => at,
+            Some(digit) if digit.is_ascii_digit() => {
+                let end = at + bytes[at..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+                if end - at > 9 || !matches!(bytes.get(end), Some(b'.' | b')')) || !blank(end + 1) {
+                    return None;
+                }
+                end
+            }
+            _ => return None,
+        };
+        if room > 4 {
+            return None;
+        }
+        if seen == allowed {
+            return Some(mark);
+        }
+        seen += 1;
+        at = mark + 1;
+    }
+}
+
+/// A line with the marks that are past `MOST_MARKS` set as plain text: the first of them has a backslash before it (`\-`, `\>`,
+/// `3\.`), which the library reads as the character itself, and what follows it is words in the middle of a line, where it reads
+/// no mark. `taken` is how many marks were cut from the front of the line already (the `>` of a quotation's line, the `-` of an item).
+fn marks_capped(line: &str, taken: usize) -> std::borrow::Cow<'_, str> {
+    match first_mark_past(line, MOST_MARKS.saturating_sub(taken)) {
+        Some(at) => std::borrow::Cow::Owned(format!("{}\\{}", &line[..at], &line[at..])),
+        None => std::borrow::Cow::Borrowed(line),
+    }
+}
+
+/// Every line of a text, capped as `marks_capped` does, for what goes to the library without being cut into parts first.
+fn capped_lines(text: &str) -> String {
+    text.lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
+}
+
+/// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time. A piece ends where a line does: at the
+/// last blank line of its second half when it has one (the library puts a gap there anyway), else at its last line end, else (a line
+/// longer than a piece) after its last space, else at the last whole character. What is shorter than a piece is one.
+fn pieces(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while rest.len() > MOST_PIECE {
+        let mut end = MOST_PIECE;
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let window = &rest[..end];
+        let cut = window
+            .rfind("\n\n")
+            .map(|at| at + 2)
+            .filter(|cut| *cut >= end / 2)
+            .or_else(|| window.rfind('\n').map(|at| at + 1))
+            .or_else(|| window.rfind(' ').map(|at| at + 1))
+            .unwrap_or(end);
+        let (piece, tail) = rest.split_at(cut);
+        out.push(piece);
+        rest = tail;
+    }
+    out.push(rest);
+    out
+}
+
 /// What the agent said, cut into the parts that are set one way each (see `Block`). A block of code that is not closed (it is still
 /// being said) goes to the end of the text.
 fn blocks(text: &str) -> Vec<Block> {
-    fn flush(prose: &mut Vec<&str>, out: &mut Vec<Block>) {
+    fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
         let joined = prose.join("\n");
         if !joined.trim().is_empty() {
             out.push(Block::Prose(joined.trim_matches('\n').to_string()));
@@ -2694,7 +2782,7 @@ fn blocks(text: &str) -> Vec<Block> {
         prose.clear();
     }
     let mut out = Vec::new();
-    let mut prose: Vec<&str> = Vec::new();
+    let mut prose: Vec<std::borrow::Cow<str>> = Vec::new();
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         if let Some((fence, lang)) = fence_open(line) {
@@ -2709,12 +2797,13 @@ fn blocks(text: &str) -> Vec<Block> {
             out.push(Block::Code { lang, code: code.join("\n") });
         } else if let Some((level, words)) = heading_of(line) {
             flush(&mut prose, &mut out);
-            out.push(Block::Heading(level, words));
+            out.push(Block::Heading(level, marks_capped(&words, 0).into_owned()));
         } else if let Some(first) = quoted(line) {
             flush(&mut prose, &mut out);
-            let mut quote = vec![first];
+            // A line of a quotation has lost its first mark, which counts as one of the eight.
+            let mut quote = vec![marks_capped(first, 1)];
             while let Some(more) = lines.peek().and_then(|next| quoted(next)) {
-                quote.push(more);
+                quote.push(marks_capped(more, 1));
                 lines.next();
             }
             out.push(Block::Quote(quote.join("\n")));
@@ -2734,11 +2823,11 @@ fn blocks(text: &str) -> Vec<Block> {
                     }
                     let depth = stops.len() - 1;
                     let marker = if depth > 0 && marker == "\u{2022}" { "\u{25e6}".to_string() } else { marker };
-                    bullets.push(Bullet { depth, marker, text: words.trim().to_string() });
+                    bullets.push(Bullet { depth, marker, text: marks_capped(words.trim(), 1).into_owned() });
                 } else if let Some(last) = bullets.last_mut() {
                     // What goes on under an item, in a little, is more of it.
                     last.text.push('\n');
-                    last.text.push_str(rest.trim_end());
+                    last.text.push_str(&marks_capped(rest.trim_end(), 0));
                 }
                 // The list goes on while there are items, and lines in a little under them, with blank lines between: it ends at a line
                 // that is neither, and at a fence or a heading, which are blocks of their own.
@@ -2762,7 +2851,7 @@ fn blocks(text: &str) -> Vec<Block> {
             }
             out.push(Block::List(bullets));
         } else {
-            prose.push(line);
+            prose.push(marks_capped(line, 0));
         }
     }
     flush(&mut prose, &mut out);
@@ -2840,14 +2929,37 @@ fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElem
 }
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
-fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> TextView {
+fn prose_view(id: (&'static str, usize), words: String, theme: Theme) -> AnyElement {
     let ix = id.1;
-    TextView::markdown(id, words).style(prose_style(theme)).code_block_actions(move |block, _, _| {
-        let code = block.code();
-        let mut hasher = DefaultHasher::new();
-        code.hash(&mut hasher);
-        Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+    in_pieces(id, &words, |id, words| {
+        TextView::markdown(id, words).style(prose_style(theme)).code_block_actions(move |block, _, _| {
+            let code = block.code();
+            let mut hasher = DefaultHasher::new();
+            code.hash(&mut hasher);
+            Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+        })
     })
+}
+
+/// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with
+/// the gap that the library leaves between paragraphs. Words no longer than a piece are the one view that they always were. The
+/// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
+/// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
+fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+    let parts = pieces(words);
+    if let [only] = parts[..] {
+        return view(id.into(), only.to_string()).into_any_element();
+    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .children(parts.into_iter().enumerate().map(|(at, piece)| {
+            let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
+            view(named, piece.to_string())
+        }))
+        .into_any_element()
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
@@ -3048,7 +3160,9 @@ fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>,
                     .text_color(dim)
                     .line_height(relative(PROSE_LINE))
                     // A text view that has a style of its own no longer takes the colour of what it sits in, so it is told.
-                    .child(TextView::markdown(("thinking", ix), text.to_string()).style(prose_style(theme)).text_color(dim)),
+                    .child(in_pieces(("thinking", ix), &capped_lines(text), |id, words| {
+                        TextView::markdown(id, words).style(prose_style(theme)).text_color(dim)
+                    })),
             )
         })
         .into_any_element()
@@ -4315,6 +4429,146 @@ mod tests {
         // A line that only looks like the start of one of them is a paragraph's.
         assert_eq!(blocks("#hashtag and -dash and 1.5 and ```inline``` code"), vec![Block::Prose("#hashtag and -dash and 1.5 and ```inline``` code".into())]);
         assert!(blocks("").is_empty());
+    }
+
+    /// How many container marks (a quote's `>`, an item's `-` `*` `+`, `3.` or `3)`) the library would read in front of the words of
+    /// this line, counted by taking them off one by one (which is not how `marks_capped` finds them).
+    fn marks_in(line: &str) -> usize {
+        let mut rest = line.trim_start_matches([' ', '\t']);
+        let mut marks = 0;
+        loop {
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            let blank = |after: &str| after.is_empty() || after.starts_with([' ', '\t']);
+            rest = if let Some(after) = rest.strip_prefix('>') {
+                after
+            } else if let Some(after) = rest.strip_prefix(['-', '*', '+']).filter(|after| blank(after)) {
+                after
+            } else if let Some(after) = rest[digits..].strip_prefix(['.', ')']).filter(|after| (1..=9).contains(&digits) && blank(after)) {
+                after
+            } else {
+                return marks;
+            };
+            rest = rest.trim_start_matches([' ', '\t']);
+            marks += 1;
+        }
+    }
+
+    /// The most marks that the library is handed in front of the words of a line of any part of `parts`: a quotation's lines and the
+    /// first line of an item have lost their first one, which counts.
+    fn most_marks_in(parts: &[Block]) -> usize {
+        let mut most = 0;
+        for part in parts {
+            match part {
+                Block::Prose(words) | Block::Heading(_, words) => most = most.max(words.lines().map(marks_in).max().unwrap_or(0)),
+                Block::Quote(words) => most = most.max(words.lines().map(|line| 1 + marks_in(line)).max().unwrap_or(0)),
+                Block::List(bullets) => {
+                    for bullet in bullets {
+                        let mut lines = bullet.text.lines();
+                        most = most.max(lines.next().map_or(0, |line| 1 + marks_in(line))).max(lines.map(marks_in).max().unwrap_or(0));
+                    }
+                }
+                Block::Code { .. } => {}
+            }
+        }
+        most
+    }
+
+    #[test]
+    fn a_line_that_nests_marks_deeper_than_eight_is_handed_to_the_library_with_the_rest_set_as_plain_text() {
+        // The worst inputs of the review (each is one line that a page the model quotes can hold, and ends in a word so that it is
+        // not a rule): a list in a list, numbers, a quotation in a quotation, and all of them mixed, in the places a line is set.
+        let inputs = [
+            "- ".repeat(2000) + "x",
+            "- ".repeat(8000) + "x",
+            "1. ".repeat(4000) + "x",
+            "* ".repeat(2000) + "x",
+            "+ ".repeat(2000) + "x",
+            "2) ".repeat(4000) + "x",
+            ">".repeat(32_000) + "x",
+            "> ".repeat(8000) + "x",
+            "- > 1. ".repeat(3000) + "x",
+            "> - 1) ".repeat(3000) + "x",
+            "-\t".repeat(4000) + "x",
+            format!("# {}x", "- ".repeat(3000)),
+            format!("some words\n{}x\nmore words", "> ".repeat(4000)),
+            format!("- an item\n  {}x\n- {}x", "> ".repeat(3000), "- ".repeat(3000)),
+            format!("> {}x\n>{}x", "- ".repeat(3000), ">".repeat(3000)),
+        ];
+        for text in &inputs {
+            let (started, head) = (Instant::now(), text.chars().take(24).collect::<String>());
+            let parts = blocks(text);
+            let took = started.elapsed();
+            assert!(most_marks_in(&parts) <= MOST_MARKS, "{} marks stay in {head:?} ...", most_marks_in(&parts));
+            assert!(took < Duration::from_millis(250), "{took:?} for {head:?} ...: the part of the words that Cursio does is linear");
+        }
+        // What is past the eighth is plain text: the same words, the one mark written with a backslash, and nothing else changed.
+        let Block::List(bullets) = &blocks(&("- ".repeat(40) + "x"))[0] else { panic!("a list") };
+        assert_eq!(bullets[0].text, "- ".repeat(7) + "\\" + &"- ".repeat(32) + "x", "the item's own mark is the first of eight");
+        assert_eq!(blocks(&("> ".repeat(10) + "x")), vec![Block::Quote("> ".repeat(7) + "\\> > x")], "a quotation's own mark is the first of eight");
+        assert_eq!(
+            blocks(&format!("{}x", "1. ".repeat(10))),
+            vec![Block::List(vec![Bullet { depth: 0, marker: "1.".into(), text: "1. ".repeat(7) + "1\\. 1. x" }])],
+            "a number is written with the backslash before its dot",
+        );
+        assert_eq!(blocks(&format!("# {}x", "- ".repeat(10))), vec![Block::Heading(1, "- ".repeat(8) + "\\- - x")]);
+        assert_eq!(blocks("a\n1\\. 2) 3) 4) 5) 6) 7) 8) 9) x"), vec![Block::Prose("a\n1\\. 2) 3) 4) 5) 6) 7) 8) 9) x".into())]);
+        // Up to eight is left to the library as it was: a quotation of five levels, a list of seven in one line, a line of prose.
+        assert_eq!(blocks("> > > > > x"), vec![Block::Quote("> > > > x".into())]);
+        assert_eq!(blocks("a - b > c 1. d"), vec![Block::Prose("a - b > c 1. d".into())]);
+        assert_eq!(blocks("- - - - - - - x"), vec![Block::List(vec![Bullet { depth: 0, marker: "\u{2022}".into(), text: "- - - - - - x".into() }])]);
+    }
+
+    #[test]
+    fn a_text_for_the_library_is_cut_in_pieces_of_at_most_16_kib_at_the_end_of_a_line() {
+        assert_eq!(pieces(""), vec![""]);
+        assert_eq!(pieces("a\nb"), vec!["a\nb"]);
+        let whole = "x".repeat(MOST_PIECE);
+        assert_eq!(pieces(&whole), vec![whole.as_str()], "as long as a piece is one");
+        // Lines of 100 bytes: every piece ends where a line does, and nothing is lost.
+        let lines = ("l".repeat(99) + "\n").repeat(1000);
+        let parts = pieces(&lines);
+        assert!(parts.len() >= 7 && parts.iter().all(|piece| piece.len() <= MOST_PIECE && piece.ends_with('\n')), "{:?}", parts.iter().map(|p| p.len()).collect::<Vec<_>>());
+        assert_eq!(parts.concat(), lines);
+        // Paragraphs: the cut falls between two of them, when there is a place for it in the second half of a piece.
+        let paragraphs = ("p".repeat(1500) + "\nq\n\n").repeat(30);
+        let parts = pieces(&paragraphs);
+        assert!(parts.len() >= 3 && parts.iter().all(|piece| piece.len() <= MOST_PIECE && piece.ends_with("\n\n")));
+        assert_eq!(parts.concat(), paragraphs);
+        // One line longer than a piece goes at a space, and a word longer than one, or a text of two-byte letters, at a letter.
+        let line = "word ".repeat(10_000);
+        let parts = pieces(&line);
+        assert!(parts.len() >= 3 && parts.iter().all(|piece| piece.len() <= MOST_PIECE && piece.ends_with(' ')));
+        assert_eq!(parts.concat(), line);
+        let blob = "\u{e9}".repeat(40_000);
+        let parts = pieces(&blob);
+        assert!(parts.len() >= 5 && parts.iter().all(|piece| piece.len() <= MOST_PIECE));
+        assert_eq!(parts.concat(), blob);
+        // It takes no time at the size that a conversation's message can have (the engine keeps a megabyte of them).
+        let big = "a line of words\n".repeat(70_000);
+        let started = Instant::now();
+        let parts = pieces(&big);
+        assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
+        assert_eq!(parts.concat().len(), big.len());
+        assert!(parts.len() >= 68);
+    }
+
+    #[test]
+    fn what_the_agent_thought_is_capped_as_what_it_said_is() {
+        let thought = format!("Planning\n\n{}x\n- fine", "> ".repeat(500));
+        let capped = capped_lines(&thought);
+        assert!(capped.lines().all(|line| marks_in(line) <= MOST_MARKS), "{capped:.80}");
+        assert!(capped.starts_with(&format!("Planning\n\n{}\\> ", "> ".repeat(8))), "{capped:.80}");
+        assert!(capped.ends_with("x\n- fine"));
+        assert_eq!(capped_lines("one\ntwo"), "one\ntwo");
+    }
+
+    #[test]
+    fn a_long_prose_is_one_part_and_is_cut_into_pieces_when_its_words_are_handed_over() {
+        let text = ("a sentence of some length. ".repeat(40) + "\n\n").repeat(40);
+        let parts = blocks(&text);
+        assert_eq!(parts.len(), 1, "the parts are by what they are; the pieces are cut when the words are handed over");
+        let Block::Prose(words) = &parts[0] else { panic!("prose") };
+        assert!(words.len() > MOST_PIECE && pieces(words).len() >= 2);
     }
 
     #[test]
