@@ -1162,6 +1162,10 @@ impl Shell {
         if new.rail_everywhere() != old.rail_everywhere() {
             self.rail.set_everywhere(new.rail_everywhere());
         }
+        // The number on the Dock icon is put on, or taken off, as the switch is turned: not at the next change of the queue.
+        if new.dock_badge() != old.dock_badge() {
+            self.refresh_attention(window, cx);
+        }
         if new.voice != old.voice {
             self.voice.reconfigure(new.voice.clone());
         }
@@ -1861,7 +1865,7 @@ impl Shell {
         {
             // The number on the Dock icon is how many agents ask for the user, counted once each (the queue), when the user wants one.
             let asking = self.asks.count();
-            let label = (self.config.dock_badge() && asking > 0 && !window.is_window_active()).then(|| asking.to_string());
+            let label = notify::dock_label(self.config.dock_badge(), asking, window.is_window_active());
             crate::macos::set_badge(label.as_deref());
             if let (Some(status), Some(mtm)) = (&self.status, objc2::MainThreadMarker::new()) {
                 status.set_attention(away, mtm);
@@ -2774,6 +2778,9 @@ impl Shell {
         }
         out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
         out.push_str(&format!("withdrawn: {}\nasking: {}\n", self.notifier.withdrawn(), self.asks.count()));
+        // What the Dock icon says whenever the window is away (a scripted window touches no Dock icon, so this is what it would say).
+        let dock = notify::dock_label(self.config.dock_badge(), self.asks.count(), false);
+        out.push_str(&format!("dock: {}\n", dock.as_deref().unwrap_or("-")));
         out
     }
 

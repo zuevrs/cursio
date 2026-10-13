@@ -3958,12 +3958,17 @@ impl SettingsView {
     fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let told = &self.config.notifications;
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
-        let mut items = vec![self.row(
-            "Notifications",
-            "Tell you when an agent waits for you, or a command ends",
-            "alerts banner",
-            notifications,
-        )];
+        // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
+        let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
+        let mut items = vec![
+            self.row("Notifications", "Tell you when an agent waits for you, or a command ends", "alerts banner", notifications),
+            self.row(
+                "Dock badge",
+                "The number of agents that ask for you, on the Dock icon while Cursio is not in front",
+                "badge dock icon count number red asks waiting",
+                dock,
+            ),
+        ];
         if told.enabled {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
             let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);

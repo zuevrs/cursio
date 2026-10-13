@@ -197,6 +197,8 @@ pub enum Pick {
     ForgetAcpAgent(String),
     /// The agent that New Chat starts, by its name; an empty name is none (the first that is ready).
     DefaultChatAgent(String),
+    /// Whether the Dock icon carries the number of agents that ask for the user (`dock_badge`, which is on unless it says `false`).
+    DockBadge(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -385,6 +387,7 @@ impl Pick {
             }],
             Pick::ForgetAcpAgent(name) => vec![Change::RemoveEntry { array: "acp_agent", key: "name", value: name.clone() }],
             Pick::DefaultChatAgent(name) => one("", "default_chat_agent", Setting::Text(name.clone())),
+            Pick::DockBadge(on) => one("", "dock_badge", Setting::Bool(*on)),
         }
     }
 }
@@ -1077,6 +1080,20 @@ mod tests {
         let own = apply("checkpoints_max_files = 1000\ncheckpoints_max_mib = 64\n", &Pick::Checkpoints(true).changes()).unwrap();
         let config = Config::parse(&own).unwrap();
         assert_eq!((config.checkpoints, config.checkpoints_max_files, config.checkpoints_max_mib), (true, Some(1000), Some(64)), "{own}");
+    }
+
+    #[test]
+    fn the_switch_for_the_dock_badge_writes_its_key_once_and_it_is_read_back() {
+        // A file that does not say has the badge on.
+        assert!(Config::parse(SAMPLE).unwrap().dock_badge());
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let off = apply(start, &Pick::DockBadge(false).changes()).unwrap();
+            assert!(!Config::parse(&off).unwrap().dock_badge(), "{off}");
+            assert_eq!(off.lines().filter(|line| line.starts_with("dock_badge = ")).count(), 1, "{off}");
+            let on = apply(&off, &Pick::DockBadge(true).changes()).unwrap();
+            assert!(Config::parse(&on).unwrap().dock_badge(), "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("dock_badge = ")).count(), 1, "{on}");
+        }
     }
 
     #[test]
