@@ -617,6 +617,7 @@ impl Workspace {
         };
         let mut pinned_row: Vec<gpui_kit::AnyElement> = Vec::new();
         let mut strip_row: Vec<gpui_kit::AnyElement> = Vec::new();
+        let mut strip_items_vec: Vec<tabs::Item> = Vec::new();
         let mut placed = vec![false; self.leaving.len()];
         for (item, chip) in items.iter().zip(built) {
             let (first, pinned) = first_of(item);
@@ -627,7 +628,39 @@ impl Workspace {
                     row.push(self.chip_leaving(ghost));
                 }
             }
+            if !pinned {
+                strip_items_vec.push(item.clone());
+            }
             row.push(chip);
+        }
+        // When a tab in the strip is kept with a project and the strip is too narrow to show them all, the unpinned tabs
+        // fold away into the overflow chip first (last first) so the kept tab stays in view.
+        let mut folded_out = false;
+        if self.leaving.is_empty()
+            && strip_items_vec
+                .iter()
+                .any(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
+        {
+            let pins: Vec<bool> = strip_items_vec
+                .iter()
+                .map(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].kept_with.is_some()))
+                .collect();
+            let front = strip_items_vec
+                .iter()
+                .position(|item| match item {
+                    tabs::Item::Tab(ix) => *ix == self.active,
+                    tabs::Item::Folded { tabs: members, .. } => members.contains(&self.active),
+                })
+                .unwrap_or(0);
+            let shown = tabs::shown_in_strip(&pins, front, room, 1.0);
+            if shown.len() < strip_row.len() {
+                folded_out = true;
+                strip_row = strip_row
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(at, chip)| shown.contains(&at).then_some(chip))
+                    .collect();
+            }
         }
         for (at, ghost) in self.leaving.iter().enumerate() {
             if !placed[at] && (ghost.next.is_none() || ghost.row.pinned) {
@@ -638,7 +671,7 @@ impl Workspace {
         let (has_pins, has_rest) = (!pinned_row.is_empty(), !strip_row.is_empty());
 
         // More tabs than the strip shows: a way to all of them, by name.
-        let hidden = self.tab_scroll.max_offset().x > px(2.0);
+        let hidden = folded_out || self.tab_scroll.max_offset().x > px(2.0);
         let count = self.tabs.len();
 
         div()
