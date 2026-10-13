@@ -92,6 +92,9 @@ fn belongs_to_the_starter(name: &str) -> bool {
         "KONSOLE_VERSION",
         // The app that started it; the shell is told it is Cursio instead.
         "__CFBundleIdentifier",
+        // The key of the chat pane that a Cursio was started from: it is not the key of any pane here, and a pane
+        // that is not started to run a chat has none (see `chat::Token`).
+        crate::chat::PANE_VARIABLE,
     ];
     const PREFIXES: &[&str] = &["ITERM_", "KITTY_", "WEZTERM_", "GHOSTTY_", "ALACRITTY_", "WARP_", "VSCODE_", "CURSOR_"];
     NAMES.contains(&name) || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
@@ -431,6 +434,7 @@ mod tests {
             "VSCODE_PID",
             "CURSOR_AGENT",
             "__CFBundleIdentifier",
+            "CURSIO_CHAT",
         ] {
             assert!(belongs_to_the_starter(name), "{name}");
         }
