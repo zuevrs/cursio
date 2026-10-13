@@ -1551,7 +1551,7 @@ impl SettingsView {
                                     .rounded(px(controls::RADIUS_CARD))
                                     .bg(theme.accent.opacity(0.16));
                                 line.child(widgets::eased(widgets::moves(), wash, "settings-flash", FLASH, |wash: Div, done| {
-                                    wash.opacity(1.0 - widgets::settle(done))
+                                    wash.opacity(widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW))
                                 }))
                             })
                             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))

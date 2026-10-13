@@ -364,7 +364,7 @@ impl Workspace {
                 } else {
                     this.child(glow.with_animation(
                         ("bell", flash),
-                        Animation::new(FLASH).with_easing(|delta| 1.0 - delta * delta),
+                        Animation::new(FLASH).with_easing(|delta| 1.0 - widgets::Motion::leave(delta)),
                         |glow, delta| glow.opacity(delta.clamp(0.0, 1.0)),
                     ))
                 }

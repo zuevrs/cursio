@@ -255,7 +255,7 @@ pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
     if !moves() {
         return dot.into_any_element();
     }
-    dot.with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), |dot, delta| {
+    dot.with_animation(id, Animation::new(Motion::PULSE).repeat(), |dot, delta| {
         dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
     })
     .into_any_element()
@@ -276,16 +276,16 @@ pub fn settle_in_out(time: f32) -> f32 {
 
 /// The speed of what grows or moves by itself: a panel arriving, the sidebar, the overview. Rex takes a quarter
 /// of a second; this is a little under, which is as long as the eye wants and no longer than a person waits.
-pub const MOTION: Duration = Duration::from_millis(200);
+pub const MOTION: Duration = Motion::BASE;
 
 /// The speed of what only fades: a row or a tab that comes into a list, a button lit by the pointer.
-pub const FADE: Duration = Duration::from_millis(150);
+pub const FADE: Duration = Motion::FAST;
 
 /// How long what comes up takes to arrive.
 pub const ARRIVAL: Duration = MOTION;
 
-/// How long a row that has begun to ask for the user stays lit while it fades.
-pub const LIGHT: Duration = Duration::from_millis(600);
+/// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`, to the ten milliseconds.
+pub const LIGHT: Duration = Duration::from_millis(560);
 
 /// What an element does as `done` of `time` goes by, which `step` says; where motion is not wanted (`on` is false: the
 /// callers pass `moves()`) it is the element as it is, with no animation in it.
@@ -821,7 +821,7 @@ pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> An
         .size(px(size))
         .flex_none()
         .text_color(color)
-        .with_animation(id, Animation::new(Duration::from_millis(900)).repeat(), |svg, delta| {
+        .with_animation(id, Animation::new(Motion::PULSE).repeat(), |svg, delta| {
             svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta)))
         })
         .into_any_element()
@@ -924,6 +924,64 @@ pub fn tip_hint(theme: Theme) -> Hsla {
         .map(|step| mix(dim, over(theme.text, ground), step as f32 * 0.1))
         .find(|hint| contrast(*hint, ground) >= 4.5)
         .unwrap_or_else(|| over(theme.text, ground))
+}
+
+// motion
+
+/// The motion of the chrome, named once. Three durations carry all of it, so that what moves feels moved by one hand:
+/// `FAST` answers a pointer (a fill that fades in, a menu that comes up), `BASE` is what grows or slides by itself (the
+/// sidebar, the overview, a panel's width), `SLOW` is what the eye follows (a toast that leaves, the flash of a bell). What
+/// comes in eases out (quick, then settling) and what goes away eases in (slow, then quickening), so that it is seen to go.
+/// Everything that starts an animation asks `moves()` first: for someone who asked for less motion, and in a scripted
+/// run, nothing animates and the element is the plain one.
+pub struct Motion;
+
+impl Motion {
+    /// What answers the pointer or a key: a fill, a menu, a row that is lit.
+    pub const FAST: Duration = Duration::from_millis(120);
+    /// What grows, slides or comes into a list by itself.
+    pub const BASE: Duration = Duration::from_millis(180);
+    /// What goes away, or flashes, and is looked at while it does.
+    pub const SLOW: Duration = Duration::from_millis(280);
+    /// One turn of what goes round and one breath of what pulses: a loop, not a transition, and the only duration that repeats.
+    pub const PULSE: Duration = Duration::from_millis(900);
+
+    /// `FAST` where motion is wanted, and nothing where it is not.
+    pub fn fast() -> Option<Duration> {
+        moves().then_some(Self::FAST)
+    }
+
+    /// `BASE` where motion is wanted, and nothing where it is not.
+    pub fn base() -> Option<Duration> {
+        moves().then_some(Self::BASE)
+    }
+
+    /// `SLOW` where motion is wanted, and nothing where it is not.
+    pub fn slow() -> Option<Duration> {
+        moves().then_some(Self::SLOW)
+    }
+
+    /// How far along its way something is that comes in, `time` of its time being gone: ease-out, quick and settling.
+    pub fn enter(time: f32) -> f32 {
+        settle(time)
+    }
+
+    /// How far along its way something is that goes away: ease-in, slow at first and quickening, so that it is seen to
+    /// leave. What fades is `1 - leave(time)` clear.
+    pub fn leave(time: f32) -> f32 {
+        let time = time.clamp(0.0, 1.0);
+        time * time
+    }
+
+    /// How clear something is that comes in over `into`, stays, and goes away over `out`, when `done` of `total` is gone
+    /// (a toast, a flash that is left lit for a while). A `total` shorter than the two is all coming and going.
+    pub fn clear(done: f32, total: Duration, into: Duration, out: Duration) -> f32 {
+        let (total, into, out) = (total.as_secs_f32(), into.as_secs_f32().max(f32::EPSILON), out.as_secs_f32().max(f32::EPSILON));
+        let at = done.clamp(0.0, 1.0) * total;
+        let coming = Self::enter((at / into).min(1.0));
+        let going = 1.0 - Self::leave(((at - (total - out)) / out).clamp(0.0, 1.0));
+        coming.min(going)
+    }
 }
 
 #[cfg(test)]
@@ -1189,7 +1247,7 @@ mod tests {
         assert!(wash(true, Some(LIGHT)).is_none());
         assert!(wash(true, None).is_none());
         assert!(wash(false, Some(Duration::ZERO)).is_none());
-        assert_eq!(LIGHT, Duration::from_millis(600));
+        assert_eq!(LIGHT, Duration::from_millis(560), "a wash lasts as long as two of the slow ones, to the ten milliseconds");
     }
 
     /// What kind of element `eased` made, which is all there is to see of it without a window.
@@ -1288,5 +1346,57 @@ mod tests {
         assert_eq!(tip_fill(theme).a, 0.96);
         theme.overlay.a = 1.0;
         assert_eq!(tip_fill(theme).a, 1.0);
+    }
+    #[test]
+    fn the_three_durations_are_fast_base_and_slow_and_a_loop_is_the_only_long_one() {
+        assert_eq!((Motion::FAST, Motion::BASE, Motion::SLOW), (Duration::from_millis(120), Duration::from_millis(180), Duration::from_millis(280)));
+        assert!(Motion::FAST < Motion::BASE && Motion::BASE < Motion::SLOW);
+        // What the old names meant is now one of the three (or twice the slow one), within the eye's notice.
+        assert_eq!((MOTION, FADE), (Motion::BASE, Motion::FAST));
+        assert!(Motion::SLOW <= Duration::from_millis(300), "nothing that is a transition takes a third of a second");
+    }
+
+    #[test]
+    fn a_scripted_run_has_no_duration_to_animate_by() {
+        // Tests are not scripted runs, but `moves` is read from the environment once: what is asked is the same answer.
+        assert_eq!(Motion::fast().is_some(), moves());
+        assert_eq!(Motion::base().is_some(), moves());
+        assert_eq!(Motion::slow().is_some(), moves());
+    }
+
+    #[test]
+    fn what_comes_in_eases_out_and_what_goes_away_eases_in() {
+        for time in [0.1_f32, 0.25, 0.5, 0.75, 0.9] {
+            assert!(Motion::enter(time) > time, "in at {time}: quick at first");
+            assert!(Motion::leave(time) < time, "out at {time}: slow at first");
+        }
+        for ease in [Motion::enter, Motion::leave] {
+            assert_eq!((ease(0.0), ease(1.0)), (0.0, 1.0));
+            assert_eq!((ease(-1.0), ease(2.0)), (0.0, 1.0), "outside its time it is at an end");
+            let mut last = 0.0;
+            for step in 0..=20 {
+                let now = ease(step as f32 / 20.0);
+                assert!(now >= last, "it never goes back");
+                last = now;
+            }
+        }
+        // What the old bell flash did, 1 - t * t, is leaving.
+        assert_eq!(1.0 - Motion::leave(0.5), 0.75);
+    }
+
+    #[test]
+    fn a_toast_comes_in_in_fast_stays_and_goes_in_slow() {
+        let total = Duration::from_millis(2400);
+        let at = |ms: f32| Motion::clear(ms / 2400.0, total, Motion::FAST, Motion::SLOW);
+        assert_eq!(at(0.0), 0.0, "it starts clear of nothing");
+        assert!(at(60.0) > 0.5 && at(60.0) < 1.0, "half way in, it is more than half there (it eases out)");
+        assert_eq!(at(120.0), 1.0, "in, in FAST");
+        assert_eq!(at(1200.0), 1.0, "and stays");
+        assert_eq!(at(2400.0 - 280.0), 1.0, "until the last SLOW");
+        assert!(at(2400.0 - 140.0) > 0.5, "half way out, it is still more than half there (it eases in)");
+        assert_eq!(at(2400.0), 0.0, "and gone at the end");
+        // Too short for both: it is coming and going, and never above one.
+        let short = Motion::clear(0.5, Duration::from_millis(100), Motion::FAST, Motion::SLOW);
+        assert!((0.0..=1.0).contains(&short));
     }
 }
