@@ -213,6 +213,16 @@ impl Workspace {
         }
     }
 
+    /// A chat as a window starts one, for a scripted run: a new pane whose shell is given `command` (`cursio acp ... -- agent`), in
+    /// the place of the pane in front, as the palette starts an agent. A `cursio acp` that is typed by hand into a plain pane is no
+    /// chat, on purpose (see `chat::Token`), so a script does not start one that way.
+    pub fn start_chat_here(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            let cwd = self.current_directory(cx);
+            self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx);
+        }
+    }
+
     /// A new pane, with `input` typed into its shell, in the place of this one: the same tab, the same room, the
     /// same neighbours, the same mark, and the keyboard where it was. The old one is ended.
     fn replace_pane(
