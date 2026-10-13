@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod codex;
 #[cfg(test)]
 mod codex_fixture;
 mod live;
@@ -225,6 +226,12 @@ pub struct Past {
     /// The file the agent keeps it in, when it is on this computer: what it used
     /// and how it ended are read from there (see `digest`).
     pub file: Option<PathBuf>,
+    /// Whether the agent has put it away (Codex: `archived_sessions/`, or its database says so). Such a session is left out of
+    /// a listing unless the listing asks for it.
+    pub archived: bool,
+    /// Whether `title` is the name that the agent shows it by (Codex Desktop's `thread_name`, or the title it keeps) and not
+    /// what was asked first.
+    pub named: bool,
 }
 
 /// A session as one computer tells it to a window on another: how long ago it
@@ -236,6 +243,16 @@ pub struct Told {
     pub title: String,
     pub cwd: String,
     pub secs_ago: u64,
+    /// What `Past` says of the same (an older Cursio says neither, and neither is then the case).
+    #[serde(default, skip_serializing_if = "unset")]
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "unset")]
+    pub named: bool,
+}
+
+/// Whether a flag is not set: a session says it is archived or named when it is, and nothing when it is not.
+fn unset(flag: &bool) -> bool {
+    !*flag
 }
 
 impl Past {
@@ -247,6 +264,8 @@ impl Past {
             title: self.title.clone(),
             cwd: self.cwd.to_string_lossy().into_owned(),
             secs_ago: now.duration_since(self.at).unwrap_or_default().as_secs(),
+            archived: self.archived,
+            named: self.named,
         }
     }
 }
@@ -262,6 +281,8 @@ impl Told {
             cwd: PathBuf::from(&self.cwd),
             at: now.checked_sub(Duration::from_secs(self.secs_ago)).unwrap_or(SystemTime::UNIX_EPOCH),
             file: None,
+            archived: self.archived,
+            named: self.named,
         }
     }
 }
@@ -422,7 +443,7 @@ fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach) ->
             // The folder that a session says it was in is the project's, or in it.
             let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
             let Some(title) = head.title else { continue };
-            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path) });
+            found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
         }
     }
     found
@@ -474,81 +495,20 @@ fn asked(content: &Value) -> Option<String> {
 
 // ---- Codex -----------------------------------------------------------------
 
+/// The sessions of Codex of a project (see `codex` for what is read, and what Codex Desktop says of them).
 fn codex_sessions(roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach) -> Vec<Past> {
-    let mut rollouts = Vec::new();
-    collect_rollouts(&home.join("sessions"), &mut rollouts, 0);
-    // The names begin with the day and the time: the last is the newest.
-    rollouts.sort();
-    rollouts.reverse();
-    let mut found = Vec::new();
-    // A rollout is named by the time it began and a session that is going on may have begun long ago, so what is within reach is
-    // told by when each was last written (a stat, not a read), and the newest of those are the ones whose heads are read.
-    let mut written: Vec<(SystemTime, PathBuf)> = rollouts
-        .into_iter()
-        .take(MOST_FILES)
-        .filter_map(|path| Some((std::fs::metadata(&path).and_then(|meta| meta.modified()).ok()?, path)))
-        .filter(|(at, _)| reach.takes(*at))
-        .collect();
-    written.sort_by_key(|file| std::cmp::Reverse(file.0));
-    for (at, path) in written.into_iter().take(reach.files) {
-        // Being written to: that session is going on.
-        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
-            continue;
-        }
-        let Some(lines) = head_lines(&path) else { continue };
-        let mut lines = lines.into_iter();
-        let Some(meta) = lines.next().and_then(|line| serde_json::from_str::<Value>(&line).ok()) else { continue };
-        if meta.get("type").and_then(Value::as_str) != Some("session_meta") {
-            continue;
-        }
-        let payload = meta.get("payload");
-        let (Some(id), Some(cwd)) = (
-            payload.and_then(|payload| payload.get("id")).and_then(Value::as_str),
-            payload.and_then(|payload| payload.get("cwd")).and_then(Value::as_str).map(PathBuf::from),
-        ) else {
-            continue;
-        };
-        if !cwd.is_absolute() || !within(roots, &cwd) {
-            continue;
-        }
-        let title = lines.find_map(|line| codex_asked(&serde_json::from_str::<Value>(&line).ok()?));
-        let Some(title) = title else { continue };
-        found.push(Past { product: Product::Codex, id: id.to_string(), title, cwd, at, file: Some(path) });
-    }
-    found
+    codex::sessions(home, codex::Ask { roots: Some(roots), going, archived: false, within: None, reach }, now)
 }
 
-/// Every `rollout-*.jsonl` under the folder of the days, a few folders deep.
-fn collect_rollouts(dir: &Path, into: &mut Vec<PathBuf>, depth: usize) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(kind) = entry.file_type() else { continue };
-        if kind.is_dir() && depth < 3 {
-            collect_rollouts(&path, into, depth + 1);
-        } else if kind.is_file() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("rollout-") && name.ends_with(".jsonl") {
-                into.push(path);
-            }
-        }
-    }
+/// Every session of Codex that is over, in whatever folder it was in, the newest first, at most `most` of them and only the ones
+/// written to within `within` (any, when none). Where `earlier` lists a project's, this is for everything done with Codex.
+pub fn all_codex(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
+    codex::all(home, most, within, now, false)
 }
 
-/// What the user asked, in a line of a session of Codex: it says it as an
-/// event, and as a message of the conversation.
-fn codex_asked(line: &Value) -> Option<String> {
-    let payload = line.get("payload")?;
-    match (line.get("type").and_then(Value::as_str)?, payload.get("type").and_then(Value::as_str)) {
-        ("event_msg", Some("user_message")) => payload.get("message").and_then(Value::as_str).and_then(title_of),
-        ("response_item", Some("message")) if payload.get("role").and_then(Value::as_str) == Some("user") => payload
-            .get("content")?
-            .as_array()?
-            .iter()
-            .filter_map(|part| part.get("text").and_then(Value::as_str))
-            .find_map(title_of),
-        _ => None,
-    }
+/// The same, with the sessions that Codex has put away among them (`Past::archived` tells which).
+pub fn all_codex_archived(home: &Path, most: usize, within: Option<Duration>, now: SystemTime) -> Vec<Past> {
+    codex::all(home, most, within, now, true)
 }
 
 // ---- omp and pi ------------------------------------------------------------
@@ -602,7 +562,7 @@ fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTim
             if !within(roots, &cwd) {
                 continue;
             }
-            found.push(Past { product, id, title, cwd, at, file: Some(path) });
+            found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
         }
     }
     found
@@ -1506,7 +1466,7 @@ mod tests {
         assert_eq!(title, "fix ]0;evil the build now");
         assert_eq!(title_of("\u{1b}\u{7}"), None);
         // What another computer says of a session is read the same way, and is no longer than a title is.
-        let told = Told { product: Product::Claude, id: "a".into(), title: format!("x\u{1b}[31m{}", "y".repeat(5000)), cwd: "/p".into(), secs_ago: 5 };
+        let told = Told { product: Product::Claude, id: "a".into(), title: format!("x\u{1b}[31m{}", "y".repeat(5000)), cwd: "/p".into(), secs_ago: 5, archived: false, named: false };
         let title = told.past(SystemTime::now()).title;
         assert!(!title.contains('\u{1b}') && title.chars().count() <= TITLE, "{title:?}");
     }
@@ -2208,6 +2168,8 @@ mod tests {
             cwd: PathBuf::from("/work/app"),
             at: now - Duration::from_secs(90),
             file: None,
+            archived: false,
+            named: false,
         };
         let told = past.told(now);
         assert_eq!(told.secs_ago, 90);
@@ -2302,6 +2264,8 @@ mod tests {
             cwd: PathBuf::from("/w/app"),
             at: now,
             file: Some(path.clone()),
+            archived: false,
+            named: false,
         };
         let digest = digest(&past).unwrap();
         // fresh: (10 + 100) + (5 + 0) + (7 + 0); out: 120 + 30 + 70; cached: 1000 + 2000 + 500.
@@ -2345,7 +2309,7 @@ mod tests {
             3600,
             now,
         );
-        let past = Past { product: Product::Codex, id: "c1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let past = Past { product: Product::Codex, id: "c1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
         assert_eq!(digest.usage, Some(Usage { fresh: 2000, out: 300, cached: 3000 }));
         assert_eq!(digest.recap.as_deref(), Some("Renamed the helper and updated the two callers."));
@@ -2368,7 +2332,7 @@ mod tests {
             3600,
             now,
         );
-        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
         assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
@@ -2396,7 +2360,7 @@ mod tests {
             3600,
             now,
         );
-        let past = Past { product: Product::Pi, id: "p1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path) };
+        let past = Past { product: Product::Pi, id: "p1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
         assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
@@ -2503,7 +2467,7 @@ mod tests {
         let (first, last) = (used_line("Started.", 10), used_line("Finished the rename in all the files.", 40));
         let long = used_line_of(MOST_LINE + 1, 9000);
         write(&path, &[r#"{"type":"session","id":"o1","cwd":"/w/app"}"#, &first, &long, &last], 3600, now);
-        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path.clone()) };
+        let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path.clone()), archived: false, named: false };
         let digest = digest(&past).unwrap();
         assert_eq!(digest.usage, Some(Usage { fresh: 200, out: 50, cached: 0 }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));

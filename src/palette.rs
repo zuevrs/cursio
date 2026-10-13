@@ -2806,6 +2806,8 @@ mod tests {
             cwd: PathBuf::from("/work/api"),
             at: std::time::SystemTime::UNIX_EPOCH,
             file: None,
+            archived: false,
+            named: false,
         };
         Entry::session(&past, title, "api", "3d")
     }

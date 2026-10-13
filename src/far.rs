@@ -1096,6 +1096,8 @@ mod tests {
             title: "t".into(),
             cwd: cwd.into(),
             secs_ago: 5,
+            archived: false,
+            named: false,
         };
         let mut told = Told {
             items: vec![Item { name: "../x".into(), dir: true }, Item { name: "x".into(), dir: true }],
@@ -1198,6 +1200,8 @@ mod tests {
                     title: "fix it".into(),
                     cwd: "/work/app".into(),
                     secs_ago: 90,
+                    archived: false,
+                    named: false,
                 },
                 crate::sessions::Told {
                     product: crate::sessions::Product::Pi,
@@ -1205,6 +1209,8 @@ mod tests {
                     title: "and pi's".into(),
                     cwd: "/work/app".into(),
                     secs_ago: 120,
+                    archived: false,
+                    named: false,
                 },
             ],
             ..Told::default()

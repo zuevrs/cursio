@@ -88,6 +88,8 @@ impl Said {
             cwd: PathBuf::from(&self.cwd),
             at: self.when().unwrap_or(UNIX_EPOCH),
             file: None,
+            archived: false,
+            named: false,
         }
     }
 }
