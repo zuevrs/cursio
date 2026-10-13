@@ -26,6 +26,7 @@ mod cmdblocks;
 mod codex_bridge;
 mod codex_hooks;
 mod complete;
+mod completions;
 mod config;
 mod config_edit;
 mod control;
@@ -268,6 +269,12 @@ usage: cursio                 open the window
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs
+       cursio completions zsh|bash|fish
+       cursio completions install [zsh|bash|fish] [--yes] [--dir DIR]
+                              the completions of this whole command line for your
+                              shell, printed, or put where the shell looks (a line
+                              for ~/.zshrc is shown first and added only if you say
+                              yes; cursio completions --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -341,6 +348,7 @@ fn main() {
         Some("sessions") => {
             std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
         }
+        Some("completions") => std::process::exit(completions::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
@@ -455,4 +463,73 @@ fn run_app() {
         help()
     );
     std::process::exit(2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// What the usage text says of each verb: the lines from the one that names it (seven spaces, `cursio`, the verb) to the
+    /// next that names one, joined. A verb that has two lines (`agent start`, `agent prompt`) has both.
+    fn blocks_of(usage: &str) -> BTreeMap<String, String> {
+        let mut blocks: BTreeMap<String, String> = BTreeMap::new();
+        let mut current: Option<String> = None;
+        for line in usage.lines() {
+            if let Some(rest) = line.strip_prefix("       cursio ") {
+                let verb = rest.split_whitespace().next().unwrap_or("").to_string();
+                // `cursio ... --machine NAME` is about all of them.
+                current = (!verb.starts_with("...")).then_some(verb);
+            } else if line.trim().is_empty() {
+                current = None;
+            }
+            if let Some(verb) = &current {
+                let block = blocks.entry(verb.clone()).or_default();
+                block.push_str(line);
+                block.push('\n');
+            }
+        }
+        blocks
+    }
+
+    /// The words of a text, as runs of letters, digits and dashes.
+    fn tokens(text: &str) -> Vec<&str> {
+        text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-')).filter(|token| !token.is_empty()).collect()
+    }
+
+    #[test]
+    fn main_the_usage_text_and_the_completions_name_the_same_verbs() {
+        let usage = help();
+        let in_usage: BTreeSet<String> = blocks_of(&usage).into_keys().collect();
+        let in_list: BTreeSet<String> = completions::VERBS.iter().map(|verb| verb.name.to_string()).collect();
+        let missing: Vec<_> = in_usage.difference(&in_list).collect();
+        let extra: Vec<_> = in_list.difference(&in_usage).collect();
+        assert!(missing.is_empty(), "in the usage text and not in completions::VERBS: {missing:?}");
+        assert!(extra.is_empty(), "in completions::VERBS and not in the usage text: {extra:?}");
+    }
+
+    #[test]
+    fn main_what_the_completions_offer_after_a_verb_is_in_its_usage_and_the_reverse_for_flags() {
+        let usage = help();
+        let blocks = blocks_of(&usage);
+        for verb in completions::VERBS {
+            let block = tokens(&blocks[verb.name]);
+            for word in verb.then {
+                assert!(block.contains(word), "{}: the usage text does not say `{word}`", verb.name);
+            }
+            if let completions::More::Words(list) = verb.more {
+                for word in list.iter().filter(|word| **word != "all") {
+                    assert!(block.contains(word), "{}: the usage text does not say `{word}`", verb.name);
+                }
+            }
+            // A flag the completions know is a flag the command line has, said somewhere in the usage text.
+            for flag in verb.flags {
+                assert!(tokens(&usage).contains(flag), "{}: no `{flag}` in the usage text", verb.name);
+            }
+            // And every flag the usage text gives a verb is offered for it.
+            for word in block.iter().filter(|word| word.starts_with("--") && word.len() > 2 && **word != verb.name) {
+                assert!(verb.flags.contains(word), "{}: the usage text has {word}, the completions do not", verb.name);
+            }
+        }
+    }
 }

@@ -508,7 +508,7 @@ pub fn ask_login_shell(binaries: &[String]) -> HashSet<String> {
 
 /// What a script prints when the user's own login shell runs it, as a
 /// terminal's would be started; nothing if it is not done in time.
-fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> String {
+pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> String {
     let mut command = Command::new(shell);
     command
         .args(["-l", "-i", "-c", script])
