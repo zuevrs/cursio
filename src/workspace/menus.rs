@@ -32,6 +32,8 @@ impl Workspace {
             .collect();
         // What carries the session on is not in the menu of the pane's own moves.
         let carry = if own_only { Vec::new() } else { self.carry_lines(id, cx) };
+        // Chips of the pane's header that had no room in a narrow pane.
+        let hidden_chips = if own_only || carry_only { Vec::new() } else { self.header_menu_rows(id, cx) };
         // A line sets the ask, and the rest of the screen, apart; and the first of the pane's own.
         let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
         let own = |what: PaneDo| matches!(what, PaneDo::Zoom | PaneDo::MoveTo(_) | PaneDo::BreakOut);
@@ -55,6 +57,23 @@ impl Workspace {
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.pane_menu_do(what, id, window, cx)).ok();
+                    }),
+                );
+            }
+            for (ix, (label, key, what, enabled)) in hidden_chips.into_iter().enumerate() {
+                if ix == 0 && began {
+                    menu = menu.separator();
+                }
+                began = true;
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let key = key.clone();
+                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), enabled, theme), move || format!("pane-menu-{key}"))
+                    })
+                    .disabled(!enabled)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.header_menu_do(what.clone(), id, window, cx)).ok();
                     }),
                 );
             }

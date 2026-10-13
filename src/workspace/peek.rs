@@ -887,6 +887,7 @@ impl Workspace {
         div()
             .flex_none()
             .h(px(HEAD))
+            .overflow_hidden()
             .pl(px(controls::MD))
             .pr(px(controls::SM))
             .flex()
@@ -921,14 +922,22 @@ impl Workspace {
                     .font_family(mono.clone())
                     .child(
                         div()
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(TITLE))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
                             .child(SharedString::from(name)),
                     )
                     .when(!folders.is_empty(), |line| {
-                        line.child(div().text_size(px(SECOND)).text_color(theme.text_faint).child(SharedString::from(folders)))
+                        line.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(SECOND))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(folders)),
+                        )
                     }),
             )
             .children(
@@ -997,6 +1006,7 @@ impl Workspace {
             .flex_none()
             .w_full()
             .h(px(controls::ROW))
+            .overflow_hidden()
             .mt(px(if ix == 0 { 0.0 } else { 10.0 }))
             .px(px(controls::MD))
             .flex()
