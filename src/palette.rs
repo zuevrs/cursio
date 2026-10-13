@@ -142,6 +142,16 @@ pub enum Command {
     ZoomInterfaceReset,
     /// The rows of the lists lower (compact), or as roomy as they were.
     ToggleDensity,
+    /// The prompt before the one at the top of the pane, for a shell that says where its prompts are.
+    PreviousPrompt,
+    /// The prompt after it.
+    NextPrompt,
+    /// What the last command that printed anything printed, selected.
+    SelectLastOutput,
+    /// The same, put on the clipboard.
+    CopyLastOutput,
+    /// What the command under the pointer printed, selected.
+    SelectBlockOutput,
 }
 
 impl Command {
@@ -206,6 +216,11 @@ impl Command {
         Command::ZoomInterfaceOut,
         Command::ZoomInterfaceReset,
         Command::ToggleDensity,
+        Command::PreviousPrompt,
+        Command::NextPrompt,
+        Command::SelectLastOutput,
+        Command::CopyLastOutput,
+        Command::SelectBlockOutput,
     ];
 
     pub fn title(self) -> &'static str {
@@ -270,6 +285,11 @@ impl Command {
             Command::ZoomInterfaceOut => "Zoom Out the Interface",
             Command::ZoomInterfaceReset => "Reset the Interface Zoom",
             Command::ToggleDensity => "Toggle Compact Rows",
+            Command::PreviousPrompt => "Go to the Previous Prompt",
+            Command::NextPrompt => "Go to the Next Prompt",
+            Command::SelectLastOutput => "Select the Output of the Last Command",
+            Command::CopyLastOutput => "Copy the Output of the Last Command",
+            Command::SelectBlockOutput => "Select the Output of the Command Under the Pointer",
         }
     }
 
@@ -310,6 +330,11 @@ impl Command {
             Command::ShowAllTabs => "⇧⌘\\",
             Command::GoToTab => "⇧⌘O",
             Command::GoToSession => "⇧⌘S",
+            Command::PreviousPrompt => "⌘↑",
+            Command::NextPrompt => "⌘↓",
+            Command::SelectLastOutput => "⇧⌘↑",
+            Command::CopyLastOutput => "⇧⌘C",
+            Command::SelectBlockOutput => "⇧⌘↓",
             Command::Sessions
             | Command::Changes
             | Command::RenameTab
@@ -432,6 +457,11 @@ impl Command {
             Command::ZoomInterfaceOut => "ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes",
             Command::ZoomInterfaceReset => "ui scale size default hundred percent actual interface chrome zoom reset",
             Command::ToggleDensity => "density compact comfortable tight rows spacing lists dense roomy lower smaller",
+            Command::PreviousPrompt => "jump scroll back command block shell mark earlier above up iterm",
+            Command::NextPrompt => "jump scroll forward command block shell mark later below down iterm",
+            Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
+            Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
+            Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
         }
     }
 }

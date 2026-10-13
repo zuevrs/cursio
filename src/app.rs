@@ -289,6 +289,8 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-down", NextPrompt, Some("Terminal")),
         KeyBinding::new("cmd-shift-up", SelectLastOutput, Some("Terminal")),
         KeyBinding::new("cmd-shift-c", CopyLastOutput, Some("Terminal")),
+        // The output of the block under the pointer (of the last command, when the pointer is on none).
+        KeyBinding::new("cmd-shift-down", SelectBlockOutput, Some("Terminal")),
         // The window root binds Tab/Shift-Tab to focus navigation; a terminal
         // needs them as plain keys.
         KeyBinding::new("tab", gpui_kit::NoAction, Some("Terminal")),

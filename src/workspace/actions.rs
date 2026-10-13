@@ -114,6 +114,16 @@ impl Workspace {
                 };
                 cx.emit(WorkspaceEvent::Setting(Pick::Density(to)));
             }
+            // The blocks of a shell that says where its commands are: the pane in front does it.
+            Command::PreviousPrompt
+            | Command::NextPrompt
+            | Command::SelectLastOutput
+            | Command::CopyLastOutput
+            | Command::SelectBlockOutput => {
+                if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
+                    view.update(cx, |view, cx| view.block_command(command, cx));
+                }
+            }
         }
     }
 

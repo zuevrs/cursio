@@ -2,8 +2,10 @@
 //! handling around the element that paints the screen.
 
 use crate::actions::{
-    ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectLastOutput,
+    ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
+    SelectLastOutput,
 };
+use crate::cmdblocks::{self, Part, Status, Tick};
 use crate::complete::{self, Candidate, Choices};
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
@@ -12,6 +14,7 @@ use crate::keys;
 use crate::links::{self, Link};
 use crate::menu::Press;
 use crate::mouse::{self, Action as MouseAction, Button};
+use crate::palette::Command;
 use crate::probe;
 use crate::procinfo::is_shell;
 use crate::session::Proxy;
@@ -180,6 +183,10 @@ pub struct TerminalView {
     /// The link under the pointer while ⌘ is held.
     pub hover_link: Option<Link>,
     pointer: Option<Point<Pixels>>,
+    /// The rows of the view where a block begins, as the last frame found them, and the row the pointer is on: the chips
+    /// are laid again only when the pointer comes to a row that has one or leaves it.
+    tick_rows: Vec<i32>,
+    hover_row: Option<i32>,
 
     selecting: bool,
     reported_button: Option<Button>,
@@ -236,6 +243,8 @@ impl TerminalView {
             find_events: None,
             hover_link: None,
             pointer: None,
+            tick_rows: Vec::new(),
+            hover_row: None,
             selecting: false,
             reported_button: None,
             last_reported_cell: None,
@@ -1149,6 +1158,7 @@ impl TerminalView {
         let inside = self.geometry.bounds.contains(&event.position);
         self.pointer = inside.then_some(event.position);
         self.update_link(event.modifiers.platform && event.pressed_button.is_none(), cx);
+        self.hover_blocks(inside, event.position, cx);
 
         if self.selecting && event.pressed_button == Some(MouseButton::Left) {
             let (point, side) = self.grid_point(event.position, cx);
@@ -1342,9 +1352,238 @@ impl TerminalView {
     }
 }
 
+/// What a chip on a block does.
+#[derive(Clone, Copy)]
+enum Chip {
+    CopyCommand,
+    CopyOutput,
+    SelectOutput,
+}
+
+/// How long a running block's tick breathes after the command began, and for how long since a command was run it still
+/// does: a command that goes on for hours (an agent started at the prompt) is not a reason for the window to draw
+/// frames all that time.
+const BREATHES: std::time::Duration = std::time::Duration::from_secs(20);
+
+impl TerminalView {
+    /// Which of the blocks that begin in view are there, as ticks, and how far the view is scrolled back: a scan of the
+    /// rows in view, and not of what is above them.
+    fn visible_ticks(&self, cx: &App) -> (Vec<Tick>, i32) {
+        let terminal = self.terminal.read(cx);
+        let term = terminal.term.lock();
+        let offset = term.grid().display_offset() as i32;
+        let rows = term.screen_lines() as i32;
+        (cmdblocks::ticks(&term, Line(-offset), Line(rows - 1 - offset)), offset)
+    }
+
+    /// The pointer came to another row, or left the pane: the chips of the block on it show, or those of the one it left
+    /// go. A row with no tick is nothing to draw again for.
+    fn hover_blocks(&mut self, inside: bool, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.terminal.read(cx).command_blocks {
+            return;
+        }
+        let cell_h = f32::from(self.geometry.cell.height);
+        let row = (inside && cell_h >= 1.0)
+            .then(|| (f32::from(position.y - self.geometry.bounds.origin.y) / cell_h).floor() as i32);
+        if row == self.hover_row {
+            return;
+        }
+        let before = std::mem::replace(&mut self.hover_row, row);
+        let has_ticks = |row: Option<i32>| row.is_some_and(|row| self.tick_rows.contains(&row));
+        if has_ticks(before) || has_ticks(row) {
+            cx.notify();
+        }
+    }
+
+    /// The strip along the left edge, in the padding of the pane, with a tick at the row each block began on (neutral
+    /// when it ended well, red when it did not, an accent that breathes for a while when it still runs), and the chips
+    /// of the block the pointer is on. It is laid over the pane, and moves nothing in it: the text grid is where it was.
+    fn blocks_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        probe::forget_named("block-gutter-");
+        probe::forget_named("block-chip-");
+        let cell_h = f32::from(self.geometry.cell.height);
+        self.tick_rows.clear();
+        if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
+            return Vec::new();
+        }
+        let (ticks, offset) = self.visible_ticks(cx);
+        self.tick_rows = ticks.iter().map(|tick| tick.line.0 + offset).collect();
+        let theme = self.theme;
+        let taken = self.mode(cx).intersects(TermMode::MOUSE_MODE) || self.selecting;
+        let mut laid = Vec::new();
+        for (at, tick) in ticks.iter().enumerate() {
+            let top = (tick.line.0 + offset) as f32 * cell_h;
+            let color = match tick.status {
+                Status::Failed => theme.danger,
+                Status::Running => theme.accent,
+                Status::Done => theme.text_faint,
+            };
+            let line = tick.line;
+            let mark = div().w(px(4.0)).h(px((cell_h - 4.0).max(2.0))).rounded(px(2.0)).bg(color);
+            let age = tick.started.map(|started| std::time::Duration::from_millis(crate::marks::now().saturating_sub(started)));
+            let mark = match (tick.status, age) {
+                (Status::Running, Some(age)) if age < BREATHES => crate::widgets::eased(
+                    crate::widgets::moves(),
+                    mark,
+                    ("block-running", tick.started.unwrap_or_default() as usize),
+                    BREATHES,
+                    |mark, done| mark.opacity(1.0 - 0.6 * (1.0 - (done * 20.0 * std::f32::consts::TAU).cos()) / 2.0),
+                ),
+                _ => mark.into_any_element(),
+            };
+            let hit = div()
+                .id(("block-gutter", at))
+                .absolute()
+                .left(px(-12.0))
+                .top(px(top))
+                .w(px(12.0))
+                .h(px(cell_h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.gutter_click(line, event.click_count, cx);
+                    }),
+                )
+                .child(mark);
+            laid.push(probe::named(hit, move || format!("block-gutter-{at}")).into_any_element());
+            if !taken && self.hover_row == Some(tick.line.0 + offset) {
+                laid.push(self.chips(at, tick, top, cell_h, cx));
+            }
+        }
+        laid
+    }
+
+    /// What the block that begins here says of itself (what it ended with, when it was not well, and how long it took,
+    /// when that was long), and the three things that can be done with it, at the right edge of its first row.
+    fn chips(&self, at: usize, tick: &Tick, top: f32, cell_h: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let line = tick.line;
+        let plain = |text: String, color| {
+            div()
+                .h(px(cell_h - 4.0))
+                .px(px(6.0))
+                .flex()
+                .items_center()
+                .rounded(px(6.0))
+                .bg(theme.overlay)
+                .border_1()
+                .border_color(theme.overlay_border)
+                .text_size(px(11.0))
+                .text_color(color)
+                .child(SharedString::from(text))
+        };
+        let button = |chip: Chip, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
+            let button = plain(label.to_string(), theme.text_dim)
+                .id(("block-chip", at * 4 + chip as usize))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.block_chip(line, chip, cx);
+                    }),
+                );
+            probe::named(button, || name.to_string())
+        };
+        let row = div()
+            .absolute()
+            .right(px(8.0))
+            .top(px(top + 2.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .when(matches!(tick.exit, Some(code) if code != 0), |row| {
+                row.child(plain(format!("exit {}", tick.exit.unwrap_or_default()), theme.danger))
+            })
+            .when_some(tick.duration.filter(|time| time.as_millis() > 1_000), |row, time| {
+                row.child(plain(cmdblocks::lasted(time), theme.text_dim))
+            })
+            .child(button(Chip::CopyCommand, "Copy command", "block-chip-copy-command", cx))
+            .child(button(Chip::CopyOutput, "Copy output", "block-chip-copy-output", cx))
+            .child(button(Chip::SelectOutput, "Select output", "block-chip-select-output", cx));
+        row.into_any_element()
+    }
+
+    /// A click in the gutter, on the tick of the block that began on this row: its output is selected, and a second
+    /// click selects the command. It is the terminal's own selection, which goes to the clipboard as any other does.
+    fn gutter_click(&mut self, line: Line, clicks: usize, cx: &mut Context<Self>) {
+        let part = if clicks >= 2 { Part::Command } else { Part::Output };
+        if self.terminal.read(cx).select_block(line, part) {
+            if self.copy_on_select {
+                self.copy_selection(cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn block_chip(&mut self, line: Line, chip: Chip, cx: &mut Context<Self>) {
+        let (part, copy) = match chip {
+            Chip::CopyCommand => (Part::Command, true),
+            Chip::CopyOutput => (Part::Output, true),
+            Chip::SelectOutput => (Part::Output, false),
+        };
+        // What is selected shows what was copied; what is copied is the text, which has no newline at its end.
+        let (selected, text) = {
+            let terminal = self.terminal.read(cx);
+            (terminal.select_block(line, part), copy.then(|| terminal.block_text(line, part)).flatten())
+        };
+        if let Some(text) = text {
+            let chars = text.chars().count();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.emit(TerminalViewEvent::Copied(chars));
+        }
+        if selected {
+            cx.notify();
+        }
+    }
+
+    /// Selects the output of the block the pointer is on, or of the last command that printed any when it is on none
+    /// (or is not on the pane): the key, and the palette entry.
+    fn select_output_at_pointer(&mut self, cx: &mut Context<Self>) {
+        let at = self.pointer.map(|position| self.grid_point(position, cx).0.line);
+        let terminal = self.terminal.read(cx);
+        if at.is_some_and(|line| terminal.select_block(line, Part::Output)) || terminal.select_last_output() {
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn select_block_output(&mut self, _: &SelectBlockOutput, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_output_at_pointer(cx);
+    }
+
+    /// What the palette asks of the pane in front for a shell that says where its commands are.
+    pub fn block_command(&mut self, command: Command, cx: &mut Context<Self>) {
+        match command {
+            Command::PreviousPrompt => self.step_to_prompt(true, cx),
+            Command::NextPrompt => self.step_to_prompt(false, cx),
+            Command::SelectLastOutput => {
+                if self.terminal.read(cx).select_last_output() {
+                    cx.notify();
+                }
+            }
+            Command::CopyLastOutput => {
+                if self.terminal.read(cx).select_last_output() && self.copy_selection(cx) {
+                    cx.notify();
+                }
+            }
+            Command::SelectBlockOutput => self.select_output_at_pointer(cx),
+            _ => {}
+        }
+    }
+}
+
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let blocks = self.blocks_view(cx);
         div()
             .size_full()
             .relative()
@@ -1361,12 +1600,15 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::next_prompt))
             .on_action(cx.listener(Self::select_last_output))
             .on_action(cx.listener(Self::copy_last_output))
+            .on_action(cx.listener(Self::select_block_output))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_scroll_wheel(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .child(TerminalElement::new(cx.entity(), self.focus.clone()))
+            // The strip of ticks at the left edge, and the chips of a block, for a shell that says where its commands are.
+            .children(blocks)
             // The history, when there is one to scroll: it shows while it is
             // scrolled, and it is taken hold of where it is shown.
             .vertical_scrollbar(&self.bar)

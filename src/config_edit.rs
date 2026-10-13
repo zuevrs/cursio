@@ -162,6 +162,8 @@ pub enum Pick {
     UiScale(u32),
     /// How tall the rows of the lists are.
     Density(config::Density),
+    /// A command that ran for a while in a pane is told when it is over, with the status the shell gave it.
+    NotifyCommands(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -303,6 +305,7 @@ impl Pick {
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
             Pick::UiScale(percent) => one("", "ui_scale", Setting::Int(i64::from(config::UiScale::snapped(i64::from(*percent)).0))),
             Pick::Density(density) => one("", "density", Setting::Text(density.word().to_string())),
+            Pick::NotifyCommands(on) => one("terminal", "notify_commands", Setting::Bool(*on)),
             Pick::Tabs(layout) => one(
                 "",
                 "tabs",
@@ -854,6 +857,7 @@ mod tests {
             Pick::AcpAgent("Cursor Agent".to_string(), true),
             Pick::AcpAgent("cursor agent".to_string(), true),
             Pick::AcpAgent("Gemini CLI".to_string(), true),
+            Pick::NotifyCommands(true),
         ];
         // One after the other, as a window does it, on the template and on a file.
         for start in [config::TEMPLATE, SAMPLE] {
@@ -868,6 +872,7 @@ mod tests {
             assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
             assert!(!config.terminal.suggest && !config.terminal.history_at_once && !config.terminal.tab_menu);
             assert_eq!(config.terminal.history_file, "~/.cache/zsh/history");
+            assert!(config.terminal.notify_commands && config.terminal.command_blocks && config.terminal.shell_integration);
             assert!(!config.notifications.enabled);
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
             assert_eq!(config.agent_programs, vec!["my-agent"]);
