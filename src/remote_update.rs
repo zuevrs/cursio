@@ -125,6 +125,7 @@ impl There {
     }
 
     /// The build that is run, when an update made it current.
+    #[cfg(test)]
     pub fn current_build(&self) -> Option<&str> {
         self.current.as_deref().and_then(build_of)
     }
@@ -719,20 +720,20 @@ mod tests {
         // Linux with no program made for it in this copy.
         let ssh = Recording::new(&[(0, "platform Linux aarch64\n", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
-        let error = update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap_err();
+        let error = update(&job, &ours, &exe, std::slice::from_ref(&dir), "bbb", &mut |_| {}).unwrap_err();
         assert!(error.contains("cursio-linux-aarch64") && error.contains("bundle.sh") && error.contains("Nothing was sent"), "{error}");
         assert_eq!(ssh.said.borrow().len(), 1, "only the question was asked");
         // A kind that has none at all: it says what file it needs.
         let ssh = Recording::new(&[(0, "platform Darwin x86_64\n", "")]);
         let job = Job { ssh: &ssh, host: "me@mini", dir: HOME_DIR };
-        let error = update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap_err();
+        let error = update(&job, &ours, &exe, std::slice::from_ref(&dir), "bbb", &mut |_| {}).unwrap_err();
         assert!(error.contains("cursio-darwin-x86_64") && error.contains("cargo build"), "{error}");
         assert_eq!(ssh.said.borrow().len(), 1);
         // With the program there, it is the one that is sent, and not this one.
         std::fs::write(dir.join("cursio-linux-x86_64"), "for linux").unwrap();
         let ssh = Recording::new(&[(0, "platform Linux amd64\n", ""), (0, "", ""), (0, "", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
-        update(&job, &ours, &exe, &[dir.clone()], "bbb", &mut |_| {}).unwrap();
+        update(&job, &ours, &exe, std::slice::from_ref(&dir), "bbb", &mut |_| {}).unwrap();
         assert_eq!(*ssh.got.borrow(), b"for linux");
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
