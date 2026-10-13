@@ -541,11 +541,21 @@ pub fn save(dir: &Path, pins: &Pins) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     }
-    let part = file.with_extension("json.part");
-    let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?;
-    out.write_all(&serde_json::to_vec(pins).map_err(std::io::Error::other)?)?;
-    drop(out);
-    std::fs::rename(part, file)
+    // A part of its own for each save (the process and the save in it, as `asked::save` does): two windows on one session pin at the same
+    // moment, and a part that they shared would be written by both and put in its place by one, the other one failing, or a torn file in
+    // its place (which is read as no pins at all).
+    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let part = file.with_extension(format!("json.{}.{}.part", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let kept = (|| {
+        let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?;
+        out.write_all(&serde_json::to_vec(pins).map_err(std::io::Error::other)?)?;
+        drop(out);
+        std::fs::rename(&part, &file)
+    })();
+    if kept.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    kept
 }
 
 // ---- how much of a long conversation is built --------------------------------------------------------
@@ -1189,5 +1199,28 @@ mod tests {
         ] {
             assert_eq!(inline(line), inline_the_old_way(line), "{line:?}");
         }
+    }
+
+    #[test]
+    fn two_windows_that_pin_at_the_same_moment_leave_a_whole_file_and_none_of_them_fails() {
+        let dir = std::env::temp_dir().join(format!("cursio-pins-race-{}", std::process::id()));
+        let mut pins = Pins::new("Claude", "s1");
+        for at in 0..MOST_PINS as u64 {
+            pins.toggle(&format!("key {at}"), &format!("A message that has a first line of some length to write {at}"), at);
+        }
+        let want = pins.pins.len();
+        // Two windows on one session pin at once; here, six of them, many times.
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| {
+                    for _ in 0..60 {
+                        save(&dir, &pins).expect("a save that races others");
+                        assert_eq!(load(&dir, "Claude", "s1").pins.len(), want, "what is read meanwhile is whole");
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_dir(dir.join("pins")).unwrap().count(), 1, "no part is left beside the file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
