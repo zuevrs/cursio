@@ -605,9 +605,9 @@ fn waits(look: Look) -> Option<u8> {
     }
 }
 
-/// The agents that wait for the user, in the order the jump key goes through them: the kind of wait first, and within
-/// a kind the one that has waited longest. Agents that are level stay in the order they were listed in. One that runs
-/// outside Cursio has no pane to show, so it is not a place to jump to.
+/// The agents that wait for the user by what they say of themselves: the kind of wait first, and within a kind the one that has
+/// waited longest. Agents that are level stay in the order they were listed in. One that runs outside Cursio has no pane to show, so it
+/// is not a place to jump to. The jump key itself goes by the queue (`jump_order`); this is what it takes after the asks.
 pub fn waiting_order(agents: &[Agent]) -> Vec<Key> {
     let mut waiting: Vec<(u8, &Agent)> = agents
         .iter()
@@ -617,6 +617,21 @@ pub fn waiting_order(agents: &[Agent]) -> Vec<Key> {
     // The sort is stable: what is level keeps its place.
     waiting.sort_by_key(|(kind, agent)| (*kind, std::cmp::Reverse(agent.for_secs)));
     waiting.into_iter().map(|(_, agent)| agent.key.clone()).collect()
+}
+
+/// The order the jump key goes through what waits: what the queue of asks has, in the order it has it (the first is the one that the card
+/// lists first), then what finished and was not looked at, then what failed (neither is an ask, so neither is in the queue). Not an agent
+/// that runs outside Cursio, which has no pane to show, and not an ask whose agent is not on the rail.
+pub fn jump_order(queue: &[Key], agents: &[Agent]) -> Vec<Key> {
+    let here = |key: &Key| agents.iter().any(|agent| agent.key == *key && agent.outside.is_none());
+    let mut order: Vec<Key> = queue.iter().filter(|key| here(key)).cloned().collect();
+    for key in waiting_order(agents) {
+        let over = agents.iter().any(|agent| agent.key == key && matches!(agent.look, Look::Done | Look::Error));
+        if over && !order.contains(&key) {
+            order.push(key);
+        }
+    }
+    order
 }
 
 /// How long the jump key remembers where it went, in seconds: a press after that starts again with the agent that has
@@ -643,16 +658,17 @@ pub struct Jump {
 }
 
 impl Jumped {
-    /// A press, `now` seconds on the caller's clock: where it goes, when anything waits. The first press goes to the
-    /// agent that has waited longest; the ones after it go on in the order, and round to the first again.
-    pub fn press(&mut self, agents: &[Agent], now: u64) -> Option<Jump> {
-        let order = waiting_order(agents);
+    /// A press, `now` seconds on the caller's clock: where it goes, when anything waits. `order` is what waits, in the order the key goes
+    /// through it (`jump_order`), and `here` the panes the person is at already (the tab in front), which the key does not go to: the
+    /// first press goes to the first of the order that is somewhere else; the ones after it go on in the order, and round to the first
+    /// again. Nothing when nothing waits, or when all of it is here.
+    pub fn press(&mut self, order: Vec<Key>, here: &[Key], now: u64) -> Option<Jump> {
         if order.is_empty() {
             *self = Jumped::default();
             return None;
         }
         let remembered = self.at < self.order.len() && now >= self.when && now - self.when <= JUMP_MEMORY;
-        let at = if !remembered {
+        let next = if !remembered {
             0
         } else if let Some(there) = order.iter().position(|key| *key == self.order[self.at]) {
             (there + 1) % order.len()
@@ -666,6 +682,8 @@ impl Jumped {
                 })
                 .unwrap_or(0)
         };
+        // Where the person is looking already is not where the key goes: on to the next that is somewhere else.
+        let at = (0..order.len()).map(|step| (next + step) % order.len()).find(|at| !here.contains(&order[*at]))?;
         let jump = Jump { key: order[at].clone(), nth: at + 1, of: order.len() };
         *self = Jumped { order, at, when: now };
         Some(jump)
@@ -1999,7 +2017,7 @@ mod tests {
     fn presses(jumped: &mut Jumped, agents: &[Agent], times: usize, start: u64) -> Vec<(u32, usize, usize)> {
         (0..times)
             .map(|n| {
-                let jump = jumped.press(agents, start + n as u64).expect("something waits");
+                let jump = jumped.press(waiting_order(agents), &[], start + n as u64).expect("something waits");
                 (jump.key.1, jump.nth, jump.of)
             })
             .collect()
@@ -2048,13 +2066,13 @@ mod tests {
     #[test]
     fn with_nothing_waiting_there_is_nowhere_to_go_and_nothing_is_remembered() {
         let mut jumped = Jumped::default();
-        assert_eq!(jumped.press(&[], 0), None);
+        assert_eq!(jumped.press(waiting_order(&[]), &[], 0), None);
         let busy = [waited(1, Look::Working, 5), waited(2, Look::Idle, 5)];
-        assert_eq!(jumped.press(&busy, 1), None);
+        assert_eq!(jumped.press(waiting_order(&busy), &[], 1), None);
         assert_eq!(jumped, Jumped::default());
         // And then something asks: it is the first of one.
         let asks = [waited(1, Look::Working, 5), waited(2, Look::Waiting, 5)];
-        assert_eq!(jumped.press(&asks, 2), Some(Jump { key: (None, 2), nth: 1, of: 1 }));
+        assert_eq!(jumped.press(waiting_order(&asks), &[], 2), Some(Jump { key: (None, 2), nth: 1, of: 1 }));
     }
 
     #[test]
@@ -2092,14 +2110,14 @@ mod tests {
         let there = Agent { key: (Some("devbox".to_string()), 7), ..waited(0, Look::Waiting, 400) };
         let agents = [waited(1, Look::Waiting, 10), there];
         let mut jumped = Jumped::default();
-        let first = jumped.press(&agents, 0).unwrap();
+        let first = jumped.press(waiting_order(&agents), &[], 0).unwrap();
         assert_eq!(first.key, (Some("devbox".to_string()), 7));
         assert_eq!(jump_words(&first, &agents[1]), "1 of 2 waiting: Claude Code in cursio on devbox");
-        assert_eq!(jumped.press(&agents, 1).unwrap().key, (None, 1));
+        assert_eq!(jumped.press(waiting_order(&agents), &[], 1).unwrap().key, (None, 1));
         // The computer goes (it was gone to, and the key was pressed again): what is left is where the key goes.
         let mut jumped = Jumped::default();
-        assert_eq!(jumped.press(&agents, 0).unwrap().key, (Some("devbox".to_string()), 7));
-        assert_eq!(jumped.press(&agents[..1], 1).unwrap().key, (None, 1));
+        assert_eq!(jumped.press(waiting_order(&agents), &[], 0).unwrap().key, (Some("devbox".to_string()), 7));
+        assert_eq!(jumped.press(waiting_order(&agents[..1]), &[], 1).unwrap().key, (None, 1));
     }
 
     #[test]
@@ -2116,13 +2134,13 @@ mod tests {
     fn the_key_starts_again_when_it_was_not_pressed_for_a_while() {
         let agents = [waited(1, Look::Waiting, 100), waited(2, Look::Waiting, 90)];
         let mut jumped = Jumped::default();
-        assert_eq!(jumped.press(&agents, 0).unwrap().key.1, 1);
+        assert_eq!(jumped.press(waiting_order(&agents), &[], 0).unwrap().key.1, 1);
         // Just in time: on to the second.
-        assert_eq!(jumped.press(&agents, JUMP_MEMORY).unwrap().key.1, 2);
+        assert_eq!(jumped.press(waiting_order(&agents), &[], JUMP_MEMORY).unwrap().key.1, 2);
         // Too late: the first again, as for a first press.
-        assert_eq!(jumped.press(&agents, JUMP_MEMORY * 2 + 1).unwrap().key.1, 1);
+        assert_eq!(jumped.press(waiting_order(&agents), &[], JUMP_MEMORY * 2 + 1).unwrap().key.1, 1);
         // A clock that went back is not trusted either.
-        assert_eq!(jumped.press(&agents, 3).unwrap().key.1, 1);
+        assert_eq!(jumped.press(waiting_order(&agents), &[], 3).unwrap().key.1, 1);
     }
 
     #[test]
@@ -2221,5 +2239,66 @@ mod tests {
         assert_eq!(look_by_queue(Look::Waiting, standings.get(&(None, 2))), Look::Waiting);
         // The rule is the queue's, and is said once.
         assert!(Standing::Asks("Run ls".to_string()).needs_you() && !Standing::Answered.needs_you());
+    }
+
+    #[test]
+    fn the_jump_key_goes_through_the_queue_in_its_own_order_then_what_finished_then_what_failed() {
+        use crate::waiting::{Kind, Queue};
+        let now = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        let agents = [
+            waited(1, Look::Waiting, 900),
+            waited(2, Look::Waiting, 30),
+            waited(3, Look::Waiting, 60),
+            waited(4, Look::Done, 500),
+            waited(5, Look::Error, 700),
+            waited(6, Look::Working, 5),
+            // A chat's ask is in the queue and the chat says nothing hook-like: it is a place to go all the same.
+            waited(7, Look::Idle, 10),
+        ];
+        let mut queue = Queue::default();
+        queue.sync(
+            vec![
+                asks(1, Kind::Plan, "Tidy", 900),
+                asks(2, Kind::Permission, "Run ls", 30),
+                asks(3, Kind::Question, "Which?", 60),
+                asks(7, Kind::Permission, "Run cargo", 10),
+            ],
+            now,
+        );
+        let in_queue: Vec<Key> = queue.ordered().iter().map(|waiting| waiting.key.clone()).collect();
+        // What the card lists first comes first: questions and permissions, the one that waited longest first, and the plan after them,
+        // however long it has waited. (The old order of the key was by the wait alone: 1, 3, 2.)
+        assert_eq!(panes(&jump_order(&in_queue, &agents)), [3, 2, 7, 1, 4, 5]);
+        assert_eq!(panes(&waiting_order(&agents)), [1, 3, 2, 4, 5]);
+        // An agent outside Cursio has no pane to go to, and an ask of an agent that is not on the rail is no place either.
+        let outside = Outside { host: "iTerm".to_string(), cwd: None, resume: None, quiet_secs: None };
+        let some = [Agent { outside: Some(outside), ..waited(3, Look::Waiting, 60) }, waited(2, Look::Waiting, 30)];
+        assert_eq!(panes(&jump_order(&in_queue, &some)), [2]);
+        // With nothing in the queue and nothing over, there is no order.
+        assert!(jump_order(&[], &[waited(1, Look::Working, 5), waited(2, Look::Idle, 5)]).is_empty());
+        // An ask in the queue is not gone to twice because the agent also says "waiting".
+        assert_eq!(jump_order(&in_queue[..1], &[waited(3, Look::Waiting, 60)]).len(), 1);
+    }
+
+    #[test]
+    fn the_jump_key_does_not_go_where_the_person_is_already_and_goes_on_to_the_next() {
+        let order: Vec<Key> = [3, 2, 1].iter().map(|pane| (None, *pane)).collect();
+        let mut jumped = Jumped::default();
+        // The first of the queue is in the tab in front: the key goes to the second, which is the 2nd of 3.
+        let first = jumped.press(order.clone(), &[(None, 3)], 0).unwrap();
+        assert_eq!((first.key.1, first.nth, first.of), (2, 2, 3));
+        // From there (the tab in front is that one now) the next, and then round.
+        let second = jumped.press(order.clone(), &[(None, 2)], 1).unwrap();
+        assert_eq!((second.key.1, second.nth), (1, 3));
+        let third = jumped.press(order.clone(), &[(None, 1)], 2).unwrap();
+        assert_eq!((third.key.1, third.nth), (3, 1));
+        // The person is at none of them: the first of the queue, as before.
+        let mut jumped = Jumped::default();
+        assert_eq!(jumped.press(order.clone(), &[(None, 9)], 0).unwrap().key.1, 3);
+        // All of what waits is where the person is: the key does nothing, and nothing is remembered. Nor when nothing waits at all.
+        let mut jumped = Jumped::default();
+        assert_eq!(jumped.press(order.clone(), &order, 0), None);
+        assert_eq!(jumped, Jumped::default());
+        assert_eq!(jumped.press(Vec::new(), &[], 1), None);
     }
 }

@@ -2317,21 +2317,25 @@ impl Shell {
         cx.defer_in(window, |this, _, cx| this.give_the_card_the_keyboard(cx));
     }
 
-    /// The jump key: Cursio comes forward on the tab and pane of the agent that has waited for the user longest, on any
-    /// computer, and says on the pill which it is. The next press goes on to the next one that waits, and round to the
-    /// first (`rail::Jumped`). With none waiting it says so, and leaves everything as it is.
+    /// The jump key: Cursio comes forward on the tab and pane of the first ask of the queue that is not in the tab in front (the one the
+    /// card lists first, on any computer), and says on the pill which it is. The next press goes on to the next one, and round to the
+    /// first (`rail::Jumped`); what finished and what failed come after the asks. With none to go to it does nothing, and says nothing.
     pub fn go_to_next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let agents = self.rail_agents(cx);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        let words = match self.waiting_jumped.press(&agents, now) {
-            Some(jump) => {
-                let words = agents.iter().find(|agent| agent.key == jump.key).map(|agent| rail::jump_words(&jump, agent));
-                self.reveal_pane(&jump.key.0, jump.key.1, window, cx);
-                words.unwrap_or_default()
-            }
-            None => "Nothing is waiting for you".to_string(),
+        let queue: Vec<rail::Key> = self.asks.ordered().iter().map(|waiting| waiting.key.clone()).collect();
+        // Where the person is looking is not where the key goes; while the window is away nobody is looking anywhere.
+        let in_front = self.visible && notify::window_active(window);
+        let here = match self.workspace() {
+            Some(workspace) if in_front => workspace.read(cx).front_panes(),
+            _ => Vec::new(),
         };
-        self.voice.notice(words, Instant::now());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let Some(jump) = self.waiting_jumped.press(rail::jump_order(&queue, &agents), &here, now) else {
+            return;
+        };
+        let words = agents.iter().find(|agent| agent.key == jump.key).map(|agent| rail::jump_words(&jump, agent));
+        self.reveal_pane(&jump.key.0, jump.key.1, window, cx);
+        self.voice.notice(words.unwrap_or_default(), Instant::now());
         self.voice_moved(None, window, cx);
     }
 
