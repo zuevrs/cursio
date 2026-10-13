@@ -107,6 +107,16 @@ pub const VERBS: &[Verb] = &[
         More::Nothing,
     ),
     verb(
+        "library",
+        "one library of prompts, skills and MCP servers for every agent",
+        &["list", "show", "add", "remove", "install", "uninstall", "import"],
+        &[
+            "--agent", "--json", "--dry-run", "--text", "--file", "--from", "--url", "--command", "--arg", "--env", "--header",
+            "--description", "--off", "--replace", "--help",
+        ],
+        More::Nothing,
+    ),
+    verb(
         "worktree",
         "a git worktree of its own for a task",
         &["new", "list", "archive"],
