@@ -57,6 +57,8 @@ pub const RADIUS_BIG: f32 = 14.0;
 /// How big an icon button is, and its picture.
 pub const ICON_BUTTON: f32 = 24.0;
 pub const ICON: f32 = 14.0;
+/// The other size of a picture that stands alone: in a page of its own, over a title.
+pub const ICON_LARGE: f32 = 16.0;
 /// The small one, for a button that sits inside something else (the close of a tab, the clear of a field), and its picture.
 pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 10.0;
@@ -770,6 +772,242 @@ mod tests {
             let caps = key_caps(shortcut);
             assert!(!caps.is_empty(), "{command:?}");
             assert_eq!(caps.concat(), shortcut, "{command:?}");
+        }
+    }
+}
+
+// ---- the state block ---------------------------------------------------------------------------------------------------
+
+/// How a place that has nothing to list came to have nothing: there is nothing in it, it is being read, or reading it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Empty,
+    Loading,
+    Failed,
+}
+
+/// How much room the place has: a panel beside the panes (the block is one row of its list, at the left) or a page of its
+/// own (centred, with air round it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    Panel,
+    Page,
+}
+
+/// What the button of a failure says.
+pub const RETRY: &str = "Try again";
+
+/// The longest reason that is shown, in letters: it is a line, and what is left is in the log of whatever failed.
+const REASON_LETTERS: usize = 140;
+
+type OnAction = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App)>;
+
+/// What a place says when it has nothing to show: a small picture, one sentence, what to do about it in a line under it, and
+/// for a failure the reason in a quiet line of its own and a button to try again. Every place that is empty, being read or
+/// failed is this, so they look the same wherever they are.
+#[derive(IntoElement)]
+pub struct StateBlock {
+    phase: Phase,
+    room: Room,
+    theme: Theme,
+    title: SharedString,
+    icon: Option<&'static str>,
+    hint: Option<SharedString>,
+    reason: Option<(SharedString, SharedString)>,
+    action: Option<(SharedString, &'static str, OnAction)>,
+    name: Option<SharedString>,
+}
+
+pub fn state_block(phase: Phase, room: Room, title: impl Into<SharedString>, theme: &Theme) -> StateBlock {
+    StateBlock { phase, room, theme: *theme, title: title.into(), icon: None, hint: None, reason: None, action: None, name: None }
+}
+
+/// The reason of a failure as one line: its first line with words, cut where a line should end.
+pub fn reason_line(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    if line.chars().count() <= REASON_LETTERS {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(REASON_LETTERS).collect();
+    format!("{}\u{2026}", cut.trim_end())
+}
+
+impl StateBlock {
+    /// The small picture of a place with nothing in it. A place that failed has the alert, and one that is being read a
+    /// spinner, whatever this says.
+    pub fn icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// What to do about it, in a line under the sentence.
+    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Why it failed, in a quiet line of its own, in the font of the terminal (it is what a program said).
+    pub fn reason(mut self, why: &str, mono: impl Into<SharedString>) -> Self {
+        let line = reason_line(why);
+        self.reason = (!line.is_empty()).then(|| (SharedString::from(line), mono.into()));
+        self
+    }
+
+    /// A button to do something about it, known to the scripted runs as `name`.
+    pub fn action(
+        mut self,
+        name: impl Into<SharedString>,
+        label: &'static str,
+        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action = Some((name.into(), label, Box::new(on_click)));
+        self
+    }
+
+    /// The button of a failure.
+    pub fn retry(self, name: impl Into<SharedString>, on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.action(name, RETRY, on_click)
+    }
+
+    /// The whole block known to the scripted runs by this name.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+}
+
+impl RenderOnce for StateBlock {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let theme = self.theme;
+        let page = self.room == Room::Page;
+        let size = if page { ICON_LARGE } else { ICON };
+        let picture: Option<AnyElement> = match self.phase {
+            Phase::Loading if widgets::moves() => Some(widgets::spinner(size, theme.text_faint, "state-block-wait")),
+            Phase::Loading => Some(
+                div()
+                    .flex_none()
+                    .h(px(size))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_faint)
+                    .child("...")
+                    .into_any_element(),
+            ),
+            Phase::Failed => Some(glyph(crate::assets::ALERT, size, theme.danger).into_any_element()),
+            Phase::Empty => self.icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
+        };
+        let (title_size, hint_size) = if page { (13.0, 12.0) } else { (12.0, 11.5) };
+        let action = self.action.map(|(name, label, on_click)| {
+            let known = name.to_string();
+            crate::probe::named(
+                widgets::button(ElementId::from(name), label, widgets::Kind::Secondary, theme)
+                    .on_click(move |event, window, cx| on_click(event, window, cx)),
+                move || known,
+            )
+        });
+        let words = div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap(px(XS))
+            .when(page, |words| words.items_center().max_w(px(340.0)))
+            .when(!page, |words| words.flex_1())
+            .child(div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title))
+            .children(self.hint.map(|hint| {
+                div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(hint)
+            }))
+            .children(self.reason.map(|(why, mono)| {
+                div()
+                    .max_w_full()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .font_family(mono)
+                    .text_size(px(11.0))
+                    .line_height(px(15.0))
+                    .text_color(theme.text_faint)
+                    .child(why)
+            }))
+            .children(action.map(|button| div().pt(px(XS)).child(button)));
+        let block = if page {
+            div()
+                .flex_1()
+                .w_full()
+                .min_h(px(96.0))
+                .px(px(XL))
+                .py(px(LG))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(SM))
+                .text_center()
+                .children(picture)
+                .child(words)
+        } else {
+            div()
+                .flex_none()
+                .w_full()
+                .px(px(MD))
+                .py(px(SM))
+                .flex()
+                .items_start()
+                .gap(px(SM))
+                .children(picture.map(|picture| div().flex_none().h(px(16.0)).flex().items_center().child(picture)))
+                .child(words)
+        };
+        match self.name {
+            Some(name) => crate::probe::named(block, move || name.to_string()),
+            None => block,
+        }
+    }
+}
+
+#[cfg(test)]
+mod state_block_tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_is_one_line_and_not_a_long_one() {
+        assert_eq!(reason_line("git: command not found"), "git: command not found");
+        assert_eq!(reason_line("\n  fatal: not a git repository\nUsage: git"), "fatal: not a git repository");
+        assert_eq!(reason_line(""), "");
+        assert_eq!(reason_line("  \n "), "");
+        let long = "x".repeat(300);
+        let line = reason_line(&long);
+        assert_eq!(line.chars().count(), REASON_LETTERS + 1);
+        assert!(line.ends_with('\u{2026}'));
+        // What is cut is cut on a letter, not in the middle of one.
+        assert!(reason_line(&"\u{e9}".repeat(300)).starts_with('\u{e9}'));
+    }
+
+    #[test]
+    fn the_pictures_are_the_two_sizes_and_the_button_of_a_failure_says_what_it_does() {
+        assert_eq!((ICON, ICON_LARGE), (14.0, 16.0));
+        assert_eq!(RETRY, "Try again");
+    }
+
+    #[test]
+    fn the_words_of_a_state_are_plain() {
+        // Every title, hint and reason that is given to a state block, in the source: no shouting, and no "oops".
+        let sources = [
+            include_str!("controls.rs"),
+            include_str!("palette.rs"),
+            include_str!("settings_ui.rs"),
+            include_str!("workspace/card.rs"),
+            include_str!("workspace/files_view.rs"),
+            include_str!("workspace/sidebar.rs"),
+        ];
+        for source in sources {
+            for line in source.lines().filter(|line| {
+                let line = line.trim_start();
+                !line.starts_with("//") && !line.contains("fn the_words_of_a_state_are_plain") && !line.contains("assert!")
+                    && (line.contains("state_block(") || line.contains(".hint(") || line.contains(".reason("))
+            }) {
+                let lower = line.to_lowercase();
+                assert!(!lower.contains("oops") && !lower.contains("whoops") && !line.contains("!\"") && !line.contains("! "), "{line}");
+            }
         }
     }
 }

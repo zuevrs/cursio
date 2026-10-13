@@ -1,4 +1,5 @@
 use super::*;
+use crate::controls::{Phase, Room, state_block};
 
 /// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
 const DOCK_HEAD: f32 = 36.0;
@@ -196,15 +197,8 @@ impl Workspace {
                 .child(div().flex_1())
                 .children(changes_chip)
         });
-        let said = |text: String| {
-            div()
-                .px(px(14.0))
-                .py(px(6.0))
-                .text_size(px(12.0))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(text))
-                .into_any_element()
-        };
+        // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
+        let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
         // Where a file is looked for by a few letters of its name.
         let search = (tree.is_some() && view == card::View::Files).then(|| {
             let field = self.files.search.clone();
@@ -276,30 +270,32 @@ impl Workspace {
                     None => text.to_string(),
                 }))
         };
-        // What went wrong in reaching the other computer, in a few lines.
+        // What went wrong in reaching the other computer: what it is, why in a quiet line, and a way to ask again now.
+        let mono = SharedString::from(self.config.font.family.clone());
         let trouble = self.files.trouble.as_ref().map(|trouble| {
-            let lines: Vec<&str> = trouble.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-            let head = lines.iter().take(3).copied().collect::<Vec<_>>().join(" ");
-            div()
-                .mx(px(10.0))
-                .mb(px(6.0))
-                .px(px(10.0))
-                .py(px(7.0))
-                .rounded(px(widgets::RADIUS))
-                .bg(theme.warn.opacity(0.10))
-                .border_1()
-                .border_color(theme.warn.opacity(0.35))
-                .text_size(px(11.5))
-                .text_color(theme.text_dim)
-                .child(SharedString::from(head))
+            let title = match &self.machine {
+                Some(machine) => format!("Could not read the files on {machine}"),
+                None => "Could not read the files".to_string(),
+            };
+            block(Phase::Failed, title)
+                .hint("Check that the computer is on and that ssh reaches it.")
+                .reason(trouble, mono.clone())
+                .retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
         });
         let body = match tree {
             _ if view == card::View::Changes => self.card_changes(rect.w, cx),
             None => match (&self.machine, &self.files.trouble) {
-                (Some(machine), None) if self.far.is_some() => said(format!("Looking at {machine}\u{2026}")),
-                (Some(machine), None) => said(format!("{machine} is not in the config any more.")),
+                (Some(machine), None) if self.far.is_some() => {
+                    block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()
+                }
+                (Some(machine), None) => block(Phase::Failed, format!("{machine} is not in the config any more"))
+                    .hint("Add it again under Settings, Computers, or close this tab.")
+                    .into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
-                (None, _) => said("There is no folder to show.".to_string()),
+                (None, _) => block(Phase::Empty, "No folder is open".to_string())
+                    .icon(assets::FOLDER)
+                    .hint("Open one to see its files.")
+                    .into_any_element(),
             },
             Some(tree) if searching => {
                 // The files of the project are read out of the way of the window, and what is found while they are is of what has
@@ -309,11 +305,14 @@ impl Workspace {
                     div()
                         .flex_1()
                         .min_h_0()
-                        .child(said(if reading {
-                            "Reading the files\u{2026}".to_string()
+                        .child(if reading {
+                            block(Phase::Loading, "Reading the files\u{2026}".to_string()).into_any_element()
                         } else {
-                            format!("No file goes with \u{201c}{query}\u{201d}.")
-                        }))
+                            block(Phase::Empty, format!("No file goes with \u{201c}{query}\u{201d}"))
+                                .icon(assets::SEARCH)
+                                .hint("Try a part of the name, or of the folder it is in.")
+                                .into_any_element()
+                        })
                         .into_any_element()
                 } else {
                     let index = self.files.index.as_ref();
@@ -389,7 +388,7 @@ impl Workspace {
                         .child(footer("Click a file to put its name in the prompt"))
                         .into_any_element()
                 }
-                _ => said("Nothing in this folder.".to_string()),
+                _ => block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).into_any_element(),
             },
         };
         self.dock_card("files", rect)

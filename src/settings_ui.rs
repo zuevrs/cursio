@@ -1859,13 +1859,11 @@ impl SettingsView {
                  computer are listed.",
             ))
             .when(none, |column| {
-                column.child(
-                    div()
-                        .py(px(6.0))
-                        .text_size(px(12.5))
-                        .text_color(theme.text_dim)
-                        .child("None of the agents that can be started over ACP was found here."),
-                )
+                column.child(self.list_card(vec![div().child(
+                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent that speaks ACP was found here", &theme)
+                        .icon(assets::BOT)
+                        .named("state-acp-none"),
+                )]))
             })
             .when(!none, |column| column.child(self.list_card(rows)))
     }
@@ -2265,10 +2263,19 @@ impl SettingsView {
             );
         match self.there.get(name) {
             None | Some(There::Looking) => {
-                block = block.child(div().pt(px(4.0)).text_size(px(12.5)).text_color(theme.text_dim).child("Looking\u{2026}"));
+                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, "Looking\u{2026}", &theme));
             }
             Some(There::Unsaid(why)) => {
-                block = block.child(div().pt(px(4.0)).text_size(px(12.5)).text_color(theme.warn).child(SharedString::from(why.clone())));
+                let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
+                block = block.child(
+                    controls::state_block(controls::Phase::Failed, controls::Room::Panel, "Could not ask the agents there", &theme)
+                        .hint("Check that Cursio answers on that computer.")
+                        .reason(why, mono)
+                        .retry(
+                            format!("there-try-again-{}", probe::slug(name, || "computer".to_string())),
+                            cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
+                        ),
+                );
             }
             Some(There::Seen(entries)) => {
                 let mut absent: Vec<&'static str> = Vec::new();
@@ -3057,15 +3064,16 @@ impl SettingsView {
                  in them that have a git repository are listed too (the project chip in the bar, \u{2318}O), before you \
                  have worked in them.",
             ))
-            .child(if rows.is_empty() {
-                div()
-                    .flex_none()
-                    .text_size(px(12.5))
-                    .text_color(theme.text_dim)
-                    .child("No folder named yet: only the projects you work in are listed.")
+            .child(self.list_card(if rows.is_empty() {
+                vec![div().child(
+                    controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No folder named yet", &theme)
+                        .icon(assets::FOLDER)
+                        .hint("Only the projects you work in are listed.")
+                        .named("state-roots-empty"),
+                )]
             } else {
-                self.list_card(rows)
-            })
+                rows
+            }))
             .when_some(found, |column, text| {
                 column.child(div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text)))
             })
@@ -3650,6 +3658,7 @@ impl Render for SettingsView {
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         let items = if searching { self.found(&query, window, cx) } else { self.items(self.page, window, cx) };
+        let none_found = searching && items.iter().all(|item| matches!(item, Item::Heading(_)));
         let (title, about) = if searching {
             let count = items.iter().filter(|item| !matches!(item, Item::Heading(_))).count();
             let about = if count == 0 {
@@ -3676,7 +3685,20 @@ impl Render for SettingsView {
                 .pb(px(24.0))
                 .flex()
                 .flex_col()
-                .children(self.lay_out(items)),
+                .children(self.lay_out(items))
+                .when(none_found, |body| {
+                    body.child(
+                        controls::state_block(
+                            controls::Phase::Empty,
+                            controls::Room::Page,
+                            format!("No setting goes with \u{201c}{query}\u{201d}"),
+                            &theme,
+                        )
+                        .icon(assets::SEARCH)
+                        .hint("Try another word, or look through the pages at the left.")
+                        .named("state-settings-search"),
+                    )
+                }),
             || "settings-body".to_string(),
         );
 

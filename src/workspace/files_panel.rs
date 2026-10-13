@@ -405,6 +405,16 @@ impl Workspace {
         self.ask_changes(cx);
     }
 
+    /// The button of a trouble in reaching the other computer: ask again now, not at the next tick.
+    pub(super) fn files_again(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() && self.files.finding.is_none() {
+            self.files.following = None;
+            self.read_far(cx);
+            self.ask_changes(cx);
+            cx.notify();
+        }
+    }
+
     /// Whether something that was asked of another computer has not come yet.
     fn files_waiting(&self) -> bool {
         self.machine.is_some()
