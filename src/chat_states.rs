@@ -14,9 +14,10 @@ use crate::widgets;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
