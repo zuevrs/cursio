@@ -157,6 +157,8 @@ impl Workspace {
             Command::InsertPrompt => self.open_prompts(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::Browser => self.card_open(card::View::Browser, window, cx),
+            Command::RunSchedule => self.open_schedules(window, cx),
+            Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),
         }
     }
 

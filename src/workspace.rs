@@ -383,6 +383,8 @@ pub enum WorkspaceEvent {
     ComputerDo(String, crate::settings_ui::Computing),
     /// Files were dropped on a tab of another computer: the computer, the files, and the folder (there) the tab is in.
     Upload(String, Vec<PathBuf>, String),
+    /// The rail's card of the runs of the schedules is asked for, from the palette.
+    ScheduleRuns,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

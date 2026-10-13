@@ -750,6 +750,7 @@ impl Shell {
                 self.notifier.announce("Cursio", text, cx);
             }
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
+            WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
