@@ -88,6 +88,16 @@ pub struct Facts {
     pub screen: Option<(bool, bool)>,
     pub machines: Vec<MachineFacts>,
     pub schedules: ScheduleFacts,
+    pub shell: ShellFacts,
+}
+
+/// Whether the shells of the panes are made to say where their prompts are (see `shellint`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellFacts {
+    /// `terminal.shell_integration` of the config.
+    pub on: bool,
+    /// The shell that a pane starts: its name.
+    pub name: String,
 }
 
 /// The `[[schedule]]` entries of the config.
@@ -313,6 +323,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             }
         }
     }
+    lines.push(shell_line(&facts.shell));
     if let Some((record, control)) = facts.screen {
         lines.push(match (record, control) {
             (true, true) => line(
@@ -345,6 +356,33 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         });
     }
     lines
+}
+
+/// Whether a pane's shell says where its prompts and commands are, and for which shells.
+fn shell_line(shell: &ShellFacts) -> Line {
+    let covered: Vec<&str> = crate::shellint::Kind::ALL.iter().map(|kind| kind.name()).collect();
+    let covered = format!("{} and {}", covered[..covered.len() - 1].join(", "), covered[covered.len() - 1]);
+    let mine = crate::shellint::Kind::of(&shell.name).is_some();
+    match (shell.on, mine) {
+        (true, true) => line(
+            Mark::Ok,
+            "shell integration",
+            format!("on for {covered}, so that {} says where its prompts and commands are (command blocks, Cmd-Up and Cmd-Down)", shell.name),
+            None,
+        ),
+        (true, false) => line(
+            Mark::Off,
+            "shell integration",
+            format!("on for {covered}, and {} is none of them: its panes have no command blocks unless it marks its own prompts", shell.name),
+            None,
+        ),
+        (false, _) => line(
+            Mark::Off,
+            "shell integration",
+            "off (terminal.shell_integration = false): command blocks, Cmd-Up and Cmd-Down need a shell that says where its prompts are",
+            None,
+        ),
+    }
 }
 
 fn first_lines(text: &str, count: usize) -> String {
@@ -467,6 +505,7 @@ pub fn gather(try_machines: bool) -> Facts {
         screen: crate::screen::permissions(),
         machines,
         schedules: schedule_facts(&config),
+        shell: ShellFacts { on: config.terminal.shell_integration, name: crate::pty::shell_name() },
     }
 }
 
@@ -531,6 +570,7 @@ mod tests {
             screen: Some((true, true)),
             machines: vec![MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: None }],
             schedules: ScheduleFacts::default(),
+            shell: ShellFacts { on: true, name: "zsh".into() },
         }
     }
 
@@ -552,6 +592,20 @@ mod tests {
 
     fn says(facts: &Facts) -> (String, bool) {
         render(&lines(facts))
+    }
+
+    #[test]
+    fn shell_integration_is_said_to_be_on_for_which_shells_and_off_when_it_is_off() {
+        let mut facts = facts();
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("shell integration") && text.contains("on for zsh, bash and fish, so that zsh says"), "{text}");
+        facts.shell = ShellFacts { on: true, name: "nu".into() };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("and nu is none of them"), "{text}");
+        facts.shell.on = false;
+        let (text, fine) = says(&facts);
+        // Off is a choice, not something to put right.
+        assert!(fine && text.contains("off (terminal.shell_integration = false)"), "{text}");
     }
 
     #[test]

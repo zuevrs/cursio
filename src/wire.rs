@@ -243,6 +243,10 @@ pub struct Spawn {
     /// always told.
     #[serde(default = "always")]
     pub history_at_once: bool,
+    /// Whether the shell is started so that it says where its prompts and commands are (see `shellint`). A window from before
+    /// there was a choice does not say, and it is the way it is by default.
+    #[serde(default = "always")]
+    pub shell_integration: bool,
     /// Whether the program in the pane is started as a terminal that speaks the Tern Surface Protocol (see `tsp`).
     #[serde(default)]
     pub tsp: bool,
@@ -628,6 +632,7 @@ mod tests {
             input: None,
             scrollback: 100,
             history_at_once: false,
+            shell_integration: true,
             tsp: false,
         };
         let mut value = serde_json::to_value(&spawn).unwrap();
@@ -649,6 +654,7 @@ mod tests {
             input: Some("claude\r".into()),
             scrollback: 10_000,
             history_at_once: false,
+            shell_integration: true,
             tsp: false,
         });
         let bytes = control(&request);

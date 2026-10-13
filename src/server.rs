@@ -398,7 +398,7 @@ impl Server {
             extra.push(("CURSIO_PANE", spec.pane.to_string()));
             extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
         }
-        let spawned = pty::spawn(cwd.as_deref(), size, &extra, spec.history_at_once).map_err(|error| error.to_string())?;
+        let spawned = pty::spawn(cwd.as_deref(), size, &extra, spec.history_at_once, spec.shell_integration).map_err(|error| error.to_string())?;
         let pid = spawned.child.id();
 
         let events = Events::default();
@@ -908,6 +908,7 @@ impl Server {
             input: launch.input,
             scrollback: 10_000,
             history_at_once: true,
+            shell_integration: crate::config::Config::load().0.terminal.shell_integration,
             tsp,
         };
         self.start(None, &spec, name)?;
@@ -2080,6 +2081,7 @@ mod tests {
             input: input.map(str::to_string),
             scrollback: 100,
             history_at_once: true,
+            shell_integration: true,
             tsp: false,
         })
     }

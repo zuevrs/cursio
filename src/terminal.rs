@@ -125,6 +125,8 @@ pub struct Terminal {
     /// Whether zsh is told to write each command to its history file as it is
     /// run, when this pane's shell is started.
     pub history_at_once: bool,
+    /// Whether the shell is started so that it says where its prompts and commands are (see `shellint`).
+    pub shell_integration: bool,
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
@@ -305,6 +307,7 @@ impl Terminal {
             scrollback,
             light: false,
             history_at_once: true,
+            shell_integration: true,
             tsp: false,
             ask: None,
             palette,
@@ -707,6 +710,7 @@ impl Terminal {
             input: input.take(),
             scrollback: self.scrollback,
             history_at_once: self.history_at_once,
+            shell_integration: self.shell_integration,
             tsp: self.tsp,
         });
         self.link = Link::Live;
