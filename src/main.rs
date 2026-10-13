@@ -90,6 +90,7 @@ mod welcome;
 mod wire;
 mod worktree;
 mod zone;
+mod catalogue;
 
 // The window.
 #[cfg(feature = "gui")]
