@@ -979,7 +979,7 @@ impl Motion {
         let (total, into, out) = (total.as_secs_f32(), into.as_secs_f32().max(f32::EPSILON), out.as_secs_f32().max(f32::EPSILON));
         let at = done.clamp(0.0, 1.0) * total;
         let coming = Self::enter((at / into).min(1.0));
-        let going = 1.0 - Self::leave(((at - (total - out)) / out).clamp(0.0, 1.0));
+        let going = 1.0 - Self::leave(1.0 - ((total - at) / out).clamp(0.0, 1.0));
         coming.min(going)
     }
 }
