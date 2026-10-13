@@ -548,6 +548,15 @@ fn settled_file(path: &Path) -> bool {
     small && std::fs::read_to_string(path).is_ok_and(|text| settled_text(&text))
 }
 
+/// How long git is left alone for a folder it said no to, unless something there changes.
+const FAILED_FOR: Duration = Duration::from_secs(6);
+
+/// Whether git is not asked about a folder yet: it said no to that folder less than six seconds ago and nothing has been
+/// seen to change since (`stale`). Another folder is asked about at once.
+fn backing_off(failed: Option<&(PathBuf, Instant)>, root: &Path, stale: bool, now: Instant) -> bool {
+    !stale && failed.is_some_and(|(at, when)| at == root && now.saturating_duration_since(*when) < FAILED_FOR)
+}
+
 /// Whether the keyboard goes back to the pane when an answer comes: when nothing has it, or when it is where a question
 /// took it. Anything else that has it (a field the person typed in meanwhile) is not taken from.
 fn keyboard_goes_back<T: PartialEq>(held: Option<&T>, question: Option<&T>) -> bool {
@@ -673,6 +682,9 @@ pub(super) struct Ship {
     /// project is shown, and come back with it.
     pub shown: Option<PathBuf>,
     pub parked: std::collections::HashMap<PathBuf, Kept>,
+    /// The folder git last said no to (not a repository, or a far computer that answered an error), and when: it is not
+    /// asked about again at once, for a frame would start a process each time.
+    pub failed_at: Option<(PathBuf, Instant)>,
 }
 
 impl Ship {
@@ -802,7 +814,8 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let fresh = !ship.stale
             && ship.read.as_ref().is_some_and(|read| read.root == root && read.of == tree.changes() && read.at.elapsed() < believed);
-        let of = (ship.reading.is_none() && !fresh).then(|| tree.changes().to_vec());
+        let waiting = backing_off(ship.failed_at.as_ref(), root, ship.stale, Instant::now());
+        let of = (ship.reading.is_none() && !fresh && !waiting).then(|| tree.changes().to_vec());
         let ask_author = ship.authoring.is_none() && ship.author.as_ref().is_none_or(|(known, _)| known != root);
         if let Some(of) = of {
             let ship = &mut self.files.card.ship;
@@ -846,6 +859,7 @@ impl Workspace {
         ship.reading = None;
         match said {
             Ok(value) => {
+                ship.failed_at = None;
                 if let Some(status) = field::<gitops::Status>(&value, "status") {
                     ship.trouble = None;
                     let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.settled)) != Some((&root, &status, &settled));
@@ -859,6 +873,7 @@ impl Workspace {
                 if ship.trouble.as_ref() != Some(&error) {
                     cx.notify();
                 }
+                ship.failed_at = Some((root.clone(), Instant::now()));
                 ship.trouble = Some(error);
                 // What was known of another project is not of this one.
                 if ship.read.as_ref().is_some_and(|read| read.root != root) {
@@ -1690,6 +1705,20 @@ mod tests {
 
     fn status(files: Vec<File>) -> Status {
         Status { files, ..Status::default() }
+    }
+
+    #[test]
+    fn git_is_not_asked_again_for_a_folder_it_said_no_to_for_six_seconds_unless_the_folder_changes() {
+        let (a, b) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"));
+        let began = Instant::now();
+        let failed = (a.clone(), began);
+        let after = |seconds: u64| began + Duration::from_secs(seconds);
+        assert!(!backing_off(None, &a, false, began), "git has not said no to anything");
+        assert!(backing_off(Some(&failed), &a, false, began), "it said no a moment ago: a frame does not ask again");
+        assert!(backing_off(Some(&failed), &a, false, after(5)), "…and not for five seconds");
+        assert!(!backing_off(Some(&failed), &a, false, after(6)), "after six it is asked again");
+        assert!(!backing_off(Some(&failed), &b, false, began), "another folder is asked at once");
+        assert!(!backing_off(Some(&failed), &a, true, began), "a folder whose files were seen to change is asked at once");
     }
 
     fn problem(words: &str) -> Problem {
