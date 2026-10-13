@@ -36,6 +36,75 @@ pub fn worth_a_picture(rect: Rect) -> bool {
     rect.w >= LEAST && rect.h >= LEAST
 }
 
+/// What a move of the pointer or the button did to a drag, for the overlay to act on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step {
+    /// Nothing that the overlay has to show or tell.
+    Idle,
+    /// The frame changed: it is drawn again.
+    Drawn,
+    /// The drag ended with a frame that is worth a picture.
+    Framed(Rect),
+    /// The drag ended with nothing to take: a click, a sliver, or Esc.
+    Cancelled,
+}
+
+/// The drag that draws the frame, with no window in it: the overlay feeds it what the pointer does and draws what it says.
+/// A drag the system no longer holds the button down for has ended, whether or not the release was seen (it is lost when
+/// the button comes up over another display), so a frame never follows a pointer that is not dragging.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drag {
+    from: Option<Point>,
+    frame: Option<Rect>,
+}
+
+impl Drag {
+    /// The frame as it is now.
+    pub fn frame(&self) -> Option<Rect> {
+        self.frame
+    }
+
+    /// Whether a drag is under way.
+    pub fn going(&self) -> bool {
+        self.from.is_some()
+    }
+
+    /// The button went down here: a frame begins, over one that was not ended.
+    pub fn press(&mut self, at: Point, within: (f64, f64)) -> Step {
+        self.from = Some(at);
+        self.frame = Some(between(at, at, within));
+        Step::Drawn
+    }
+
+    /// The pointer moved. `held` is whether the system says the left button is down.
+    pub fn moved(&mut self, at: Point, within: (f64, f64), held: bool) -> Step {
+        let Some(from) = self.from else {
+            return Step::Idle;
+        };
+        if !held {
+            return self.release();
+        }
+        self.frame = Some(between(from, at, within));
+        Step::Drawn
+    }
+
+    /// The button came up: the frame is done, or it was only a click. A release with no drag is nothing.
+    pub fn release(&mut self) -> Step {
+        match (self.from.take(), self.frame.take()) {
+            (Some(_), Some(frame)) if worth_a_picture(frame) => Step::Framed(frame),
+            (Some(_), _) => Step::Cancelled,
+            _ => Step::Idle,
+        }
+    }
+
+    /// Esc: what is drawn is dropped, and nothing is taken.
+    pub fn escape(&mut self) -> Step {
+        self.from = None;
+        self.frame = None;
+        Step::Cancelled
+    }
+}
+
 /// What the frame measures, to be read beside it.
 pub fn size_text(rect: Rect) -> String {
     format!("{} \u{d7} {}", rect.w.round() as i64, rect.h.round() as i64)
@@ -61,11 +130,21 @@ pub fn label_at(rect: Rect, within: (f64, f64), label: (f64, f64)) -> Point {
 /// Where the frame is on the display, for the tool that takes the picture:
 /// whole points, from the top left corner of the main display. `screen` is
 /// the overlay's screen in the system's coordinates (from the bottom left of
-/// the main display), and `main_height` how tall the main display is.
+/// the main display), and `main_height` how tall the main display is. The two
+/// edges are rounded, not the left edge and the size: that could put the
+/// picture a point past the edge that was drawn. A display above or to the
+/// left of the main one has a negative origin, and the picture stays on the
+/// display whatever the rounding does.
 pub fn on_display(rect: Rect, screen: Frame, main_height: f64) -> (i64, i64, i64, i64) {
-    let left = screen.x + rect.x;
-    let top = (main_height - (screen.y + screen.h)) + rect.y;
-    (left.round() as i64, top.round() as i64, (rect.w.round() as i64).max(1), (rect.h.round() as i64).max(1))
+    let (display_x, display_y) = (screen.x, main_height - (screen.y + screen.h));
+    let edge = |value: f64| value.round() as i64;
+    let (low_x, low_y) = (edge(display_x), edge(display_y));
+    let (high_x, high_y) = (edge(display_x + screen.w), edge(display_y + screen.h));
+    let left = edge(display_x + rect.x).clamp(low_x, (high_x - 1).max(low_x));
+    let top = edge(display_y + rect.y).clamp(low_y, (high_y - 1).max(low_y));
+    let right = edge(display_x + rect.x + rect.w).clamp(left + 1, high_x.max(left + 1));
+    let bottom = edge(display_y + rect.y + rect.h).clamp(top + 1, high_y.max(top + 1));
+    (left, top, right - left, bottom - top)
 }
 
 /// The tool macOS has for pictures of the screen, and what to ask of it: a
@@ -80,6 +159,26 @@ pub fn capture_command(region: (i64, i64, i64, i64), out: &Path) -> (&'static st
             format!("-R{},{},{},{}", region.0, region.1, region.2, region.3),
             out.display().to_string(),
         ],
+    )
+}
+
+/// What the card says when macOS has not let Cursio record the screen: the title, and the one thing to do. The page of the
+/// settings is called "Screen & System Audio Recording" from macOS 15 and "Screen Recording" before.
+pub const ACCESS_TITLE: &str = "Cursio cannot see the screen yet";
+pub const ACCESS_TODO: &str = "To take a picture of the part you frame, macOS has to let Cursio record the screen. \
+    Press Open Settings and switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording \
+    (Screen Recording before macOS 15), then press the key again: macOS may ask to reopen Cursio. \
+    It records nothing until you point at something, and only what is inside the frame.";
+
+/// Why a picture could not be taken, in words that say what to do. Where the system has not let Cursio record the screen
+/// that is the reason, whatever its tool said of it (it says "could not create image from rect"); what it said stays
+/// in brackets for whoever has to look into it.
+pub fn explain(why: &str, may_record: bool) -> String {
+    if may_record {
+        return why.to_string();
+    }
+    format!(
+        "macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security \u{203a} Screen & System Audio Recording, then point again ({why})"
     )
 }
 
@@ -186,8 +285,12 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
     }
 }
 
-/// How many pictures are kept: the newest ones.
-pub const KEEP: usize = 30;
+/// How many pictures are kept: the newest ones, and no more of them than `KEEP_BYTES` (a picture of a Retina display is
+/// some megabytes, and nobody looks at the old ones).
+pub const KEEP: usize = 50;
+
+/// How many bytes of pictures are kept.
+pub const KEEP_BYTES: u64 = 200 << 20;
 
 /// Where the pictures are put. A place without spaces in its name, for the
 /// path to be typed as it is (the support directory of an app has one).
@@ -211,25 +314,27 @@ pub fn picture_name(unix_secs: u64, counter: u32) -> String {
     format!("point-{unix_secs:012}-{counter:03}.png")
 }
 
-/// Puts the oldest pictures away, for `keep` to be left; the ones that are
-/// not ours stay where they are.
-pub fn prune(dir: &Path, keep: usize) {
+/// Puts the oldest pictures away, for at most `keep` of them and `bytes` of them to be left; the ones that are not
+/// ours stay where they are. The newest is always kept, however big it is: it is the one that was just taken.
+pub fn prune(dir: &Path, keep: usize, bytes: u64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut ours: Vec<PathBuf> = entries
+    let mut ours: Vec<(PathBuf, u64)> = entries
         .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("point-") && name.ends_with(".png"))
+        .filter(|entry| {
+            entry.file_name().to_str().is_some_and(|name| name.starts_with("point-") && name.ends_with(".png"))
         })
+        .map(|entry| (entry.path(), entry.metadata().map_or(0, |meta| meta.len())))
         .collect();
     ours.sort();
-    let extra = ours.len().saturating_sub(keep);
-    for path in ours.into_iter().take(extra) {
-        let _ = std::fs::remove_file(path);
+    // From the newest back: what is kept is a run of the newest, so once one is put away all older ones go too.
+    let mut used = 0_u64;
+    for (nth, (path, size)) in ours.iter().rev().enumerate() {
+        used = used.saturating_add(*size);
+        if nth >= keep || (nth > 0 && used > bytes) {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -354,6 +459,156 @@ mod tests {
     }
 
     #[test]
+    fn a_display_above_or_left_of_the_main_one_has_a_negative_origin_and_the_frame_follows_it() {
+        // 1710 x 1107 is the main display; 1920 x 1080 sits to its left with its top 27 points below the main one's top.
+        let left = Frame { x: -1920.0, y: 0.0, w: 1920.0, h: 1080.0 };
+        assert_eq!(on_display(Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, left, 1107.0), (-1920, 27, 100, 100));
+        assert_eq!(on_display(Rect { x: 1820.0, y: 980.0, w: 100.0, h: 100.0 }, left, 1107.0), (-100, 1007, 100, 100));
+        // One above the main display: its top is above the main display's top.
+        let above = Frame { x: 0.0, y: 1107.0, w: 1710.0, h: 1000.0 };
+        assert_eq!(on_display(Rect { x: 5.0, y: 5.0, w: 50.0, h: 50.0 }, above, 1107.0), (5, -995, 50, 50));
+        // One below the main display, the main one being the taller: its top is under the main display's bottom.
+        let below = Frame { x: 100.0, y: -800.0, w: 1280.0, h: 800.0 };
+        assert_eq!(on_display(Rect { x: 0.0, y: 0.0, w: 640.0, h: 400.0 }, below, 1107.0), (100, 1107, 640, 400));
+    }
+
+    #[test]
+    fn the_edges_are_rounded_and_never_put_the_picture_past_what_was_drawn() {
+        let main = Frame { x: 0.0, y: 0.0, w: 1710.0, h: 1107.0 };
+        // 10.6 .. 111.2 across, 10.4 .. 60.6 down: the edges are 11, 111, 10, 61, and not 11 + round(100.6).
+        let rect = Rect { x: 10.6, y: 10.4, w: 100.6, h: 50.2 };
+        assert_eq!(on_display(rect, main, 1107.0), (11, 10, 100, 51));
+        // A frame that reaches the edge of the display stays on it, whichever way the rounding goes.
+        let corner = Rect { x: 1709.6, y: 1106.6, w: 0.4, h: 0.4 };
+        assert_eq!(on_display(corner, main, 1107.0), (1709, 1106, 1, 1));
+        // And one that was drawn out of the display is brought back on it (nothing draws one, but the sums are the safety).
+        let out = Rect { x: 1800.0, y: -30.0, w: 50.0, h: 50.0 };
+        let (x, y, w, h) = on_display(out, main, 1107.0);
+        assert!(x >= 0 && y >= 0 && x + w <= 1710 && y + h <= 1107 && w >= 1 && h >= 1, "{x} {y} {w} {h}");
+    }
+
+    #[test]
+    fn what_is_asked_of_the_tool_is_never_empty_or_off_the_display_for_odd_numbers() {
+        let main = Frame { x: 0.0, y: 0.0, w: 1710.0, h: 1107.0 };
+        let odd = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0e12, 1.0e12, 0.0, -0.0, 1.0e-9, 0.5, 1709.5];
+        for x in odd {
+            for w in odd {
+                let (left, top, width, height) = on_display(Rect { x, y: x, w, h: w }, main, 1107.0);
+                assert!(width >= 1 && height >= 1, "{x} {w}: {width} x {height}");
+                assert!(left >= 0 && top >= 0, "{x} {w}: {left} {top}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_draws_a_frame_and_a_release_ends_it() {
+        let within = (1000.0, 600.0);
+        let mut drag = Drag::default();
+        assert_eq!(drag.moved((50.0, 50.0), within, false), Step::Idle);
+        assert_eq!(drag.moved((50.0, 50.0), within, true), Step::Idle);
+        assert_eq!(drag.release(), Step::Idle);
+        assert_eq!(drag.press((100.0, 100.0), within), Step::Drawn);
+        assert!(drag.going());
+        assert_eq!(drag.moved((300.0, 250.0), within, true), Step::Drawn);
+        assert_eq!(drag.frame(), Some(Rect { x: 100.0, y: 100.0, w: 200.0, h: 150.0 }));
+        assert_eq!(drag.release(), Step::Framed(Rect { x: 100.0, y: 100.0, w: 200.0, h: 150.0 }));
+        assert!(!drag.going());
+        assert_eq!(drag.frame(), None);
+        // The release is only the once.
+        assert_eq!(drag.release(), Step::Idle);
+        // Up and to the left of where it began, and past the edge: the frame stops at the edge.
+        drag.press((100.0, 100.0), within);
+        drag.moved((-40.0, 900.0), within, true);
+        assert_eq!(drag.frame(), Some(Rect { x: 0.0, y: 100.0, w: 100.0, h: 500.0 }));
+    }
+
+    #[test]
+    fn a_click_a_sliver_and_esc_end_a_drag_with_nothing_to_take() {
+        let within = (1000.0, 600.0);
+        let mut drag = Drag::default();
+        drag.press((10.0, 10.0), within);
+        assert_eq!(drag.release(), Step::Cancelled);
+        drag.press((10.0, 10.0), within);
+        drag.moved((400.0, 14.0), within, true);
+        assert_eq!(drag.release(), Step::Cancelled);
+        drag.press((10.0, 10.0), within);
+        drag.moved((400.0, 300.0), within, true);
+        assert_eq!(drag.escape(), Step::Cancelled);
+        assert_eq!(drag.frame(), None);
+        // Esc with nothing drawn is a cancel too, and what comes after is nothing.
+        assert_eq!(drag.escape(), Step::Cancelled);
+        assert_eq!(drag.release(), Step::Idle);
+    }
+
+    #[test]
+    fn a_frame_does_not_follow_a_pointer_that_is_no_longer_dragging() {
+        let within = (1000.0, 600.0);
+        let mut drag = Drag::default();
+        drag.press((100.0, 100.0), within);
+        drag.moved((300.0, 300.0), within, true);
+        // The button came up where the overlay did not see it: the next move says it is not held, and that is the end.
+        assert_eq!(drag.moved((700.0, 500.0), within, false), Step::Framed(Rect { x: 100.0, y: 100.0, w: 200.0, h: 200.0 }));
+        assert!(!drag.going());
+        // And the moves after it change nothing.
+        assert_eq!(drag.moved((900.0, 590.0), within, true), Step::Idle);
+        assert_eq!(drag.frame(), None);
+        // Pressing again over a drag that was never ended begins a new frame, from the new place.
+        drag.press((10.0, 10.0), within);
+        drag.press((500.0, 400.0), within);
+        drag.moved((600.0, 500.0), within, true);
+        assert_eq!(drag.frame(), Some(Rect { x: 500.0, y: 400.0, w: 100.0, h: 100.0 }));
+    }
+
+    #[test]
+    fn pictures_are_kept_by_count_and_by_bytes_and_the_newest_always() {
+        let dir = std::env::temp_dir().join(format!("cursio-points-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let names = |dir: &Path| {
+            let mut left: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            left.sort();
+            left
+        };
+        // Five pictures of 100 bytes: the bytes allow 250, so the newest two stay, and the count would have let all of them.
+        for secs in 1..=5 {
+            std::fs::write(dir.join(picture_name(secs, 0)), vec![0_u8; 100]).unwrap();
+        }
+        std::fs::write(dir.join("keep.txt"), vec![0_u8; 10_000]).unwrap();
+        prune(&dir, 50, 250);
+        assert_eq!(names(&dir), ["keep.txt".to_string(), picture_name(4, 0), picture_name(5, 0)]);
+        // The newest stays when it alone is over the bound, and the older ones go.
+        std::fs::write(dir.join(picture_name(6, 0)), vec![0_u8; 1000]).unwrap();
+        prune(&dir, 50, 250);
+        assert_eq!(names(&dir), ["keep.txt".to_string(), picture_name(6, 0)]);
+        // A folder that is not there is nothing to look into, and a count of nought keeps none of ours.
+        prune(&dir.join("not-there"), 1, 1);
+        prune(&dir, 0, u64::MAX);
+        assert_eq!(names(&dir), ["keep.txt".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        // The bounds are the ones the owner chose.
+        assert_eq!((KEEP, KEEP_BYTES), (50, 200 << 20));
+    }
+
+    #[test]
+    fn what_to_do_about_a_screen_that_cannot_be_seen_is_said_the_same_everywhere() {
+        // Where the system lets Cursio record, what the tool said is what is told.
+        assert_eq!(explain("could not create image from rect", true), "could not create image from rect");
+        // Where it does not, the one thing to do is told, and what the tool said is kept for whoever looks into it.
+        let told = explain("could not create image from rect", false);
+        assert!(told.starts_with("macOS has not let Cursio record the screen. Switch Cursio on under Privacy & Security"), "{told}");
+        assert!(told.contains("Screen & System Audio Recording"), "{told}");
+        assert!(told.ends_with("(could not create image from rect)"), "{told}");
+        // The card says it too, and names the page as both versions of macOS do.
+        assert!(ACCESS_TODO.contains("Open Settings") && ACCESS_TODO.contains("Screen & System Audio Recording"));
+        assert!(ACCESS_TODO.contains("Screen Recording before macOS 15"));
+        assert!(!ACCESS_TITLE.is_empty() && !ACCESS_TODO.contains("  "), "{ACCESS_TODO}");
+    }
+
+    #[test]
     fn the_picture_is_asked_of_the_systems_own_tool() {
         let (tool, args) = capture_command((10, 20, 300, 200), Path::new("/tmp/x/point.png"));
         assert_eq!(tool, "/usr/sbin/screencapture");
@@ -370,7 +625,7 @@ mod tests {
             std::fs::write(dir.join(picture_name(secs, 0)), b"x").unwrap();
         }
         std::fs::write(dir.join("notes.txt"), b"not ours").unwrap();
-        prune(&dir, 3);
+        prune(&dir, 3, u64::MAX);
         let mut left: Vec<String> =
             std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         left.sort();

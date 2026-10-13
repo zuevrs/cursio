@@ -163,6 +163,8 @@ pub struct Shell {
     /// How many pictures were asked for, to tell them apart.
     region_count: u32,
     region_task: Option<Task<()>>,
+    /// When the picture of a frame began to be taken: the key pressed in the seconds after is left alone.
+    region_taking: Option<Instant>,
     /// The shortcuts are let go of while one is recorded in the settings:
     /// what is pressed is then a key to be named, rather than a command.
     shortcuts_paused: bool,
@@ -338,6 +340,7 @@ impl Shell {
             region_note: None,
             region_count: 0,
             region_task: None,
+            region_taking: None,
             shortcuts_paused: false,
             voice_ticking: false,
             voice_tasks: Vec::new(),
@@ -2757,6 +2760,11 @@ impl Shell {
             self.close_region(window, cx);
             return;
         }
+        // A frame put up before the picture is taken would be in the picture. (A scripted run takes none of a screen, and
+        // its scripts frame again at once.)
+        if !self.scripted && self.region_taking.is_some_and(|since| since.elapsed() < Duration::from_secs(5)) {
+            return;
+        }
         if !cfg!(target_os = "macos") {
             self.voice.trouble("Pointing at the screen is for the Mac".to_string(), Instant::now());
             self.voice_moved(None, window, cx);
@@ -2855,6 +2863,7 @@ impl Shell {
     /// gone: it would be in the picture otherwise.
     fn take_picture(&mut self, rect: Rect, panel: &RegionPanel, window: &mut Window, cx: &mut Context<Self>) {
         self.region_count += 1;
+        self.region_taking = Some(Instant::now());
         let secs = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let out = region::directory().join(region::picture_name(secs, self.region_count));
         let area = region::on_display(rect, panel.screen, panel.main_height);
@@ -2876,20 +2885,22 @@ impl Shell {
     /// pane, and what is said about it is listened to.
     fn pointed(&mut self, made: Result<PathBuf, String>, size: &str, talk: bool, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
+        self.region_taking = None;
         match made {
             Err(why) => {
+                let why = region::explain(&why, region::may_record());
                 self.region_note = Some(format!("no picture: {why}"));
                 self.voice.trouble(format!("The picture could not be taken: {why}"), now);
                 self.voice_moved(None, window, cx);
             }
             Ok(path) => {
-                region::prune(&region::directory(), region::KEEP);
+                region::prune(&region::directory(), region::KEEP, region::KEEP_BYTES);
                 let typed = region::typed(&path);
                 // A picture is for an agent: the one the keyboard is in, the only one, or one that is picked.
                 // With the voice, what is said comes after it, so it does not wait for a pick.
                 let at = self
                     .workspace()
-                    .map(|workspace| workspace.update(cx, |workspace, cx| workspace.show_agent(&typed, !talk, window, cx)))
+                    .map(|workspace| workspace.update(cx, |workspace, cx| workspace.show_agent(&typed, &path, !talk, window, cx)))
                     .unwrap_or(Shown::Nowhere);
                 self.region_last = Some(path);
                 match &at {

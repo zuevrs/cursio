@@ -5,7 +5,7 @@
 //! Where macOS has not yet let Cursio see the screen, the overlay says so,
 //! with a button for it, instead of a frame.
 
-use crate::region::{self, Point, Rect};
+use crate::region::{self, Drag, Point, Rect, Step};
 use crate::theme::Theme;
 use crate::widgets::{self, Kind};
 use gpui_kit::{
@@ -42,10 +42,8 @@ pub struct RegionView {
     mode: Mode,
     /// Whether what is said about the picture is listened to once it is taken.
     talk: bool,
-    /// Where the drag began, while the button is down.
-    from: Option<Point>,
-    /// The frame so far.
-    frame: Option<Rect>,
+    /// The frame being drawn, and whether the button is down for it.
+    drag: Drag,
     focus: FocusHandle,
 }
 
@@ -60,7 +58,7 @@ impl Focusable for RegionView {
 impl RegionView {
     pub fn new(theme: Theme, mode: Mode, talk: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
-        let view = RegionView { theme, mode, talk, from: None, frame: None, focus };
+        let view = RegionView { theme, mode, talk, drag: Drag::default(), focus };
         cx.defer_in(window, |this, window, cx| {
             let focus = this.focus.clone();
             window.focus(&focus, cx);
@@ -77,31 +75,37 @@ impl RegionView {
         if self.mode != Mode::Frame {
             return;
         }
-        self.from = Some(at);
-        self.frame = Some(region::between(at, at, within));
-        cx.notify();
+        let step = self.drag.press(at, within);
+        self.told(step, cx);
     }
 
-    /// The pointer moved, with the button down or not.
-    pub fn drag(&mut self, at: Point, within: (f64, f64), cx: &mut Context<Self>) {
-        if let Some(from) = self.from {
-            self.frame = Some(region::between(from, at, within));
-            cx.notify();
-        }
+    /// The pointer moved; `held` is whether the left button is down as the system says. A frame does not follow a
+    /// pointer that is no longer dragging: that is the end of the drag, as a release is.
+    pub fn moved(&mut self, at: Point, within: (f64, f64), held: bool, cx: &mut Context<Self>) {
+        let step = self.drag.moved(at, within, held);
+        self.told(step, cx);
     }
 
     /// The button came up: the frame is done, or it was only a click.
     pub fn release(&mut self, cx: &mut Context<Self>) {
-        let Some(frame) = self.frame.take().filter(|_| self.from.take().is_some()) else {
-            return;
-        };
-        cx.emit(if region::worth_a_picture(frame) { RegionEvent::Framed(frame) } else { RegionEvent::Cancelled });
+        let step = self.drag.release();
+        self.told(step, cx);
+    }
+
+    /// What the drag came to is drawn, or told to the shell.
+    fn told(&mut self, step: Step, cx: &mut Context<Self>) {
+        match step {
+            Step::Idle => return,
+            Step::Drawn => {}
+            Step::Framed(frame) => cx.emit(RegionEvent::Framed(frame)),
+            Step::Cancelled => cx.emit(RegionEvent::Cancelled),
+        }
         cx.notify();
     }
 
     /// The frame as it is now, for a test.
     pub fn frame(&self) -> Option<Rect> {
-        self.frame
+        self.drag.frame()
     }
 
     fn within(window: &Window) -> (f64, f64) {
@@ -126,8 +130,7 @@ impl Render for RegionView {
         let dim = black().opacity(0.34);
         let key = |this: &mut Self, event: &KeyDownEvent, cx: &mut Context<Self>| {
             if event.keystroke.key == "escape" {
-                this.from = None;
-                this.frame = None;
+                this.drag.escape();
                 cx.emit(RegionEvent::Cancelled);
                 cx.stop_propagation();
             }
@@ -161,16 +164,9 @@ impl Render for RegionView {
                                 .text_size(px(16.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.text)
-                                .child("Cursio cannot see the screen yet"),
+                                .child(region::ACCESS_TITLE),
                         )
-                        .child(
-                            div().text_size(px(13.0)).text_color(theme.text_dim).child(
-                                "To take a picture of the part you frame, macOS has to let Cursio record the screen. \
-                                 Switch Cursio on under Privacy & Security, Screen Recording, and press the key again \
-                                 (macOS may ask to reopen Cursio). It records nothing until you point at something, \
-                                 and only what is inside the frame.",
-                            ),
-                        )
+                        .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(region::ACCESS_TODO))
                         .child(
                             div()
                                 .pt(px(6.0))
@@ -188,7 +184,7 @@ impl Render for RegionView {
         }
 
         // Dim all of it but the frame, in four bars round it.
-        let frame = self.frame.filter(|frame| frame.w > 0.0 || frame.h > 0.0);
+        let frame = self.drag.frame().filter(|frame| frame.w > 0.0 || frame.h > 0.0);
         let hint = div()
             .absolute()
             .top(px(28.0))
@@ -227,7 +223,7 @@ impl Render for RegionView {
             )
             .on_mouse_down(MouseButton::Right, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(RegionEvent::Cancelled)))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                this.drag(Self::at(event.position), Self::within(window), cx)
+                this.moved(Self::at(event.position), Self::within(window), event.pressed_button == Some(MouseButton::Left), cx)
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.release(cx)))
             // A drag that is let go of on another screen is done with, as it was on this one.
