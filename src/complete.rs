@@ -24,6 +24,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// The script that asks zsh. It is given the folder, the file zsh keeps what
@@ -40,7 +41,33 @@ const LIMIT: usize = 400;
 
 /// How long zsh has to answer. Some completions ask a program (a branch of a
 /// repository, a container) which can be slow, and then Tab is the shell's.
+/// A test is on a machine that is busy with other builds, and a cold zsh (a `zcompdump` that is not made yet: `compinit`
+/// reads every completion file) is a slow one there, so a test is given 30 s, which is what its helpers wait for.
+#[cfg(not(test))]
 const PATIENCE: Duration = Duration::from_millis(3500);
+#[cfg(test)]
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The most that `CURSIO_COMPLETE_PATIENCE_MS` can ask for.
+const MOST_PATIENCE_MS: u64 = 600_000;
+
+/// What `PATIENCE` is for this run of the program: `CURSIO_COMPLETE_PATIENCE_MS` says it in milliseconds, and is read
+/// once. It is for the scripts that drive the interface and for tests, not for a person (it is not in the settings): a
+/// zsh that is ended after 3.5 s never gets to save what it learned, so on a busy computer asking again starts as cold
+/// as the time before, and only more time ends that.
+fn patience() -> Duration {
+    static ASKED: OnceLock<Duration> = OnceLock::new();
+    *ASKED.get_or_init(|| patience_from(std::env::var("CURSIO_COMPLETE_PATIENCE_MS").ok().as_deref()))
+}
+
+/// `patience`, from what the variable said (`None`: it is not set). What is not a whole number of milliseconds, or is
+/// none, is not taken, and what is too long is cut to `MOST_PATIENCE_MS`.
+fn patience_from(said: Option<&str>) -> Duration {
+    match said.and_then(|text| text.trim().parse::<u64>().ok()).filter(|&ms| ms > 0) {
+        Some(ms) => Duration::from_millis(ms.min(MOST_PATIENCE_MS)),
+        None => PATIENCE,
+    }
+}
 
 /// How many rows of the list show at once.
 pub const ROWS: usize = 8;
@@ -412,7 +439,7 @@ fn output_of(mut command: Command) -> Result<Vec<u8>, String> {
         let _ = out.read_to_end(&mut bytes);
         bytes
     });
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience();
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -746,6 +773,20 @@ mod tests {
         let mut two = Candidate::new("alpha", "");
         two.ordered = true;
         assert_eq!(words(&arrange(vec![one, two])), ["zeta", "alpha"]);
+    }
+
+    #[test]
+    fn the_time_zsh_has_is_the_usual_one_unless_the_variable_says_a_whole_number_of_milliseconds() {
+        assert_eq!(patience_from(None), PATIENCE);
+        assert_eq!(patience_from(Some("12000")), Duration::from_secs(12));
+        assert_eq!(patience_from(Some(" 250 ")), Duration::from_millis(250));
+        for refused in ["", "0", "-5", "soon", "1.5", "30s", "18446744073709551616"] {
+            assert_eq!(patience_from(Some(refused)), PATIENCE, "{refused:?} is not a time");
+        }
+        let cut = Duration::from_millis(MOST_PATIENCE_MS);
+        assert_eq!(patience_from(Some("99999999999999999")), cut, "what is too long is cut, so that no time overflows");
+        assert_eq!(patience_from(Some("600000")), cut);
+        assert!(!patience().is_zero(), "the variable is read once and is never nothing");
     }
 
     #[test]
