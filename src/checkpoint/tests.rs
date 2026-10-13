@@ -145,6 +145,25 @@ fn scratch(name: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
+#[test]
+fn a_hook_that_leaves_something_running_does_not_hold_git_up() {
+    let Some(project) = Project::new("held") else { return };
+    project.write("a.txt", "one\n");
+    project.commit_all("first");
+    // A hook that starts something in the background that keeps git's output open. (This repository's own hooks are used,
+    // whatever the person's git config says.)
+    let hooks = project.path(".git/hooks");
+    let hook = hooks.join("reference-transaction");
+    std::fs::write(&hook, "#!/bin/sh\nsleep 6 &\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    project.run(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    let began = Instant::now();
+    let said = Git::new(&project.dir, Duration::from_secs(30)).say(&["update-ref", "refs/cursio/held", "HEAD"], None).unwrap();
+    let took = began.elapsed();
+    assert_eq!(said.code, 0, "{}", said.err);
+    assert!(took < Duration::from_secs(4), "git was waited for after it had ended, for what its hook left running: {took:?}");
+}
+
 // ---- making one -------------------------------------------------------------------------------------------------
 
 #[test]

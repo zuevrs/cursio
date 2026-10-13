@@ -14,7 +14,6 @@ use crate::agents;
 use crate::config::Config;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
-use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -203,7 +202,7 @@ pub fn signed_in_from(check: &Check, var_set: &dyn Fn(&str) -> bool, file_there:
 // ---- asking a program, with a time limit ---------------------------------------------------------------------------
 
 /// How much of what a program says is kept: a version is a line.
-const ASKED_AT_MOST: u64 = 16 * 1024;
+const ASKED_AT_MOST: usize = 16 * 1024;
 
 /// Runs `program args` with no input and no terminal, in a group of its own, and gives up on it after `within`: the group is
 /// ended, and what is left behind by it with it. What it said first is kept.
@@ -223,14 +222,7 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
         return Ran::Failed;
     };
     let pid = child.id() as libc::pid_t;
-    let mut stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(stdout) = stdout.as_mut() {
-            let _ = stdout.take(ASKED_AT_MOST).read_to_end(&mut bytes);
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
-    });
+    let reader = crate::gitops::drain(child.stdout.take(), ASKED_AT_MOST);
     let deadline = Instant::now() + within;
     let status = loop {
         match child.try_wait() {
@@ -248,21 +240,26 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
         let _ = child.kill();
         let _ = child.wait();
     }
-    let said = reader.join().unwrap_or_default();
     match status {
         None => Ran::TimedOut,
-        Some(status) => Ran::Ended {
-            code: status.code(),
-            first_line: said
-                .lines()
-                .map(|line| line.chars().filter(|ch| !ch.is_control()).collect::<String>())
-                .map(|line| line.trim().to_string())
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect(),
-        },
+        Some(status) => {
+            // A program that has gone and left a process of a session of its own on the output (a daemon): the group does not
+            // reach that one, so what it said is taken after a short wait and the reader is let go.
+            let said = reader.take(Instant::now() + crate::gitops::GRACE);
+            let said = String::from_utf8_lossy(&said.bytes).into_owned();
+            Ran::Ended {
+                code: status.code(),
+                first_line: said
+                    .lines()
+                    .map(|line| line.chars().filter(|ch| !ch.is_control()).collect::<String>())
+                    .map(|line| line.trim().to_string())
+                    .find(|line| !line.is_empty())
+                    .unwrap_or_default()
+                    .chars()
+                    .take(80)
+                    .collect(),
+            }
+        }
     }
 }
 
@@ -599,6 +596,22 @@ mod tests {
         let reads = stand_in(&dir, "reads", "read line; echo got-$line");
         assert_eq!(run_within(&reads, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "got-".into() });
         assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_that_leaves_a_process_of_its_own_on_its_output_is_not_waited_for() {
+        // The one above leaves its child in its own group, which is ended with it. This one leaves one that made a session of its
+        // own (as a daemon does), which the group does not reach, and that keeps the output open.
+        if Command::new("perl").args(["-e", "1"]).status().is_err() {
+            println!("SKIPPED: there is no perl here");
+            return;
+        }
+        let dir = temp("daemon");
+        let leaves = stand_in(&dir, "daemon", "echo hello\nperl -MPOSIX -e 'exit 0 if fork(); POSIX::setsid(); sleep 6'");
+        let began = Instant::now();
+        assert_eq!(run_within(&leaves, &[], Duration::from_secs(10)), Ran::Ended { code: Some(0), first_line: "hello".into() });
+        assert!(began.elapsed() < Duration::from_secs(4), "the probe waited for what the program left running: {:?}", began.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 

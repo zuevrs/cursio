@@ -21,7 +21,7 @@
 use crate::config::Config;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -362,7 +362,7 @@ struct Said {
 }
 
 /// The most of what git prints that is held; the rest is read and let go, so that git is not left waiting to say it.
-const OUT_MOST: u64 = 256 << 20;
+const OUT_MOST: usize = 256 << 20;
 
 /// Where git is asked things: a folder, how long it has, and perhaps an index file that is not the person's.
 #[derive(Clone)]
@@ -426,16 +426,10 @@ impl Git {
                 let _ = stdin.write_all(&bytes);
             });
         }
-        let reading = |mut stream: Box<dyn std::io::Read + Send>, most: u64| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let _ = (&mut stream).take(most).read_to_end(&mut bytes);
-                let _ = std::io::copy(&mut stream, &mut std::io::sink());
-                bytes
-            })
-        };
-        let out = reading(Box::new(child.stdout.take().ok_or_else(|| Error::Git("no output".into()))?), OUT_MOST);
-        let err = reading(Box::new(child.stderr.take().ok_or_else(|| Error::Git("no output".into()))?), 64 << 10);
+        // Read on threads of their own, and not joined: a hook or a filter that left something running keeps the pipes open
+        // for as long as that runs, and a checkpoint does not wait for it (see `Drain::take`).
+        let out = crate::gitops::drain(Some(child.stdout.take().ok_or_else(|| Error::Git("no output".into()))?), OUT_MOST);
+        let err = crate::gitops::drain(Some(child.stderr.take().ok_or_else(|| Error::Git("no output".into()))?), 64 << 10);
         let deadline = Instant::now() + self.timeout;
         let mut nap = Duration::from_micros(200);
         let status = loop {
@@ -452,10 +446,12 @@ impl Git {
                 }
             }
         };
+        let until = Instant::now() + crate::gitops::GRACE;
+        let (out, err) = (out.take(until), err.take(until));
         Ok(Said {
             code: status.code().unwrap_or(-1),
-            out: out.join().unwrap_or_default(),
-            err: String::from_utf8_lossy(&err.join().unwrap_or_default()).trim().to_string(),
+            out: out.bytes,
+            err: String::from_utf8_lossy(&err.bytes).trim().to_string(),
         })
     }
 

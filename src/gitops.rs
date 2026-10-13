@@ -245,7 +245,7 @@ const MOST: usize = 4 * 1024 * 1024;
 
 /// How long to wait for the end of what a program said, once it has ended: a hook that left something running keeps
 /// the pipe open for as long as that runs.
-const GRACE: Duration = Duration::from_millis(1500);
+pub(crate) const GRACE: Duration = Duration::from_millis(1500);
 
 /// What a program said and how it ended.
 #[derive(Debug)]
@@ -310,29 +310,58 @@ pub(crate) enum Trouble {
     Timeout,
 }
 
-/// What a pipe has given so far.
-struct Taken {
-    bytes: Vec<u8>,
-    cut: bool,
+/// What a pipe said: the bytes that are kept, and whether it said more than that.
+pub(crate) struct Taken {
+    pub bytes: Vec<u8>,
+    pub cut: bool,
 }
 
-/// Reads a pipe on a thread of its own into a bounded buffer. The receiver hears when the pipe is at its end.
-fn drain(source: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Taken>>, Receiver<()>) {
-    let taken = Arc::new(Mutex::new(Taken { bytes: Vec::new(), cut: false }));
+/// What the reader of a pipe has so far. `let_go` is said when what was kept has been taken: a reader that goes on after
+/// that (the pipe is still open) reads and drops.
+struct Buffer {
+    taken: Taken,
+    let_go: bool,
+}
+
+/// A pipe that is read on a thread of its own into a bounded buffer: the buffer, and a bell that rings when the pipe is at
+/// its end. For every program that is run and waited for, and whose children may keep its pipes open after it has ended
+/// (a hook that started a server): its end is waited for a little, with `take`, and never joined.
+pub(crate) struct Drain {
+    buffer: Arc<Mutex<Buffer>>,
+    done: Receiver<()>,
+}
+
+impl Drain {
+    /// What the pipe said by `until`: if it is not at its end yet it is waited for till then and no longer, and what is in the
+    /// buffer is taken. The reader is not waited for and does not stop: it ends with the pipe, which costs a thread and no
+    /// more memory than the bound, for as long as whatever holds the pipe open runs.
+    pub(crate) fn take(self, until: Instant) -> Taken {
+        let wait = until.saturating_duration_since(Instant::now());
+        let _ = self.done.recv_timeout(wait);
+        let mut buffer = self.buffer.lock().unwrap_or_else(PoisonError::into_inner);
+        buffer.let_go = true;
+        Taken { bytes: std::mem::take(&mut buffer.taken.bytes), cut: buffer.taken.cut }
+    }
+}
+
+/// Reads a pipe on a thread of its own into a buffer of at most `most` bytes; what is more is read and let go, so that the
+/// program is not left waiting to say it.
+pub(crate) fn drain(source: Option<impl Read + Send + 'static>, most: usize) -> Drain {
+    let buffer = Arc::new(Mutex::new(Buffer { taken: Taken { bytes: Vec::new(), cut: false }, let_go: false }));
     let (done, wait) = mpsc::channel();
     match source {
         Some(mut source) => {
-            let into = Arc::clone(&taken);
+            let into = Arc::clone(&buffer);
             std::thread::spawn(move || {
                 let mut chunk = [0u8; 16 * 1024];
                 loop {
                     match source.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(count) => {
-                            let mut taken = into.lock().unwrap_or_else(PoisonError::into_inner);
-                            let room = MOST.saturating_sub(taken.bytes.len());
-                            taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
-                            taken.cut |= count > room;
+                            let mut buffer = into.lock().unwrap_or_else(PoisonError::into_inner);
+                            let room = if buffer.let_go { 0 } else { most.saturating_sub(buffer.taken.bytes.len()) };
+                            buffer.taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
+                            buffer.taken.cut |= count > room;
                         }
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                         Err(_) => break,
@@ -345,7 +374,7 @@ fn drain(source: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Taken>>, Rece
             let _ = done.send(());
         }
     }
-    (taken, wait)
+    Drain { buffer, done: wait }
 }
 
 /// Takes from a command the variables that would point git at another repository than the folder it is run in: a shell
@@ -425,8 +454,7 @@ pub(crate) fn run(
             let _ = stdin.write_all(&bytes);
         });
     }
-    let (out, out_done) = drain(child.stdout.take());
-    let (err, err_done) = drain(child.stderr.take());
+    let (out, err) = (drain(child.stdout.take(), MOST), drain(child.stderr.take(), MOST));
     let deadline = Instant::now() + patience;
     let status = loop {
         match child.try_wait() {
@@ -444,15 +472,10 @@ pub(crate) fn run(
             }
         }
     };
-    let _ = out_done.recv_timeout(GRACE);
-    let _ = err_done.recv_timeout(GRACE);
     let Some(status) = status else { return Err(Trouble::Timeout) };
-    let take = |taken: &Mutex<Taken>| {
-        let taken = taken.lock().unwrap_or_else(PoisonError::into_inner);
-        (taken.bytes.clone(), taken.cut)
-    };
-    let ((stdout, cut_out), (stderr, cut_err)) = (take(&out), take(&err));
-    Ok(Ran { code: status.code(), signal: std::os::unix::process::ExitStatusExt::signal(&status), stdout, stderr, cut: cut_out || cut_err })
+    let until = Instant::now() + GRACE;
+    let (out, err) = (out.take(until), err.take(until));
+    Ok(Ran { code: status.code(), signal: std::os::unix::process::ExitStatusExt::signal(&status), stdout: out.bytes, stderr: err.bytes, cut: out.cut || err.cut })
 }
 
 /// Why a program was not run, as the error a window is told.
