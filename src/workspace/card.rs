@@ -2328,7 +2328,7 @@ mod tests {
     #[test]
     fn the_head_of_the_panel_gives_way_in_one_order_and_always_has_room_for_the_way_to_put_it_away() {
         // At the narrowest panel the switch and the way to put the panel away fit, with a point to spare.
-        assert!(3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE <= FILES_LEAST);
+        const { assert!(3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE <= FILES_LEAST) };
         assert_eq!(head_fit(FILES_LEAST, 2, true), HeadFit { count: false, chip: false });
         assert_eq!(head_fit(FILES_LEAST, 0, false), HeadFit { count: false, chip: false });
         // The panel as it begins (244): one digit of changes and the chip both fit, with the chip's words cut; two digits take the count away.
