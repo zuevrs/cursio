@@ -87,6 +87,9 @@ pub(super) const MOST_KEPT_EVENTS: usize = 4000;
 /// A message that is kept in one piece is at most so long, so that what is told
 /// again is never an event too long for a window to take.
 pub(super) const MOST_PIECE: usize = 16 * 1024;
+/// How long a piece of words is at most once it is the string of a JSON event: a window takes an event of at most `osc::REPORT_LIMIT`
+/// bytes and drops a longer one, and the rest of the event is a few dozen.
+const MOST_JSON: usize = crate::osc::REPORT_LIMIT * 3 / 4;
 /// How many characters of a line of the agent's talk (what is not a message, and its error output) are kept.
 const MOST_LOG_LINE: usize = 2000;
 /// How many of the first lines it printed are kept apart from the last ones (see `Engine::first_printed`).
@@ -104,35 +107,39 @@ impl Telling {
         }
     }
 
-    /// Keeps an event to be told again. What is said in pieces is kept as one, up to a size; what comes in one piece that is longer
-    /// is kept as several (the end of it is what a window that comes late wants most), and a message of the user that long is cut.
-    fn keep(&mut self, event: &chat::Event) {
+    /// What a window is told of an event, and what is kept of it to be told again to one that comes late, when it is more than a piece:
+    /// words that come in one piece that is longer are told as several (the end of them is what a window that comes late wants most;
+    /// the first is as they were said, the others go on from it), and a message of the user that long is cut. None for an event that
+    /// is told as it is.
+    fn in_pieces(event: &chat::Event) -> Option<Vec<chat::Event>> {
         match event {
-            chat::Event::Said { text, fresh } if text.len() > MOST_PIECE => {
-                for (n, piece) in pieces(text).enumerate() {
-                    self.keep_one(&chat::Event::Said { text: piece.to_string(), fresh: *fresh && n == 0 });
-                }
+            chat::Event::Said { text, fresh } if too_long(text) => {
+                Some(pieces(text).enumerate().map(|(n, piece)| chat::Event::Said { text: piece.to_string(), fresh: *fresh && n == 0 }).collect())
             }
-            chat::Event::Thought { text } if text.len() > MOST_PIECE => {
-                for piece in pieces(text) {
-                    self.keep_one(&chat::Event::Thought { text: piece.to_string() });
-                }
+            chat::Event::Thought { text } if too_long(text) => Some(pieces(text).map(|piece| chat::Event::Thought { text: piece.to_string() }).collect()),
+            chat::Event::User { text, queued, files } if too_long(text) => {
+                Some(vec![chat::Event::User { text: format!("{}\u{2026}", &text[..piece_at(text)]), queued: *queued, files: files.clone() }])
             }
-            chat::Event::User { text, queued, files } if text.len() > MOST_PIECE => {
-                let cut = cut_at(text, MOST_PIECE);
-                self.keep_one(&chat::Event::User { text: format!("{}\u{2026}", &text[..cut]), queued: *queued, files: files.clone() });
-            }
-            _ => self.keep_one(event),
+            _ => None,
+        }
+    }
+
+    /// Keeps an event to be told again. What is said in pieces is kept as one, up to a size; what comes in one piece that is longer
+    /// is kept as several, and a message of the user that long is cut: what is told live is the same (see `in_pieces`).
+    fn keep(&mut self, event: &chat::Event) {
+        match Self::in_pieces(event) {
+            Some(pieces) => pieces.iter().for_each(|piece| self.keep_one(piece)),
+            None => self.keep_one(event),
         }
     }
 
     fn keep_one(&mut self, event: &chat::Event) {
         match (self.kept.back_mut(), event) {
-            (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if kept.len() < MOST_PIECE => {
+            (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if merges(kept, text) => {
                 kept.push_str(text);
                 self.size += text.len();
             }
-            (Some(chat::Event::Thought { text: kept }), chat::Event::Thought { text }) if kept.len() < MOST_PIECE => {
+            (Some(chat::Event::Thought { text: kept }), chat::Event::Thought { text }) if merges(kept, text) => {
                 kept.push_str(text);
                 self.size += text.len();
             }
@@ -162,17 +169,49 @@ fn cut_at(text: &str, most: usize) -> usize {
     at
 }
 
-/// A text in pieces of at most `MOST_PIECE` bytes, each of which ends where a character does.
+/// A text in pieces of at most `MOST_PIECE` bytes (and `MOST_JSON` as JSON), each of which ends where a character does.
 fn pieces(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         if rest.is_empty() {
             return None;
         }
-        let (piece, tail) = rest.split_at(cut_at(rest, MOST_PIECE));
+        let (piece, tail) = rest.split_at(piece_at(rest));
         rest = tail;
         Some(piece)
     })
+}
+
+/// How many bytes a text is as the string of a JSON event: a quote, a backslash and the common escapes take two, any other control
+/// character six, the rest as they are.
+fn json_len(text: &str) -> usize {
+    text.chars()
+        .map(|ch| match ch {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            ch if u32::from(ch) < 0x20 => 6,
+            ch => ch.len_utf8(),
+        })
+        .sum()
+}
+
+/// Whether a text is more than one piece: longer than `MOST_PIECE`, or more than `MOST_JSON` as JSON (words that are mostly control
+/// characters are six times as long there).
+fn too_long(text: &str) -> bool {
+    text.len() > MOST_PIECE || json_len(text) > MOST_JSON
+}
+
+/// Where the first piece of a text ends: at most `MOST_PIECE` bytes in, at most `MOST_JSON` bytes as JSON, and where a character ends.
+fn piece_at(text: &str) -> usize {
+    let mut at = cut_at(text, MOST_PIECE);
+    while json_len(&text[..at]) > MOST_JSON {
+        at = cut_at(text, at / 2);
+    }
+    at
+}
+
+/// Whether words that go on from the last that is kept are put on the end of it: while the two are one piece still.
+fn merges(kept: &str, more: &str) -> bool {
+    kept.len() < MOST_PIECE && json_len(kept) + json_len(more) <= MOST_JSON
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -816,7 +855,12 @@ impl Engine {
             }
             _ => self.chat.keep(&event),
         }
-        out.push(Out::Chat(event));
+        // A window is told what is kept for the next one: a message that is more than a piece comes in pieces, as the window drops an
+        // event of more than `osc::REPORT_LIMIT` bytes whole, and tells nobody.
+        match Telling::in_pieces(&event) {
+            Some(pieces) => out.extend(pieces.into_iter().map(Out::Chat)),
+            None => out.push(Out::Chat(event)),
+        }
     }
 
     /// What the agent is doing, and for how long it has been at work.

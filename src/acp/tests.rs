@@ -3709,3 +3709,44 @@ fn the_todo_list_that_an_omp_session_had_is_there_when_it_is_gone_back_to() {
     talk.says(chat::Input::Resend);
     assert_eq!(todos_told(&talk.heard()), lists);
 }
+
+#[test]
+fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept_for_one_that_comes_late() {
+    // Words are a byte each as JSON, a quote is two and an escape is six: the same length of each is a different size to take.
+    for (what, unit, count) in [("words", "y", 3usize << 20), ("quotes", "\"", 1 << 20), ("escapes", "\u{1b}", 1 << 20)] {
+        let long = unit.repeat(count);
+        let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.update(said(&long));
+        talk.update(json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": long}}));
+        let live = talk.heard();
+        talk.says(chat::Input::Resend);
+        let again = talk.heard();
+        for (when, told) in [("live", live), ("told again", again)] {
+            let widest = told.iter().map(|event| chat::event_command(event).len()).max().unwrap_or(0);
+            assert!(widest < crate::osc::REPORT_LIMIT, "{what}, {when}: an event of {widest} bytes is more than a window takes");
+            // What the window puts together from the pieces is what the agent said.
+            let mut log = chat::ChatLog::default();
+            for event in told {
+                log.apply(event);
+            }
+            let words: String = log.items.iter().filter_map(|item| match item { chat::Item::Said(text) => Some(text.as_str()), _ => None }).collect();
+            let thought: String = log.items.iter().filter_map(|item| match item { chat::Item::Thought(text) => Some(text.as_str()), _ => None }).collect();
+            if when == "live" {
+                assert_eq!((words.len(), thought.len()), (long.len(), long.len()), "{what}, {when}");
+            } else {
+                // What is kept is the end of it, as much as is kept.
+                assert!(words.ends_with(&long[long.len() - 1000..]) && thought.ends_with(&long[long.len() - 1000..]), "{what}, {when}");
+            }
+        }
+    }
+    // The user's own message of 100 KiB is told in what a window takes, cut as the one that is kept is.
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "x".repeat(100 << 10), files: vec![] });
+    let told = talk.heard();
+    assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with("xxxx") && text.ends_with('\u{2026}'))), "the message is shown, cut");
+}
