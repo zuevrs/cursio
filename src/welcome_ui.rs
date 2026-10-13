@@ -18,10 +18,11 @@ use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
 use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Task, Window, div, px,
+    StatefulInteractiveElement, Styled, Task, Window, div,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -638,7 +639,7 @@ impl WelcomeView {
         };
         div()
             .flex_none()
-            .min_h(px(46.0))
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
             .py(px(7.0))
             .flex()
             .items_start()
@@ -869,7 +870,7 @@ impl WelcomeView {
             let source = found.source;
             div()
                 .flex_none()
-                .min_h(px(46.0))
+                .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
                 .py(px(7.0))
                 .flex()
                 .items_center()
@@ -979,7 +980,7 @@ impl Render for WelcomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::forget();
         let theme = self.theme;
-        let viewport = window.viewport_size();
+        let viewport = crate::scale::viewport(window);
         let height = (f32::from(viewport.height) * 0.9).min(720.0);
         let step = self.step;
         let body = match step {
