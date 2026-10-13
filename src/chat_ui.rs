@@ -2347,9 +2347,29 @@ fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
 /// What the words of the conversation are read on, as one colour: the card of a pane lets the window through, so this is what
 /// it comes to in the pictures that the offscreen build draws.
 fn pane(theme: Theme) -> gpui_kit::Hsla {
+    // Cursio's own two looks were measured in pictures. Any other scheme lays its card in its own background (`Theme::derive`), and
+    // that is what its words are read on: the grey that fits the two would be the wrong ground for a cream or a navy one.
+    if crate::theme::schemes::default_for(theme.appearance).id != theme.scheme {
+        return crate::theme::to_hsla(theme.term.bg);
+    }
     match theme.appearance {
         Appearance::Dark => gpui_kit::rgb(0x23232a).into(),
         Appearance::Light => gpui_kit::rgb(0xe0e0e1).into(),
+    }
+}
+
+/// What a block of code is filled with: a little of the text over the pane.
+fn block_ground(theme: Theme) -> gpui_kit::Hsla {
+    mix(pane(theme), theme.text, 0.05)
+}
+
+/// The colours of the code in a block. Cursio's own two looks keep the palette that was measured in their pictures (`highlight::ground`
+/// is the same grey as `block_ground` there); any other scheme lays its block on its own card, so the colours are fitted to that.
+fn code_palette(theme: Theme) -> highlight::Palette {
+    if crate::theme::schemes::default_for(theme.appearance).id == theme.scheme {
+        highlight::palette(&theme)
+    } else {
+        highlight::palette_on(&theme, block_ground(theme))
     }
 }
 
@@ -2369,7 +2389,11 @@ fn legible(ink: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
 /// The colour of the quiet words (what is said under and beside the rows): the dim text of the theme where it can be read, and its
 /// plain text where it cannot. The faint text of the theme is for marks and rules, never for words.
 fn dim(theme: Theme) -> gpui_kit::Hsla {
-    legible(theme.text_dim, theme)
+    // They are also set on the chips and pills (the pane with a little of the text over it), which is the harder ground in some schemes
+    // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on both.
+    let (pane, chip) = (pane(theme), over(mix(theme.chip, theme.text, 0.07), pane(theme)));
+    let reads = |ink: gpui_kit::Hsla| contrast(ink, pane).min(contrast(ink, chip)) >= READABLE;
+    (0..=10).map(|step| mix(theme.text_dim, theme.text, step as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text)
 }
 
 /// What a fill that lets some of the ground through comes to over `ground`: the card that is tinted by `tone.opacity(0.07)` is
@@ -3619,7 +3643,7 @@ struct CodePlan {
 /// shown are made, so that what this costs does not depend on how long the block is. A block is known by its row, its language and
 /// the beginning of its text, so that two panes do not take each other's.
 fn code_plan(lang: &str, code: &str, id: usize, theme: Theme, steps: usize) -> CodePlan {
-    let palette = highlight::palette(&theme);
+    let palette = code_palette(theme);
     let language = highlight::Lang::from_fence(lang);
     let key = {
         let mut hasher = DefaultHasher::new();
@@ -5790,7 +5814,16 @@ mod tests {
     fn a_block_is_filled_with_the_ground_that_its_colours_are_fitted_to() {
         for scheme in crate::theme::schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            assert_eq!(highlight::palette(&theme).ground, mix(pane(theme), theme.text, 0.05), "{}", scheme.id);
+            let ground = block_ground(theme);
+            // Cursio's own two looks keep what was measured in their pictures; any other scheme's block lies on its own card.
+            if crate::theme::schemes::default_for(theme.appearance).id == theme.scheme {
+                assert_eq!(highlight::palette(&theme).ground, ground, "{}", scheme.id);
+            }
+            let palette = code_palette(theme);
+            assert_eq!(palette.ground, ground, "{}", scheme.id);
+            for (what, ink) in [("text", palette.text), ("keyword", palette.keyword), ("string", palette.string), ("number", palette.number)] {
+                assert!(contrast(ink, ground) >= READABLE, "{}: {what} in a block is {:.2}", scheme.id, contrast(ink, ground));
+            }
         }
     }
 
@@ -5987,5 +6020,47 @@ mod tests {
         );
         assert!(log.items.len() - from <= chat_msgs::FIRST + chat_msgs::STEP);
         assert!(built * 4 < whole, "the built part ({built:?}) is a fraction of all ({whole:?})");
+    }
+
+    // ---- the chat's words and grounds, in every scheme ----
+
+    #[test]
+    fn what_the_conversation_writes_is_read_on_what_it_is_written_on_in_every_scheme() {
+        // Every scheme is looked at, and all that is wrong in all of them is said at once.
+        let mut wrong: Vec<String> = Vec::new();
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let ground = pane(theme);
+            let on = |ink: gpui_kit::Hsla, ground: gpui_kit::Hsla| contrast(over(ink, ground), ground);
+            let mut check = |what: &str, ink: gpui_kit::Hsla, ground: gpui_kit::Hsla, least: f32| {
+                let got = on(ink, ground);
+                if got < least {
+                    wrong.push(format!("{}: {what} is {got:.2}, less than {least}", scheme.name));
+                }
+            };
+            // Body text, the quiet words (what is said under and beside the rows), and the words in colour.
+            for (what, ink) in [("text", theme.text), ("quiet words", dim(theme)), ("words in the accent", legible(theme.accent, theme)), ("red", red(theme)), ("green", green(theme))] {
+                check(&format!("{what} on the pane"), ink, ground, READABLE);
+            }
+            // What is only a mark or a rule (the chevrons, the line of a quote, a step that is not yet done).
+            check("a mark in the faint colour on the pane", theme.text_faint, ground, 3.0);
+            // The field: its words and its quiet words on its fill.
+            let field = over(field_fill(theme), ground);
+            check("text on the field", theme.text, field, READABLE);
+            check("quiet words on the field", dim(theme), field, READABLE);
+            // What is written on the card of a question and on the tag of one of its choices, and on the chips under the field.
+            for tone in [theme.accent, theme.warn] {
+                let (card, tag) = (ask_ground(tone, theme), tag_ground(tone, theme));
+                check("the head of a card that asks", legible_on(tone, card, theme), card, READABLE);
+                check("the tag of a choice", legible_on(tone, tag, theme), tag, READABLE);
+            }
+            let chip = over(mix(theme.chip, theme.text, 0.07), ground);
+            check("quiet words on a chip", dim(theme), chip, READABLE);
+            // The send button: what is drawn on the accent, a picture and so only 3 to 1.
+            check("the arrow on the send button", theme.on_fill, theme.accent, 3.0);
+            // The buttons under a message are dim on the pane; the one that is lit has the fill of a pressed pill under it.
+            check("a lit button under a message", dim(theme), over(theme.pill_active, ground), 3.0);
+        }
+        assert!(wrong.is_empty(), "{} things are not read:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
