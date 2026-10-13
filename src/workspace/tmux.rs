@@ -196,7 +196,7 @@ impl Workspace {
                         .filter_map(|tab| self.tabs.iter().position(|other| other.id == *tab))
                         .max()
                         .map_or(self.tabs.len(), |last| last + 1);
-                    self.tabs.insert(at, Tab { id, root, focused, name, kept_with: None, pinned: false });
+                    self.tabs.insert(at, Tab { id, root, focused, name, kept_with: None, pinned: false, zoomed: None });
                     if self.active >= at && !self.tabs.is_empty() && self.tabs.len() > 1 {
                         self.active += 1;
                     }
