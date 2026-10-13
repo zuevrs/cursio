@@ -8,6 +8,7 @@
 //! have a comment, which goes to the agent with the others as a review.
 
 use super::*;
+use crate::controls::{Phase, Room, StateBlock, state_block};
 use crate::{asked, diff, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -656,21 +657,19 @@ fn said(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div().flex_none().px(px(11.0)).py(px(5.0)).text_size(px(11.5)).text_color(theme.text_faint).child(text.into())
 }
 
-/// What a group says when there is nothing in it: a quiet picture and one line.
-fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
-    div()
-        .flex_none()
-        .min_h(px(32.0))
-        .px(px(11.0))
-        .py(px(6.0))
-        .flex()
-        .items_start()
-        .gap(px(8.0))
-        .text_size(px(12.0))
-        .line_height(px(16.0))
-        .text_color(theme.text_faint)
-        .child(div().flex_none().pt(px(1.0)).child(glyph(icon, 14.0, theme.text_faint.opacity(0.8))))
-        .child(div().flex_1().min_w_0().child(text.into()))
+/// What a group says when there is nothing in it: a quiet picture and one line (`controls::state_block`).
+fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> StateBlock {
+    state_block(Phase::Empty, Room::Panel, text, &theme).icon(icon)
+}
+
+/// What the Changes list says when there is nothing in it: that nothing has changed, or, in a folder that is in no git
+/// repository, that there is no git to say what has changed, and what to do about it.
+fn nothing_changed(in_repository: bool) -> (&'static str, Option<&'static str>) {
+    if in_repository {
+        ("Nothing has changed since the last commit", None)
+    } else {
+        ("This folder is not in a git repository", Some("Run git init in it to follow its changes."))
+    }
 }
 
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are.
@@ -1004,6 +1003,13 @@ impl Workspace {
         if self.files.open && self.files.card.view == View::Changes {
             self.card_count_changes(&root, false, cx);
         }
+    }
+
+    /// The button of a trouble in reading the earlier sessions: read them again now, not when they are due.
+    pub(super) fn card_again(&mut self, cx: &mut Context<Self>) {
+        self.files.card.earlier = None;
+        self.card_follow(cx);
+        cx.notify();
     }
 
     /// Git has said what has changed, after the files were seen to change (see `card_woken`): the change that is looked
@@ -1621,7 +1627,11 @@ impl Workspace {
     pub(super) fn card_sessions(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
-            return said("There is no folder to show.", theme).into_any_element();
+            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
+                .icon(assets::FOLDER)
+                .hint("Open one to see its sessions.")
+                .named("state-sessions-nofolder")
+                .into_any_element();
         };
         let running = self.card_running(&root, cx);
         let mut list = div()
@@ -1644,12 +1654,22 @@ impl Workspace {
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(heading("Earlier", theme));
-            list = list.child(said("This computer is not in the config any more, so its sessions cannot be read.", theme));
+            list = list.child(
+                state_block(Phase::Failed, Room::Panel, "This computer is not in the config any more", &theme)
+                    .hint("Add it again under Settings, Computers, to read its sessions."),
+            );
         } else {
             match self.earlier_all(&root, cx) {
                 Some(earlier) => {
                     if let Some(trouble) = self.earlier_trouble(&root) {
-                        list = list.child(heading("Earlier", theme)).child(said(trouble, theme));
+                        let mono = SharedString::from(self.config.font.family.clone());
+                        list = list.child(heading("Earlier", theme)).child(
+                            state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
+                                .hint("Check that they can be read, then try again.")
+                                .reason(&trouble, mono)
+                                .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
+                                .named("state-sessions-failed"),
+                        );
                     } else if earlier.is_empty() && !self.files.card.asking.iter().any(|asking| asking.root == root) {
                         let others = !self.card_askers().is_empty();
                         list = list.child(heading("Earlier", theme)).child(quiet(
@@ -1678,7 +1698,11 @@ impl Workspace {
                     }
                     list = list.children(self.asked_notes(&root, cx));
                 }
-                None => list = list.child(heading("Earlier", theme)).child(quiet(assets::CHAT, "Looking\u{2026}", theme)),
+                None => {
+                    list = list.child(heading("Earlier", theme)).child(
+                        state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading"),
+                    )
+                }
             }
         }
         // The way to a new one stays where it is: under the list, and not at the end of it.
@@ -2334,11 +2358,23 @@ impl Workspace {
     pub(super) fn card_changes(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
-            return said("There is no folder to show.", theme).into_any_element();
+            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
+                .icon(assets::FOLDER)
+                .hint("Open one to see what has changed in it.")
+                .named("state-changes-nofolder")
+                .into_any_element();
         };
         let changes = tree.changes();
         if changes.is_empty() {
-            return said("Nothing has changed since the last commit.", theme).into_any_element();
+            // On another computer it is not known from here whether the folder is in a repository: it is as if it were.
+            let in_repository = self.machine.is_some()
+                || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some();
+            let (title, hint) = nothing_changed(in_repository);
+            return state_block(Phase::Empty, Room::Panel, title, &theme)
+                .icon(assets::GIT_BRANCH)
+                .when_some(hint, |block, hint| block.hint(hint))
+                .named("state-changes-empty")
+                .into_any_element();
         }
         let counts = self.counted_now();
         let total = counts.map(|counted| {
@@ -3832,5 +3868,15 @@ mod tests {
                 assert_eq!(red > 0, removed > 0, "{added} {removed}");
             }
         }
+    }
+
+    #[test]
+    fn a_folder_with_no_git_says_so_and_what_to_do_and_one_with_nothing_changed_says_that() {
+        let (title, hint) = nothing_changed(true);
+        assert_eq!((title, hint), ("Nothing has changed since the last commit", None));
+        let (title, hint) = nothing_changed(false);
+        assert_eq!(title, "This folder is not in a git repository");
+        assert!(hint.is_some_and(|hint| hint.contains("git init")));
+        assert!(!title.ends_with('.') && !title.contains('!'));
     }
 }

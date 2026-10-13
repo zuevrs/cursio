@@ -679,17 +679,14 @@ impl Workspace {
             let sections = model::sections(&rows, activity, &[]);
             if sections.is_empty() {
                 list.push(
-                    probe::named(
-                        div()
-                            .mx(px(SIDE))
-                            .px(px(10.0))
-                            .py(px(8.0))
-                            .text_size(px(12.0))
-                            .text_color(theme.text_faint)
-                            .child("No agent is running here"),
-                        || "side-empty".to_string(),
-                    )
-                    .into_any_element(),
+                    div()
+                        .mx(px(SIDE))
+                        .child(
+                            controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme)
+                                .icon(assets::BOT)
+                                .named("side-empty"),
+                        )
+                        .into_any_element(),
                 );
             }
             for section in &sections {

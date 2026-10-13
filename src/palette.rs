@@ -2320,21 +2320,10 @@ impl Render for Palette {
                     .when(!empty, |card| card.child(list))
                     .when(empty, |card| {
                         card.child(
-                            div()
-                                .min_h(px(96.0))
-                                .px(px(controls::XL))
-                                .py(px(controls::LG))
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(controls::SM))
-                                .text_center()
-                                .child(svg().path(assets::SEARCH).size(px(controls::LG)).flex_none().text_color(theme.text_faint))
-                                .child(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(nothing)))
-                                .when_some(try_this, |card, words| {
-                                    card.child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(words)))
-                                }),
+                            controls::state_block(controls::Phase::Empty, controls::Room::Page, nothing, &theme)
+                                .icon(assets::SEARCH)
+                                .when_some(try_this, |block, words| block.hint(words))
+                                .named("state-palette-empty"),
                         )
                     })
                     .child(div().h(px(1.0)).bg(theme.overlay_border))
