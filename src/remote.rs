@@ -347,9 +347,13 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    let printed = print_of(child, most, MOST_EXEC_ERR, &NEVER).map_err(|error| format!("cannot wait for {program}: {error}"))?;
+    let printed =
+        print_of(child, most, MOST_EXEC_ERR, &NEVER, Some(asked())).map_err(|error| format!("cannot wait for {program}: {error}"))?;
     if printed.too_long {
         return Err(too_long_words(&machine.host, most));
+    }
+    if let Some(patience) = printed.late {
+        return Err(late_words(&machine.host, patience));
     }
     let said = String::from_utf8_lossy(&printed.stderr).into_owned();
     match printed.status.code() {
@@ -365,6 +369,23 @@ fn too_long_words(host: &str, most: usize) -> String {
     format!("{host} said more than {most} bytes, which no answer is: it was ended")
 }
 
+/// How long a question put to the other computer may take: as long as `far` gives one.
+const ASKED: Duration = Duration::from_secs(45);
+/// How long Cursio run there without a terminal (`exec`) may take: it may make a worktree, which runs the project's setup (ten
+/// minutes at most there) after a checkout that git is given two more for.
+const RUN: Duration = Duration::from_secs(15 * 60);
+/// How long putting Cursio there may take: a program of some tens of megabytes over a slow line.
+const INSTALL: Duration = Duration::from_secs(10 * 60);
+
+/// How long a question may take now.
+fn asked() -> Duration {
+    #[cfg(test)]
+    if let Some(within) = tests::ASKED_WITHIN.with(std::cell::Cell::get) {
+        return within;
+    }
+    ASKED
+}
+
 /// What a program that was run over ssh printed, and how it ended.
 struct Printed {
     stdout: Vec<u8>,
@@ -372,12 +393,28 @@ struct Printed {
     status: std::process::ExitStatus,
     /// Whether it was ended for printing more than it may (what it printed is not kept then).
     too_long: bool,
+    /// The time it was given, when it was ended for not ending in it.
+    late: Option<Duration>,
+}
+
+/// What is said of a far end that did not end in the time it was given.
+fn late_words(host: &str, patience: Duration) -> String {
+    format!("the other computer did not answer in {} s ({host}): it was ended", patience.as_secs().max(1))
 }
 
 /// Waits for the program, and for what it prints on the outputs that are piped: at most `most_out` bytes on the one and
 /// `most_err` on the other (`stop` set ends it). At more than that it is ended and what it printed is let go of, so that a far end that prints for
 /// ever costs a bounded buffer, and is not waited for (it would never end, and a pipe that is read is one it can go on filling).
-fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize, stop: &AtomicBool) -> io::Result<Printed> {
+/// And at `patience`, when there is one: `ConnectTimeout` and the keep-alive end a connection that is lost, not a program there that
+/// stays connected and never ends (a disk that stopped answering, a login file that waits for a terminal). ssh is ended, which
+/// closes the connection that the program there is in; it is not the leader of a group of its own, so the group is not signalled.
+fn print_of(
+    mut child: std::process::Child,
+    most_out: usize,
+    most_err: usize,
+    stop: &AtomicBool,
+    patience: Option<Duration>,
+) -> io::Result<Printed> {
     let (over_tx, over) = mpsc::channel::<()>();
     let reading = |pipe: Option<Box<dyn Read + Send>>, most: usize| {
         let over_tx = over_tx.clone();
@@ -397,12 +434,21 @@ fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize, st
     let err = reading(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_err);
     drop(over_tx);
     let mut too_long = false;
+    let mut late = None;
+    let deadline = patience.map(|patience| (std::time::Instant::now() + patience, patience));
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         // Whoever feeds or reads it has given up (a copy that was cancelled): it is ended, and what it said is what was said.
         if stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
+        }
+        if let Some((deadline, patience)) = deadline
+            && late.is_none()
+            && std::time::Instant::now() >= deadline
+        {
+            late = Some(patience);
             let _ = child.kill();
         }
         match over.recv_timeout(Duration::from_millis(25)) {
@@ -419,7 +465,7 @@ fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize, st
     // A reader that met the byte past the limit said so before it ended, and what it read is gone: that is too much, also when the
     // program's end was seen before the loop above heard it (a far end that ends at once, with the rest of what it printed in the pipe).
     too_long |= over.try_recv().is_ok();
-    Ok(Printed { stdout, stderr, status, too_long })
+    Ok(Printed { stdout, stderr, status, too_long, late })
 }
 
 /// The line that begins the answer, after whatever a login says.
@@ -565,12 +611,24 @@ fn install_with(
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     let mut file = std::fs::File::open(&sent).map_err(|error| format!("cannot read {}: {error}", sent.display()))?;
-    let copied = child.stdin.take().map(|mut stdin| io::copy(&mut file, &mut stdin));
-    // Its input is closed here, which is how the far end is told the file is over.
-    let output = child.wait_with_output().map_err(|error| format!("cannot wait for {program}: {error}"))?;
-    let said = String::from_utf8_lossy(&output.stderr).into_owned();
-    if !output.status.success() {
-        return Err(match output.status.code() {
+    let stdin = child.stdin.take();
+    // The far end is waited for on a thread of its own while the file is copied: one that does not read it (a disk that stopped
+    // answering) would hold the copy for ever, and the time it is given ends ssh, which ends the copy.
+    let (copied, printed) = std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| print_of(child, 0, MOST_EXEC_ERR, &NEVER, Some(INSTALL)));
+        // Its input is closed as the copy ends, which is how the far end is told the file is over.
+        let copied = stdin.map(|mut stdin| io::copy(&mut file, &mut stdin));
+        (copied, waiting.join())
+    });
+    let printed = printed
+        .unwrap_or_else(|_| Err(io::Error::other("the wait for it failed")))
+        .map_err(|error| format!("cannot wait for {program}: {error}"))?;
+    if let Some(patience) = printed.late {
+        return Err(late_words(&machine.host, patience));
+    }
+    let said = String::from_utf8_lossy(&printed.stderr).into_owned();
+    if !printed.status.success() {
+        return Err(match printed.status.code() {
             Some(255) | None => explain(&said, &machine.host),
             Some(NOT_THE_PROGRAM) => format!(
                 "it was copied to {}, but what runs there says {:?}, not {expected:?}: \
@@ -621,9 +679,13 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
     let child = command
         .spawn()
         .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {error}")))?;
-    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER)?;
+    // At a terminal (`inherit`) a person is there to end it; without one nobody is.
+    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER, (!inherit).then_some(RUN))?;
     if printed.too_long {
         return Err(io::Error::other(too_long_words(&machine.host, MOST_EXEC_OUT)));
+    }
+    if let Some(patience) = printed.late {
+        return Err(io::Error::other(late_words(&machine.host, patience)));
     }
     let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
@@ -685,6 +747,9 @@ impl Over {
         if printed.too_long {
             return Err(too_long_words(&self.machine.host, most));
         }
+        if let Some(patience) = printed.late {
+            return Err(late_words(&self.machine.host, patience));
+        }
         let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
         match printed.status.code() {
@@ -697,7 +762,7 @@ impl Over {
 impl Ssh for Over {
     fn run(&self, script: &str) -> Result<Executed, String> {
         let child = self.start(script, Stdio::null(), Stdio::piped())?;
-        let printed = print_of(child, MOST_SMALL, MOST_EXEC_ERR, &NEVER);
+        let printed = print_of(child, MOST_SMALL, MOST_EXEC_ERR, &NEVER, Some(asked()));
         self.ended(printed, MOST_SMALL)
     }
 
@@ -706,7 +771,8 @@ impl Ssh for Over {
         let stdin = child.stdin.take();
         let stop = AtomicBool::new(false);
         let (copied, printed) = std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| print_of(child, MOST_SMALL, MOST_EXEC_ERR, &stop));
+            // No time to end in: a file that is being moved takes as long as it takes (a cancel ends it).
+            let waiting = scope.spawn(|| print_of(child, MOST_SMALL, MOST_EXEC_ERR, &stop, None));
             let copied = match stdin {
                 Some(mut stdin) => io::copy(body, &mut stdin).map(drop),
                 None => Ok(()),
@@ -738,7 +804,7 @@ impl Ssh for Over {
         let stdout = child.stdout.take();
         let stop = AtomicBool::new(false);
         let (copied, printed) = std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| print_of(child, 0, MOST_EXEC_ERR, &stop));
+            let waiting = scope.spawn(|| print_of(child, 0, MOST_EXEC_ERR, &stop, None));
             let copied = match stdout {
                 Some(mut stdout) => io::copy(&mut stdout, sink).map(drop),
                 None => Ok(()),
@@ -942,6 +1008,11 @@ mod tests {
 
     use std::os::unix::fs::PermissionsExt as _;
 
+    thread_local! {
+        /// How long a question may take in a test that cannot wait for the real time (see `asked`).
+        pub(super) static ASKED_WITHIN: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+    }
+
     fn machine() -> MachineConfig {
         MachineConfig {
             name: "devbox".into(),
@@ -1021,6 +1092,30 @@ mod tests {
     }
 
     #[test]
+    fn a_far_end_that_stays_connected_and_never_answers_is_ended_at_the_time_a_question_has() {
+        // What a disk that stopped answering is to ssh: the connection is well, and the program there does not end. (The stand-in
+        // ends after six seconds, so that a call that waits for it is told by the clock and the test does not hang.)
+        let fake = Fake::new("ssh-stays", "exec sleep 6");
+        ASKED_WITHIN.with(|within| within.set(Some(Duration::from_millis(400))));
+        let began = std::time::Instant::now();
+        // A small script, as the stat of a file and the look at an update are, and the question that the history of a far shell is.
+        let small = Over::standing_in(fake.program(), &machine()).run("ls");
+        let history = history_with(fake.program(), &machine(), 1000);
+        ASKED_WITHIN.with(|within| within.set(None));
+        let took = began.elapsed();
+        let error = small.unwrap_err();
+        assert!(error.contains("the other computer did not answer in 1 s"), "{error}");
+        assert!(error.contains("me@devbox.example.com"), "it says which: {error}");
+        let error = history.unwrap_err();
+        assert!(error.contains("the other computer did not answer in 1 s"), "{error}");
+        assert!(took < Duration::from_secs(4), "the questions waited for the far end: {took:?}");
+        // A far end that answers in time is as it was.
+        let quick = Fake::new("ssh-quick", "echo fine");
+        let done = Over::standing_in(quick.program(), &machine()).run("ls").unwrap();
+        assert_eq!((done.code, done.stdout.as_str()), (0, "fine\n"));
+    }
+
+    #[test]
     fn a_far_end_that_prints_more_than_an_answer_can_be_is_ended_and_not_held() {
         // Some megabytes of text, and then it stays for half a minute: what waits for its end waits that long.
         let began = std::time::Instant::now();
@@ -1060,7 +1155,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        print_of(child, most, MOST_EXEC_ERR, &NEVER).unwrap()
+        print_of(child, most, MOST_EXEC_ERR, &NEVER, None).unwrap()
     }
 
     #[test]
