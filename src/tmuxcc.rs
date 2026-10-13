@@ -12,6 +12,9 @@
 //! program in a pane can print any line it likes, `%end` among them. A line is read to its end, whatever it holds, within
 //! bounds; a reply ends only at the `%end` that carries the number its `%begin` did.
 
+// The window that shows a session is only built with the gui: without it, what only that window calls is not dead code.
+#![cfg_attr(not(feature = "gui"), allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 
