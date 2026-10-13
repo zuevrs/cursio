@@ -42,6 +42,13 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The place the sessions are filtered in, when the keyboard is there.
+        if let Some(field) = self.files.card.filter_field().cloned()
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
         // The message of a commit and the words of a pull request, when the keyboard is there.
         if self.ship_type(text, window, cx) {
             return;
