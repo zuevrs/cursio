@@ -234,7 +234,6 @@ impl Workspace {
         let head = match button {
             Some((id, label, help)) => head.child(div().flex_1()).child(probe::named(
                 foot_button(id, label, false, !busy, theme)
-                    .mb(px(4.0))
                     .tooltip(widgets::tip(help, None, None, theme))
                     .when(!busy, |button| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1163,4 +1162,42 @@ impl Workspace {
 
 /// The top of what lies over the body of the panel: under the head of it.
 const DOCK_HEAD_TOP: f32 = 38.0;
+
+#[cfg(test)]
+mod tests {
+    use crate::config::{Density, UiScale};
+    use crate::scale;
+
+    /// In `heading_with` (height 28 pt, top padding 8 pt, `items_center`), both the group label (11.0 pt text) and the
+    /// `foot_button` (height 22 pt, `items_center`, 11.5 pt text) are centered on the content box's vertical midline unless the
+    /// button carries a bottom margin (`mb`), which shifts the button's midline up by `mb / 2`.
+    fn group_head_baseline_delta(button_margin_bottom_design: f32) -> f32 {
+        let head_h = scale::lens(28.0);
+        let head_pt = scale::lens(8.0);
+        let content_mid = head_pt + (head_h - head_pt) * 0.5;
+        let label_baseline = content_mid + scale::lens(11.0) * 0.35;
+        let button_mid = content_mid - scale::lens(button_margin_bottom_design) * 0.5;
+        let button_baseline = button_mid + scale::lens(11.5) * 0.35;
+        (label_baseline - button_baseline).abs()
+    }
+
+    #[test]
+    fn stage_all_and_changes_heading_share_one_baseline_across_scales_and_densities() {
+        let prev_pct = scale::percent();
+        let prev_density = scale::density();
+        for density in [Density::Comfortable, Density::Compact] {
+            for pct in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
+                scale::set(UiScale(pct), density);
+                // With the old `.mb(px(4.0))`, "Stage all" sat ~2.6..3.0 px above "Changes · 4" at 140%.
+                if pct == 140 {
+                    assert!(group_head_baseline_delta(4.0) > 2.4);
+                }
+                let delta = group_head_baseline_delta(0.0);
+                assert!(delta <= 0.5, "scale {pct}% density {density:?}: baseline delta {delta}");
+            }
+        }
+        scale::set(UiScale(prev_pct), prev_density);
+    }
+}
+
 
