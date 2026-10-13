@@ -112,6 +112,54 @@ impl Shell {
         }
     }
 
+    /// What the card says of an answer that is kept for this agent, when nothing reached its computer: which agent it was for, where, and why,
+    /// and that it will be sent again. It is drawn from the queue, which keeps the answer, and goes with it.
+    pub(super) fn kept_note(&self, agent: &rail::Agent) -> Option<rail::Pending> {
+        let kept = self.asks.kept_of(&agent.key)?;
+        let waiting::Pick::Option(option) = kept.pick else {
+            return None;
+        };
+        Some(rail::Pending {
+            key: agent.key.clone(),
+            title: agent.title().to_string(),
+            option,
+            label: kept.label.clone(),
+            hold: 0.0,
+            serial: 0,
+            stage: rail::Stage::Kept(kept.why.clone()),
+        })
+    }
+
+    /// A computer answered: what could not be sent to it is sent now, once, one answer at a time (the card has one place for what is on
+    /// its way). The asks it was meant for are the same ones (the queue sees to that: its words are the same and it is still asked), and
+    /// the computer reads what it asks again and presses the choice only when it is the one that was picked.
+    pub(super) fn send_kept(&mut self, machine: &str, window: &Window, cx: &mut Context<Self>) {
+        if self.rail_pending.as_ref().is_some_and(|held| matches!(held.stage, rail::Stage::Held | rail::Stage::Sending)) {
+            return;
+        }
+        for key in self.asks.kept_on(machine) {
+            let Some(kept) = self.asks.retry(&key, Instant::now()) else {
+                continue;
+            };
+            let waiting::Pick::Option(option) = kept.pick else {
+                continue;
+            };
+            let title = self.rail.state.read(cx).agents.iter().find(|agent| agent.key == key).map(|agent| agent.title().to_string());
+            self.rail_answers += 1;
+            let held = rail::Pending {
+                key,
+                title: title.unwrap_or_else(|| "the agent".to_string()),
+                option,
+                label: kept.label.clone(),
+                hold: 0.0,
+                serial: self.rail_answers,
+                stage: rail::Stage::Sending,
+            };
+            self.send_far(held, FarJob::Choose { option, label: kept.label }, true, window, cx);
+            return;
+        }
+    }
+
     /// The card of an agent: what else waits for the user, in the order of the queue.
     pub(super) fn stack_of(&self, key: &rail::Key) -> rail::Stack {
         rail::stack_of(&self.asks, key)

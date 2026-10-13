@@ -115,28 +115,51 @@ fn poll(spec: &MachineConfig) -> Result<Vec<farwatch::Row>, String> {
     farwatch::parse(&done.stdout)
 }
 
+/// An answer that did not get there.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct NotSent {
+    pub(super) why: String,
+    /// Nothing reached the computer (ssh could not connect, was refused, or was not answered in time), so nothing was pressed there: the same
+    /// answer may be sent again when it can be. False when Cursio there was reached and said no, which is for the person to see.
+    pub(super) away: bool,
+}
+
+impl NotSent {
+    fn away(why: String) -> NotSent {
+        NotSent { why, away: true }
+    }
+
+    fn refused(why: impl Into<String>) -> NotSent {
+        NotSent { why: why.into(), away: false }
+    }
+}
+
 /// What is said to an agent, and whether it got there.
-fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), String> {
+fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), NotSent> {
     send_by(&mut |args| far_exec(spec, args), pane, job)
 }
 
-/// The same over whatever runs Cursio there, one command for each call: a test answers in the computer's place.
-fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob) -> Result<(), String> {
+/// The same over whatever runs Cursio there, one command for each call: a test answers in the computer's place. An error of `there` is a
+/// command that was not run there (`far_exec` says so for ssh's own failures); a command that ended badly is Cursio there saying no.
+fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob) -> Result<(), NotSent> {
     let pane = pane.to_string();
-    let mut ended = |args: &[&str]| there(args).and_then(|done| if done.code == 0 { Ok(()) } else { Err(why_of(&done)) });
+    let mut ended = |args: &[&str]| {
+        let done = there(args).map_err(NotSent::away)?;
+        if done.code == 0 { Ok(()) } else { Err(NotSent::refused(why_of(&done))) }
+    };
     match job {
         FarJob::Choose { option, label } => {
             // One call, which reads what it asks there and presses the option only when that option is `label`: it may have moved on,
             // or been answered at the keyboard, and keys for a question that is not there would be typed into whatever the agent shows
             // instead. A call to read it and another to press were two readings, with the question free to change between them.
-            let done = there(&["answer", "--label", label, &pane, &(option + 1).to_string()])?;
+            let done = there(&["answer", "--label", label, &pane, &(option + 1).to_string()]).map_err(NotSent::away)?;
             match done.code {
                 0 => Ok(()),
-                1 if done.stderr.contains("nothing is being asked") => Err("nothing is being asked there any more".to_string()),
-                1 => Err("it asks something else now".to_string()),
+                1 if done.stderr.contains("nothing is being asked") => Err(NotSent::refused("nothing is being asked there any more")),
+                1 => Err(NotSent::refused("it asks something else now")),
                 // A Cursio there from before `--label` does not know the word, and presses nothing: it is not asked again as two calls.
-                _ if done.stderr.contains("--label") => Err("update Cursio there".to_string()),
-                _ => Err(why_of(&done)),
+                _ if done.stderr.contains("--label") => Err(NotSent::refused("update Cursio there")),
+                _ => Err(NotSent::refused(why_of(&done))),
             }
         }
         FarJob::Text(text) => ended(&["send", "--", &pane, text]),
@@ -313,6 +336,7 @@ impl Shell {
         let now = Instant::now();
         let away = now.saturating_duration_since(self.far.shown);
         let before = self.far.watches[at].news();
+        let reached = said.is_ok();
         let asks = self.far.watches[at].answered(said, now);
         self.far.watches[at].schedule(now, Some(away));
         let changed = !asks.is_empty() || self.far.watches[at].news() != before;
@@ -331,6 +355,10 @@ impl Shell {
             self.refresh_attention(window, cx);
             self.refresh_rail(window, cx);
             cx.notify();
+        }
+        // The computer is back: an answer that could not be sent to it goes now, if the ask is still what it was (see `waiting::Queue::retry`).
+        if reached {
+            self.send_kept(name, window, cx);
         }
     }
 
@@ -397,24 +425,41 @@ impl Shell {
     pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, window: &Window, cx: &mut Context<Self>) {
         let Some(spec) = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned()
         else {
+            // The computer is not in the config any more: nothing is sent, and the ask that was taken for it is given back.
+            self.asks.unsent(&held.key, "that computer is not in the config", false);
             return;
         };
         let (key, serial) = (held.key.clone(), held.serial);
+        // Only a choice is an answer to an ask of the queue; words and Esc are not.
+        let answers = matches!(job, FarJob::Choose { .. });
         self.rail_pending_task = None;
         self.rail_pending = Some(rail::Pending { stage: rail::Stage::Sending, ..held });
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1;
             let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, sent, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, answers, sent, window, cx));
         })
         .detach();
     }
 
     /// What came of it.
-    fn sent_far(&mut self, key: &rail::Key, serial: u64, close_card: bool, sent: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    fn sent_far(
+        &mut self,
+        key: &rail::Key,
+        serial: u64,
+        close_card: bool,
+        answers: bool,
+        sent: Result<(), NotSent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mine = self.rail_pending.as_ref().is_some_and(|held| held.serial == serial);
         match sent {
             Ok(()) => {
+                if answers {
+                    self.asks.delivered(key, Instant::now());
+                }
                 if mine {
                     self.rail_pending = None;
                 }
@@ -428,14 +473,27 @@ impl Shell {
                     self.ask_soon(name, 1, window, cx);
                 }
             }
-            Err(why) => match self.rail_pending.as_mut().filter(|_| mine) {
-                Some(held) => held.stage = rail::Stage::Failed(first_line(&why)),
-                // Another answer was picked meanwhile, and the card has nothing to show this on: it is said anyway.
-                None => {
-                    let machine = key.0.as_deref().unwrap_or("this computer");
-                    self.notifier.announce("Cursio", &format!("Not sent to {machine}: {}", first_line(&why)), cx);
+            Err(failed) => {
+                let why = first_line(&failed.why);
+                // The ask is still asked, and it is the same one: it goes back to the queue as it was, which is what keeps it from being
+                // told of again as a new one. When nothing reached the computer the answer stays with it, and the card says that it will be
+                // sent again (it is drawn from the queue); the watcher goes on asking the computer, and the answer goes when it is back.
+                let given_back = answers && self.asks.unsent(key, &why, failed.away);
+                if given_back && failed.away {
+                    if mine {
+                        self.rail_pending = None;
+                    }
+                } else {
+                    match self.rail_pending.as_mut().filter(|_| mine) {
+                        Some(held) => held.stage = rail::Stage::Failed(why),
+                        // Another answer was picked meanwhile, and the card has nothing to show this on: it is said anyway.
+                        None => {
+                            let machine = key.0.as_deref().unwrap_or("this computer");
+                            self.notifier.announce("Cursio", &format!("Not sent to {machine}: {why}"), cx);
+                        }
+                    }
                 }
-            },
+            }
         }
         self.refresh_rail(window, cx);
     }
@@ -569,14 +627,19 @@ mod tests {
                 7,
                 &choose,
             );
-            assert_eq!(sent, wanted.map_err(str::to_string), "exit {code}: {stderr}");
+            assert_eq!(sent.map_err(|failed| (failed.why, failed.away)), wanted.map_err(|why| (why.to_string(), false)), "exit {code}: {stderr}");
             let want: Vec<String> = ["answer", "--label", "No, \"never\"", "7", "2"].map(str::to_string).to_vec();
             assert_eq!(*calls.borrow(), vec![want], "one call, with the words of the option in it, for exit {code}");
         }
         // A computer that cannot be reached is not asked a second time either.
         let mut asked = 0;
         let sent = send_by(&mut |_| { asked += 1; Err("no answer in 50 s".to_string()) }, 7, &choose);
-        assert_eq!((sent, asked), (Err("no answer in 50 s".to_string()), 1));
+        assert_eq!((sent, asked), (Err(NotSent { why: "no answer in 50 s".to_string(), away: true }), 1));
+        // Words and Esc that did not get there are the same: nothing reached the computer, and it says so.
+        let words = send_by(&mut |_| Err("Connection refused".to_string()), 7, &FarJob::Text("hi".into()));
+        assert_eq!(words, Err(NotSent { why: "Connection refused".to_string(), away: true }));
+        let refused = send_by(&mut |_| Ok(said(2, "cursio: there is no pane 7\n")), 7, &FarJob::Stop);
+        assert_eq!(refused, Err(NotSent { why: "there is no pane 7 (exit 2)".to_string(), away: false }));
     }
 
     #[test]
