@@ -146,6 +146,8 @@ pub struct Terminal {
     pub bell: Option<Instant>,
     /// What an agent in the pane last said about itself.
     pub status: Option<PaneStatus>,
+    /// The TCP ports that the programs in the pane listen on, sorted: what the session server found (see `facts`).
+    pub ports: Vec<u16>,
     /// What `cursio acp` in the pane says of its conversation, as it is told
     /// (see `chat`): `None` when no such program runs there.
     chat: Option<ChatLog>,
@@ -233,6 +235,7 @@ impl Terminal {
         );
         this.process = Some(info.process.clone());
         this.status = info.status.clone();
+        this.ports = info.ports.clone();
         this.agent_session = info.status.as_ref().and_then(|status| status.session.clone());
         this.status_since = info.status.is_some().then(Instant::now);
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
@@ -313,6 +316,7 @@ impl Terminal {
             reconnecting: false,
             bell: None,
             status: None,
+            ports: Vec::new(),
             chat: None,
             chat_hearing: chat::Hearing::default(),
             status_since: None,
@@ -374,7 +378,7 @@ impl Terminal {
                 // the clipboard) is answered by the server, which is always
                 // there; answering here too would answer twice.
                 Incoming::Pty(_) => {}
-                Incoming::Info { process, cwd, status } => self.apply_info(process, cwd, status, cx),
+                Incoming::Info { process, cwd, status, ports } => self.apply_info(process, cwd, status, ports, cx),
                 Incoming::Ask(ask) => self.ask = ask,
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
@@ -519,9 +523,14 @@ impl Terminal {
         process: String,
         cwd: Option<String>,
         status: Option<PaneStatus>,
+        ports: Vec<u16>,
         cx: &mut Context<Self>,
     ) {
         self.apply_process(process, cwd, cx);
+        if self.ports != ports {
+            self.ports = ports;
+            cx.notify();
+        }
         // What the agent says of the session it is in is so, whatever the user has moved on from.
         self.agent_session = status.as_ref().and_then(|status| status.session.clone());
         // What the user has already moved on from is not news again.

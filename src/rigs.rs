@@ -697,6 +697,7 @@ mod tests {
                 session: None,
             }),
             name: Some("review/builder".into()),
+            ports: Vec::new(),
         };
         let text = rig_table(&rig(), &vec![(String::new(), vec![builder.clone()])]);
         let lines: Vec<&str> = text.lines().collect();
@@ -793,6 +794,7 @@ mod tests {
             exited: None,
             status: None,
             name: Some(name.into()),
+            ports: Vec::new(),
         };
         // A pane of that name on this computer is not the seat on the other.
         let panes: Panes = vec![

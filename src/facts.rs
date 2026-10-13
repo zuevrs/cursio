@@ -786,8 +786,11 @@ pub fn socket_inode(link: &str) -> Option<u64> {
 
 // ---- when to look --------------------------------------------------------------------------------------------------
 
-/// How long what `git status` said of a folder is taken to be so while a tab is in a list.
+/// How long what `git status` said of a folder is taken to be so while the tab in front is in it, and while only tabs
+/// behind are: the counts of a tab nobody is working in are not worth a `git status` every few seconds when there are
+/// two dozen of them.
 pub const STATUS_EVERY: Duration = Duration::from_secs(5);
+pub const STATUS_QUIET: Duration = Duration::from_secs(30);
 /// How long the ports found are taken to be so.
 pub const PORTS_EVERY: Duration = Duration::from_secs(10);
 /// For how long after a program in a pane changed it is looked at more often: a server takes a moment to listen.
@@ -796,15 +799,16 @@ pub const PORTS_SETTLE: Duration = Duration::from_secs(12);
 pub const PORTS_SOON: Duration = Duration::from_secs(2);
 
 /// Whether `git status` is to be asked about a folder: not while it is being asked (never twice at once for one folder),
-/// not within `STATUS_EVERY` of the last time, unless what git keeps (HEAD or the index) was heard to change since.
-pub fn status_due(last: Option<Instant>, asking: bool, changed: bool, now: Instant) -> bool {
+/// not within `STATUS_EVERY` of the last time (`STATUS_QUIET` when no tab in front is in it), unless the branch is not the
+/// one it was last asked about (`changed`): that one is looked at again at once.
+pub fn status_due(last: Option<Instant>, asking: bool, changed: bool, front: bool, now: Instant) -> bool {
     if asking {
         return false;
     }
     match last {
         None => true,
         Some(_) if changed => true,
-        Some(at) => now.saturating_duration_since(at) >= STATUS_EVERY,
+        Some(at) => now.saturating_duration_since(at) >= if front { STATUS_EVERY } else { STATUS_QUIET },
     }
 }
 
@@ -1145,13 +1149,16 @@ mod tests {
     fn a_folder_is_asked_about_git_not_twice_at_once_and_not_more_than_every_five_seconds() {
         let start = Instant::now();
         let later = |secs| start + Duration::from_secs(secs);
-        assert!(status_due(None, false, false, start), "never asked: ask");
-        assert!(!status_due(None, true, false, start), "asking now: never twice at once");
-        assert!(!status_due(Some(start), false, false, later(4)));
-        assert!(status_due(Some(start), false, false, later(5)));
-        // What git keeps changed: sooner, but still not while it is being asked.
-        assert!(status_due(Some(start), false, true, later(1)));
-        assert!(!status_due(Some(start), true, true, later(1)));
+        assert!(status_due(None, false, false, true, start), "never asked: ask");
+        assert!(!status_due(None, true, false, true, start), "asking now: never twice at once");
+        assert!(!status_due(Some(start), false, false, true, later(4)));
+        assert!(status_due(Some(start), false, false, true, later(5)));
+        // Only tabs behind: every half minute.
+        assert!(!status_due(Some(start), false, false, false, later(29)));
+        assert!(status_due(Some(start), false, false, false, later(30)));
+        // Another branch than the one that was asked about: at once, but still not while it is being asked.
+        assert!(status_due(Some(start), false, true, false, later(1)));
+        assert!(!status_due(Some(start), true, true, true, later(1)));
     }
 
     #[test]

@@ -67,6 +67,8 @@ pub enum Incoming {
         process: String,
         cwd: Option<String>,
         status: Option<PaneStatus>,
+        /// The ports its programs listen on.
+        ports: Vec<u16>,
     },
     /// The Ask dialog the program has open over the Tern Surface Protocol, or that it has none now.
     Ask(Option<crate::tsp::Ask>),
@@ -944,9 +946,9 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports }) => {
                 if let Some(sink) = sink(pane) {
-                    sink.proxy.send(Incoming::Info { process, cwd, status });
+                    sink.proxy.send(Incoming::Info { process, cwd, status, ports });
                 }
             }
             Outgoing::Reply(Reply::Ask { pane, ask }) => {
@@ -1092,6 +1094,7 @@ mod tests {
             exited: None,
             status: None,
             name: name.map(str::to_string),
+            ports: Vec::new(),
         }
     }
 

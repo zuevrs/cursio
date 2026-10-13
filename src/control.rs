@@ -1175,6 +1175,7 @@ mod tests {
             exited: None,
             status: None,
             name: name.map(str::to_string),
+            ports: Vec::new(),
         }
     }
 
