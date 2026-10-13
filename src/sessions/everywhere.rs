@@ -21,7 +21,6 @@ struct Candidate {
 pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
     let mut candidates = Vec::new();
     claude_files(&homes.claude, &mut candidates);
-    codex_files(&homes.codex, &mut candidates);
     omp_files(Product::Omp, &homes.omp, &mut candidates);
     if homes.pi != homes.omp {
         omp_files(Product::Pi, &homes.pi, &mut candidates);
@@ -37,6 +36,11 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
             break;
         }
     }
+    // Codex lists its own, as it does for a project: its files, the names it shows, and what its database says (what it put
+    // away is left out).
+    found.extend(codex::all(&homes.codex, most, None, now, false));
+    found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    found.truncate(most);
     found
 }
 
@@ -53,32 +57,16 @@ fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> 
             }
             let head = claude_head(path)?;
             let cwd = head.cwd.filter(|cwd| cwd.is_absolute())?;
-            Some(Past { product: Product::Claude, id, title: head.title?, cwd, at, file: Some(path.clone()) })
+            Some(Past { product: Product::Claude, id, title: head.title?, cwd, at, file: Some(path.clone()), archived: false, named: false })
         }
-        Product::Codex => {
-            if going {
-                return None;
-            }
-            let mut lines = head_lines(path)?.into_iter();
-            let meta = serde_json::from_str::<Value>(&lines.next()?).ok()?;
-            if meta.get("type").and_then(Value::as_str) != Some("session_meta") {
-                return None;
-            }
-            let payload = meta.get("payload")?;
-            let id = payload.get("id").and_then(Value::as_str)?.to_string();
-            let cwd = PathBuf::from(payload.get("cwd").and_then(Value::as_str)?);
-            if !cwd.is_absolute() {
-                return None;
-            }
-            let title = lines.find_map(|line| codex_asked(&serde_json::from_str::<Value>(&line).ok()?))?;
-            Some(Past { product: Product::Codex, id, title, cwd, at, file: Some(path.clone()) })
-        }
+        // Read by `codex::all`, which knows what Codex Desktop names its sessions.
+        Product::Codex => None,
         product @ (Product::Omp | Product::Pi) => {
             if going {
                 return None;
             }
             let head = omp_head(path, product)?;
-            Some(Past { product, id: head.id?, cwd: head.cwd?, title: head.title?, at, file: Some(path.clone()) })
+            Some(Past { product, id: head.id?, cwd: head.cwd?, title: head.title?, at, file: Some(path.clone()), archived: false, named: false })
         }
         // Their sessions are not in files.
         Product::Cursor | Product::OpenCode => None,
@@ -109,19 +97,6 @@ fn claude_files(home: &Path, into: &mut Vec<Candidate>) {
 
 fn omp_files(product: Product, home: &Path, into: &mut Vec<Candidate>) {
     files_in_folders(&home.join("sessions"), product, into);
-}
-
-fn codex_files(home: &Path, into: &mut Vec<Candidate>) {
-    let mut rollouts = Vec::new();
-    collect_rollouts(&home.join("sessions"), &mut rollouts, 0);
-    // The names begin with the day and the time: the last is the newest.
-    rollouts.sort();
-    rollouts.reverse();
-    for path in rollouts.into_iter().take(MOST_FILES) {
-        if let Some(at) = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok() {
-            into.push(Candidate { at, product: Product::Codex, path });
-        }
-    }
 }
 
 #[cfg(test)]
