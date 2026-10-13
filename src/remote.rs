@@ -1060,7 +1060,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        print_of(child, most, MOST_EXEC_ERR).unwrap()
+        print_of(child, most, MOST_EXEC_ERR, &NEVER).unwrap()
     }
 
     #[test]

@@ -3165,8 +3165,12 @@ impl SettingsView {
                 "font weight light medium regular thin heavy terminal",
                 weight,
             ),
-            Item::Block { words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal", body: self.fallback_block(window, cx).into_any_element() },
-            Item::Block { words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+            Item::Block {
+                label: "Fallback fonts",
+                words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
+                body: self.fallback_block(window, cx).into_any_element(),
+            },
+            Item::Block { label: "Font preview", words: "font preview sample terminal", body: self.font_preview().into_any_element() },
         ]
     }
 
