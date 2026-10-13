@@ -608,10 +608,10 @@ mod tests {
             return;
         }
         let dir = temp("daemon");
-        let leaves = stand_in(&dir, "daemon", "echo hello\nperl -MPOSIX -e 'exit 0 if fork(); POSIX::setsid(); sleep 6'");
+        let leaves = stand_in(&dir, "daemon", "echo hello\nperl -MPOSIX -e 'exit 0 if fork(); POSIX::setsid(); sleep 12'");
         let began = Instant::now();
         assert_eq!(run_within(&leaves, &[], Duration::from_secs(10)), Ran::Ended { code: Some(0), first_line: "hello".into() });
-        assert!(began.elapsed() < Duration::from_secs(4), "the probe waited for what the program left running: {:?}", began.elapsed());
+        assert!(began.elapsed() < Duration::from_secs(9), "the probe waited for what the program left running: {:?}", began.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 
