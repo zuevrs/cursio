@@ -19,11 +19,11 @@
 //! Content is put back as git keeps it, so a path with a clean/smudge filter (LFS, say) is left to git, and said.
 
 use crate::config::Config;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -991,23 +991,35 @@ fn way_is_plain(top: &Path, rel: &Path, make: bool) -> std::io::Result<bool> {
 }
 
 /// Writes a path as an entry says: made beside it and moved into place, so that a reader never sees half of it, and
-/// a link that is in the way is replaced and not written through.
+/// a link that is in the way is replaced and not written through. A file that is replaced keeps the permissions it has (a
+/// `secrets.json` that is 600 is not made readable by an undo), except that its executable bits are what git recorded; a file
+/// that is new has what git records, which is executable or not.
 fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()> {
     static MADE: AtomicU32 = AtomicU32::new(0);
     let full = top.join(rel);
-    if std::fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir()) {
+    let there = std::fs::symlink_metadata(&full).ok();
+    if there.as_ref().is_some_and(|meta| meta.is_dir()) {
         return Err(std::io::Error::other("it is a folder now"));
     }
     let temporary = full.with_file_name(format!(".cursio-undo-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let made = if mode == 0o120000 {
         std::os::unix::fs::symlink(OsStr::from_bytes(content), &temporary)
     } else {
+        let executable = mode & 0o111 != 0;
+        // Only a file that is a file: a link that is in the way has no permissions that are anyone's.
+        let kept = there.filter(|meta| meta.is_file()).map(|meta| meta.permissions().mode() & 0o666);
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(if mode & 0o111 != 0 { 0o777 } else { 0o666 })
+            // What is kept is made private first, and given its permissions when it is written: it is never more open than it was.
+            .mode(if kept.is_some() { 0o600 } else if executable { 0o777 } else { 0o666 })
             .open(&temporary)
             .and_then(|mut file| file.write_all(content))
+            .and_then(|()| match kept {
+                // The executable bit goes where the read bit is, as git's own 644 and 755 do.
+                Some(bits) => std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(bits | if executable { (bits & 0o444) >> 2 } else { 0 })),
+                None => Ok(()),
+            })
     };
     made.and_then(|()| std::fs::rename(&temporary, &full)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temporary);
@@ -1085,25 +1097,60 @@ fn blobs(git: &Git, ids: &[String]) -> Result<HashMap<String, Vec<u8>>> {
     Ok(found)
 }
 
-/// Which of these paths have a clean/smudge filter set for them: git runs it when it writes one, and this does not.
-fn filtered(git: &Git, paths: &[&str]) -> Result<HashSet<String>> {
+/// What git does to a path when it writes the file out of its blob, when it does something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Convert {
+    /// A clean/smudge filter, which is a program: git runs it when it writes one, and an undo does not run programs. Left to git.
+    Filter,
+    /// What git does by itself: the line ends (`text`, `eol`, `core.autocrlf`), `$Id$` (`ident`), the encoding
+    /// (`working-tree-encoding`). What goes back is what `git cat-file --filters` makes of the blob, which is what a checkout writes.
+    Own,
+}
+
+/// Whether `core.autocrlf` is set to anything but false: git then converts the line ends of every file it writes.
+fn autocrlf_is_on(git: &Git) -> Result<bool> {
+    // `config --get` ends with 1 when the key is not set, which is an answer and not a failure.
+    let said = git.say(&["config", "--get", "core.autocrlf"], None)?;
+    let value = String::from_utf8_lossy(&said.out).trim().to_ascii_lowercase();
+    Ok(said.code == 0 && !matches!(value.as_str(), "" | "false" | "no" | "off" | "0"))
+}
+
+/// What git does to each of these paths when it writes one. A path that is not in the answer is written as its blob is.
+fn conversions(git: &Git, paths: &[&str]) -> Result<HashMap<String, Convert>> {
     if paths.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     }
     let mut input = Vec::new();
     for path in paths {
         input.extend_from_slice(path.as_bytes());
         input.push(0);
     }
-    let out = git.ask_with(&["check-attr", "-z", "--stdin", "filter"], Some(input))?;
+    let out = git.ask_with(&["check-attr", "-z", "--stdin", "filter", "text", "eol", "ident", "working-tree-encoding"], Some(input))?;
     let mut parts = out.split(|byte| *byte == 0);
-    let mut found = HashSet::new();
-    while let (Some(path), Some(_), Some(value)) = (parts.next(), parts.next(), parts.next()) {
-        if value != b"unspecified" && value != b"unset" {
-            found.insert(String::from_utf8_lossy(path).into_owned());
+    let mut found: HashMap<String, Convert> = HashMap::new();
+    while let (Some(path), Some(attribute), Some(value)) = (parts.next(), parts.next(), parts.next()) {
+        if value == b"unspecified" || value == b"unset" {
+            continue;
+        }
+        let path = String::from_utf8_lossy(path).into_owned();
+        if attribute == b"filter" {
+            // A program wins over what git does by itself.
+            found.insert(path, Convert::Filter);
+        } else {
+            found.entry(path).or_insert(Convert::Own);
+        }
+    }
+    if autocrlf_is_on(git)? {
+        for path in paths {
+            found.entry((*path).to_string()).or_insert(Convert::Own);
         }
     }
     Ok(found)
+}
+
+/// The content that git writes to the work tree for a path whose blob is `id`.
+fn converted(git: &Git, path: &str, id: &str) -> Result<Vec<u8>> {
+    git.ask(&["cat-file", "--filters", &format!("--path={path}"), id])
 }
 
 /// The paths that differ between two trees, with what the second has there (none: it has not).
@@ -1181,12 +1228,12 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
         }
     }
 
-    // A path that a filter would change is left to git.
+    // A path that a filter would change is left to git. What git converts by itself is written as git writes it (below).
     let names: Vec<&str> = planned.iter().filter(|(_, _, act)| matches!(act, Act::Put(_))).map(|(path, _, _)| path.as_str()).collect();
-    let with_filter = filtered(&git, &names)?;
+    let conversion = conversions(&git, &names)?;
     let mut doing = Vec::new();
     for one in planned {
-        if with_filter.contains(&one.0) {
+        if conversion.get(&one.0) == Some(&Convert::Filter) {
             report.skipped.push(Skipped { path: one.0, why: Why::Filtered });
         } else {
             doing.push(one);
@@ -1227,6 +1274,11 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
                 // (`blobs` fails for an object that git does not have, so this is never the case: but a file is never
                 // written empty for want of its content.)
                 Act::Put(entry) => match content.get(&entry.id) {
+                    // A link is its target and is never converted; the rest, when git converts it, is as git writes it.
+                    Some(_) if entry.mode != 0o120000 && conversion.get(&path) == Some(&Convert::Own) => match converted(&git, &path, &entry.id) {
+                        Ok(bytes) => put(&repo.top, &rel, entry.mode, &bytes),
+                        Err(error) => Err(std::io::Error::other(format!("git could not convert it: {error}"))),
+                    },
                     Some(bytes) => put(&repo.top, &rel, entry.mode, bytes),
                     None => Err(std::io::Error::other("its content is not in git")),
                 },
