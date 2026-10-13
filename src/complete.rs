@@ -706,6 +706,14 @@ mod tests {
         std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied
     }
 
+    /// The tests that start a shell on a pty are one at a time. Side by side, on every core, each of them asks again
+    /// whenever a busy machine made it too slow, and many programs started while terminals are being set is what macOS
+    /// 26.5.1 went down on, five times (AGENTS.md).
+    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// The longest a test waits for zsh. One asking of it gives up after `PATIENCE` and then says
     /// nothing, and a machine that is busy with other builds can be slower than that. What zsh was
     /// not given the time for is asked again until this is up; a quiet machine never waits.
@@ -897,6 +905,7 @@ mod tests {
         if !available() {
             return;
         }
+        let _one = one_at_a_time();
         let home = std::env::temp_dir().join(format!("cursio-complete-test-{}", std::process::id()));
         let work = home.join("work");
         std::fs::create_dir_all(work.join("beta")).unwrap();
@@ -1033,6 +1042,7 @@ mod tests {
         if !available() {
             return;
         }
+        let _one = one_at_a_time();
         let home = std::env::temp_dir().join(format!("cursio-aliases-test-{}", std::process::id()));
         let work = home.join("work");
         std::fs::create_dir_all(work.join("beta")).unwrap();

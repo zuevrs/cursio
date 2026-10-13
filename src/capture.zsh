@@ -170,20 +170,36 @@ drain() {
   local junk
   while zpty -r -t cz junk 2>/dev/null; do :; done
 }
-wait_for() { # marker, how many polls of 10 ms
-  integer waited=0
-  until grep -q "^$1\$" $out 2>/dev/null; do
+# Waiting starts no program. It used to be a `grep` and a `sleep` every 10 ms, some two hundred processes a second for as
+# long as the completion took, and the tests ran five or ten of these at once, next to builds: on macOS 26.5.1 the kernel
+# (its EndpointSecurity driver) went down five times while many programs were being started and terminals were being
+# set, so the polling is done by the shell itself.
+zmodload zsh/zselect 2>/dev/null && local have_zselect=1
+typeset -F SECONDS=0
+nap() { # a hundredth of a second
+  if (( have_zselect )); then zselect -t 1; else sleep 0.01; fi
+}
+has_line() { # a line of the file that is exactly this
+  local -a lines
+  lines=( "${(@f)$(<$out)}" )
+  (( ${lines[(Ie)$1]} ))
+}
+# The program that asked ends this shell when its time to answer is up (`patience` in complete.rs, at most ten minutes),
+# so this is only a bound for a shell that is run by hand.
+wait_for() { # marker, how many seconds at most
+  local limit=$(( SECONDS + $2 ))
+  until has_line $1; do
     drain
-    sleep 0.01
-    (( ++waited > $2 )) && return 1
+    nap
+    (( SECONDS > limit )) && return 1
   done
   return 0
 }
 
-if wait_for ready 300; then
+if wait_for ready 600; then
   # A key that no tty takes for itself (not ^T, ^Y, ^V, ...).
   zpty -w -n cz $'\C-x\C-a'
-  wait_for end 400
+  wait_for end 600
 fi
 
 zpty -d cz 2>/dev/null
