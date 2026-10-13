@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_fetched_is_private_while_it_comes_and_after() {
-        let world = World::new("private");
+        let world = World::new("private-fetch");
         let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
         std::fs::write(world.there("inbox/key.bin"), &body).unwrap();
         let over = world.over();
