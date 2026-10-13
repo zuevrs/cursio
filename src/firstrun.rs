@@ -267,10 +267,17 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
 const VERSION_WITHIN: Duration = Duration::from_secs(5);
 const SIGN_IN_WITHIN: Duration = Duration::from_secs(8);
 
+/// What a person's window waits is not what a test waits: on a Mac that is building and running tests at once, starting a program
+/// can take seconds (every start is looked at by the system's security software), and a program that is slow to start is not a
+/// hung one. The tests ask what the program says, not how fast it starts, so they are given six times as long.
+fn limit(real: Duration) -> Duration {
+    if cfg!(test) { real * 6 } else { real }
+}
+
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
 /// `Silent`, and is not asked anything else.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
-    let version = match run_within(program, &["--version"], VERSION_WITHIN) {
+    let version = match run_within(program, &["--version"], limit(VERSION_WITHIN)) {
         Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
         Ran::TimedOut | Ran::Failed => return Probe::Silent,
     };
@@ -278,7 +285,7 @@ pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
     // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
     let file_there = |file: &str| there(home, file);
     let said_by_itself = signed_in_from(&check, &env_is_set, &file_there, None) == Some(true);
-    let asked = check.command.filter(|_| !said_by_itself).map(|args| run_within(program, args, SIGN_IN_WITHIN));
+    let asked = check.command.filter(|_| !said_by_itself).map(|args| run_within(program, args, limit(SIGN_IN_WITHIN)));
     let signed_in = signed_in_from(&check, &env_is_set, &file_there, asked.as_ref());
     Probe::Answered { version, signed_in }
 }
@@ -574,11 +581,11 @@ mod tests {
     fn what_a_program_says_is_its_first_line_and_how_it_ended() {
         let dir = temp("run");
         let says = stand_in(&dir, "says", "printf '\\n  agent 1.2.3 (build 9)  \\nsecond line\\n'");
-        assert_eq!(run_within(&says, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "agent 1.2.3 (build 9)".into() });
+        assert_eq!(run_within(&says, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "agent 1.2.3 (build 9)".into() });
         let no = stand_in(&dir, "no", "echo not logged in; exit 1");
-        assert_eq!(run_within(&no, &[], Duration::from_secs(5)), Ran::Ended { code: Some(1), first_line: "not logged in".into() });
+        assert_eq!(run_within(&no, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(1), first_line: "not logged in".into() });
         let args = stand_in(&dir, "args", "echo \"$1 $2\"");
-        assert_eq!(run_within(&args, &["auth", "status"], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "auth status".into() });
+        assert_eq!(run_within(&args, &["auth", "status"], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "auth status".into() });
         assert_eq!(run_within(&dir.join("not-there"), &[], Duration::from_secs(1)), Ran::Failed);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -591,11 +598,12 @@ mod tests {
         assert_eq!(run_within(&hangs, &[], Duration::from_millis(300)), Ran::TimedOut);
         // One that leaves a child holding its output open is not waited for either, when it is gone.
         let leaves = stand_in(&dir, "leaves", "sleep 30 &\necho hello");
-        assert_eq!(run_within(&leaves, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "hello".into() });
+        assert_eq!(run_within(&leaves, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "hello".into() });
         // One that says nothing and waits for input is given none.
         let reads = stand_in(&dir, "reads", "read line; echo got-$line");
-        assert_eq!(run_within(&reads, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "got-".into() });
-        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert_eq!(run_within(&reads, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "got-".into() });
+        // The two that leave a sleep of thirty seconds behind: not waiting for them is being well under that.
+        assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 
