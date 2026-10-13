@@ -372,9 +372,19 @@ impl Ahead {
 /// A Markdown quote of some words, to be put in the field: every line has its `> `, and a blank line follows, for the answer to be
 /// written in.
 pub fn quote(words: &str) -> String {
-    let lines: Vec<String> = words.trim_end().lines().map(|line| if line.trim().is_empty() { ">".to_string() } else { format!("> {line}") }).collect();
+    let words = words.trim_end();
+    let mut lines: Vec<String> =
+        words.lines().take(MOST_QUOTED).map(|line| if line.trim().is_empty() { ">".to_string() } else { format!("> {line}") }).collect();
+    // The field is not made for a megabyte: what is left out is said in a line of the quote.
+    let left = words.lines().skip(MOST_QUOTED).count();
+    if left > 0 {
+        lines.push(format!("> (and {left} more lines, not quoted)"));
+    }
     format!("{}\n\n", lines.join("\n"))
 }
+
+/// How many lines of a message a quote holds.
+const MOST_QUOTED: usize = 3000;
 
 /// The first line of some words that has something in it, as plain words and no longer than `most` characters: what the list of the
 /// pins says of a message.
@@ -829,6 +839,15 @@ mod tests {
         assert_eq!(quote("one\n\ntwo\n"), "> one\n>\n> two\n\n");
         assert_eq!(quote("```rs\nlet a = 1;\n```"), "> ```rs\n> let a = 1;\n> ```\n\n");
         assert_eq!(quote("  indented\n"), ">   indented\n\n");
+        // An answer of a megabyte is cut to some thousand lines, and a line says how many were left out.
+        let answer = "a line of the answer, which is not a short one\n".repeat(25_000);
+        assert!(answer.len() > 1 << 20);
+        let quoted = quote(&answer);
+        assert!(quoted.len() < 200_000, "{}", quoted.len());
+        assert_eq!(quoted.lines().filter(|line| line.starts_with("> a line")).count(), MOST_QUOTED);
+        assert!(quoted.ends_with(&format!("> (and {} more lines, not quoted)\n\n", 25_000 - MOST_QUOTED)), "{:?}", &quoted[quoted.len() - 60..]);
+        // One that fits is quoted whole, without that line.
+        assert_eq!(quote(&"x\n".repeat(MOST_QUOTED)).lines().count(), MOST_QUOTED + 1);
     }
 
     #[test]
