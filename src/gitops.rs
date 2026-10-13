@@ -1140,6 +1140,21 @@ fn remote_of(root: &Path, branch: &str) -> Result<String, Error> {
     }
 }
 
+/// The words of a push. The remote's name is the project's own config's (`branch.NAME.remote`), and a name that begins with a
+/// dash is not a remote but a switch to git: after `--` it is a name, whatever it begins with, and git says that there is no such remote.
+fn push_args<'a>(first: bool, lease: bool, remote: &'a str, refspec: &'a str) -> Vec<&'a str> {
+    let mut args = vec!["push", "--porcelain"];
+    if first {
+        args.push("--set-upstream");
+    }
+    if lease {
+        args.push("--force-with-lease");
+    }
+    args.push("--");
+    args.extend([remote, refspec]);
+    args
+}
+
 fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Error> {
     let status = status(root)?;
     let name = status.branch.name.clone().ok_or(Error::Detached)?;
@@ -1160,14 +1175,7 @@ fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Err
     let remote = remote_of(root, &name)?;
     let target = followed.unwrap_or_else(|| format!("refs/heads/{name}"));
     let refspec = format!("HEAD:{target}");
-    let mut args = vec!["push", "--porcelain"];
-    if first {
-        args.push("--set-upstream");
-    }
-    if lease {
-        args.push("--force-with-lease");
-    }
-    args.extend([remote.as_str(), refspec.as_str()]);
+    let args = push_args(first, lease, &remote, &refspec);
     let ran = git(root, &args, NETWORK, false, None)?;
     let said = ran.said();
     if !ran.ok() {
@@ -1895,6 +1903,16 @@ mod tests {
         let whole = status_of(b"2 R. N... 100644 100644 100644 1111111 2222222 R100 new name.txt\0old name.txt\0? z", true);
         assert_eq!(whole.files.len(), 1);
         assert_eq!(whole.files[0].from.as_deref(), Some("old name.txt"));
+    }
+
+    #[test]
+    fn a_remote_that_begins_with_a_dash_is_a_name_and_not_a_switch_of_git() {
+        // The name of a remote is read from the project's own config: after `--` it is a name, whatever it begins with.
+        let args = push_args(true, true, "--some-switch=value", "HEAD:refs/heads/main");
+        assert_eq!(args, ["push", "--porcelain", "--set-upstream", "--force-with-lease", "--", "--some-switch=value", "HEAD:refs/heads/main"]);
+        let at = args.iter().position(|arg| *arg == "--").unwrap();
+        assert_eq!(args.len() - at, 3, "only the remote and the refspec come after it");
+        assert_eq!(push_args(false, false, "origin", "HEAD:refs/heads/x"), ["push", "--porcelain", "--", "origin", "HEAD:refs/heads/x"]);
     }
 
     #[test]
