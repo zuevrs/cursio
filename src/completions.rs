@@ -136,7 +136,7 @@ pub const VERBS: &[Verb] = &[
     verb("read", "what a pane shows", &[], &["-n"], More::Nothing),
     verb("send", "type text into a pane and press Return", &[], &["--no-enter"], More::Nothing),
     verb("keys", "press keys in a pane", &[], &[], More::Nothing),
-    verb("answer", "what the agent in a pane is asking, or answer it", &[], &[], More::Nothing),
+    verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label"], More::Nothing),
     verb("wait", "wait until the agent in a pane is done, waiting or has failed", &[], &["--for", "--timeout"], More::Nothing),
     verb("name", "name a pane, or take its name away", &[], &[], More::Nothing),
     verb("close", "end a pane", &[], &[], More::Nothing),
