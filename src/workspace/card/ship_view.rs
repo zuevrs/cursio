@@ -710,7 +710,7 @@ impl Workspace {
             || "ship-push".to_string(),
         );
         let pr = match ship.pr() {
-            Some(pr) => Some(self.ship_chip_button("ship-pr-chip", pr, cx)),
+            Some(pr) => Some(self.ship_chip_button("ship-pr-chip", pr, false, cx)),
             None if read.status.branch.name.is_some() && read.status.branch.oid.is_some() => Some(probe::named(
                 foot_button("ship-pr", "Create PR\u{2026}", false, idle, theme)
                     .tooltip(widgets::tip("Make a pull request", Some("Of this branch, on GitHub"), None, theme))
@@ -776,8 +776,10 @@ impl Workspace {
 
     // ---- the pull request -----------------------------------------------------------------------
 
-    /// The chip of a pull request: its number and a dot for what its checks say.
-    fn ship_chip_button(&self, name: &'static str, pr: &gitops::Pr, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The chip of a pull request: its number and a dot for what its checks say. In the head of the panel (`in_head`) it is what gives
+    /// way when the head is crowded: its words are cut with an ellipsis, down to `HEAD_CHIP_LEAST`, before anything else of the head
+    /// is touched (see `head_fit`); elsewhere it keeps the size it has.
+    fn ship_chip_button(&self, name: &'static str, pr: &gitops::Pr, in_head: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let light = ship::light_of(pr);
         let failing = match pr.checks.summary {
@@ -788,6 +790,7 @@ impl Workspace {
             div()
                 .id(name)
                 .flex_none()
+                .when(in_head, |chip| chip.flex_shrink(1.0).min_w(px(HEAD_CHIP_LEAST)).ml(px(HEAD_EDGE)))
                 .h(px(20.0))
                 .px(px(7.0))
                 .flex()
@@ -801,8 +804,8 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .child(widgets::dot(light_colour(light, theme), 7.0))
-                .child(SharedString::from(format!("#{}{failing}", pr.number)))
+                .child(div().flex_none().child(widgets::dot(light_colour(light, theme), 7.0)))
+                .child(div().min_w_0().truncate().child(SharedString::from(format!("#{}{failing}", pr.number))))
                 .tooltip(widgets::tip_with(ship::pr_said(pr), pr.title.clone(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_chip(window, cx))),
             move || name.to_string(),
@@ -813,7 +816,7 @@ impl Workspace {
     /// The chip in the head of the panel, when the branch has a pull request.
     pub(in crate::workspace) fn ship_chip(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let pr = self.files.card.ship.pr()?;
-        Some(self.ship_chip_button("ship-chip", pr, cx))
+        Some(self.ship_chip_button("ship-chip", pr, true, cx))
     }
 
     /// What goes over the panel: the checks of the pull request, when the chip is open, and the sheet for a new one.
@@ -1019,13 +1022,15 @@ impl Workspace {
                         move || format!("ship-sheet-base-{ix}"),
                     )
                 }));
+                // Where it goes is said once: a line of words, and under it the branches to pick from when there are some.
+                let words = ship::base_words(&branch, &sheet.bases, sheet.trunk.as_deref(), matches!(state, SheetState::Loading));
+                let picking = !sheet.bases.is_empty() && !matches!(state, SheetState::Loading);
                 column = column
-                    .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(format!("{branch} into"))))
-                    .child(if sheet.bases.is_empty() {
-                        div().text_size(px(11.5)).text_color(theme.text_faint).child(if matches!(state, SheetState::Loading) { "Reading the branches\u{2026}" } else { "The default branch of the repository" })
-                    } else {
-                        bases
-                    })
+                    .child(probe::named(
+                        div().id("ship-sheet-into").text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)),
+                        || "ship-sheet-into".to_string(),
+                    ))
+                    .children(picking.then_some(bases))
                     .child(label("Title"))
                     .child(probe::named(
                         div()

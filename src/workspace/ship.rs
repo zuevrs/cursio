@@ -593,6 +593,8 @@ pub(super) struct Sheet {
     pub focus: FocusHandle,
     pub work: Option<Task<()>>,
     _typing: Vec<Subscription>,
+    /// The usual name of the default branch, when the remote has a branch by it: said in the sheet when there is no other to offer.
+    pub trunk: Option<String>,
 }
 
 pub(super) enum SheetState {
@@ -1224,7 +1226,7 @@ impl Workspace {
             None => SheetState::Loading,
         };
         self.files.card.ship.chip = false;
-        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing });
+        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None });
         window.focus(&focus, cx);
         if loading && let Ok((place, root)) = self.ship_target() {
             let work = cx.spawn_in(window, async move |this, cx| {
@@ -1249,6 +1251,7 @@ impl Workspace {
         let subject = last.ok().and_then(|value| field::<Vec<gitops::Commit>>(&value, "commits")).and_then(|commits| commits.into_iter().next()).map(|commit| commit.subject);
         let found = branches.ok().and_then(|value| field::<Vec<gitops::BranchRef>>(&value, "branches")).unwrap_or_default();
         sheet.bases = bases_of(&found, current.as_deref());
+        sheet.trunk = trunk_of(&found);
         sheet.base = 0;
         if matches!(sheet.state, SheetState::Loading) {
             sheet.state = SheetState::Ready;
@@ -1514,6 +1517,26 @@ pub(super) fn bases_of(branches: &[gitops::BranchRef], current: Option<&str>) ->
     names
 }
 
+/// The default branch of the repository by the name it usually has, when the remote has a branch by it (the checked-out one too: it
+/// is the very branch that `bases_of` leaves out). `main` is the likelier of the two.
+pub(super) fn trunk_of(branches: &[gitops::BranchRef]) -> Option<String> {
+    let has = |name: &str| branches.iter().any(|branch| branch.remote && branch.switch_name() == name);
+    ["main", "master"].into_iter().find(|name| has(name)).map(str::to_string)
+}
+
+/// What the sheet says of where the pull request goes, once. With branches to pick from it is the line that the choices follow
+/// ("feature into", then a chip for each); with none to offer it goes into the default branch of the repository, and the line says so
+/// whole, by its name when that is known: two lines for one thing, "main into" and then "The default branch of the repository",
+/// read as if they were two.
+pub(super) fn base_words(branch: &str, bases: &[String], trunk: Option<&str>, reading: bool) -> String {
+    match (reading, bases.is_empty(), trunk) {
+        (true, _, _) => "Reading the branches\u{2026}".to_string(),
+        (false, false, _) => format!("{branch} into"),
+        (false, true, Some(trunk)) => format!("Into {trunk}, the default branch"),
+        (false, true, None) => "Into the default branch of the repository".to_string(),
+    }
+}
+
 /// A check in the popover of the chip: its name, and the workflow it is of when that is another word.
 pub(super) fn check_name(check: &Check) -> String {
     match check.workflow.as_deref() {
@@ -1725,6 +1748,26 @@ mod tests {
         assert!(bases_of(&[], None).is_empty());
         let many: Vec<_> = (0..20).map(|n| remote_branch(&format!("origin/b{n}"))).collect();
         assert_eq!(bases_of(&many, None).len(), MOST_BASES);
+    }
+
+    #[test]
+    fn the_sheet_says_once_where_the_pull_request_goes_when_there_is_no_other_branch_to_pick() {
+        let (none, some) = (Vec::<String>::new(), vec!["main".to_string(), "develop".to_string()]);
+        // Branches to pick from: the line they follow.
+        assert_eq!(base_words("feature", &some, Some("main"), false), "feature into");
+        // None but the one the remote has: one line, with its name when it is known, and without when it is not.
+        assert_eq!(base_words("main", &none, Some("main"), false), "Into main, the default branch");
+        assert_eq!(base_words("work", &none, None, false), "Into the default branch of the repository");
+        // While the branches are read it says that, and not a half of a sentence above it.
+        assert_eq!(base_words("main", &none, Some("main"), true), "Reading the branches\u{2026}");
+        assert_eq!(base_words("main", &some, None, true), "Reading the branches\u{2026}");
+        // The default branch is `main`, or `master` where there is no `main`; a branch that only looks like one is none.
+        let mut local = remote_branch("main");
+        local.remote = false;
+        assert_eq!(trunk_of(&[local, remote_branch("origin/trunk")]), None);
+        assert_eq!(trunk_of(&[remote_branch("origin/master"), remote_branch("origin/dev")]).as_deref(), Some("master"));
+        assert_eq!(trunk_of(&[remote_branch("origin/master"), remote_branch("origin/main")]).as_deref(), Some("main"));
+        assert_eq!(trunk_of(&[]), None);
     }
 
     #[test]

@@ -9,7 +9,9 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
     probe::named(
         div()
             .id(id)
-            .flex_none()
+            // It is cut with an ellipsis before anything beside it is pushed out of a head that is narrow.
+            .flex_shrink(1.0)
+            .min_w(px(36.0))
             .max_w(px(112.0))
             .h(px(20.0))
             .px(px(7.0))
@@ -159,6 +161,11 @@ impl Workspace {
                 || "files-changes".to_string(),
             )
         });
+        // What the head has room for at this width (`card::head_fit`): where it is crowded, the quiet name of the project goes first
+        // (it is only the room that is left), then the words of the chip of the pull request are cut with an ellipsis, then the count
+        // of the changes goes, and last the chip. The way to put the panel away is never clipped.
+        let digits = if changed > 0 { changed.to_string().len() } else { 0 };
+        let fit = card::head_fit(rect.w, digits, self.files.card.ship.pr().is_some());
         let header = div()
             .h(px(DOCK_HEAD))
             .flex_none()
@@ -166,25 +173,26 @@ impl Workspace {
             .pr(px(8.0))
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .child(self.card_switch(cx))
-            .child(div().flex_1().min_w_0().flex().justify_end().child(probe::named(
+            .child(self.card_switch(fit.count, cx))
+            // The room that is left is the name's, with its gap inside, so that it takes no gap with it when it is gone.
+            .child(div().flex_1().min_w_0().overflow_hidden().flex().justify_end().child(probe::named(
                 div()
                     .id("files-project")
                     .min_w_0()
                     .truncate()
+                    .pl(px(8.0))
                     .text_size(px(11.5))
                     .text_color(theme.text_faint)
                     .child(SharedString::from(if view == card::View::Browser { String::new() } else { self.project_name("Files") })),
                 || "files-project".to_string(),
             )))
             // The pull request of the branch, when it has one: its number and how its checks stand.
-            .children(self.ship_chip(cx))
-            .child(probe::named(
+            .children(self.ship_chip(cx).filter(|_| fit.chip))
+            .child(div().flex_none().ml(px(8.0)).child(probe::named(
                 round_button("files-close", assets::CLOSE, theme, 22.0)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
                 || "files-close".to_string(),
-            ));
+            )));
         // The branch, and how many files have changed, under the head.
         let status = ((branch.is_some() || changes_chip.is_some()) && view != card::View::Browser).then(|| {
             div()
