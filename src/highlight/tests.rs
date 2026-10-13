@@ -790,3 +790,38 @@ fn nothing_that_a_line_can_hold_makes_a_lexer_slow() {
     }
     eprintln!("every language, {} patterns, 64 KB each: {:?} in all, the slowest {:?} ({})", patterns.len(), start.elapsed(), slowest.0, slowest.1);
 }
+
+#[test]
+fn a_growing_text_says_how_many_of_its_first_lines_are_as_they_were() {
+    let mut growing = Growing::new(Lang::Rust);
+    growing.update("let a = 1;\nlet b = 2;\nlet c");
+    assert_eq!(growing.len(), 3);
+    assert_eq!(growing.kept(), 0, "nothing was there before");
+    // The same text again changes nothing: all of it is as it was.
+    growing.update("let a = 1;\nlet b = 2;\nlet c");
+    assert_eq!(growing.kept(), 3);
+    // The text goes on: the two lines that were finished are as they were, the one that was not is read again.
+    growing.update("let a = 1;\nlet b = 2;\nlet c = 3;\nlet d");
+    assert_eq!((growing.len(), growing.kept()), (4, 2));
+    growing.update("let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n");
+    assert_eq!((growing.len(), growing.kept()), (4, 3));
+    // Another text is read from its start, and nothing of the one before is kept.
+    growing.update("fn main() {}\n");
+    assert_eq!((growing.len(), growing.kept()), (1, 0));
+}
+
+#[test]
+fn a_growing_text_of_no_language_has_its_lines_and_no_colours() {
+    let mut growing = Growing::unlit();
+    growing.update("graph TD\n  A --> B\n");
+    assert_eq!(growing.len(), 2);
+    assert_eq!(growing.line(1), Some(("  A --> B", &[][..])));
+    growing.update("graph TD\n  A --> B\n  B --> C");
+    assert_eq!((growing.len(), growing.kept()), (3, 2));
+    assert!((0..growing.len()).all(|ix| growing.line(ix).unwrap().1.is_empty()));
+    // Replaced, it is still a text of no language.
+    growing.update("a quite different text");
+    assert_eq!((growing.len(), growing.kept()), (1, 0));
+    assert!(growing.line(0).unwrap().1.is_empty());
+    assert_eq!(growing.lexed(), 0, "nothing is ever read by a lexer");
+}
