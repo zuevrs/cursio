@@ -14,6 +14,10 @@ pub fn read_import(home: &Path, named: &str) -> Option<String> {
     if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(home) {
         return None;
     }
+    let (home, path) = (home.canonicalize().ok()?, path.canonicalize().ok()?);
+    if !path.starts_with(&home) {
+        return None;
+    }
     let bytes = super::read_limited(&path, 64 * 1024).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -311,6 +315,10 @@ action = "CreateNewWindow"
         assert!(read_import(&home, "/etc/passwd").is_none());
         assert!(read_import(&home, "relative/nord.toml").is_none());
         assert!(read_import(&home, "~/.config/alacritty/themes/none.toml").is_none());
+        let outside = super::super::tests::folder("alacritty-outside");
+        std::fs::write(outside.join("out.toml"), NORD).unwrap();
+        std::os::unix::fs::symlink(outside.join("out.toml"), home.join(".config/alacritty/themes/link.toml")).unwrap();
+        assert!(read_import(&home, "~/.config/alacritty/themes/link.toml").is_none());
     }
 
     const YAML: &str = "# old
