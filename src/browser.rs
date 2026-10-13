@@ -450,6 +450,9 @@ const REGIONS: [&str; 11] = [
     "table",
 ];
 
+/// The deepest nesting of accessibility nodes `Walk` follows: a cycle in `childIds` or a pathological tree stops here.
+const MOST_DEPTH: usize = 64;
+
 struct Walk<'a> {
     nodes: HashMap<&'a str, &'a Value>,
     lines: Vec<String>,
@@ -460,6 +463,8 @@ struct Walk<'a> {
     bullet: bool,
     /// The words in what is under here are said by what is above.
     quiet: bool,
+    stack: usize,
+    visits: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -474,6 +479,10 @@ impl<'a> Walk<'a> {
     }
 
     fn children(&mut self, node: &'a Value, depth: usize) {
+        if self.stack >= MOST_DEPTH {
+            return;
+        }
+        self.stack += 1;
         let kids: Vec<&str> = node
             .get("childIds")
             .and_then(Value::as_array)
@@ -482,12 +491,17 @@ impl<'a> Walk<'a> {
         for kid in kids {
             self.visit(kid, depth);
         }
+        self.stack -= 1;
     }
 
     fn visit(&mut self, id: &str, depth: usize) {
+        if self.visits >= self.nodes.len() {
+            return;
+        }
         let Some(&node) = self.nodes.get(id) else {
             return;
         };
+        self.visits += 1;
         let role = str_of(node, "role").unwrap_or("");
         if node.get("ignored").and_then(Value::as_bool).unwrap_or(false) {
             return self.children(node, depth);
@@ -576,7 +590,10 @@ impl<'a> Walk<'a> {
 
     fn in_popup(&self, node: &Value) -> bool {
         let mut at = node.get("parentId").and_then(Value::as_str);
-        while let Some(id) = at {
+        for _ in 0..=self.nodes.len() {
+            let Some(id) = at else {
+                return false;
+            };
             let Some(parent) = self.nodes.get(id) else {
                 return false;
             };
@@ -653,7 +670,12 @@ impl<'a> Walk<'a> {
             .and_then(Value::as_array)
             .map(|kids| kids.iter().rev().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        let mut steps = 0;
         while let Some(id) = stack.pop() {
+            steps += 1;
+            if steps > self.nodes.len() {
+                break;
+            }
             let Some(&kid) = self.nodes.get(id) else {
                 continue;
             };
@@ -687,6 +709,8 @@ pub fn outline(nodes: &[Value], title: &str, url: &str, most: usize) -> Outline 
         words: String::new(),
         bullet: false,
         quiet: false,
+        stack: 0,
+        visits: 0,
     };
     if let Some(root) = root {
         walk.visit(root, 0);
@@ -2437,6 +2461,17 @@ mod tests {
         ]);
         let page = outline(&nodes, "T", "u", 1000);
         assert_eq!(page.text, "page \"T\" u\nheading2 \"Chapter 2\"\nAfter.\n");
+    }
+
+    #[test]
+    fn a_cyclic_or_deep_accessibility_tree_ends() {
+        let cyc_a = n("1", "RootWebArea", "", &["2", "3"]);
+        let mut cyc_b = n("2", "combobox", "Pick", &["1"]);
+        cyc_b["parentId"] = json!("3");
+        let mut cyc_c = n("3", "option", "One", &["2"]);
+        cyc_c["parentId"] = json!("2");
+        let page = outline(&[cyc_a, cyc_b, cyc_c], "Cycle", "about:blank", 1000);
+        assert!(page.text.contains("combobox \"Pick\""), "{}", page.text);
     }
 
     // ---- what is asked
