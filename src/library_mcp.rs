@@ -296,14 +296,12 @@ fn resolved(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Writes `bytes` over `target` whole or not at all, with the permissions the file had (a new file is the person's
-/// alone: it may hold a token).
-fn replace_file(target: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte.
+fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let io = |error: std::io::Error| format!("cannot write {}: {error}", shown(target));
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
     }
-    let mode = std::fs::metadata(target).map(|meta| meta.permissions().mode() & 0o777).unwrap_or(0o600);
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(".cursio-new");
     let staging = target.with_file_name(name);
@@ -712,12 +710,13 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     Ok(())
 }
 
-/// The first change to a file keeps it beside itself; later ones leave that copy as it is.
+/// The first change to a file keeps it beside itself; later ones leave that copy as it is. While a server of the
+/// library is in it, the file may hold a token and is the person's alone.
 fn put_text(target: &Path, text: &str, backup: &Path, existed: bool) -> Result<(), String> {
     if existed && !backup.exists() {
         std::fs::copy(target, backup).map_err(|error| format!("cannot keep {} as it is: {error}", shown(target)))?;
     }
-    replace_file(target, text.as_bytes())
+    replace_file(target, text.as_bytes(), 0o600)
 }
 
 fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<(), String> {
@@ -727,7 +726,8 @@ fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<()
         if sha256::hex(&bytes) != record.original {
             return Err(format!("{} is not the file as it was: left alone", shown(backup)));
         }
-        replace_file(target, &bytes)?;
+        let mode = std::fs::metadata(backup).map(|meta| meta.permissions().mode() & 0o777).unwrap_or(0o600);
+        replace_file(target, &bytes, mode)?;
         if record.backup_ours {
             let _ = std::fs::remove_file(backup);
         }
@@ -920,11 +920,14 @@ mod tests {
         let (home, folders, library) = fixture("undo");
         let original = "{\"mcpServers\":{\"mine\":{\"command\":\"mine\"}},\n \"theme\" :   \"dark\"}"; // odd spacing, no newline at the end
         std::fs::write(folders.cursor.join("mcp.json"), original).unwrap();
+        std::fs::set_permissions(folders.cursor.join("mcp.json"), std::fs::Permissions::from_mode(0o644)).unwrap();
         change(&library, &folders, Agent::Cursor, &names(&["docs"]), false, false);
+        assert_eq!(std::fs::metadata(folders.cursor.join("mcp.json")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_ne!(read(&folders.cursor.join("mcp.json")), original);
         let out = change(&library, &folders, Agent::Cursor, &names(&["docs"]), true, false);
         assert!(out.iter().all(|line| !line.bad), "{out:?}");
         assert_eq!(read(&folders.cursor.join("mcp.json")), original, "to the byte");
+        assert_eq!(std::fs::metadata(folders.cursor.join("mcp.json")).unwrap().permissions().mode() & 0o777, 0o644);
         assert!(!folders.cursor.join("mcp.json.cursio-backup").exists(), "the copy Cursio made is gone");
         assert!(!library.ledger_file().exists(), "and the ledger has nothing left in it");
         // A file that was not there is not there again.
