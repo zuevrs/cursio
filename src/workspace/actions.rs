@@ -165,6 +165,7 @@ impl Workspace {
                     self.break_pane_out(id, window, cx);
                 }
             }
+            Command::UndoLastTurn => self.undo_last_turn(window, cx),
         }
     }
 

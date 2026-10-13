@@ -153,15 +153,22 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Opens the sheet for the last turn of the conversation, when it was kept and changed files: whether there was one.
-    pub fn undo_last_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let turn = self.terminal.read(cx).chat().and_then(|log| kept::last_kept(&log.items)).map(|(_, turn)| turn);
-        match turn {
-            Some(turn) => {
-                self.open_undo(turn, window, cx);
-                true
-            }
-            None => false,
+    /// The last turn of the conversation, when it can be taken back from here: it was kept and changed files, the files are on this
+    /// computer, and the agent is at rest.
+    fn last_turn_to_undo(&self, cx: &App) -> Option<Turn> {
+        let log = self.terminal.read(cx).chat().filter(|log| self.local && log.working.is_none() && log.asked().is_none())?;
+        kept::last_kept(&log.items).map(|(_, turn)| turn)
+    }
+
+    /// Whether the last turn can be taken back from here (see `last_turn_to_undo`): what the palette's command is shown for.
+    pub fn can_undo_last_turn(&self, cx: &App) -> bool {
+        self.last_turn_to_undo(cx).is_some()
+    }
+
+    /// Opens the sheet for the last turn of the conversation, when it can be taken back.
+    pub fn undo_last_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(turn) = self.last_turn_to_undo(cx) {
+            self.open_undo(turn, window, cx);
         }
     }
 
