@@ -199,6 +199,16 @@ impl Workspace {
                 });
             }
         }
+        if new.terminal.command_blocks != old.terminal.command_blocks || new.terminal.notify_commands != old.terminal.notify_commands {
+            let (command_blocks, notify_commands) = (new.terminal.command_blocks, new.terminal.notify_commands);
+            for pane in self.panes.values() {
+                pane.terminal.update(cx, |terminal, cx| {
+                    terminal.command_blocks = command_blocks;
+                    terminal.notify_commands = notify_commands;
+                    cx.notify();
+                });
+            }
+        }
         if new.terminal.tab_menu != old.terminal.tab_menu {
             let tab_menu = new.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
             for pane in self.panes.values() {

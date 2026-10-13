@@ -1,0 +1,844 @@
+//! Command blocks: what a shell's marks make of the screen and of what has scrolled off it.
+//!
+//! A shell that says where its prompts are (`OSC 133`, see `marks`) also says when a command's output began and with what
+//! status it ended. So the text is a list of blocks: a prompt, the command typed at it, and what the command printed.
+//! This turns the marks into that list and does nothing else: no window, no timer, nothing that runs between two keys.
+//! The marks live in the text itself (`marks`), so a block is lost exactly when its rows are, whether they scrolled off
+//! the end of the history, were cleared, or are on a screen that is not the one being looked at; and the list is read
+//! where a key is pressed or a pointer clicked, which can afford a scan of the rows, and not on every frame (`ticks`
+//! reads only the rows in view).
+//!
+//! A block begins at the row its prompt began on and ends at the last row of its output that is not blank. A command whose
+//! shell never said it was done (it was killed, or it is an `ssh` whose far end speaks for itself) ends where the next
+//! prompt begins, with no status; the last block that has no end is the one that is running. A prompt that was answered
+//! with nothing but Return is no block, but it is still a place to jump to.
+
+use crate::marks::{self, Mark};
+use alacritty_terminal::event::EventListener;
+use alacritty_terminal::grid::{Dimensions as _, Grid};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::{Term, TermMode};
+use std::time::Duration;
+
+/// What the rows of a terminal say of themselves, which is all the shape of a block asks of them. The grid is one; a test
+/// that wants ten thousand blocks without drawing them is another.
+pub trait Rows {
+    /// The row goes on in the one below it: a line that was wrapped at the edge.
+    fn wraps(&self, line: Line) -> bool;
+    /// Nothing is written in the row from this column on.
+    fn blank_from(&self, line: Line, column: usize) -> bool;
+    /// The last row there is.
+    fn bottom(&self) -> Line;
+
+    /// Nothing is written in the row.
+    fn blank(&self, line: Line) -> bool {
+        self.blank_from(line, 0)
+    }
+}
+
+impl Rows for Grid<Cell> {
+    fn wraps(&self, line: Line) -> bool {
+        self[line][self.last_column()].flags.contains(Flags::WRAPLINE)
+    }
+
+    fn blank_from(&self, line: Line, column: usize) -> bool {
+        (column..self.columns()).all(|column| matches!(self[line][Column(column)].c, ' ' | '\0'))
+    }
+
+    fn bottom(&self) -> Line {
+        self.bottommost_line()
+    }
+}
+
+/// One command, as the shell said it: where it was typed, what it printed, how it ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    /// The row the prompt began on, which is where the block begins.
+    pub prompt_line: Line,
+    /// The row the command was typed on, and the column it began at (where the prompt ended).
+    pub command_line: Line,
+    pub command_column: u16,
+    /// The last row of the command, which is a later one than `command_line` when it was long enough to wrap.
+    pub command_end: Line,
+    /// The first and the last row of what it printed, when it printed any.
+    pub output_range: Option<(Line, Line)>,
+    /// What the shell said it ended with. `None` when it said nothing: the command is still running, or it never said.
+    pub exit: Option<i32>,
+    /// When the output began and when the command ended, in milliseconds since the epoch, by the clock of whoever heard it.
+    pub started: Option<u64>,
+    pub ended: Option<u64>,
+    /// The shell has said the command began, and has neither said it is done nor drawn another prompt.
+    pub running: bool,
+    /// The folder the shell was in at the prompt, when it said.
+    pub cwd: Option<String>,
+}
+
+impl Block {
+    /// The last row of the block.
+    pub fn end_line(&self) -> Line {
+        self.output_range.map_or(self.command_end, |(_, last)| last)
+    }
+
+    /// What it printed, wrapped lines joined as the terminal joins them for a selection.
+    pub fn output_text<T: EventListener>(&self, term: &Term<T>) -> Option<String> {
+        let (first, last) = self.output_range?;
+        Some(term.bounds_to_string(Point::new(first, Column(0)), Point::new(last, term.last_column())))
+    }
+
+    /// What was typed, without the prompt in front of it.
+    pub fn command_text<T: EventListener>(&self, term: &Term<T>) -> String {
+        let last = term.last_column();
+        let column = Column(usize::from(self.command_column).min(last.0));
+        term.bounds_to_string(Point::new(self.command_line, column), Point::new(self.command_end, last)).trim().to_string()
+    }
+
+    /// The selection of the output that the terminal itself works with: whole rows, as three clicks select them.
+    pub fn output_selection(&self, last: Column) -> Option<Selection> {
+        let (first, end) = self.output_range?;
+        let mut selection = Selection::new(SelectionType::Lines, Point::new(first, Column(0)), Side::Left);
+        selection.update(Point::new(end, last), Side::Right);
+        Some(selection)
+    }
+
+    /// The selection of the command, from where it began to where it ends.
+    pub fn command_selection(&self, last: Column) -> Selection {
+        let column = Column(usize::from(self.command_column).min(last.0));
+        let mut selection = Selection::new(SelectionType::Simple, Point::new(self.command_line, column), Side::Left);
+        selection.update(Point::new(self.command_end, last), Side::Right);
+        selection
+    }
+}
+
+/// The blocks of a terminal, oldest first, and the places a prompt began, which are more of them: a prompt answered
+/// with Return alone is not a block and is a stop all the same.
+#[derive(Debug, Default)]
+pub struct Blocks {
+    list: Vec<Block>,
+    prompts: Vec<Line>,
+}
+
+impl Blocks {
+    /// The blocks that the marks in the rows of this terminal make. A screen of its own (the alternate one: an editor, a
+    /// pager) has no prompts, and the blocks of the shell are back when it is left.
+    pub fn of<T: EventListener>(term: &Term<T>) -> Blocks {
+        if term.mode().contains(TermMode::ALT_SCREEN) {
+            return Blocks::default();
+        }
+        Blocks::build(term.grid(), &marks::marks(term))
+    }
+
+    /// The blocks that these marks, the oldest first, make over these rows.
+    pub fn build(rows: &impl Rows, found: &[Mark]) -> Blocks {
+        // A prompt cannot begin at or above the row the one before it was typed on, which a longer prompt than the
+        // width now allows (after a reflow) would otherwise say.
+        let mut starts: Vec<Line> = Vec::with_capacity(found.len());
+        let mut before: Option<Line> = None;
+        for mark in found {
+            let mut start = mark.start();
+            if let Some(before) = before
+                && start <= before
+            {
+                start = Line(before.0 + 1);
+            }
+            starts.push(Line(start.0.min(mark.line.0)));
+            before = Some(mark.line);
+        }
+
+        let mut list = Vec::new();
+        for (at, mark) in found.iter().enumerate() {
+            let next = starts.get(at + 1).copied();
+            let limit = match next {
+                Some(next) => Line(next.0 - 1),
+                None => rows.bottom(),
+            };
+            // A command that was long wraps over more rows than the one it began on.
+            let mut command_end = mark.line;
+            while command_end < limit && rows.wraps(command_end) {
+                command_end = Line(command_end.0 + 1);
+            }
+            // It ran when the shell said so; a shell that says only where its prompts are is taken at its word that a
+            // command was typed when something is written after the prompt and another prompt came.
+            let ran = mark.started.is_some() || mark.ended.is_some();
+            let typed = next.is_some() && !rows.blank_from(mark.line, usize::from(mark.column));
+            if !ran && !typed {
+                continue;
+            }
+            let first = Line(command_end.0 + 1);
+            let mut last = limit;
+            while last >= first && rows.blank(last) {
+                last = Line(last.0 - 1);
+            }
+            list.push(Block {
+                prompt_line: starts[at],
+                command_line: mark.line,
+                command_column: mark.column,
+                command_end,
+                output_range: (first <= last).then_some((first, last)),
+                exit: mark.exit,
+                started: mark.started,
+                ended: mark.ended,
+                running: next.is_none() && mark.started.is_some() && mark.ended.is_none(),
+                cwd: mark.cwd.clone(),
+            });
+        }
+        Blocks { list, prompts: starts }
+    }
+
+    /// Whether the shell has said where any prompt is.
+    pub fn has_prompts(&self) -> bool {
+        !self.prompts.is_empty()
+    }
+
+    /// The block that has this row in it, by a binary search: ten thousand blocks are fourteen steps.
+    pub fn block_at(&self, line: Line) -> Option<&Block> {
+        let after = self.list.partition_point(|block| block.prompt_line <= line);
+        let block = &self.list[after.checked_sub(1)?];
+        (line <= block.end_line()).then_some(block)
+    }
+
+    /// The last block that ended and printed anything.
+    pub fn last_with_output(&self) -> Option<&Block> {
+        self.list.iter().rev().find(|block| !block.running && block.output_range.is_some())
+    }
+
+    /// The row the prompt before the one at `top` began on: where a jump back from the top of the view goes.
+    pub fn previous_prompt(&self, top: Line) -> Option<Line> {
+        let at = self.prompts.partition_point(|start| *start < top);
+        at.checked_sub(1).map(|at| self.prompts[at])
+    }
+
+    /// The row the prompt after `top` began on.
+    pub fn next_prompt(&self, top: Line) -> Option<Line> {
+        self.prompts.get(self.prompts.partition_point(|start| *start <= top)).copied()
+    }
+}
+
+/// The part of a block that is selected or copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Output,
+    Command,
+}
+
+/// How a block ended, as the gutter shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Done,
+    Failed,
+    Running,
+}
+
+/// A block whose first row is in view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tick {
+    /// The row the block began on.
+    pub line: Line,
+    pub status: Status,
+    pub exit: Option<i32>,
+    /// When it began, which a running block's age is taken from.
+    pub started: Option<u64>,
+    pub duration: Option<Duration>,
+}
+
+/// How long a command ran, in the words of a chip: tenths of a second up to ten, then whole seconds, then minutes.
+pub fn lasted(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    match seconds {
+        0..=9 => format!("{:.1} s", duration.as_secs_f32()),
+        10..=59 => format!("{seconds} s"),
+        60..=3599 => format!("{} min {} s", seconds / 60, seconds % 60),
+        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
+/// How many rows a prompt may be, for the scan below the view to find the mark of a prompt that begins in it.
+const REACH: i32 = 12;
+
+/// The blocks that begin on the rows from `top` to `bottom`: a scan of those rows and a few below them, which is all a
+/// frame can afford, and which is what the gutter draws.
+pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<Tick> {
+    if term.mode().contains(TermMode::ALT_SCREEN) {
+        return Vec::new();
+    }
+    let grid = term.grid();
+    let reach = Line((bottom.0 + REACH).min(grid.bottommost_line().0));
+    let found = marks::scan(grid, top, reach);
+    let mut ticks = Vec::new();
+    for (at, mark) in found.iter().enumerate() {
+        let start = mark.start();
+        if start < top || start > bottom {
+            continue;
+        }
+        let ran = mark.started.is_some() || mark.ended.is_some();
+        let later = at + 1 < found.len() || (reach < grid.bottommost_line() && !marks::scan(grid, Line(reach.0 + 1), grid.bottommost_line()).is_empty());
+        let typed = later && !grid.blank_from(mark.line, usize::from(mark.column));
+        if !ran && !typed {
+            continue;
+        }
+        let status = if mark.started.is_some() && mark.ended.is_none() && !later {
+            Status::Running
+        } else if matches!(mark.exit, Some(code) if code != 0) {
+            Status::Failed
+        } else {
+            Status::Done
+        };
+        let duration = mark.ended.zip(mark.started).and_then(|(ended, started)| ended.checked_sub(started)).map(Duration::from_millis);
+        ticks.push(Tick { line: start, status, exit: mark.exit, started: mark.started, duration });
+    }
+    ticks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::osc::{self, Taps};
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::term::Osc52;
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+
+    /// What a test asks of a list of blocks that the window never does: how many, which, how long, and which began where.
+    impl Blocks {
+        fn len(&self) -> usize {
+            self.list.len()
+        }
+
+        fn is_empty(&self) -> bool {
+            self.list.is_empty()
+        }
+
+        fn iter(&self) -> impl Iterator<Item = &Block> {
+            self.list.iter()
+        }
+
+        fn starting_at(&self, line: Line) -> Option<&Block> {
+            let at = self.list.binary_search_by(|block| block.prompt_line.cmp(&line)).ok()?;
+            Some(&self.list[at])
+        }
+    }
+
+    impl Block {
+        fn duration(&self) -> Option<Duration> {
+            Some(Duration::from_millis(self.ended?.checked_sub(self.started?)?))
+        }
+
+        fn failed(&self) -> bool {
+            matches!(self.exit, Some(code) if code != 0)
+        }
+    }
+
+    struct Quiet;
+    impl EventListener for Quiet {}
+
+    struct Size(usize, usize);
+    impl Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            self.1
+        }
+        fn screen_lines(&self) -> usize {
+            self.1
+        }
+        fn columns(&self) -> usize {
+            self.0
+        }
+    }
+
+    /// A terminal as the window has it, fed with what a shell with integration prints, with a clock that is ours.
+    struct Shell {
+        term: Term<Quiet>,
+        parser: Processor<StdSyncHandler>,
+        taps: Taps,
+    }
+
+    impl Shell {
+        fn new(columns: usize, rows: usize, scrollback: usize) -> Shell {
+            let term = Term::new(osc::emulator(scrollback, Osc52::OnlyCopy), &Size(columns, rows), Quiet);
+            Shell { term, parser: Processor::new(), taps: Taps::default() }
+        }
+
+        fn feed(&mut self, text: &str) {
+            osc::advance(&mut self.parser, &mut self.term, &mut self.taps, None, text.as_bytes());
+        }
+
+        fn at(&mut self, ms: u64) {
+            self.taps.now = Some(ms);
+        }
+
+        /// A prompt of two lines, with the command typed at it and Return pressed.
+        fn prompt(&mut self, command: &str) {
+            self.feed(&format!("\x1b]133;A\x07~/proj main\r\n$ \x1b]133;B\x07{command}\r\n"));
+        }
+
+        /// A command as a shell says it: typed, started at `from`, printing `output`, ended at `to` with `exit`.
+        fn run(&mut self, command: &str, output: &str, exit: i32, from: u64, to: u64) {
+            self.prompt(command);
+            self.at(from);
+            self.feed("\x1b]133;C\x07");
+            self.feed(output);
+            self.at(to);
+            self.feed(&format!("\x1b]133;D;{exit}\x07"));
+        }
+
+        fn blocks(&self) -> Blocks {
+            Blocks::of(&self.term)
+        }
+
+        fn row(&self, line: Line) -> String {
+            let grid = self.term.grid();
+            (0..grid.columns()).map(|column| grid[line][Column(column)].c).collect::<String>().trim_end().to_string()
+        }
+    }
+
+    #[test]
+    fn a_block_is_the_prompt_the_command_the_output_and_how_it_ended() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.feed("\x1b]7;file://host/Users/me/my%20proj\x07");
+        shell.run("ls", "a.txt\r\nb.txt\r\n", 0, 1_000, 1_250);
+        shell.run("false", "", 1, 2_000, 2_000);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2);
+
+        let ls = &blocks.list[0];
+        assert_eq!(shell.row(ls.prompt_line), "~/proj main");
+        assert_eq!(shell.row(ls.command_line), "$ ls");
+        assert_eq!(ls.command_text(&shell.term), "ls");
+        let (first, last) = ls.output_range.unwrap();
+        assert_eq!((shell.row(first), shell.row(last)), ("a.txt".to_string(), "b.txt".to_string()));
+        assert_eq!((ls.exit, ls.started, ls.ended, ls.running), (Some(0), Some(1_000), Some(1_250), false));
+        assert_eq!(ls.duration(), Some(Duration::from_millis(250)));
+        assert_eq!(ls.cwd.as_deref(), Some("/Users/me/my proj"));
+        assert_eq!(ls.output_text(&shell.term).as_deref(), Some("a.txt\nb.txt"));
+
+        // A command that printed nothing has no output, and a failure says so.
+        let failed = &blocks.list[1];
+        assert_eq!(failed.command_text(&shell.term), "false");
+        assert_eq!((failed.output_range, failed.exit, failed.failed()), (None, Some(1), true));
+        assert_eq!(failed.output_text(&shell.term), None);
+        // The prompt that waits is not a block, and is the last place to stop at.
+        assert!(blocks.next_prompt(failed.prompt_line).is_some());
+    }
+
+    #[test]
+    fn a_command_that_never_said_it_was_done_ends_where_the_next_prompt_begins_and_the_last_one_runs() {
+        let mut shell = Shell::new(40, 30, 100);
+        // Started, and the shell went away: no `D`.
+        shell.prompt("sleep 5");
+        shell.at(1_000);
+        shell.feed("\x1b]133;C\x07zzz\r\n");
+        shell.run("echo hi", "hi\r\n", 0, 2_000, 2_010);
+        shell.prompt("sleep 100");
+        shell.at(3_000);
+        shell.feed("\x1b]133;C\x07");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 3);
+        let (killed, done, running) = (&blocks.list[0], &blocks.list[1], &blocks.list[2]);
+        assert_eq!((killed.exit, killed.ended, killed.running), (None, None, false));
+        assert_eq!(killed.output_text(&shell.term).as_deref(), Some("zzz"));
+        assert!(killed.end_line() < done.prompt_line);
+        assert_eq!((done.exit, done.running), (Some(0), false));
+        assert_eq!((running.exit, running.ended, running.running), (None, None, true));
+        assert_eq!(running.output_range, None);
+        assert_eq!(running.duration(), None);
+        assert_eq!(blocks.last_with_output().map(|block| block.command_line), Some(done.command_line));
+    }
+
+    #[test]
+    fn what_a_running_command_has_printed_so_far_is_its_output() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.prompt("make");
+        shell.at(1);
+        shell.feed("\x1b]133;C\x07step 1\r\nstep 2\r\n");
+        let blocks = shell.blocks();
+        let running = &blocks.list[0];
+        assert!(running.running);
+        assert_eq!(running.output_text(&shell.term).as_deref(), Some("step 1\nstep 2"));
+        assert_eq!(blocks.block_at(running.end_line()).map(|block| block.command_line), Some(running.command_line));
+    }
+
+    #[test]
+    fn an_interrupted_command_has_the_status_the_shell_gave_it_and_one_that_gave_none_has_none() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.run("sleep 100", "", 130, 10, 9_000);
+        shell.prompt("tail -f log");
+        shell.feed("\x1b]133;C\x07line\r\n\x1b]133;D\x07");
+        shell.prompt("");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!((blocks.list[0].exit, blocks.list[0].failed()), (Some(130), true));
+        // `D` with no code: it ended, and nobody knows how well.
+        assert_eq!((blocks.list[1].exit, blocks.list[1].ended.is_some(), blocks.list[1].failed()), (None, true, false));
+    }
+
+    #[test]
+    fn what_is_said_twice_is_taken_once() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.prompt("ls");
+        shell.at(100);
+        shell.feed("\x1b]133;C\x07\x1b]133;C\x07out\r\n");
+        shell.at(200);
+        shell.feed("\x1b]133;D;3\x07");
+        shell.at(300);
+        shell.feed("\x1b]133;D;0\x07");
+        shell.prompt("");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!((blocks.list[0].started, blocks.list[0].ended, blocks.list[0].exit), (Some(100), Some(200), Some(3)));
+    }
+
+    #[test]
+    fn a_shell_that_says_its_marks_twice_makes_one_block_for_each_command() {
+        // The person's own integration and Cursio's, for every prompt and command: the first to speak is heard, and a
+        // prompt is one mark whoever says it.
+        let mut shell = Shell::new(40, 30, 100);
+        for (command, from, to) in [("ls", 10, 20), ("pwd", 30, 40)] {
+            shell.feed("\x1b]133;A\x07\x1b]133;A;cursio\x07~/proj main\r\n$ \x1b]133;B;cursio\x07\x1b]133;B\x07");
+            shell.feed(&format!("{command}\r\n"));
+            shell.at(from);
+            shell.feed("\x1b]133;C\x07\x1b]133;C;cursio\x07out\r\n");
+            shell.at(to);
+            shell.feed("\x1b]133;D;0\x07\x1b]133;D;0;cursio\x07");
+        }
+        shell.feed("\x1b]133;A\x07\x1b]133;A;cursio\x07$ \x1b]133;B\x07\x1b]133;B;cursio\x07");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2);
+        let commands: Vec<String> = blocks.iter().map(|block| block.command_text(&shell.term)).collect();
+        assert_eq!(commands, ["ls", "pwd"]);
+        assert!(blocks.iter().all(|block| block.exit == Some(0) && block.output_range.is_some()));
+        assert_eq!(blocks.list[1].ended, Some(40));
+
+        // Cursio's own, heard first, and the other's left out: a different clock for the second would show.
+        let mut shell = Shell::new(40, 30, 100);
+        shell.feed("\x1b]133;A;cursio\x07$ \x1b]133;B;cursio\x07ls\r\n");
+        shell.at(5);
+        shell.feed("\x1b]133;C;cursio\x07\x1b]133;C\x07out\r\n");
+        shell.at(9);
+        shell.feed("\x1b]133;D;0;cursio\x07\x1b]133;D;7\x07");
+        let blocks = shell.blocks();
+        assert_eq!((blocks.list[0].started, blocks.list[0].ended, blocks.list[0].exit), (Some(5), Some(9), Some(0)));
+    }
+
+    #[test]
+    fn a_command_that_clears_the_screen_does_not_pass_its_status_to_another() {
+        // Only the screen: what was on it is in the history, with its marks.
+        let mut shell = Shell::new(40, 6, 100);
+        shell.run("false", "bad\r\n", 1, 10, 20);
+        shell.run("clear", "\x1b[H\x1b[2J", 0, 30, 40);
+        shell.run("ls", "a.txt\r\n", 0, 50, 60);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let commands: Vec<String> = blocks.iter().map(|block| block.command_text(&shell.term)).collect();
+        assert_eq!(commands, ["false", "clear", "ls"]);
+        assert_eq!(blocks.iter().map(|block| block.exit).collect::<Vec<_>>(), [Some(1), Some(0), Some(0)]);
+        assert_eq!(blocks.list[1].output_range, None);
+
+        // The history too: the marks go with the rows, the status of `clear` has nowhere to go, and nothing that is
+        // left says what it did not say.
+        let mut shell = Shell::new(40, 6, 100);
+        shell.run("false", "bad\r\n", 1, 10, 20);
+        shell.run("clear", "\x1b[H\x1b[2J\x1b[3J", 0, 30, 40);
+        shell.run("ls", "a.txt\r\n", 0, 50, 60);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let commands: Vec<String> = blocks.iter().map(|block| block.command_text(&shell.term)).collect();
+        assert_eq!(commands, ["ls"]);
+        assert_eq!((blocks.list[0].exit, blocks.list[0].started), (Some(0), Some(50)));
+    }
+
+    #[test]
+    fn the_prompts_of_a_shell_far_away_are_blocks_between_the_start_and_the_end_of_the_ssh_that_ran_it() {
+        let mut shell = Shell::new(40, 40, 100);
+        shell.prompt("ssh host");
+        shell.at(100);
+        shell.feed("\x1b]133;C\x07Last login: now\r\n");
+        // The far shell says its own marks, in the same stream.
+        shell.run("uname", "Linux\r\n", 0, 200, 210);
+        shell.run("exit", "logout\r\n", 0, 220, 230);
+        // And the near one says its end, which the last of the far ones took: it is not known which was whose.
+        shell.at(300);
+        shell.feed("Connection closed.\r\n\x1b]133;D;0\x07");
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let commands: Vec<String> = blocks.iter().map(|block| block.command_text(&shell.term)).collect();
+        assert_eq!(commands, ["ssh host", "uname", "exit"]);
+        let ssh = &blocks.list[0];
+        assert_eq!(ssh.output_text(&shell.term).as_deref(), Some("Last login: now"));
+        assert!(ssh.end_line() < blocks.list[1].prompt_line);
+        assert_eq!((ssh.running, ssh.ended), (false, None));
+        // Rows are in one block at most, in order.
+        for pair in blocks.list.windows(2) {
+            assert!(pair[0].end_line() < pair[1].prompt_line);
+        }
+    }
+
+    #[test]
+    fn a_screen_of_its_own_has_no_blocks_and_the_shells_come_back_with_it_gone() {
+        let mut shell = Shell::new(40, 12, 100);
+        shell.run("ls", "a\r\n", 0, 1, 2);
+        shell.prompt("vim x");
+        shell.feed("\x1b]133;C\x07");
+        assert_eq!(shell.blocks().len(), 2);
+        shell.feed("\x1b[?1049h");
+        // The editor, and a shell that says its marks inside it (a terminal in the editor).
+        shell.feed("text\r\n\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07\x1b]133;D;0\x07");
+        assert!(shell.blocks().is_empty());
+        assert!(ticks(&shell.term, Line(0), Line(11)).is_empty());
+        shell.feed("\x1b[?1049l");
+        shell.at(9);
+        shell.feed("\x1b]133;D;0\x07");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!((blocks.list[1].exit, blocks.list[1].ended), (Some(0), Some(9)));
+    }
+
+    #[test]
+    fn a_change_of_width_keeps_the_blocks_and_what_they_say() {
+        let mut shell = Shell::new(40, 12, 200);
+        shell.run("echo long", &format!("{}\r\nend\r\n", "x".repeat(30)), 0, 1, 2);
+        shell.run(&"y".repeat(30), "", 127, 3, 4);
+        shell.prompt("");
+        let before = shell.blocks();
+        assert_eq!(before.len(), 2);
+        let text = before.list[0].output_text(&shell.term).unwrap();
+        assert_eq!(text, format!("{}\nend", "x".repeat(30)));
+        for columns in [20, 8, 40, 100] {
+            shell.term.resize(Size(columns, 12));
+            let blocks = shell.blocks();
+            assert_eq!(blocks.len(), 2, "{columns} columns");
+            // Wrapped rows are one line of the text, whatever the width.
+            assert_eq!(blocks.list[0].output_text(&shell.term).as_deref(), Some(text.as_str()), "{columns} columns");
+            assert_eq!(blocks.list[0].command_text(&shell.term), "echo long", "{columns} columns");
+            for pair in blocks.list.windows(2) {
+                assert!(pair[0].prompt_line <= pair[0].command_line && pair[0].end_line() < pair[1].prompt_line, "{columns} columns");
+            }
+            assert_eq!(blocks.list[1].exit, Some(127));
+        }
+    }
+
+    #[test]
+    fn a_command_that_wrapped_is_not_part_of_its_output_and_is_read_whole() {
+        let mut shell = Shell::new(20, 30, 100);
+        let long = "x".repeat(30);
+        shell.run(&long, "the output\r\n", 0, 1, 2);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let block = &blocks.list[0];
+        assert!(block.command_end > block.command_line);
+        assert_eq!(block.command_text(&shell.term), long);
+        assert_eq!(block.output_text(&shell.term).as_deref(), Some("the output"));
+    }
+
+    #[test]
+    fn the_selection_of_a_block_is_the_terminals_own() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.run("ls", "a.txt\r\nb.txt\r\n", 0, 1, 2);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let last = shell.term.last_column();
+        shell.term.selection = blocks.list[0].output_selection(last);
+        // Whole rows, as three clicks select them: they end with a line feed.
+        assert_eq!(shell.term.selection_to_string().as_deref(), Some("a.txt\nb.txt\n"));
+        shell.term.selection = Some(blocks.list[0].command_selection(last));
+        assert_eq!(shell.term.selection_to_string().as_deref(), Some("ls"));
+        // Nothing to select where nothing was printed.
+        shell.run("true", "", 0, 3, 4);
+        assert!(shell.blocks().list[1].output_selection(last).is_none());
+    }
+
+    #[test]
+    fn a_block_is_found_from_any_of_its_rows() {
+        let mut shell = Shell::new(40, 40, 100);
+        shell.run("ls", "a\r\nb\r\n", 0, 1, 2);
+        shell.prompt("");
+        shell.run("pwd", "/x\r\n", 0, 3, 4);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let (ls, pwd) = (&blocks.list[0], &blocks.list[1]);
+        for line in ls.prompt_line.0..=ls.end_line().0 {
+            assert_eq!(blocks.block_at(Line(line)), Some(ls), "{line}");
+        }
+        assert_eq!(blocks.block_at(Line(ls.prompt_line.0 - 1)), None);
+        assert_eq!(blocks.block_at(pwd.output_range.unwrap().0), Some(pwd));
+        // The bare Return between them is on no block's rows; below the last there is the prompt that waits.
+        assert_eq!(blocks.block_at(Line(pwd.end_line().0 + 3)), None);
+        assert_eq!(blocks.starting_at(pwd.prompt_line), Some(pwd));
+        assert_eq!(blocks.starting_at(pwd.command_line), None);
+    }
+
+    #[test]
+    fn a_jump_goes_to_where_the_prompt_began_from_the_top_of_the_view() {
+        let mut shell = Shell::new(40, 40, 100);
+        shell.run("ls", "a\r\n", 0, 1, 2);
+        shell.prompt("");
+        shell.run("pwd", "/x\r\n", 0, 3, 4);
+        shell.prompt("");
+        let blocks = shell.blocks();
+        // Three prompts that began, the bare Return among them; the last waits.
+        assert_eq!(blocks.prompts.len(), 4);
+        let starts = blocks.prompts.clone();
+        assert_eq!(blocks.previous_prompt(starts[2]), Some(starts[1]));
+        assert_eq!(blocks.previous_prompt(starts[0]), None);
+        assert_eq!(blocks.next_prompt(starts[0]), Some(starts[1]));
+        assert_eq!(blocks.next_prompt(starts[3]), None);
+        assert_eq!(blocks.next_prompt(Line(-5)), Some(starts[0]));
+        assert_eq!(Blocks::default().previous_prompt(Line(0)), None);
+        assert!(!Blocks::default().has_prompts() && blocks.has_prompts());
+    }
+
+    #[test]
+    fn what_the_last_command_that_printed_anything_printed_is_found_and_an_empty_return_is_skipped() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.run("ls", "a.txt\r\nb.txt\r\n", 0, 1, 2);
+        shell.prompt("");
+        shell.prompt("");
+        let blocks = shell.blocks();
+        let (first, last) = blocks.last_with_output().and_then(|block| block.output_range).unwrap();
+        assert_eq!((shell.row(first), shell.row(last)), ("a.txt".to_string(), "b.txt".to_string()));
+
+        // A shell that says only where its prompts are, and not when a command started or ended.
+        let mut shell = Shell::new(40, 30, 100);
+        shell.prompt("ls");
+        shell.feed("a.txt\r\nb.txt\r\n");
+        shell.prompt("");
+        shell.prompt("pwd");
+        shell.feed("/home/me\r\n\r\n");
+        shell.prompt("");
+        let blocks = shell.blocks();
+        assert_eq!(blocks.len(), 2);
+        let (first, last) = blocks.last_with_output().and_then(|block| block.output_range).unwrap();
+        assert_eq!((shell.row(first), shell.row(last)), ("/home/me".to_string(), "/home/me".to_string()));
+        assert_eq!((blocks.list[0].exit, blocks.list[0].started), (None, None));
+
+        // Nothing has been run: there is no output, and there is a prompt to go to.
+        let mut shell = Shell::new(40, 30, 100);
+        shell.prompt("");
+        assert!(shell.blocks().last_with_output().is_none());
+        assert!(shell.blocks().has_prompts());
+    }
+
+    #[test]
+    fn blocks_that_scrolled_off_the_end_of_the_history_are_gone_with_their_rows() {
+        let mut shell = Shell::new(40, 10, 60);
+        for n in 0..500 {
+            shell.run(&format!("cmd {n}"), &format!("out {n}\r\n"), n % 3, 1_000 + n as u64, 1_001 + n as u64);
+        }
+        shell.prompt("");
+        let blocks = shell.blocks();
+        // Three rows each and the prompt that waits: no more than the rows there are, and the newest are the ones kept.
+        assert!(blocks.len() > 10 && blocks.len() <= (60 + 10) / 3 + 1, "{}", blocks.len());
+        let last = blocks.list.last().unwrap();
+        assert_eq!(last.command_text(&shell.term), "cmd 499");
+        let numbers: Vec<usize> =
+            blocks.iter().map(|block| block.command_text(&shell.term).trim_start_matches("cmd ").parse().unwrap()).collect();
+        assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "{numbers:?}");
+        for block in blocks.iter() {
+            let number: usize = block.command_text(&shell.term).trim_start_matches("cmd ").parse().unwrap();
+            assert_eq!(block.exit, Some((number % 3) as i32));
+            assert_eq!(block.output_text(&shell.term), Some(format!("out {number}")));
+        }
+    }
+
+    /// Rows with nothing in them but the shape of a block: four each, the last of them blank, above the row this is told.
+    struct Plain(i32);
+    impl Rows for Plain {
+        fn wraps(&self, _: Line) -> bool {
+            false
+        }
+        fn blank_from(&self, line: Line, _: usize) -> bool {
+            line.0 >= self.0 || line.0.rem_euclid(4) == 3
+        }
+        fn bottom(&self) -> Line {
+            Line(self.0 - 1)
+        }
+    }
+
+    fn mark(line: i32) -> Mark {
+        let mut mark = Mark::new(Line(line));
+        mark.up = 1;
+        mark.started = Some(1);
+        mark.ended = Some(2);
+        mark.exit = Some(0);
+        mark
+    }
+
+    #[test]
+    fn ten_thousand_blocks_are_a_list_of_a_bounded_size_that_is_searched_in_logarithmic_time() {
+        // Each block takes four rows: the prompt's two, a row of output, and a blank one.
+        let count = 10_000;
+        let found: Vec<Mark> = (0..count).map(|n| mark(-(4 * count) + 4 * n + 1)).collect();
+        let rows = Plain(0);
+        let started = std::time::Instant::now();
+        let blocks = Blocks::build(&rows, &found);
+        assert_eq!(blocks.len(), count as usize);
+        // What a block takes of memory is what it is, not what the history is: a few hundred bytes.
+        assert!(std::mem::size_of::<Block>() <= 128, "{}", std::mem::size_of::<Block>());
+        let mut steps = 0u64;
+        for n in 0..count {
+            let first = -(4 * count) + 4 * n;
+            // The prompt's first row, its command row, and the row of output; the blank one is no block's.
+            for (offset, hit) in [(0, true), (1, true), (2, true), (3, false)] {
+                let found = blocks.block_at(Line(first + offset));
+                assert_eq!(found.is_some(), hit, "{n} +{offset}");
+                if let Some(block) = found {
+                    assert_eq!(block.prompt_line, Line(first));
+                    steps += 1;
+                }
+            }
+        }
+        assert_eq!(steps, 3 * count as u64);
+        assert_eq!(blocks.previous_prompt(Line(0)), Some(Line(-4)));
+        assert_eq!(blocks.next_prompt(Line(-(4 * count) - 1)), Some(Line(-(4 * count))));
+        // 40,000 lookups and the build of all of it, a debug build or a loaded machine included, in a moment.
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn marks_that_say_odd_things_make_no_blocks_that_overlap() {
+        // A prompt that claims to be longer than the rows between it and the one before it (a reflow does it).
+        let mut a = mark(3);
+        a.up = 1;
+        let mut b = mark(5);
+        b.up = 9;
+        let blocks = Blocks::build(&Plain(10), &[a, b]);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks.list[0].end_line() < blocks.list[1].prompt_line);
+        assert!(blocks.list[1].prompt_line <= blocks.list[1].command_line);
+        assert!(Blocks::build(&Plain(0), &[]).is_empty());
+    }
+
+    #[test]
+    fn how_long_a_command_ran_is_said_in_the_fewest_words() {
+        assert_eq!(lasted(Duration::from_millis(1_250)), "1.2 s");
+        assert_eq!(lasted(Duration::from_millis(9_940)), "9.9 s");
+        assert_eq!(lasted(Duration::from_secs(10)), "10 s");
+        assert_eq!(lasted(Duration::from_secs(59)), "59 s");
+        assert_eq!(lasted(Duration::from_secs(60)), "1 min 0 s");
+        assert_eq!(lasted(Duration::from_secs(3_599)), "59 min 59 s");
+        assert_eq!(lasted(Duration::from_secs(3_661)), "1 h 1 min");
+    }
+
+    #[test]
+    fn ticks_are_the_blocks_that_begin_in_view_and_how_they_ended() {
+        let mut shell = Shell::new(40, 30, 100);
+        shell.run("ls", "a\r\n", 0, 1, 2);
+        shell.run("false", "", 1, 3, 4);
+        shell.prompt("");
+        shell.prompt("sleep 9");
+        shell.feed("\x1b]133;C\x07");
+        let found = ticks(&shell.term, Line(0), Line(29));
+        let statuses: Vec<Status> = found.iter().map(|tick| tick.status).collect();
+        assert_eq!(statuses, [Status::Done, Status::Failed, Status::Running]);
+        assert_eq!(found[0].line, shell.blocks().list[0].prompt_line);
+        assert_eq!((found[0].exit, found[0].duration), (Some(0), Some(Duration::from_millis(1))));
+        assert_eq!((found[1].exit, found[2].exit, found[2].duration), (Some(1), None, None));
+        // Only the rows asked for.
+        let second = found[1].line;
+        assert_eq!(ticks(&shell.term, second, second).len(), 1);
+        assert!(ticks(&shell.term, Line(second.0 + 1), Line(second.0 + 1)).is_empty());
+        // A command that is no longer the last is not running whatever it said.
+        shell.run("echo", "x\r\n", 0, 5, 6);
+        shell.prompt("");
+        assert!(ticks(&shell.term, Line(0), Line(29)).iter().all(|tick| tick.status != Status::Running));
+    }
+}
