@@ -695,7 +695,7 @@ impl Ship {
         if self.shown.as_deref() == Some(root) {
             return None;
         }
-        let Some(was) = self.shown.replace(root.to_path_buf()) else { return None };
+        let was = self.shown.replace(root.to_path_buf())?;
         let kept = Kept {
             problem: self.problem.take(),
             note: self.note.take(),
