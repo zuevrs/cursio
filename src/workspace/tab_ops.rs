@@ -66,6 +66,7 @@ impl Workspace {
         });
         match ask {
             Some(ix) => self.request_close_tab_with(ix, repeated, window, cx),
+            None if self.tmux_close_pane(id, repeated, cx) => {}
             None => self.close_pane_by_id(id, window, cx),
         }
     }
@@ -75,7 +76,7 @@ impl Workspace {
             return;
         };
         // A pane of tmux is closed by tmux.
-        if self.tmux_close_pane(id, cx) {
+        if self.tmux_close_pane(id, false, cx) {
             return;
         }
         let order = self.tabs[ix].root.leaves();
@@ -123,7 +124,7 @@ impl Workspace {
             return;
         }
         // A tab of tmux is a window of tmux's: it is closed by tmux, which says so.
-        if self.tmux_close_tab(ix, cx) {
+        if self.tmux_close_tab(ix, false, cx) {
             return;
         }
         self.note_closing(ix, cx);
@@ -430,6 +431,9 @@ impl Workspace {
             return;
         }
         self.closing_pinned.forget();
+        if self.tmux_close_tab(ix, repeated, cx) {
+            return;
+        }
         self.close_tab_at(ix, window, cx);
     }
 

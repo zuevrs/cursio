@@ -15,9 +15,6 @@ const LINGER: Duration = Duration::from_millis(2500);
 /// How long the room for panes, or a divider, has to stay as it is before tmux is told.
 const SETTLE: Duration = Duration::from_millis(180);
 
-/// How long a second close of a window with several panes is taken as the answer to the first.
-const CONFIRM: Duration = Duration::from_secs(6);
-
 /// How long the sessions that were listed stay among the rows of the one search.
 const LISTED_FOR: Duration = Duration::from_secs(90);
 
@@ -35,7 +32,7 @@ pub(super) struct Tmux {
     /// How many answers are waited for, so that a refusal that nobody waits for is not taken for tmux's.
     asked: u32,
     /// The tab a second close is awaited for, and when the first came.
-    confirm: Option<(u64, Instant)>,
+    confirm: confirm::Confirm<u64>,
     /// What tmux was last told the room for panes is, and what it is now since when.
     sent: Option<(u16, u16)>,
     wanted: Option<((u16, u16), Instant)>,
@@ -433,11 +430,11 @@ impl Workspace {
     }
 
     /// Closing the pane of tmux is `kill-pane`; the only pane of a window is the window.
-    pub(super) fn tmux_close_pane(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+    pub(super) fn tmux_close_pane(&mut self, id: PaneId, repeated: bool, cx: &mut Context<Self>) -> bool {
         let Some((link, pane)) = tmuxcc::tmux_pane(id) else { return false };
         let alone = self.tabs.iter().position(|tab| tab.root.contains(id)).filter(|ix| self.tabs[*ix].root.leaves().len() == 1);
         match alone {
-            Some(ix) => return self.tmux_close_tab(ix, cx),
+            Some(ix) => return self.tmux_close_tab(ix, repeated, cx),
             None => self.tmux_do(link, Op::KillPane { pane }),
         }
         true
@@ -445,7 +442,7 @@ impl Workspace {
 
     /// Closing the tab of a window of tmux is `kill-window`, after a second ask when it has several panes; the last tab of a
     /// session lets go of it, and never ends it.
-    pub(super) fn tmux_close_tab(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+    pub(super) fn tmux_close_tab(&mut self, ix: usize, repeated: bool, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.tabs.get(ix) else { return false };
         let Some((link, window)) = self.tmux_window_of(tab.id) else { return false };
         let (id, panes) = (tab.id, tab.root.leaves().len());
@@ -458,13 +455,11 @@ impl Workspace {
             self.tmux_do(link, Op::Detach);
             return true;
         }
-        let again = self.tmux.confirm.is_some_and(|(asked, at)| confirm_again(asked, id, at.elapsed()));
-        if panes > 1 && !again {
-            self.tmux.confirm = Some((id, Instant::now()));
+        if closing_window_asks(panes, &mut self.tmux.confirm, id, Instant::now(), repeated) {
             self.say_here(format!("Close the tmux window with its {panes} panes? Close it again to confirm"), false, cx);
             return true;
         }
-        self.tmux.confirm = None;
+        self.tmux.confirm.forget();
         self.tmux_do(link, Op::KillWindow { window });
         true
     }
@@ -564,30 +559,34 @@ impl Workspace {
     }
 }
 
+/// Whether closing a tmux window with `panes` panes asks first instead of killing it at once.
+fn closing_window_asks(panes: usize, confirm: &mut confirm::Confirm<u64>, id: u64, now: Instant, repeated: bool) -> bool {
+    panes > 1 && !confirm.press(id, now, repeated)
+}
+
 /// How many cells of `size` points fit in `room`, less `spare` (a cell the window keeps to itself, so that what tmux lays out
 /// is never wider than the panes).
 fn cells(room: f32, size: f32, spare: i64) -> u16 {
     (((room / size.max(1.0)).floor() as i64) - spare).clamp(2, 1000) as u16
 }
 
-fn confirm_again(asked: u64, id: u64, elapsed: Duration) -> bool {
-    asked == id && (confirm::READ_FOR..CONFIRM).contains(&elapsed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_second_close_too_soon_or_too_late_or_on_another_tab_does_not_confirm() {
-        assert!(!confirm_again(1, 1, Duration::from_millis(50)));
-        assert!(confirm_again(1, 1, Duration::from_millis(700)));
-        assert!(!confirm_again(1, 1, CONFIRM));
-        assert!(!confirm_again(1, 2, Duration::from_millis(700)));
-    }
-
     fn pane_of(pane: u32) -> PaneId {
         100 + pane
+    }
+
+    #[test]
+    fn closing_a_multi_pane_tmux_window_waits_for_the_question_to_be_read() {
+        let mut confirm = confirm::Confirm::default();
+        let t0 = Instant::now();
+        assert!(!closing_window_asks(1, &mut confirm, 7, t0, false), "a single-pane window closes at once");
+        assert!(closing_window_asks(2, &mut confirm, 7, t0, false), "first press asks");
+        assert!(closing_window_asks(2, &mut confirm, 7, t0 + Duration::from_millis(20), false), "key repeat does not confirm");
+        assert!(closing_window_asks(2, &mut confirm, 7, t0 + Duration::from_secs(1), true), "second click of a double click does not confirm");
+        assert!(!closing_window_asks(2, &mut confirm, 7, t0 + Duration::from_secs(2), false), "a deliberate second press confirms");
     }
 
     #[test]
