@@ -33,8 +33,7 @@ mod colors;
 mod tests;
 
 #[cfg(feature = "gui")]
-#[allow(unused_imports)]
-pub use colors::{Palette, fit, ground, palette, palette_on};
+pub use colors::{Palette, palette};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour
 /// does for it is not worth the lines that it makes.
@@ -369,13 +368,29 @@ pub struct Growing {
     finished: usize,
     base: Highlighter,
     plain: bool,
+    /// Plain whatever its size: the block names no language that is known (`Growing::unlit`).
+    unlit: bool,
+    /// How many of the first rows are what they were before the last `update`: what a caller made of each row (a line ready to be
+    /// drawn) it may keep for them, and make again for the rest.
+    kept: usize,
     /// How many lines the lexer was given since the text was last begun again (a test says by it that the cost is linear).
     lexed: usize,
 }
 
 impl Growing {
     pub fn new(lang: Lang) -> Growing {
-        Growing { lang, text: String::new(), rows: Vec::new(), at: 0, finished: 0, base: Highlighter::new(lang), plain: false, lexed: 0 }
+        Growing { lang, text: String::new(), rows: Vec::new(), at: 0, finished: 0, base: Highlighter::new(lang), plain: false, unlit: false, kept: 0, lexed: 0 }
+    }
+
+    /// A text that is cut into lines and never coloured, for a block of code whose fence names no language that is known: the viewer
+    /// has the one way of showing every block, and a block that says `text` is as cheap as one that says `rust`.
+    pub fn unlit() -> Growing {
+        Growing { plain: true, unlit: true, ..Growing::new(Lang::Markdown) }
+    }
+
+    /// How many of the first rows are the same, with the same spans, as before the last `update`.
+    pub fn kept(&self) -> usize {
+        self.kept
     }
 
     /// How many lines the lexer has read for this text, the unfinished one each time it was read again included.
@@ -400,10 +415,13 @@ impl Growing {
     /// Brings the colours up to `text`. Cheap when it is the text of the last call, and when it is that text with more at the end.
     pub fn update(&mut self, text: &str) {
         if text == self.text {
+            self.kept = self.rows.len();
             return;
         }
+        let mut kept = self.finished;
         if text.len() < self.at || !text.is_char_boundary(self.at) || !text.as_bytes().starts_with(&self.text.as_bytes()[..self.at]) {
-            *self = Growing::new(self.lang);
+            *self = if self.unlit { Growing::unlit() } else { Growing::new(self.lang) };
+            kept = 0;
         }
         self.text.truncate(self.at);
         self.text.push_str(&text[self.at..]);
@@ -417,6 +435,7 @@ impl Growing {
             self.rows.clear();
             self.at = 0;
             self.finished = 0;
+            kept = 0;
         }
         let mut start = self.at;
         let mut base = self.base.clone();
@@ -449,6 +468,7 @@ impl Growing {
         self.finished = finished;
         self.at = at;
         self.base = base;
+        self.kept = kept;
     }
 
     /// How many lines there are (the last may be unfinished: a text that ends with a newline has no empty line after it).
