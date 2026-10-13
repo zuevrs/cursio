@@ -21,12 +21,35 @@ const ASKED_EVERY: Duration = Duration::from_millis(1000);
 /// The most folders one look at git takes: what is more is for the next one.
 const FOLDERS_AT_ONCE: usize = 3;
 
+/// What tells that a folder may be in another state than the last look found: when its `HEAD` and its index were written
+/// (two `stat`s, which cost nothing), and how much the agents in its panes have said. A clone only: a linked worktree keeps
+/// its own `HEAD` and index elsewhere, and is looked at again by the clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Stamp {
+    head: Option<SystemTime>,
+    index: Option<SystemTime>,
+    said: u64,
+}
+
+impl Stamp {
+    fn of(root: &Path, said: u64) -> Stamp {
+        let git = root.join(".git");
+        let written = |name: &str| {
+            let when = || std::fs::metadata(git.join(name)).and_then(|meta| meta.modified()).ok();
+            if git.is_dir() { when() } else { None }
+        };
+        Stamp { head: written("HEAD"), index: written("index"), said }
+    }
+}
+
 /// What a look at the git folder of a project found.
 #[derive(Clone, Debug, PartialEq)]
 struct Seen {
     head: facts::Head,
     status: Option<facts::Status>,
     default: Option<String>,
+    /// What the folder was stamped with when it was looked at.
+    stamp: Stamp,
 }
 
 /// What the window keeps for the facts of its tabs.
@@ -99,49 +122,57 @@ impl Workspace {
         }
         let now = Instant::now();
         self.facts.asked_at = Some(now);
-        // Each project once: whether a tab in front is in it, and the branch its panes found it on.
-        let mut roots: Vec<(PathBuf, bool, Option<String>)> = Vec::new();
+        // Each project once: whether a tab in front is in it, the branch its panes found it on, and what its agents said.
+        let mut roots: Vec<(PathBuf, bool, Option<String>, u64)> = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
             for id in tab.root.leaves() {
-                let Some(found) = self.panes.get(&id).and_then(|pane| pane.project.as_ref()) else {
+                let Some(pane) = self.panes.get(&id) else {
                     continue;
                 };
-                let front = ix == self.active;
+                let Some(found) = pane.project.as_ref() else {
+                    continue;
+                };
+                let (front, said) = (ix == self.active, last_key(pane.terminal.read(cx)));
                 match roots.iter_mut().find(|(root, ..)| *root == found.root) {
-                    Some(known) => known.1 |= front,
-                    None => roots.push((found.root.clone(), front, found.branch.clone())),
+                    Some(known) => {
+                        known.1 |= front;
+                        known.3 = known.3.wrapping_add(said);
+                    }
+                    None => roots.push((found.root.clone(), front, found.branch.clone(), said)),
                 }
             }
         }
         self.facts.seen.retain(|root, _| roots.iter().any(|(known, ..)| known == root));
-        let mut due: Vec<(PathBuf, bool)> = roots
+        let mut due: Vec<(PathBuf, bool, Stamp)> = roots
             .into_iter()
-            .filter(|(root, front, branch)| {
-                let seen = self.facts.seen.get(root);
-                // The branch that was switched to since the look is looked at again at once.
-                let changed = seen.is_some_and(|(_, seen)| head_name(&seen.head).is_some_and(|head| Some(head) != branch.as_deref()));
-                facts::status_due(seen.map(|(at, _)| *at), false, changed, *front, now)
+            .filter_map(|(root, front, branch, said)| {
+                let seen = self.facts.seen.get(&root);
+                let stamp = Stamp::of(&root, said);
+                // Another branch than the one that was looked at, what git keeps written, or an agent that said something.
+                let changed = seen.is_some_and(|(_, seen)| {
+                    head_name(&seen.head).is_some_and(|head| Some(head) != branch.as_deref()) || seen.stamp != stamp
+                });
+                facts::status_due(seen.map(|(at, _)| *at), false, changed, front, now).then_some((root, front, stamp))
             })
-            .map(|(root, front, _)| (root, front))
             .collect();
         // The one in front first, and not more than a few at once.
-        due.sort_by_key(|(_, front)| !*front);
+        due.sort_by_key(|(_, front, _)| !*front);
         due.truncate(FOLDERS_AT_ONCE);
         if due.is_empty() {
             return;
         }
-        let due: Vec<PathBuf> = due.into_iter().map(|(root, _)| root).collect();
+        let due: Vec<(PathBuf, Stamp)> = due.into_iter().map(|(root, _, stamp)| (root, stamp)).collect();
         self.facts.reading = Some(cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
                 .spawn(async move {
                     due.into_iter()
-                        .map(|root| {
+                        .map(|(root, stamp)| {
                             let git = crate::disk::git_folder(&root);
                             let head = git.as_deref().map_or(facts::Head::Unknown, crate::disk::head_of);
                             let default = git.as_deref().and_then(crate::disk::remote_default);
                             let status = crate::disk::branch_status(&root);
-                            (root, Seen { head, status, default })
+                            (root, Seen { head, status, default, stamp })
                         })
                         .collect::<Vec<_>>()
                 })
@@ -157,7 +188,10 @@ impl Workspace {
                     {
                         seen.status = old.status.clone();
                     }
-                    changed |= this.facts.seen.get(&root).is_none_or(|(_, old)| *old != seen);
+                    // Only what is shown asks for a new frame: that an agent said something does not.
+                    changed |= this.facts.seen.get(&root).is_none_or(|(_, old)| {
+                        (&old.head, &old.status, &old.default) != (&seen.head, &seen.status, &seen.default)
+                    });
                     this.facts.seen.insert(root, (Instant::now(), seen));
                 }
                 if changed {
