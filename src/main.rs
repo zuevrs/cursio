@@ -34,6 +34,7 @@ mod doctor;
 mod elicit;
 mod far;
 mod gitops;
+mod highlight;
 mod history;
 mod hooks;
 mod install;
