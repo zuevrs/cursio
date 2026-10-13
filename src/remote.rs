@@ -948,6 +948,7 @@ mod tests {
             host: "me@devbox.example.com".into(),
             command: None,
             ssh_args: Vec::new(),
+            watch: false,
         }
     }
 

@@ -148,6 +148,8 @@ pub enum Pick {
     /// A computer to be reached over ssh: what its chip says, and where to go.
     AddMachine { name: String, host: String },
     ForgetMachine(String),
+    /// Whether the window keeps an eye on the agents of a computer that is not open (`watch` in its `[[machine]]`).
+    WatchMachine(String, bool),
     /// What the agent of a chat is given of Cursio's tools when the chat begins; none is off.
     ChatTools(config::ChatTools),
     /// The desktop shows faintly through the window.
@@ -329,6 +331,12 @@ impl Pick {
             Pick::ForwardOn(name, on) => {
                 vec![Change::SetInEntry { array: "forward", name: name.clone(), key: "on", value: Setting::Bool(*on) }]
             }
+            Pick::WatchMachine(name, on) => vec![Change::SetInEntry {
+                array: "machine",
+                name: name.clone(),
+                key: "watch",
+                value: Setting::Bool(*on),
+            }],
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
@@ -1162,6 +1170,22 @@ mod tests {
         // None left: as if none had ever been.
         let none = apply(&less, &Pick::ForgetMachine("box".into()).changes()).unwrap();
         assert!(!none.contains("machine"), "{none}");
+    }
+
+    #[test]
+    fn a_machine_is_watched_with_one_key_in_its_own_table_and_nothing_else_moves() {
+        let before = format!(
+            "{SAMPLE}\n[[machine]]\nname = \"box\"\nhost = \"me@box\"\n# the other one\n[[machine]]\nname = \"mini\"\nhost = \"me@mini\"\nssh_args = [\"-p\", \"2222\"]\n"
+        );
+        let on = apply(&before, &Pick::WatchMachine("mini".into(), true).changes()).unwrap();
+        let config = Config::parse(&on).unwrap();
+        assert_eq!(config.machines.iter().map(|one| one.watch).collect::<Vec<_>>(), [false, true], "{on}");
+        assert_eq!(config.machines[1].ssh_args, ["-p", "2222"], "its options are not lost");
+        assert!(on.contains("# the other one"), "{on}");
+        let off = apply(&on, &Pick::WatchMachine("mini".into(), false).changes()).unwrap();
+        assert_eq!(Config::parse(&off).unwrap().machines.iter().map(|one| one.watch).collect::<Vec<_>>(), [false, false]);
+        // A name that is not there leaves the file as it was.
+        assert_eq!(apply(&before, &Pick::WatchMachine("nothing".into(), true).changes()).unwrap(), before);
     }
 
     #[test]

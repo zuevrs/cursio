@@ -787,6 +787,10 @@ pub struct MachineConfig {
     /// More arguments for `ssh`, such as `["-p", "2222"]`.
     #[serde(default)]
     pub ssh_args: Vec<String>,
+    /// Keep an eye on the agents there whether or not the computer is open in a window: now and then the window asks
+    /// it (`cursio ps`, over the same ssh, never with a password) and the rail shows what it says. Off unless asked for.
+    #[serde(default)]
+    pub watch: bool,
 }
 
 /// A port of another computer made a port of this one over ssh, for as long as that computer is open: one `[[forward]]`
@@ -1713,6 +1717,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # host = "me@devbox.example.com"
 # command = "~/bin/cursio"
 # ssh_args = ["-p", "2222"]
+# watch = true     # its agents are on the rail even when it is not open: asked every 5 s while one works, else every 30 s
 #
 # A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so
 # that http://localhost:3000 here is what listens on 3000 there. `local` is 1024 or more; `remote` is the same
@@ -2484,6 +2489,10 @@ mod tests {
         assert_eq!(config.machines[0].host, "me@devbox");
         assert_eq!(config.machines[0].command.as_deref(), Some("~/bin/cursio"));
         assert_eq!(config.machines[1].ssh_args.len(), 4);
+        // Not watched unless it says so.
+        assert!(config.machines.iter().all(|machine| !machine.watch));
+        let watched = Config::parse("[[machine]]\nname = \"w\"\nhost = \"me@w\"\nwatch = true\n").unwrap();
+        assert!(watched.machines[0].watch);
         // A machine without a host is a mistake worth hearing about.
         assert!(Config::parse("[[machine]]\nname = \"x\"").is_err());
     }

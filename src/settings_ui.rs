@@ -838,7 +838,7 @@ impl SettingsView {
                         why.lines().next().unwrap_or("")
                     ),
                 };
-                format!("{} = {} ({how})", machine.name, machine.host)
+                format!("{} = {} ({how}{})", machine.name, machine.host, if machine.watch { ", watched" } else { "" })
             })
             .collect::<Vec<_>>()
             .join("; ")
@@ -996,7 +996,7 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.pick(Pick::AddMachine { name: name.clone(), host: host.clone() }, cx);
         self.connecting = Some(name.clone());
-        self.reach(MachineConfig { name, host, command: None, ssh_args: Vec::new() }, None, cx);
+        self.reach(MachineConfig { name, host, command: None, ssh_args: Vec::new(), watch: false }, None, cx);
     }
 
     /// A name of the ssh config was pointed at: it is the name of the
@@ -2127,7 +2127,7 @@ impl SettingsView {
                 let behind = build.is_some_and(remote::Build::is_behind);
                 let (try_name, install_name, forget_name, open_name) =
                     (name.clone(), name.clone(), machine.name.clone(), machine.name.clone());
-                let (agents_name, update_name) = (name.clone(), name.clone());
+                let (agents_name, update_name, watch_name) = (name.clone(), name.clone(), name.clone());
                 let agents_open = reached && self.agents_there.as_deref() == Some(name.as_str());
                 div()
                     .flex_none()
@@ -2180,6 +2180,22 @@ impl SettingsView {
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(color)
                                     .child(word),
+                            )
+                            // Watched: its agents are on the rail whether or not it is open, asked after every few seconds.
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Watch"))
+                                    .child(self.switch_for(
+                                        ("watch-machine", ix),
+                                        format!("watch-machine-{ix}"),
+                                        machine.watch,
+                                        move |on| Pick::WatchMachine(watch_name.clone(), on),
+                                        cx,
+                                    )),
                             )
                             .when(reached, |row| {
                                 row.child(named(
