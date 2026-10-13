@@ -210,6 +210,9 @@ struct Pane {
     /// Set while the screen is being watched for the program having been
     /// stopped (see `Server::after_input`).
     watching: AtomicBool,
+    /// The key of the pane, when it was started to run a chat: made here, put in the environment of its program, and told to
+    /// the windows that look at it, over their connections to this server (`Reply::Info`) and nowhere else (see `chat::Token`).
+    chat: Option<crate::chat::Token>,
 }
 
 impl Pane {
@@ -245,6 +248,7 @@ impl Pane {
             cwd: inner.cwd.clone(),
             status: inner.status.clone(),
             ports: inner.ports.clone(),
+            chat: self.chat.clone(),
         }
     }
 }
@@ -388,24 +392,7 @@ impl Server {
         // What a program in the pane needs to say how it is (`cursio status`).
         // A server inside a window has no socket to be reached by: it is
         // not to be mistaken for the one that has.
-        let mut extra = Vec::new();
-        if let Ok(path) = std::env::current_exe() {
-            extra.push(("CURSIO_BIN", path.to_string_lossy().into_owned()));
-        }
-        // Agents that report how they are in Warp's way (omp does, by itself)
-        // do so where this says that it is heard: it is, in `read_pane`.
-        extra.push(("WARP_CLI_AGENT_PROTOCOL_VERSION", "1".to_string()));
-        // `cursio acp` in the pane may tell the window of its conversation, which
-        // shows it as one (see `chat`): it is told that the window hears.
-        extra.push((crate::chat::PANE_VARIABLE, "1".to_string()));
-        // What omp looks at to ask for the Tern Surface Protocol (it asks, and `read_pane` answers).
-        if spec.tsp {
-            extra.push(("TERM_PROGRAM", "tern".to_string()));
-        }
-        if self.standalone {
-            extra.push(("CURSIO_PANE", spec.pane.to_string()));
-            extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
-        }
+        let (chat, extra) = pane_chat_and_env(spec, self.standalone);
         let spawned = pty::spawn(cwd.as_deref(), size, &extra, spec.history_at_once, spec.shell_integration).map_err(|error| error.to_string())?;
         let pid = spawned.child.id();
 
@@ -448,8 +435,14 @@ impl Server {
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(false),
             watching: AtomicBool::new(false),
+            chat,
         });
         lock(&self.panes).insert(spec.pane, pane.clone());
+        // The window that asked for a chat pane is told its key before the program in it can print a word: the reader
+        // thread, which sends what it prints, starts below.
+        if let (Some(client), Some(_)) = (client, &pane.chat) {
+            client.reply(&pane.info_reply(&lock(&pane.inner)));
+        }
         // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are
         // over: they come before the shell's own output, which is read only from here on.
         let revived = spec
@@ -1284,6 +1277,7 @@ impl Server {
             server_id: self.id,
             pid: std::process::id(),
             panes: self.infos(),
+            chat_tokens: true,
         });
         // A window that joins is told what is there at once, not at the next change.
         if outside {
@@ -1450,6 +1444,39 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
             }
         }
     }
+}
+
+/// The key of a pane that is started with `spec`, and the variables that its program is given. A pane that is started to run a
+/// chat (`cursio acp`) has a key of its own, which `cursio acp` says its conversation by and the windows take it by (see
+/// `chat::Token`): output that only looks like a conversation has none. No other pane has a key, so nothing a program in it
+/// prints is heard as a chat, and a `cursio acp` that a person types there by hand says nothing of one. Where the system has no
+/// random numbers there is no key, and so no chat.
+fn pane_chat_and_env(spec: &Spawn, standalone: bool) -> (Option<crate::chat::Token>, Vec<(&'static str, String)>) {
+    let mut extra = Vec::new();
+    if let Ok(path) = std::env::current_exe() {
+        extra.push(("CURSIO_BIN", path.to_string_lossy().into_owned()));
+    }
+    // Agents that report how they are in Warp's way (omp does, by itself)
+    // do so where this says that it is heard: it is, in `read_pane`.
+    extra.push(("WARP_CLI_AGENT_PROTOCOL_VERSION", "1".to_string()));
+    let chat = spec
+        .input
+        .as_deref()
+        .is_some_and(|input| crate::agents::form_of(input) == crate::agents::Form::Chat)
+        .then(crate::chat::Token::make)
+        .flatten();
+    if let Some(token) = &chat {
+        extra.push((crate::chat::PANE_VARIABLE, token.reveal().to_string()));
+    }
+    // What omp looks at to ask for the Tern Surface Protocol (it asks, and `read_pane` answers).
+    if spec.tsp {
+        extra.push(("TERM_PROGRAM", "tern".to_string()));
+    }
+    if standalone {
+        extra.push(("CURSIO_PANE", spec.pane.to_string()));
+        extra.push(("CURSIO_SOCK", config::socket_path().to_string_lossy().into_owned()));
+    }
+    (chat, extra)
 }
 
 /// What a program that speaks the Tern Surface Protocol printed, with its messages taken out and answered, and then the
@@ -3395,6 +3422,93 @@ sleep 6
         handle.stop();
         assert!(seen.iter().any(|run| run.status == Status::Done), "{seen:?}");
         assert_eq!(seen.len(), 1, "one run, and the question and the end are its changes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pane in `server` that was prepared from `spec` without opening a pseudo-terminal, and the variables that its program
+    /// would be given.
+    fn seated_without_pty(server: &Server, spec: &Spawn) -> (Arc<Pane>, Vec<(&'static str, String)>) {
+        let (chat, extra) = pane_chat_and_env(spec, server.standalone);
+        let size = Size { cols: spec.cols.max(2), rows: spec.rows.max(1), cell_w: spec.cell_w, cell_h: spec.cell_h };
+        let events = Events::default();
+        let term = Term::new(osc::emulator(100, Osc52::CopyPaste), &GridSize(size.cols as usize, size.rows as usize), events.clone());
+        let (input_tx, _input_rx) = mpsc::channel::<Vec<u8>>();
+        let pane = Arc::new(Pane {
+            id: spec.pane,
+            pid: 0,
+            inner: Mutex::new(PaneInner {
+                term,
+                parser: Processor::new(),
+                events,
+                subscribers: Vec::new(),
+                size,
+                scrollback: 100,
+                title: None,
+                process: "sh".into(),
+                cwd: spec.cwd.clone(),
+                exited: None,
+                status: None,
+                ports: Vec::new(),
+                trail: Vec::new(),
+                name: None,
+                reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
+                taps: osc::Taps::default(),
+                tsp: None,
+                ask: None,
+                printed: Instant::now(),
+                unsaved: false,
+            }),
+            master: File::open("/dev/null").unwrap(),
+            input: Mutex::new(input_tx),
+            drained: AtomicBool::new(false),
+            watching: AtomicBool::new(false),
+            chat,
+        });
+        lock(&server.panes).insert(spec.pane, pane.clone());
+        (pane, extra)
+    }
+
+    #[test]
+    fn a_pane_that_was_started_to_run_a_chat_has_a_key_of_its_own_and_no_other_pane_has_one() {
+        let dir = folder("chat-key");
+        let Some((path, server)) = serve_with(&dir, None) else { return };
+        let spec_of = |pane: u32, input: Option<&str>| match spawn(pane, input) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (first_pane, first_env) = seated_without_pty(&server, &spec_of(1, Some("cursio acp -- agent\r")));
+        let (plain_pane, plain_env) = seated_without_pty(&server, &spec_of(2, Some("claude\r")));
+        let (third_pane, third_env) = seated_without_pty(&server, &spec_of(3, Some("'/opt/cursio' acp --thoughts -- agent\r")));
+        let (_, empty_env) = pane_chat_and_env(&spec_of(4, None), true);
+        fn key_in<'a>(env: &'a [(&'static str, String)]) -> Option<&'a str> {
+            env.iter().find(|(name, _)| *name == crate::chat::PANE_VARIABLE).map(|(_, value)| value.as_str())
+        }
+        // Each chat pane has a whole key of its own, which is what its program is given in its environment and what `info_reply`
+        // tells the window that asked for it; a pane that is no chat has no key in either place.
+        let (first, third) = (first_pane.chat.clone().expect("first chat key"), third_pane.chat.clone().expect("third chat key"));
+        assert!(first.is_whole() && third.is_whole());
+        assert_ne!(first, third, "each chat pane has a key of its own");
+        assert_eq!(key_in(&first_env), Some(first.reveal()));
+        assert_eq!(key_in(&third_env), Some(third.reveal()));
+        assert_eq!((plain_pane.chat.as_ref(), key_in(&plain_env), key_in(&empty_env)), (None, None, None));
+        assert!(matches!(first_pane.info_reply(&lock(&first_pane.inner)), Reply::Info { pane: 1, chat: Some(ref told), .. } if told == &first));
+        assert!(matches!(plain_pane.info_reply(&lock(&plain_pane.inner)), Reply::Info { pane: 2, chat: None, .. }));
+        // The server says in its greeting that it gives keys, and a window that looks at a pane later (another window, or this
+        // one again after the connection broke, or over ssh: all send `Attach`) is told the key in the server's reply to it.
+        let mut late = Window::open(&path);
+        let within = Duration::from_secs(5);
+        assert_eq!(late.wait_for(within, |reply| match reply { Reply::Welcome { chat_tokens, .. } => Some(*chat_tokens), _ => None }), Some(true));
+        late.send(&Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
+        assert_eq!(
+            late.wait_for(within, |reply| match reply { Reply::Info { pane: 1, chat, .. } => Some(chat.clone()), _ => None }),
+            Some(Some(first.clone())),
+        );
+        late.send(&Request::Attach { pane: 2, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
+        assert_eq!(late.wait_for(within, |reply| match reply { Reply::Info { pane: 2, chat, .. } => Some(chat.clone()), _ => None }), Some(None));
+        // The list of panes, which any window may ask for, has no key in it.
+        late.send(&Request::List);
+        let listed = late.wait_for(within, |reply| match reply { Reply::Panes(panes) => Some(format!("{panes:?}")), _ => None }).expect("the list");
+        assert!(!listed.contains(first.reveal()) && !listed.contains(third.reveal()), "the list of panes holds no key");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

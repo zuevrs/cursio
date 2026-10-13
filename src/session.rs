@@ -13,6 +13,7 @@
 //! still there (a connection can be dead without anyone having said so).
 //! What no waiting mends is said once (see `Condition::Stuck`).
 
+use crate::chat;
 use crate::osc::{self, Heard, Notice, Scanner};
 use crate::theme::TermPalette;
 use crate::wire::{self, Elsewhere, Outgoing, PaneInfo, PaneStatus, Reply, Request, Spawn};
@@ -169,6 +170,23 @@ pub struct Sink {
     scanner: Mutex<Scanner>,
     /// Finds where the prompts end, to mark them (see `osc::advance`).
     taps: Mutex<osc::Taps>,
+    /// What decides whether a conversation that the pane's output says is one (see `chat::Token`).
+    chatter: Mutex<Chatter>,
+}
+
+/// What a sink knows of the conversation that its pane may hold.
+#[derive(Default)]
+struct Chatter {
+    /// The pane's number, for the one line that is said of what was dropped.
+    pane: u32,
+    /// The key of the pane, once the server has said it. A pane that was not started to run a chat has none, and says
+    /// no conversation that is heard.
+    key: Option<chat::Token>,
+    /// What the pane is told, once, when it says a conversation that cannot be heard: its server is from before the
+    /// keys, and so is no server of chats.
+    unheard: Option<String>,
+    /// How many frames were dropped: never shown, and never kept.
+    dropped: u64,
 }
 
 impl Sink {
@@ -179,7 +197,42 @@ impl Sink {
             parser: Mutex::new(Processor::new()),
             scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
             taps: Mutex::new(osc::Taps::default()),
+            chatter: Mutex::new(Chatter::default()),
         })
+    }
+
+    /// Says which pane this is, and what its server does about chats: `unheard` is what the pane is told, once, when it
+    /// says a conversation and its server gives no keys, which is a server of an older Cursio.
+    fn belongs_to(&self, pane: u32, unheard: Option<String>) {
+        let mut chatter = lock(&self.chatter);
+        chatter.pane = pane;
+        chatter.unheard = unheard;
+    }
+
+    /// The server told the key of the pane: from now on a conversation that carries it is heard.
+    fn hold_key(&self, key: chat::Token) {
+        if key.is_whole() {
+            lock(&self.chatter).key = Some(key);
+        }
+    }
+
+    /// What `cursio acp` said of its conversation, when it comes with the key of this pane. What else says one (a file that
+    /// holds it and was printed, a page, a banner, another pane's key, or none) is dropped: not shown, not kept, and not
+    /// repeated in any line. The pane is never turned into a chat by what it says of itself.
+    fn hear_chat(&self, frame: &str) {
+        let mut chatter = lock(&self.chatter);
+        if let Some(json) = chatter.key.as_ref().and_then(|key| chat::open(frame, key)) {
+            self.proxy.send(Incoming::Chat(json.to_string()));
+            return;
+        }
+        chatter.dropped += 1;
+        // Once for a pane, and only for whoever asks for the debugging lines: how many, and nothing of what they said.
+        if chatter.dropped == 1 && std::env::var_os("CURSIO_DEBUG").is_some() {
+            eprintln!("cursio: pane {}: a chat frame without the key of the pane was dropped (more of them are only counted)", chatter.pane);
+        }
+        if let Some(words) = chatter.unheard.take() {
+            self.proxy.send(Incoming::Problem(words));
+        }
     }
 
     /// Parses what a program printed into the terminal.
@@ -202,7 +255,7 @@ impl Sink {
         for heard in lock(&self.scanner).hear(bytes) {
             match heard {
                 Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
-                Heard::Chat(json) => self.proxy.send(Incoming::Chat(json)),
+                Heard::Chat(frame) => self.hear_chat(&frame),
                 // What an agent reports is the server's to hear.
                 Heard::Report(_) => {}
             }
@@ -422,6 +475,8 @@ struct Shared {
     /// How many answers to `Request::List` are the ones that were asked for when the conversation was picked up again
     /// (the others are only to see that the server is there).
     lists_wanted: AtomicU32,
+    /// Whether the server gives the panes that run a chat a key of their own (see `chat::Token`): not one from an older Cursio.
+    chat_tokens: AtomicBool,
 }
 
 /// A connection that has been greeted.
@@ -431,6 +486,8 @@ struct Open {
     stream: UnixStream,
     server_id: u64,
     panes: Vec<PaneInfo>,
+    /// What the server said of keys for chats (`Reply::Welcome::chat_tokens`).
+    chat_tokens: bool,
 }
 
 /// Says hello and waits for the welcome, and starts the thread that writes.
@@ -446,10 +503,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         version: wire::VERSION,
         outside: true,
     }))?;
-    let (server_id, panes) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, ..
-        }) => (server_id, panes),
+            server_id, panes, chat_tokens, ..
+        }) => (server_id, panes, chat_tokens),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -473,6 +530,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         stream: kept,
         server_id,
         panes,
+        chat_tokens,
     })
 }
 
@@ -551,6 +609,7 @@ impl Session {
             nudge: Nudge::default(),
             pulse: Mutex::new(Pulse::now()),
             lists_wanted: AtomicU32::new(0),
+            chat_tokens: AtomicBool::new(open.chat_tokens),
         });
         Session::listen(&shared, open.reader)?;
         if let Some(Reach { pace: Pace::Far { quiet, answer }, .. }) = &shared.reach {
@@ -616,6 +675,9 @@ impl Session {
     }
 
     pub fn register(&self, pane: u32, sink: Arc<Sink>) {
+        // A server that gives no keys to chats is one that no chat can be heard from: its panes say so, once, if one tries.
+        let unheard = (!self.shared.chat_tokens.load(Ordering::Acquire)).then(|| keys_missing(self.shared.reach.as_ref().map_or("", |reach| &reach.host)));
+        sink.belongs_to(pane, unheard);
         lock(&self.shared.sinks).insert(pane, sink);
     }
 
@@ -655,6 +717,7 @@ impl Session {
             return;
         };
         self.shared.server_id.store(open.server_id, Ordering::Release);
+        self.shared.chat_tokens.store(open.chat_tokens, Ordering::Release);
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -884,9 +947,11 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         writer,
         stream,
         server_id,
+        chat_tokens,
         ..
     } = open;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
+    shared.chat_tokens.store(chat_tokens, Ordering::Release);
     *lock(&shared.pulse) = Pulse::now();
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
@@ -934,6 +999,22 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     reader
 }
 
+/// What a pane is told, once, when it says a conversation that cannot be heard because its server gives chats no key,
+/// as a server of an older Cursio does. `host` is what the computer is called to ssh, empty for the server on this Mac.
+fn keys_missing(host: &str) -> String {
+    if host.is_empty() {
+        "This chat is not heard: the session server here is from an older Cursio and gives chats no key. End it with \
+         `cursio --kill-server` (the programs it runs end with it), and start the chat again."
+            .to_string()
+    } else {
+        format!(
+            "This chat is not heard: the session server on {host} is from an older Cursio and gives chats no key. \
+             Update Cursio on {host} (Settings, Computers, Update there), and end the old server with \
+             `ssh {host} cursio --kill-server`: the programs it runs end with it."
+        )
+    }
+}
+
 fn bring_news(shared: &Shared, news: News) {
     if let Some(tx) = &*lock(&shared.news) {
         let _ = tx.unbounded_send(news);
@@ -961,8 +1042,12 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat }) => {
                 if let Some(sink) = sink(pane) {
+                    // The key of a chat pane, from the server itself: what its conversation is heard by.
+                    if let Some(key) = chat {
+                        sink.hold_key(key);
+                    }
                     sink.proxy.send(Incoming::Info { process, cwd, status, ports });
                 }
             }
@@ -1049,6 +1134,9 @@ mod tests {
         panes: Arc<Mutex<Vec<PaneInfo>>>,
         /// It hears, and answers nothing: a connection that the network broke without a word.
         silent: Arc<AtomicBool>,
+        /// It says in its welcome that it gives chats keys, as a server of this build does; a test that clears it has the
+        /// welcome of an older one.
+        tokens: Arc<AtomicBool>,
     }
 
     fn fake(id: u64) -> Fake {
@@ -1058,9 +1146,11 @@ mod tests {
         let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
         let panes: Arc<Mutex<Vec<PaneInfo>>> = Arc::default();
         let silent = Arc::new(AtomicBool::new(false));
+        let tokens = Arc::new(AtomicBool::new(true));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
+            let tokens = tokens.clone();
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -1070,7 +1160,7 @@ mod tests {
                 lock(&ends).push(server.try_clone()?);
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
-                let (panes, silent) = (panes.clone(), silent.clone());
+                let (panes, silent, tokens) = (panes.clone(), silent.clone(), tokens.clone());
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -1083,6 +1173,7 @@ mod tests {
                         server_id: id,
                         pid: 1,
                         panes: lock(&panes).clone(),
+                        chat_tokens: tokens.load(Ordering::SeqCst),
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -1104,7 +1195,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes, silent }
+        Fake { connect, heard, id, up, ends, panes, silent, tokens }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -1193,6 +1284,11 @@ mod tests {
     }
 
     fn sink(session: &Session, pane: u32) -> UnboundedReceiver<Incoming> {
+        looked_at(session, pane).1
+    }
+
+    /// The same, with the sink that the pane's output is fed into.
+    fn looked_at(session: &Session, pane: u32) -> (Arc<Sink>, UnboundedReceiver<Incoming>) {
         let (tx, rx) = unbounded();
         let proxy = Proxy::new(tx, Arc::new(AtomicBool::new(false)));
         let term = Term::new(
@@ -1200,8 +1296,9 @@ mod tests {
             &GridSize { cols: 80, rows: 24 },
             proxy.clone(),
         );
-        session.register(pane, Sink::new(Arc::new(FairMutex::new(term)), proxy));
-        rx
+        let sink = Sink::new(Arc::new(FairMutex::new(term)), proxy);
+        session.register(pane, sink.clone());
+        (sink, rx)
     }
 
     /// The next thing a pane was told that is about the connection.
@@ -1652,5 +1749,223 @@ mod tests {
         assert_eq!(next(&mut pane), Some("reconnecting"));
         assert_eq!(next(&mut pane), Some("reconnected"));
         assert!(server.heard_within(Duration::from_millis(100)).contains(&Heard::Hello(1)));
+    }
+
+    // ---- who may say a conversation (see `chat::Token`) ------------------------------------------------------------
+
+    const KEY: &str = "00112233445566778899aabbccddeeff";
+    const OTHER_KEY: &str = "ffeeddccbbaa99887766554433221100";
+    const HELLO: &str = r#"{"t":"hello","who":"Claude","cwd":"~","ready":true}"#;
+
+    /// What a program prints to say a conversation: the command, with `rest` after its code.
+    fn printed(rest: &str) -> Vec<u8> {
+        format!("\x1b]7700;{rest}\x07").into_bytes()
+    }
+
+    /// What the server says to a window of a pane's program, with the key of the pane when it has one.
+    fn info_with(pane: u32, key: Option<&str>) -> Reply {
+        Reply::Info { pane, process: "cursio".into(), cwd: None, status: None, ports: Vec::new(), chat: key.and_then(chat::Token::parse) }
+    }
+
+    /// Waits for the news of the program in the pane: the key of the pane comes with it, and is held by then.
+    fn until_told(rx: &mut UnboundedReceiver<Incoming>) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            match rx.try_recv() {
+                Ok(Incoming::Info { .. }) => return,
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        panic!("the pane was told nothing of its program");
+    }
+
+    /// What was passed on to the window so far, from what a pane printed: the conversations it heard, and the words that the pane
+    /// was told. (Both are sent while the output is fed: no waiting.)
+    fn passed_on(rx: &mut UnboundedReceiver<Incoming>) -> (Vec<String>, Vec<String>) {
+        let (mut chats, mut words) = (Vec::new(), Vec::new());
+        while let Ok(incoming) = rx.try_recv() {
+            match incoming {
+                Incoming::Chat(json) => chats.push(json),
+                Incoming::Problem(text) => words.push(text),
+                _ => {}
+            }
+        }
+        (chats, words)
+    }
+
+    #[test]
+    fn a_pane_hears_a_conversation_only_with_the_key_that_its_server_gave_it() {
+        let server = fake(4);
+        let session = server.session(Duration::from_secs(2));
+        let (first, mut first_rx) = looked_at(&session, 1);
+        let (second, mut second_rx) = looked_at(&session, 2);
+        // A pane that was told no key (a plain one) never hears a conversation, whatever it prints: none, a key, the key that
+        // another pane will have, the old word.
+        for rest in [HELLO.to_string(), format!("{KEY};{HELLO}"), format!("{OTHER_KEY};{HELLO}"), format!(";{HELLO}"), format!("1;{HELLO}")] {
+            first.feed(&printed(&rest));
+        }
+        assert_eq!(passed_on(&mut first_rx), (vec![], vec![]), "a pane with no key is no chat, and says nothing of it");
+
+        // The server tells the key of each chat pane, over its connection, and they are not the same.
+        server.say(&info_with(1, Some(KEY)));
+        server.say(&info_with(2, Some(OTHER_KEY)));
+        until_told(&mut first_rx);
+        until_told(&mut second_rx);
+        // Heard: the frame with the key of the pane, and what is in it, whole.
+        first.feed(&printed(&format!("{KEY};{HELLO}")));
+        second.feed(&printed(&format!("{OTHER_KEY};{HELLO}")));
+        assert_eq!(passed_on(&mut first_rx), (vec![HELLO.to_string()], vec![]));
+        assert_eq!(passed_on(&mut second_rx), (vec![HELLO.to_string()], vec![]));
+        // Not heard: no key, a made-up one, one that is a part of the key or goes on after it, the key in other letters, the
+        // old word, and the key of the other pane. Not on one pane, and not on the other.
+        let shorter = &KEY[..31];
+        let forged = [
+            HELLO.to_string(),
+            format!(";{HELLO}"),
+            format!("1;{HELLO}"),
+            format!("{shorter};{HELLO}"),
+            format!("{KEY}0;{HELLO}"),
+            format!("{};{HELLO}", KEY.to_uppercase()),
+            format!("0123456789abcdef0123456789abcdef;{HELLO}"),
+            KEY.to_string(),
+        ];
+        for rest in forged.iter().chain([&format!("{OTHER_KEY};{HELLO}")]) {
+            first.feed(&printed(rest));
+        }
+        for rest in forged.iter().chain([&format!("{KEY};{HELLO}")]) {
+            second.feed(&printed(rest));
+        }
+        assert_eq!(passed_on(&mut first_rx), (vec![], vec![]));
+        assert_eq!(passed_on(&mut second_rx), (vec![], vec![]));
+        // A frame that comes in pieces is heard when it is whole, once.
+        let whole = printed(&format!("{KEY};{HELLO}"));
+        for piece in whole.chunks(7) {
+            first.feed(piece);
+        }
+        assert_eq!(passed_on(&mut first_rx), (vec![HELLO.to_string()], vec![]));
+        // What a server says that is no key does not give one: the old word is a key on no path.
+        let (third, mut third_rx) = looked_at(&session, 3);
+        server.say(&Reply::Info { pane: 3, process: "x".into(), cwd: None, status: None, ports: Vec::new(), chat: serde_json::from_str("\"1\"").ok() });
+        until_told(&mut third_rx);
+        third.feed(&printed(&format!("1;{HELLO}")));
+        assert_eq!(passed_on(&mut third_rx), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_frame_with_the_key_is_heard_up_to_the_size_that_a_window_scans_and_not_a_byte_more() {
+        let server = fake(6);
+        let session = server.session(Duration::from_secs(2));
+        let (pane, mut rx) = looked_at(&session, 1);
+        server.say(&info_with(1, Some(KEY)));
+        until_told(&mut rx);
+        // The scanner takes a command of `REPORT_LIMIT` bytes after `ESC ]`, which holds the code, the key and the JSON: the key is
+        // part of the size.
+        let (head, tail) = (r#"{"t":"said","text":""#, r#"","fresh":true}"#);
+        let room = osc::REPORT_LIMIT - ("7700;".len() + KEY.len() + 1 + head.len() + tail.len());
+        let said = |padding: usize| format!("{KEY};{head}{}{tail}", "x".repeat(padding));
+        pane.feed(&printed(&said(room)));
+        let (chats, words) = passed_on(&mut rx);
+        assert_eq!((chats.len(), words.len()), (1, 0), "a frame of exactly the size is heard");
+        assert_eq!(chats[0].len(), head.len() + room + tail.len());
+        // One byte more is no frame to anything: it is not heard, not counted as a forged one, and what follows it is heard.
+        pane.feed(&printed(&said(room + 1)));
+        assert_eq!(passed_on(&mut rx), (vec![], vec![]));
+        pane.feed(&printed(&format!("{KEY};{HELLO}")));
+        assert_eq!(passed_on(&mut rx), (vec![HELLO.to_string()], vec![]));
+    }
+
+    #[test]
+    fn a_pane_that_hears_nothing_of_a_conversation_says_so_once_when_its_server_is_older() {
+        let server = fake(5);
+        // A server of an older Cursio says nothing of keys in its welcome (what it sends is what `Fake` sends with this off).
+        server.tokens.store(false, Ordering::SeqCst);
+        let session = server.far_session(Duration::from_secs(30), Duration::from_secs(30));
+        let (pane, mut rx) = looked_at(&session, 1);
+        // What an older `cursio acp` there writes has no key: it is not heard, and the pane is told why, in its own place and
+        // once, with the way out that a build of another make has (update it, and end the old server).
+        pane.feed(&printed(HELLO));
+        let (chats, words) = passed_on(&mut rx);
+        assert_eq!(chats, Vec::<String>::new());
+        assert_eq!(words.len(), 1, "{words:?}");
+        assert!(words[0].contains("Update Cursio on me@box") && words[0].contains("ssh me@box cursio --kill-server"), "{words:?}");
+        for _ in 0..5 {
+            pane.feed(&printed(HELLO));
+            pane.feed(&printed(&format!("{KEY};{HELLO}")));
+        }
+        assert_eq!(passed_on(&mut rx), (vec![], vec![]), "said once, and nothing is heard even when it says what a key says");
+
+        // The server on this Mac says it the same way, with no computer to name.
+        let near = server.session(Duration::from_secs(2));
+        let (here, mut here_rx) = looked_at(&near, 2);
+        here.feed(&printed(HELLO));
+        let (_, words) = passed_on(&mut here_rx);
+        assert_eq!(words.len(), 1, "{words:?}");
+        assert!(words[0].contains("cursio --kill-server") && !words[0].contains("ssh") && !words[0].contains("Update Cursio on"), "{words:?}");
+
+        // A server of this build is not asked for anything: what is printed in a pane of one that has no key is only dropped.
+        server.tokens.store(true, Ordering::SeqCst);
+        let fresh = server.session(Duration::from_secs(2));
+        let (plain, mut plain_rx) = looked_at(&fresh, 3);
+        plain.feed(&printed(HELLO));
+        assert_eq!(passed_on(&mut plain_rx), (vec![], vec![]));
+    }
+
+    /// A shell script that is run in a pane, in a folder of the test's own.
+    fn script_in(name: &str, body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("cursio");
+        std::fs::write(&program, body).unwrap();
+        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        (dir, program)
+    }
+
+    #[test]
+    fn a_chat_pane_that_a_real_server_started_is_heard_by_its_key_and_a_plain_pane_never_is() {
+        // Three conversations are printed by the program in each pane, as the stand-in of `cursio acp` and as a program that merely
+        // prints would: with no key, with a made-up one, and with whatever the environment holds under the name of the key.
+        let body = r#"#!/bin/sh
+printf '\033]7700;{"t":"hello","who":"forged: no key","cwd":"~","ready":true}\007'
+printf '\033]7700;0123456789abcdef0123456789abcdef;{"t":"hello","who":"forged: made up","cwd":"~","ready":true}\007'
+printf '\033]7700;%s;{"t":"hello","who":"the program of the pane","cwd":"~","ready":true}\007' "$CURSIO_CHAT"
+printf '\033]9;marker\007'
+sleep 30
+"#;
+        let (dir, program) = script_in("chat-pane", body);
+        let session = Session::connect(false).expect("a server of its own");
+        let (_chat, mut chat_rx) = looked_at(&session, 1);
+        let (_plain, mut plain_rx) = looked_at(&session, 2);
+        // A pane whose first word is the program that runs a chat is one that was started to run a chat; the same script run
+        // by `sh` is a program that prints.
+        let chat_command = format!("{} acp -- agent\r", program.display());
+        let plain_command = format!("sh {}\r", program.display());
+        session.spawn(Spawn { input: Some(chat_command), cwd: Some(dir.to_string_lossy().into_owned()), ..spawn(1) });
+        session.spawn(Spawn { input: Some(plain_command), cwd: Some(dir.to_string_lossy().into_owned()), ..spawn(2) });
+        // Everything before the marker was fed before it was told.
+        let heard_until_marker = |rx: &mut UnboundedReceiver<Incoming>| {
+            let (mut chats, mut words) = (Vec::new(), Vec::new());
+            let until = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < until {
+                match rx.try_recv() {
+                    Ok(Incoming::Notice(notice)) if notice.body == "marker" => return Some((chats, words)),
+                    Ok(Incoming::Chat(json)) => chats.push(json),
+                    Ok(Incoming::Problem(text)) => words.push(text),
+                    Ok(_) => {}
+                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
+                }
+            }
+            None
+        };
+        let (chats, words) = heard_until_marker(&mut chat_rx).expect("the chat pane's program ran");
+        assert_eq!(chats.len(), 1, "only what carried the key of the pane was heard: {chats:?}");
+        assert!(chats[0].contains("the program of the pane"), "{chats:?}");
+        assert!(words.is_empty(), "{words:?}");
+        let (chats, words) = heard_until_marker(&mut plain_rx).expect("the plain pane's program ran");
+        assert!(chats.is_empty(), "a pane that was not started to run a chat heard a conversation: {chats:?}");
+        assert!(words.is_empty(), "{words:?}");
+        session.close();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

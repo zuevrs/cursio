@@ -497,7 +497,7 @@ fn what_a_card_is_opened_to_is_far_more_than_it_shows_and_less_than_a_window_can
     let kept = whole_of(&dense);
     assert!(kept.len() < WHOLE_HEAD + WHOLE_TAIL && kept.len() > HEAD + TAIL, "{}", kept.len());
     let event = chat::Event::Output { id: "toolu_".repeat(20), lines: kept };
-    let told = chat::event_command(&event).len();
+    let told = chat::event_command(&key(), &event).len();
     assert!(told < crate::osc::REPORT_LIMIT, "{told}");
     // The program keeps no more of them than it has room for.
     assert_eq!(Telling::weight(&event), 64 + 80 * match &event { chat::Event::Output { lines, .. } => lines.len(), _ => 0 });
@@ -2024,6 +2024,12 @@ fn the_older_ways_of_saying_modes_and_models_are_changed_the_older_ways() {
 
 fn chatty() -> Options {
     Options { chat: true, ..options(true) }
+}
+
+/// The key of a chat pane, as a server makes one: the frames that the tests measure are written with it, as `cursio acp` writes
+/// them in a pane, and the key is part of what a window takes.
+fn key() -> chat::Token {
+    chat::Token::parse("00112233445566778899aabbccddeeff").expect("a key")
 }
 
 impl Talk {
@@ -3727,7 +3733,7 @@ fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept
         talk.says(chat::Input::Resend);
         let again = talk.heard();
         for (when, told) in [("live", live), ("told again", again)] {
-            let widest = told.iter().map(|event| chat::event_command(event).len()).max().unwrap_or(0);
+            let widest = told.iter().map(|event| chat::event_command(&key(), event).len()).max().unwrap_or(0);
             assert!(widest < crate::osc::REPORT_LIMIT, "{what}, {when}: an event of {widest} bytes is more than a window takes");
             // What the window puts together from the pieces is what the agent said.
             let mut log = chat::ChatLog::default();
@@ -3752,12 +3758,12 @@ fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept
     talk.heard();
     talk.says(chat::Input::Say { text: "x".repeat(100 << 10), files: vec![] });
     let told = talk.heard();
-    assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
+    assert!(told.iter().all(|event| chat::event_command(&key(), event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(&key(), event).len()).max());
     assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with("xxxx") && text.ends_with('\u{2026}'))), "the message is shown, cut");
     // A control character is six bytes as JSON, and the cut is made by that size too.
     talk.says(chat::Input::Say { text: "\u{1}".repeat(100 << 10), files: vec![] });
     let told = talk.heard();
-    assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
+    assert!(told.iter().all(|event| chat::event_command(&key(), event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(&key(), event).len()).max());
     assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with('\u{1}') && text.ends_with('\u{2026}'))), "the message is shown, cut: {told:?}");
 }
 

@@ -20,16 +20,84 @@ use crate::checkpoint::Checkpoint;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// What a pane's environment has when its window hears an `Event`: `cursio acp`
-/// says its conversation in these words only where it is set.
+/// What the environment of a pane that was started to run `cursio acp` has: the key of that pane (see `Token`).
+/// `cursio acp` says its conversation in these words only where it holds a key, and a window takes what it hears
+/// only when it carries the key of the pane it came from, so that output that merely looks like a conversation
+/// (a file, a page, a banner) is none. A pane that was not started to run it has no such variable.
 pub const PANE_VARIABLE: &str = "CURSIO_CHAT";
 
-/// Whether the window of the pane this program runs in may hear an `Event`. The panes of a session server that
-/// is older than this have `CURSIO_PANE` only (they are in a window all the same, and a window that does not
-/// know the words ignores them).
-pub fn window_may_hear() -> bool {
-    [PANE_VARIABLE, "CURSIO_PANE"].iter().any(|name| std::env::var_os(name).is_some())
+/// The key of one pane: 16 random bytes in hex, made by the session server that starts the pane, put in the pane's
+/// environment (`PANE_VARIABLE`) and told to the windows that look at it over the connection they have with the
+/// server. A program that was not given it (and nothing that is only printed has it) cannot say a conversation.
+///
+/// It is never shown: its `Debug` says nothing of it, and nothing here formats it for a person.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Token(String);
+
+impl Token {
+    /// How many digits a key has.
+    const DIGITS: usize = 32;
+
+    /// A new key from the system's random numbers. None where the system gives none: the pane is then started with
+    /// no key, which is a pane that is never heard as a chat, and not one whose key could be guessed.
+    pub fn make() -> Option<Token> {
+        use std::io::Read as _;
+        let mut bytes = [0_u8; Token::DIGITS / 2];
+        std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut bytes).ok()?;
+        Some(Token(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
+    }
+
+    /// The key that a word is, when it is one: 32 hex digits and nothing else. What an older Cursio put in the same
+    /// variable (`1`) is not.
+    pub fn parse(word: &str) -> Option<Token> {
+        let digits = word.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        (word.len() == Token::DIGITS && digits).then(|| Token(word.to_string()))
+    }
+
+    /// Whether it is a key. What a server says in a reply is read as it is, and may be anything.
+    pub fn is_whole(&self) -> bool {
+        Token::parse(&self.0).is_some()
+    }
+
+    /// The words of the key, for the two places that need them: the environment of the pane, and the frame that
+    /// `cursio acp` writes.
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether a word is this key, in the same time for any word of the same length.
+    fn is(&self, word: &str) -> bool {
+        let (key, word) = (self.0.as_bytes(), word.as_bytes());
+        key.len() == word.len() && key.iter().zip(word).fold(0_u8, |diff, (a, b)| diff | (a ^ b)) == 0
+    }
 }
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Token(..)")
+    }
+}
+
+/// The key that the environment of this program holds, when it holds one: the program runs in a pane that was started to run
+/// it. `env` is how a variable is looked up.
+pub fn token_in(env: impl Fn(&str) -> Option<String>) -> Option<Token> {
+    env(PANE_VARIABLE).and_then(|word| Token::parse(&word))
+}
+
+/// The key of the pane this program runs in, when it has one. A program that has none says nothing of a conversation, however
+/// it was started, and keeps its own screen: the pane of a person who typed `cursio acp` by hand is such a pane.
+pub fn token_here() -> Option<Token> {
+    token_in(|name| std::env::var(name).ok())
+}
+
+/// What an event is, when it carries `token`: the JSON that follows the key. `rest` is what follows the code in the command
+/// (`KEY;json`). What carries another key, or none, is nothing: a window does not take a word for what its sender says of itself.
+pub fn open<'a>(rest: &'a str, token: &Token) -> Option<&'a str> {
+    let (said, json) = rest.split_once(';')?;
+    token.is(said).then_some(json)
+}
+
 /// The operating system command that carries an `Event`.
 pub const EVENT_CODE: &str = "7700";
 /// The one that carries an `Input`.
@@ -427,9 +495,10 @@ pub enum Input {
 }
 
 /// An event as it is written on the screen, where only a window that knows of
-/// it will read it.
-pub fn event_command(event: &Event) -> String {
-    command(EVENT_CODE, &serde_json::to_string(event).unwrap_or_default())
+/// it will read it, and takes it only with the key of the pane: `ESC ] 7700 ; KEY ; json BEL`. The key has no `;`, so
+/// the JSON begins after the first one that follows it.
+pub fn event_command(token: &Token, event: &Event) -> String {
+    format!("\x1b]{EVENT_CODE};{};{}\x07", token.reveal(), serde_json::to_string(event).unwrap_or_default())
 }
 
 /// An input as it is written to the program.
@@ -1618,13 +1687,15 @@ mod tests {
             Event::Login { on: true },
             Event::Login { on: false },
         ];
+        let key = test_key();
         for event in events {
-            let written = event_command(&event);
+            let written = event_command(&key, &event);
             assert!(written.starts_with("\x1b]7700;") && written.ends_with('\x07'));
             // Nothing in it can end the command early, or start another.
             let inside = &written[2..written.len() - 1];
             assert!(!inside.contains('\x1b') && !inside.contains('\x07') && !inside.contains('\n'), "{written:?}");
-            let json = inside.strip_prefix("7700;").unwrap();
+            // What a window takes out of it, with the key of the pane, is the event.
+            let json = open(inside.strip_prefix("7700;").unwrap(), &key).expect("the key of the pane opens it");
             assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
         }
         for input in [
@@ -1716,11 +1787,75 @@ mod tests {
         assert_eq!(log(vec![ready, done(How::Failed)]).retry(), None);
     }
 
+    /// A key as a server makes them, for the tests that need one that is known.
+    fn test_key() -> Token {
+        Token::parse("00112233445566778899aabbccddeeff").expect("a key")
+    }
+
+    #[test]
+    fn a_frame_is_heard_only_with_the_key_of_the_pane_it_came_from() {
+        let (mine, other) = (test_key(), Token::parse("ffeeddccbbaa99887766554433221100").unwrap());
+        let json = r#"{"t":"hello","who":"Claude","cwd":"~","ready":true}"#;
+        let frame = |key: &str| format!("{key};{json}");
+        // The right key opens it, and what is opened is the JSON, whole, even where it holds a semicolon.
+        assert_eq!(open(&frame(mine.reveal()), &mine), Some(json));
+        assert_eq!(open(&format!("{};a;b", mine.reveal()), &mine), Some("a;b"));
+        // No key (what a file that holds a conversation says, and what an older `cursio acp` wrote), a wrong one, the key of
+        // another pane, one that is only a part of the key or goes on after it, and nothing after it: none of them is a frame.
+        for forged in [
+            json.to_string(),
+            frame(""),
+            frame("1"),
+            frame("0000000000000000000000000000000"),
+            frame("00112233445566778899aabbccddeeff00"),
+            frame(other.reveal()),
+            frame(&mine.reveal().to_uppercase()),
+            mine.reveal().to_string(),
+            format!(";{json}"),
+        ] {
+            assert_eq!(open(&forged, &mine), None, "{forged}");
+        }
+        assert_eq!(open(&frame(mine.reveal()), &other), None, "the key of one pane does not open another's");
+    }
+
+    #[test]
+    fn a_key_is_32_hex_digits_that_nobody_can_guess_and_that_is_never_shown() {
+        let (first, second) = (Token::make().expect("random numbers"), Token::make().expect("random numbers"));
+        assert!(first.is_whole() && second.is_whole());
+        assert_ne!(first, second, "each pane has a key of its own");
+        assert_eq!(Token::parse(first.reveal()), Some(first.clone()));
+        // What an older Cursio put in the variable is no key, nor is anything else that is not made as a key is.
+        for word in ["1", "", "true", "0011", "00112233445566778899AABBCCDDEEFF", "00112233445566778899aabbccddeeg0", "00112233445566778899aabbccddeeff "] {
+            assert_eq!(Token::parse(word), None, "{word:?}");
+        }
+        // A reply that says a word that is not a key is read (the connection does not break for it), and is not a key.
+        let said: Token = serde_json::from_str("\"1\"").unwrap();
+        assert!(!said.is_whole());
+        assert_eq!(serde_json::to_string(&test_key()).unwrap(), "\"00112233445566778899aabbccddeeff\"");
+        // Whatever formats it, for a log, a report or an error, leaves the key out.
+        let shown = format!("{:?} {:#?} {:?}", first, first, Some(&first));
+        assert!(!shown.contains(first.reveal()) && !shown.contains(&first.reveal()[..8]), "{shown}");
+    }
+
+    #[test]
+    fn a_program_has_a_key_only_where_its_pane_was_given_one() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(known, _)| *known == name).map(|(_, value)| value.to_string())
+        };
+        assert_eq!(token_in(env(&[("CURSIO_CHAT", "00112233445566778899aabbccddeeff")])), Some(test_key()));
+        // A pane that is not one that was started to run `cursio acp` has no variable: it keeps its own screen, whatever else it has.
+        assert_eq!(token_in(env(&[])), None);
+        assert_eq!(token_in(env(&[("CURSIO_PANE", "3"), ("CURSIO_SOCK", "/tmp/c.sock")])), None);
+        // The old word is no key on any path, so a pane that an older server started says nothing of a conversation.
+        assert_eq!(token_in(env(&[("CURSIO_CHAT", "1")])), None);
+        assert_eq!(token_in(env(&[("CURSIO_CHAT", ""), ("CURSIO_PANE", "3")])), None);
+    }
+
     #[test]
     fn taking_back_what_waits_goes_through_the_command_and_back() {
         let event = Event::Unqueued { at: 2 };
-        let written = event_command(&event);
-        let json = written.strip_prefix("\x1b]7700;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
+        let written = event_command(&test_key(), &event);
+        let json = written.strip_prefix("\x1b]7700;00112233445566778899aabbccddeeff;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
         assert_eq!(serde_json::from_str::<Event>(json).unwrap(), event);
         let input = Input::Unqueue { at: 1, text: "mine\nand more".into() };
         let written = input_command(&input);

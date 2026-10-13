@@ -830,16 +830,19 @@ mod tests {
     #[test]
     fn what_a_conversation_says_for_a_window_is_heard_by_the_window_alone() {
         let json = r#"{"t":"said","text":"a; b\n```rust\nfn main() {}\n```","fresh":false}"#;
+        // The scanner hands over what follows the code, whole: it does not know the key of the pane, and the window that does
+        // decides whether it is a conversation (see `chat::open`).
+        let sealed = format!("00112233445566778899aabbccddeeff;{json}");
         let mut bytes = b"before\r\n".to_vec();
-        bytes.extend(format!("\x1b]7700;{json}\x07").bytes());
-        bytes.extend(format!("\x1b]7700;{json}\x1b\\").bytes());
+        bytes.extend(format!("\x1b]7700;{sealed}\x07").bytes());
+        bytes.extend(format!("\x1b]7700;{sealed}\x1b\\").bytes());
         bytes.extend(b"\x1b]9;built\x07after");
         // Nobody is shown it, and the notice beside it is not lost.
         assert_eq!(scan(&bytes), vec![body("built")]);
         let mut scanner = Scanner::with_limit(REPORT_LIMIT);
         assert_eq!(
             scanner.hear(&bytes),
-            vec![Heard::Chat(json.to_string()), Heard::Chat(json.to_string()), Heard::Notice(body("built"))]
+            vec![Heard::Chat(sealed.clone()), Heard::Chat(sealed.clone()), Heard::Notice(body("built"))]
         );
         // It comes in pieces like the rest.
         let mut scanner = Scanner::with_limit(REPORT_LIMIT);

@@ -353,6 +353,8 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
     let mut child = Command::new(&command[0])
         .args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
+        // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
+        .env_remove(chat::PANE_VARIABLE)
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -479,6 +481,8 @@ fn run_login_within(
     };
     let mut run = Command::new(program);
     run.args(&command[1..]).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    // It writes on the pane's own screen: it has no key to say a conversation by.
+    run.env_remove(chat::PANE_VARIABLE);
     for (name, value) in env {
         run.env(name, value);
     }
@@ -567,12 +571,21 @@ fn take_keys_back() {
     KEYS_LENT.store(false, Ordering::Release);
 }
 
+/// What an event is written as on the pane's screen, which is the frame that holds the key of the pane. A pane that has none
+/// (where a person typed `cursio acp` by hand, as a plain program's is) is told nothing of a conversation.
+fn chat_on_screen(key: Option<&chat::Token>, event: &chat::Event) -> Option<String> {
+    key.map(|key| chat::event_command(key, event))
+}
+
 fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
-    // In a pane of Cursio, which may show the conversation in its own way.
-    options.chat = interactive && chat::window_may_hear();
+    // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
+    // (see `chat::Token`). A pane that has none, as one where a person typed this by hand, is no chat: its screen is the
+    // agent's own, and nothing of a conversation is written on it.
+    let key = if interactive { chat::token_here() } else { None };
+    options.chat = key.is_some();
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
@@ -652,8 +665,10 @@ fn run(mut options: Options) -> i32 {
                     let _ = told_tx.send(told);
                 }
                 Out::Chat(event) => {
-                    let _ = stdout.write_all(chat::event_command(&event).as_bytes());
-                    let _ = stdout.flush();
+                    if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
+                        let _ = stdout.write_all(frame.as_bytes());
+                        let _ = stdout.flush();
+                    }
                 }
                 Out::Exit(code) => break 'talk code,
                 // The last of what is said at a time: all of it before is written by now.
@@ -744,6 +759,18 @@ mod tests {
         for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
             assert!(agent_env(program, nothing_set).is_empty(), "{program}");
         }
+    }
+
+    #[test]
+    fn a_conversation_is_written_on_the_screen_only_where_the_pane_has_a_key() {
+        let event = chat::Event::Unqueued { at: 1 };
+        // A pane where a person typed `cursio acp` by hand has none: nothing is written, and the screen is the agent's own.
+        assert_eq!(chat_on_screen(None, &event), None);
+        assert_eq!(chat::token_in(|name| (name == "CURSIO_PANE").then(|| "3".to_string())), None);
+        // A pane that was started to run a chat has one, and the frame holds it, ahead of the JSON.
+        let key = chat::Token::parse("00112233445566778899aabbccddeeff").unwrap();
+        let frame = chat_on_screen(Some(&key), &event).expect("a frame");
+        assert!(frame.starts_with("\x1b]7700;00112233445566778899aabbccddeeff;{") && frame.ends_with('\x07'), "{frame:?}");
     }
 
     fn words(parts: &[&str]) -> Vec<String> {
