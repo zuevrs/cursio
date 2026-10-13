@@ -233,16 +233,20 @@ fn inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     // The emphasis marks that were taken off and are waited for: the mark and how long its run is.
     let mut open: Vec<(char, usize)> = Vec::new();
+    // What is looked for ahead is found once for as many marks as come before it, so that a long line is read in a time that grows
+    // with it: the next `]` and `)` (`Ahead`), and where the last run that could shut an emphasis is (`last_closing`).
+    let (mut brackets, mut parens) = (Ahead::new(']'), Ahead::new(')'));
+    let mut closings: HashMap<(char, usize), Option<usize>> = HashMap::new();
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
-        let run = chars[at..].iter().take_while(|next| **next == c).count();
         match c {
             '\\' if chars.get(at + 1).is_some_and(|next| next.is_ascii_punctuation()) => {
                 out.push(chars[at + 1]);
                 at += 2;
             }
             '`' => {
+                let run = run_of(&chars, at);
                 // Code is its own words, up to the next run of as many ticks.
                 match (at + run..chars.len()).find(|&from| chars[from] == '`' && chars[from..].iter().take_while(|next| **next == '`').count() == run) {
                     Some(close) => {
@@ -259,9 +263,9 @@ fn inline(text: &str) -> String {
                 let label_from = if c == '!' && chars.get(at + 1) == Some(&'[') { at + 2 } else if c == '[' { at + 1 } else { 0 };
                 let link = (label_from > 0)
                     .then(|| {
-                        let close = (label_from..chars.len()).find(|&i| chars[i] == ']')?;
+                        let close = brackets.find(&chars, label_from)?;
                         (chars.get(close + 1) == Some(&'(')).then_some(())?;
-                        let end = (close + 2..chars.len()).find(|&i| chars[i] == ')')?;
+                        let end = parens.find(&chars, close + 2)?;
                         Some((label_from..close, close + 2..end, end))
                     })
                     .flatten();
@@ -284,6 +288,7 @@ fn inline(text: &str) -> String {
                 }
             }
             '*' | '_' | '~' => {
+                let run = run_of(&chars, at);
                 let wanted = if c == '~' { run == 2 } else { run <= 3 };
                 let before = at.checked_sub(1).map(|i| chars[i]);
                 let after = chars.get(at + run).copied();
@@ -295,7 +300,7 @@ fn inline(text: &str) -> String {
                     && after.is_some_and(|a| !a.is_whitespace())
                     // An underscore inside a word is part of the word.
                     && !(c == '_' && before.is_some_and(|b| b.is_alphanumeric()))
-                    && shuts_later(&chars, at + run, c, run)
+                    && closings.entry((c, run)).or_insert_with(|| last_closing(&chars, c, run)).is_some_and(|last| last > at + run)
                 {
                     open.push((c, run));
                     at += run;
@@ -313,21 +318,55 @@ fn inline(text: &str) -> String {
     out
 }
 
-/// Whether a run of exactly `size` of `mark` comes after `from`, with something other than a space before it: what shuts an emphasis.
-fn shuts_later(chars: &[char], from: usize, mark: char, size: usize) -> bool {
-    let mut at = from;
+/// How long the run of `chars[at]` is that begins at `at`.
+fn run_of(chars: &[char], at: usize) -> usize {
+    chars[at..].iter().take_while(|next| **next == chars[at]).count()
+}
+
+/// Where the last run of exactly `size` of `mark` begins that has something other than a space before it: what shuts an emphasis. An
+/// emphasis that is opened before it has a closing run after it, and one that is opened after it has none, whatever else is in the line.
+fn last_closing(chars: &[char], mark: char, size: usize) -> Option<usize> {
+    let mut last = None;
+    let mut at = 0;
     while at < chars.len() {
         if chars[at] == mark {
-            let run = chars[at..].iter().take_while(|c| **c == mark).count();
-            if run == size && at > from && !chars[at - 1].is_whitespace() {
-                return true;
+            let run = run_of(chars, at);
+            if run == size && at > 0 && !chars[at - 1].is_whitespace() {
+                last = Some(at);
             }
             at += run;
         } else {
             at += 1;
         }
     }
-    false
+    last
+}
+
+/// Where the next `mark` is, at or after a place, asked for places that only grow: it is looked for once, and not again until the place is
+/// past what was found (or at all, when there was none), so that a bracket that nothing answers costs one look in a line and not one for each
+/// bracket before it.
+struct Ahead {
+    mark: char,
+    /// The place the last look began at, and what it found.
+    seen: Option<(usize, Option<usize>)>,
+}
+
+impl Ahead {
+    fn new(mark: char) -> Ahead {
+        Ahead { mark, seen: None }
+    }
+
+    fn find(&mut self, chars: &[char], from: usize) -> Option<usize> {
+        if let Some((began, found)) = self.seen
+            && from >= began
+            && found.is_none_or(|at| from <= at)
+        {
+            return found;
+        }
+        let found = (from..chars.len()).find(|&at| chars[at] == self.mark);
+        self.seen = Some((from, found));
+        found
+    }
 }
 
 /// A Markdown quote of some words, to be put in the field: every line has its `> `, and a blank line follows, for the answer to be
@@ -982,6 +1021,173 @@ mod tests {
         for (old, new, row) in [(1000, 700, 4), (1000, 0, 9), (250, 0, 1), (600, 300, 77)] {
             let item = item_at(row, old).unwrap();
             assert_eq!(row_of(item, new), Some(row_after(row, old, new)), "from {old} to {new}, row {row}");
+        }
+    }
+
+    use std::time::{Duration, Instant};
+
+    // ---- a long line is read in time that grows with it, and what comes back is what it was ---------------------------------
+
+    /// `inline` as it was when every position took the length of its run and every opener looked to the end of the line: the reference that
+    /// the one that does not must agree with, on every input.
+    fn inline_the_old_way(text: &str) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = String::with_capacity(text.len());
+        let mut open: Vec<(char, usize)> = Vec::new();
+        let mut at = 0;
+        while at < chars.len() {
+            let c = chars[at];
+            let run = chars[at..].iter().take_while(|next| **next == c).count();
+            match c {
+                '\\' if chars.get(at + 1).is_some_and(|next| next.is_ascii_punctuation()) => {
+                    out.push(chars[at + 1]);
+                    at += 2;
+                }
+                '`' => match (at + run..chars.len()).find(|&from| chars[from] == '`' && chars[from..].iter().take_while(|next| **next == '`').count() == run) {
+                    Some(close) => {
+                        out.extend(&chars[at + run..close]);
+                        at = close + run;
+                    }
+                    None => {
+                        out.extend(&chars[at..at + run]);
+                        at += run;
+                    }
+                },
+                '!' | '[' => {
+                    let label_from = if c == '!' && chars.get(at + 1) == Some(&'[') { at + 2 } else if c == '[' { at + 1 } else { 0 };
+                    let link = (label_from > 0)
+                        .then(|| {
+                            let close = (label_from..chars.len()).find(|&i| chars[i] == ']')?;
+                            (chars.get(close + 1) == Some(&'(')).then_some(())?;
+                            let end = (close + 2..chars.len()).find(|&i| chars[i] == ')')?;
+                            Some((label_from..close, close + 2..end, end))
+                        })
+                        .flatten();
+                    match link {
+                        Some((label, url, end)) => {
+                            let label: String = chars[label].iter().collect();
+                            let url: String = chars[url].iter().collect();
+                            let label = inline_the_old_way(&label);
+                            if url.is_empty() || url == label {
+                                out.push_str(&label);
+                            } else {
+                                out.push_str(&format!("{label} ({url})"));
+                            }
+                            at = end + 1;
+                        }
+                        None => {
+                            out.push(c);
+                            at += 1;
+                        }
+                    }
+                }
+                '*' | '_' | '~' => {
+                    let wanted = if c == '~' { run == 2 } else { run <= 3 };
+                    let before = at.checked_sub(1).map(|i| chars[i]);
+                    let after = chars.get(at + run).copied();
+                    if wanted && open.last() == Some(&(c, run)) && before.is_some_and(|b| !b.is_whitespace()) {
+                        open.pop();
+                        at += run;
+                    } else if wanted
+                        && after.is_some_and(|a| !a.is_whitespace())
+                        && !(c == '_' && before.is_some_and(|b| b.is_alphanumeric()))
+                        && shuts_later_the_old_way(&chars, at + run, c, run)
+                    {
+                        open.push((c, run));
+                        at += run;
+                    } else {
+                        out.extend(&chars[at..at + run]);
+                        at += run;
+                    }
+                }
+                _ => {
+                    out.push(c);
+                    at += 1;
+                }
+            }
+        }
+        out
+    }
+
+    fn shuts_later_the_old_way(chars: &[char], from: usize, mark: char, size: usize) -> bool {
+        let mut at = from;
+        while at < chars.len() {
+            if chars[at] == mark {
+                let run = chars[at..].iter().take_while(|c| **c == mark).count();
+                if run == size && at > from && !chars[at - 1].is_whitespace() {
+                    return true;
+                }
+                at += run;
+            } else {
+                at += 1;
+            }
+        }
+        false
+    }
+
+    /// The answer of `work` if it comes within `limit`: a version of it that is quadratic is found out then, and not after the minute that
+    /// it takes (the thread that is left is let go of when the test ends).
+    fn within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    #[test]
+    fn one_long_line_of_one_character_or_of_marks_that_nothing_answers_is_made_plain_in_a_blink() {
+        // 200,000 characters each: a plain one, an opening bracket, a mark with a word after it that nothing shuts (with and without the space).
+        for (what, line) in [("a", "a".repeat(200_000)), ("[", "[".repeat(200_000)), ("*a ", "*a ".repeat(66_000)), ("* a ", "* a ".repeat(50_000)), ("[a](", "[a](".repeat(50_000)), ("_a ", "_a ".repeat(66_000))] {
+            let began = Instant::now();
+            let text = line.clone();
+            let plain = within(Duration::from_secs(5), move || plain_of(&text));
+            let took = began.elapsed();
+            assert!(plain.is_some() && took < Duration::from_secs(1), "{what}: {took:?}");
+            // There is no mark in it that has a partner, so what comes back is the line as it is.
+            assert_eq!(plain.unwrap(), line.trim(), "{what}");
+        }
+    }
+
+    #[test]
+    fn what_a_line_is_made_into_has_not_changed_for_any_short_line_of_marks_and_words() {
+        // Every line of up to five of the characters that mean something to it, and then some thousands of longer ones made up by a
+        // generator that is the same every time.
+        let alphabet = ['a', ' ', '*', '_', '~', '`', '[', ']', '(', ')', '!', '\\'];
+        fn each_line(alphabet: &[char], most: usize, line: &mut String, each: &mut impl FnMut(&str)) {
+            each(line);
+            if line.len() < most {
+                for &c in alphabet {
+                    line.push(c);
+                    each_line(alphabet, most, line, each);
+                    line.pop();
+                }
+            }
+        }
+        let mut checked = 0;
+        each_line(&alphabet, 5, &mut String::new(), &mut |line| {
+            assert_eq!(inline(line), inline_the_old_way(line), "{line:?}");
+            checked += 1;
+        });
+        assert!(checked > 200_000, "{checked}");
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        for _ in 0..20_000 {
+            let mut line = String::new();
+            for _ in 0..(seed % 40) {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                line.push(alphabet[(seed >> 33) as usize % alphabet.len()]);
+            }
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            assert_eq!(inline(&line), inline_the_old_way(&line), "{line:?}");
+        }
+        for line in [
+            "**bold** and *em* and ~~gone~~ and `code` and [a link](https://example.com/x_y) and ![pic](p.png)",
+            "snake_case_name and 2 * 3 * 4 and a_b_c and **a**b",
+            "see [one [two]](x) or [a](b) [c](d) trailing [",
+            "`` a ` b `` and ``` c ``",
+            "_a_ __b__ ___c___ *a* **b** ***c*** ~~d~~ ~e~",
+        ] {
+            assert_eq!(inline(line), inline_the_old_way(line), "{line:?}");
         }
     }
 }
