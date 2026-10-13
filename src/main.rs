@@ -153,6 +153,8 @@ mod search;
 #[cfg(feature = "gui")]
 mod session;
 #[cfg(feature = "gui")]
+mod settings_search;
+#[cfg(feature = "gui")]
 mod settings_ui;
 #[cfg(feature = "gui")]
 mod shell;
