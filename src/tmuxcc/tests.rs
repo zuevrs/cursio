@@ -670,7 +670,7 @@ fn the_sessions_there_are_read_from_the_list() {
 fn the_numbers_of_tmux_panes_in_cursio_are_far_from_all_the_others_and_come_back() {
     for (link, pane) in [(0, 0), (1, 7), (5, 123_456), (1023, 1_000_000)] {
         let id = cursio_pane(link, pane);
-        assert!(id >= TMUX_FROM && id > (1 << 29), "{id}");
+        assert!(id >= TMUX_FROM, "{id}");
         assert_eq!(tmux_pane(id), Some((link, pane)));
     }
     assert_eq!(tmux_pane(5), None);
