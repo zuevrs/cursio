@@ -283,13 +283,27 @@ fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -
 /// diff` says, so it is read in the same way on another computer.
 fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scope) -> Looked {
     let staged = scope == gitops::Scope::Staged;
-    match ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged }) {
+    let diff_of = |staged: bool| ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged });
+    match diff_of(staged) {
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
             if parsed.binary {
                 Looked::Said("It is not text: git says only that it differs.".to_string())
             } else if parsed.is_empty() {
-                Looked::Said(if staged { NONE_STAGED } else { ALL_STAGED }.to_string())
+                // Nothing in this part. If the other part has the change, it is all staged (or none of it is); if that is
+                // empty too, the file was changed back or committed from outside, and does not differ at all.
+                let elsewhere = diff_of(!staged).ok().map(|other| {
+                    let other = diff::parse(other.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
+                    other.is_empty() && !other.binary
+                });
+                Looked::Said(
+                    match elsewhere {
+                        Some(true) => NO_CHANGE,
+                        _ if staged => NONE_STAGED,
+                        _ => ALL_STAGED,
+                    }
+                    .to_string(),
+                )
             } else {
                 Looked::Shown(parsed)
             }
@@ -1339,5 +1353,51 @@ mod tests {
         assert!(matches!(look(&dir, "picture.bin", files::Mark::Untracked), Looked::Said(_)));
         assert!(matches!(look(&dir, "gone.txt", files::Mark::Untracked), Looked::Said(_)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_empty_part_of_a_change_says_whether_the_other_part_has_it_or_the_file_does_not_differ_at_all() {
+        if crate::disk::git().is_none() {
+            println!("SKIPPED: an_empty_part_of_a_change_says_whether_the_other_part_has_it: git is not installed here");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("cursio-peek-scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            assert!(ok, "git {args:?}");
+        };
+        let said = |scope| match look_scoped(&ship::Place::Here, &root, "a.txt", scope) {
+            Looked::Said(said) => said,
+            Looked::Shown(_) => "shown".to_string(),
+            Looked::Reading => "reading".to_string(),
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "-m", "one"]);
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        // Changed and not staged: the change is in the part to stage, and none of it is staged.
+        assert_eq!(said(gitops::Scope::Unstaged), "shown");
+        assert_eq!(said(gitops::Scope::Staged), NONE_STAGED);
+        // All staged: the part that is staged has it, and nothing is left to stage.
+        git(&["add", "a.txt"]);
+        assert_eq!(said(gitops::Scope::Staged), "shown");
+        assert_eq!(said(gitops::Scope::Unstaged), ALL_STAGED);
+        // Committed from outside the window: neither part has it, and the file does not differ from the last commit any more.
+        git(&["commit", "-q", "-m", "two"]);
+        assert_eq!(said(gitops::Scope::Staged), NO_CHANGE);
+        assert_eq!(said(gitops::Scope::Unstaged), NO_CHANGE);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
