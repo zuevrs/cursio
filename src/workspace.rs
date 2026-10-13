@@ -20,6 +20,7 @@ mod pane_view;
 mod panes;
 mod peek;
 mod project_follow;
+mod prompts;
 mod tab_facts;
 mod rail_agents;
 mod rail_menus;
