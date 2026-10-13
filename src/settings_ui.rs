@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 
 mod computers;
 pub use computers::Computing;
+mod checkpoints_page;
 mod library_page;
 mod schedules;
 
@@ -3964,7 +3965,7 @@ impl SettingsView {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Welcome))),
             || "open-welcome".to_string(),
         );
-        vec![
+        let mut items = vec![
             Item::Heading("The rail"),
             self.row(
                 "Rail",
@@ -4013,7 +4014,9 @@ impl SettingsView {
                 words: "palette command start launch agents custom",
                 body: self.palette_agents(window, cx).into_any_element(),
             },
-        ]
+        ];
+        items.extend(self.checkpoint_items(cx));
+        items
     }
 
     /// The rows of every page that go with what is typed, grouped under the pages in the order of the pages, the best first

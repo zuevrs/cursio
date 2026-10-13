@@ -186,6 +186,8 @@ pub enum Pick {
     ScrollbackSaved(bool),
     /// The schedule of that name started by itself, or not (`enabled` in its `[[schedule]]`); what `cursio schedule enable` does.
     ScheduleEnabled(String, bool),
+    /// Whether the files of a project are kept at the start and at the end of each turn of an agent, so that a turn can be taken back.
+    Checkpoints(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -364,6 +366,7 @@ impl Pick {
                     .to_string(),
                 ),
             ),
+            Pick::Checkpoints(on) => one("", "checkpoints", Setting::Bool(*on)),
         }
     }
 }
@@ -998,6 +1001,23 @@ mod tests {
             assert_eq!(Config::parse(&on).unwrap().terminal.scrollback_saved, 5_000, "{on}");
             assert_eq!(on.lines().filter(|line| line.starts_with("scrollback_saved = ")).count(), 1, "{on}");
         }
+    }
+
+    #[test]
+    fn the_switch_for_the_checkpoints_writes_the_key_that_turns_them_on_and_leaves_their_limits() {
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let on = apply(start, &Pick::Checkpoints(true).changes()).unwrap();
+            let config = Config::parse(&on).unwrap();
+            assert!(config.checkpoints, "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("checkpoints = ")).count(), 1, "{on}");
+            let off = apply(&on, &Pick::Checkpoints(false).changes()).unwrap();
+            assert!(!Config::parse(&off).unwrap().checkpoints, "{off}");
+            assert_eq!(off.lines().filter(|line| line.starts_with("checkpoints = ")).count(), 1, "{off}");
+        }
+        // What a person wrote for the limits stays where it is.
+        let own = apply("checkpoints_max_files = 1000\ncheckpoints_max_mib = 64\n", &Pick::Checkpoints(true).changes()).unwrap();
+        let config = Config::parse(&own).unwrap();
+        assert_eq!((config.checkpoints, config.checkpoints_max_files, config.checkpoints_max_mib), (true, Some(1000), Some(64)), "{own}");
     }
 
     #[test]
