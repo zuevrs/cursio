@@ -32,6 +32,7 @@ mod diff;
 mod disk;
 mod doctor;
 mod elicit;
+mod facts;
 mod far;
 mod gitops;
 mod highlight;
