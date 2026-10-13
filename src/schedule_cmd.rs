@@ -96,7 +96,7 @@ fn table(rows: &[Vec<String>]) -> String {
 
 /// When a schedule is next due, from when it last ran as the session server finds it: what it missed while it was off
 /// is due now.
-fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) -> Option<Unix> {
+pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) -> Option<Unix> {
     let spec = schedule.spec().ok()?;
     let zone = schedule.zone().ok()?;
     let last = history

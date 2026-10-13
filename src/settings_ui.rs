@@ -38,6 +38,7 @@ use std::collections::{HashMap, HashSet};
 mod computers;
 pub use computers::Computing;
 mod library_page;
+mod schedules;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -157,6 +158,7 @@ pub enum Page {
     Tools,
     Computers,
     Library,
+    Schedules,
 }
 
 impl Page {
@@ -171,6 +173,7 @@ impl Page {
         Page::Tools,
         Page::Computers,
         Page::Library,
+        Page::Schedules,
     ];
 
     fn title(self) -> &'static str {
@@ -185,6 +188,7 @@ impl Page {
             Page::Tools => "Tools",
             Page::Computers => "Computers",
             Page::Library => "Library",
+            Page::Schedules => "Schedules",
         }
     }
 
@@ -201,6 +205,7 @@ impl Page {
             Page::Tools => "What you can show an agent, and what Cursio lets an agent do.",
             Page::Computers => "Other computers, whose terminals open as tabs here: over ssh, with your own keys.",
             Page::Library => "Prompts, skills and MCP servers, kept once, for every agent to use.",
+            Page::Schedules => "What starts by itself: when, how it last went, and a way to run it now.",
         }
     }
 
@@ -373,6 +378,8 @@ pub struct SettingsView {
     machine_host: Entity<Field>,
     /// What is done to the computers besides listing them: updating Cursio there, ports, files.
     computers: computers::Extras,
+    /// What the schedules did, and what was done to them from the page.
+    schedules: schedules::Extras,
     /// Why what was typed for a computer was not taken.
     machine_note: Option<String>,
     /// How the computers that were asked stand, by name.
@@ -485,6 +492,7 @@ impl SettingsView {
             machine_name,
             machine_host,
             computers,
+            schedules: schedules::Extras::new(),
             machine_note: None,
             standing: HashMap::new(),
             builds: HashMap::new(),
@@ -520,6 +528,10 @@ impl SettingsView {
             library,
         };
         window.focus(&view.focus, cx);
+        let mut view = view;
+        if view.page == Page::Schedules {
+            view.look_at_schedules(cx);
+        }
         view
     }
 
@@ -532,6 +544,9 @@ impl SettingsView {
         self.ssh_hosts = crate::machines::ssh_hosts();
         if roots_changed {
             self.look_in_roots(cx);
+        }
+        if self.page == Page::Schedules {
+            self.look_at_schedules(cx);
         }
         cx.notify();
     }
@@ -565,6 +580,9 @@ impl SettingsView {
         }
         if page == Page::Agents {
             self.look_for_acp_agents(cx);
+        }
+        if page == Page::Schedules {
+            self.look_at_schedules(cx);
         }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
@@ -730,6 +748,7 @@ impl SettingsView {
             + &self.describe_font()
             + &self.describe_computers()
             + &self.library_describe()
+            + &self.describe_schedules()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -2852,6 +2871,7 @@ impl SettingsView {
                 items
             }
             Page::Library => self.library_items(window, cx),
+            Page::Schedules => self.schedule_items(cx),
         }
     }
 
