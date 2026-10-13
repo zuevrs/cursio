@@ -51,6 +51,12 @@ fn menu_name(name: &str) -> String {
     }
 }
 
+/// Whether `id` can be moved to `to` (none: a tab of its own): tmux owns the layout of its windows and panes.
+fn can_move_pane(id: PaneId, to: Option<&Node>) -> bool {
+    crate::tmuxcc::tmux_pane(id).is_none()
+        && to.is_none_or(|root| root.leaves().into_iter().all(|pane| crate::tmuxcc::tmux_pane(pane).is_none()))
+}
+
 impl Workspace {
     /// The tab a pane is in, by its place in the row.
     pub(super) fn tab_of_pane(&self, id: PaneId) -> Option<usize> {
@@ -70,7 +76,10 @@ impl Workspace {
             Some(false) => rows.push(("Zoom Pane".to_string(), "zoom".to_string(), "\u{21e7}\u{2318}\u{21a9}", PaneDo::Zoom, true)),
             None => {}
         }
-        for (ix, tab) in self.tabs.iter().enumerate().filter(|(ix, _)| *ix != from).take(MENU_TABS) {
+        if !can_move_pane(id, None) {
+            return rows;
+        }
+        for (ix, tab) in self.tabs.iter().enumerate().filter(|(ix, tab)| *ix != from && can_move_pane(id, Some(&tab.root))).take(MENU_TABS) {
             let name = menu_name(&self.tab_label(ix, cx).0);
             // The only pane of a tab takes the tab with it: the line says so, and choosing it is the asking for it.
             let label = if alone { format!("Move to {name} (closes this tab)") } else { format!("Move to {name}") };
@@ -117,6 +126,9 @@ impl Workspace {
 
     /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
     fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !can_move_pane(id, to.and_then(|ix| self.tabs.get(ix)).map(|tab| &tab.root)) {
+            return;
+        }
         let Some(from) = self.tab_of_pane(id) else {
             return;
         };
@@ -201,7 +213,7 @@ impl Workspace {
     /// The zones of the pane `id` that a carried pane can be dropped on, over it: one against each edge. They are there only while
     /// a pane is carried (a Finder file dropped on a pane is the terminal's to take), and not over the pane that is carried.
     pub(super) fn drop_zones(&self, id: PaneId, rect: Rect, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        if self.carrying.is_none_or(|carried| carried == id) {
+        if self.carrying.is_none_or(|carried| carried == id || !can_move_pane(carried, Some(&Node::Leaf(id)))) {
             return Vec::new();
         }
         let theme = self.theme;
@@ -268,5 +280,13 @@ mod tests {
         let cut = menu_name(&long);
         assert_eq!(cut.chars().count(), MENU_NAME);
         assert!(cut.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn tmux_panes_and_tabs_are_not_mixed_with_local_pane_moves() {
+        let tmux = crate::tmuxcc::cursio_pane(1, 0);
+        assert!(can_move_pane(1, None) && can_move_pane(1, Some(&Node::Leaf(2))));
+        assert!(!can_move_pane(tmux, None) && !can_move_pane(tmux, Some(&Node::Leaf(2))));
+        assert!(!can_move_pane(1, Some(&Node::Leaf(tmux))));
     }
 }
