@@ -748,36 +748,46 @@ struct Raw {
     prunable: bool,
 }
 
-fn parse_list(text: &str) -> Vec<Raw> {
-    let mut found: Vec<Raw> = Vec::new();
-    for block in text.split("\n\n") {
-        let mut raw = Raw::default();
-        let mut any = false;
-        for line in block.lines() {
-            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
-            match word {
-                "worktree" => {
-                    raw.path = PathBuf::from(rest);
-                    any = true;
-                }
-                "HEAD" => raw.head = rest.to_string(),
-                "branch" => raw.branch = Some(rest.strip_prefix("refs/heads/").unwrap_or(rest).to_string()),
-                "locked" => raw.locked = true,
-                "prunable" => raw.prunable = true,
-                _ => {}
+/// The worktree that one block of lines says, if it says one.
+fn raw_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<Raw> {
+    let mut raw = Raw::default();
+    let mut any = false;
+    for line in lines {
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+        match word {
+            "worktree" => {
+                raw.path = PathBuf::from(rest);
+                any = true;
             }
-        }
-        if any {
-            found.push(raw);
+            "HEAD" => raw.head = rest.to_string(),
+            "branch" => raw.branch = Some(rest.strip_prefix("refs/heads/").unwrap_or(rest).to_string()),
+            "locked" => raw.locked = true,
+            "prunable" => raw.prunable = true,
+            _ => {}
         }
     }
-    found
+    any.then_some(raw)
+}
+
+fn parse_list(text: &str) -> Vec<Raw> {
+    text.split("\n\n").filter_map(|block| raw_of(block.lines())).collect()
+}
+
+/// The same for `--porcelain -z`: each line ends at a zero and a block at a line that is empty, so a path with a line break
+/// in it is the path that it is and does not make lines of its own (which could say a branch for it).
+fn parse_list_z(text: &str) -> Vec<Raw> {
+    text.split("\0\0").filter_map(|block| raw_of(block.split('\0'))).collect()
 }
 
 /// The worktrees of the repository that `dir` is in, the project itself first, and who made each.
 pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
-    let said = ask(dir, &["worktree", "list", "--porcelain"])?;
-    Ok(parse_list(&said)
+    // Where git has `-z` (2.36 and after) a path is read as the path that it is; where it has not, git does not know the
+    // switch, and the lines are read as they always were.
+    let found = match ask(dir, &["worktree", "list", "--porcelain", "-z"]) {
+        Ok(said) => parse_list_z(&said),
+        Err(_) => parse_list(&ask(dir, &["worktree", "list", "--porcelain"])?),
+    };
+    Ok(found
         .into_iter()
         .enumerate()
         .map(|(at, raw)| {
@@ -1505,6 +1515,26 @@ mod tests {
         let carried = carry_env(&top, &new, &["inside/deep/.env".to_string()]);
         assert_eq!(carried.copied, ["inside/deep/.env"], "{carried:?}");
         assert_eq!(fs::read_to_string(new.join("real/deep/.env")).unwrap(), "B=2\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worktree_whose_folder_has_a_line_break_in_its_name_is_listed_by_that_name() {
+        // What git says with `-z`: a path with a line break in it is one path, and does not make a line that says a branch.
+        let text = "worktree /a/b\nbranch refs/heads/spoofed\0HEAD 1111\0branch refs/heads/real\0\0worktree /c\0HEAD 2222\0detached\0\0";
+        let raws = parse_list_z(text);
+        assert_eq!(raws.len(), 2);
+        assert_eq!(raws[0].path, PathBuf::from("/a/b\nbranch refs/heads/spoofed"));
+        assert_eq!((raws[0].branch.as_deref(), raws[0].head.as_str()), (Some("real"), "1111"));
+        assert_eq!((raws[1].path.as_path(), raws[1].branch.as_deref()), (Path::new("/c"), None));
+        // And with git itself.
+        let Some((dir, top)) = repository("list-z") else { return };
+        let odd = dir.join("odd\nname");
+        git_ok(&top, &["worktree", "add", "-q", "-b", "oddly", odd.to_str().unwrap()]);
+        let entries = list(&top).unwrap();
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        assert_eq!(entries[1].path, odd, "{entries:?}");
+        assert_eq!(entries[1].branch.as_deref(), Some("oddly"));
         let _ = fs::remove_dir_all(&dir);
     }
 
