@@ -1337,6 +1337,8 @@ pub fn project_tools() -> Vec<Tool> {
                 Ok(in_project(Argv::of(&["worktree", "new", "--json"]), params)
                     .option("--base", base)
                     .option("--agent", agent)
+                    // The command line runs the repository's setup only with `--setup`; `--no-setup` says the other thing out loud.
+                    .flag("--setup", setup)
                     .flag("--no-setup", !setup)
                     .word("--")
                     .word(name)
@@ -1916,10 +1918,6 @@ impl Runner for Spawner {
 }
 
 // ---- answers -------------------------------------------------------------------------------
-
-fn clip(text: &str) -> String {
-    clip_to(text, MOST_TEXT)
-}
 
 fn clip_to(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
@@ -3179,8 +3177,8 @@ mod tests {
         assert!(text.ends_with("more characters; ask for less)"), "{}", &text[text.len() - 60..]);
         // Not in the middle of a character.
         let wide = "щ".repeat(MOST_TEXT + 10);
-        assert!(clip(&wide).starts_with('щ') && clip(&wide).contains("10 more characters"));
-        assert_eq!(clip("short"), "short");
+        assert!(clip_to(&wide, MOST_TEXT).starts_with('щ') && clip_to(&wide, MOST_TEXT).contains("10 more characters"));
+        assert_eq!(clip_to("short", MOST_TEXT), "short");
     }
 
     #[test]

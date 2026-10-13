@@ -64,7 +64,8 @@ impl Drag {
         self.frame
     }
 
-    /// Whether a drag is under way.
+    /// Whether a drag is under way (the tests ask; the window draws what `frame` says).
+    #[cfg(test)]
     pub fn going(&self) -> bool {
         self.from.is_some()
     }
