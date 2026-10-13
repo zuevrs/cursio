@@ -1894,6 +1894,10 @@ pub struct TabState {
     /// of the pane: `coral:rocket`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub marks: std::collections::BTreeMap<u32, String>,
+    /// The pane that filled the tab when it was saved (zoomed), by its number: the others were running behind it. Written
+    /// as `zoom`; a layout from before panes could be zoomed has none.
+    #[serde(default, rename = "zoom", skip_serializing_if = "Option::is_none")]
+    pub zoomed: Option<u32>,
 }
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
@@ -2741,6 +2745,7 @@ mod tests {
                 kept_with: Some("/Users/me/code/app".into()),
                 pinned: true,
                 marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
+                zoomed: Some(2),
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -2812,6 +2817,13 @@ mod tests {
         assert!(!serde_json::to_string(&loose).unwrap().contains("\"pin\""));
         assert!(!serde_json::from_str::<State>(old).unwrap().tabs[0].pinned);
         assert!(serde_json::from_str::<State>(old).unwrap().closed_tabs.is_empty());
+        // A zoomed pane is written as `zoom`, comes back as the same pane, and a tab with none (or a layout from before
+        // panes could be zoomed) writes and reads none.
+        assert!(text.contains(r#""zoom":2"#));
+        let unzoomed = State { tabs: vec![TabState { zoomed: None, ..state.tabs[0].clone() }], ..state.clone() };
+        assert!(!serde_json::to_string(&unzoomed).unwrap().contains("zoom"));
+        assert_eq!(serde_json::from_str::<State>(old).unwrap().tabs[0].zoomed, None);
+        assert_eq!(serde_json::from_str::<State>(&text).unwrap().tabs[0].zoomed, Some(2));
         assert!(text.contains(r#""closed_tabs":[{"title":"build""#));
         assert!(text.contains(r#""name":"build""#));
         assert!(text.contains(r#""style":"dropdown""#));

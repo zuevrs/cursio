@@ -42,6 +42,8 @@ impl Workspace {
         let cwd = self.current_directory(cx);
         let new = self.spawn_pane(cwd, input, window, cx);
         let tab = &mut self.tabs[self.active];
+        // A zoomed tab shows all its panes again when it is split, the new one among them.
+        tab.zoomed = None;
         tab.root.split(target, new, axis);
         tab.focused = new;
         self.focus_current(window, cx);
@@ -60,6 +62,8 @@ impl Workspace {
             Some(rest) => {
                 let tab = &mut self.tabs[ix];
                 tab.root = rest;
+                // The zoomed pane that is closed is not zoomed any more; another one that is closed leaves the zoom as it was.
+                tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
                 if tab.focused == id {
                     // The pane that was after it, else the one before.
                     let remaining = tab.root.leaves();
@@ -148,6 +152,10 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
+        // The keyboard stays in the pane that is zoomed: the others are not there to step to.
+        if tab.zoomed.is_some() {
+            return;
+        }
         let order = tab.root.leaves();
         let current = order.iter().position(|pane| *pane == tab.focused).unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(order.len() as isize) as usize;

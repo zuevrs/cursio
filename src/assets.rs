@@ -93,8 +93,16 @@ pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
 pub const ARROW_LEFT: &str = "icons/arrow-left.svg";
 pub const ARROW_RIGHT: &str = "icons/arrow-right.svg";
 pub const RELOAD: &str = "icons/rotate-cw.svg";
+/// A pane made as large as its tab, and put back; and a pane sent out to another tab (Lucide's maximize-2, minimize-2 and
+/// square-arrow-out-up-right).
+pub const MAXIMIZE: &str = "cursio/maximize.svg";
+pub const MINIMIZE: &str = "cursio/minimize.svg";
+pub const MOVE_OUT: &str = "cursio/move-out.svg";
 
 const ICONS: &[(&str, &str)] = &[
+    icon!("maximize", r#"<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>"#),
+    icon!("minimize", r#"<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/>"#),
+    icon!("move-out", r#"<path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"/><path d="m21 3-9 9"/><path d="M15 3h6v6"/>"#),
     icon!("square", r#"<rect width="12" height="12" x="6" y="6" rx="2.5" fill="currentColor"/>"#),
     // A bulb: a thought.
     icon!(
@@ -383,6 +391,14 @@ mod tests {
             let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap().to_string();
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_icons_of_zooming_and_moving_a_pane_are_there() {
+        for path in [MAXIMIZE, MINIMIZE, MOVE_OUT] {
+            let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
+            assert!(std::str::from_utf8(&svg).unwrap().contains("stroke=\"currentColor\""), "{path}");
         }
     }
 

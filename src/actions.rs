@@ -71,6 +71,8 @@ actions!(
         // Tabs: pinned to the start of the row, and brought back when closed.
         PinTab,
         ReopenClosedTab,
+        // The pane that has the keyboard fills the tab, or goes back among the others.
+        ZoomPane,
     ]
 );
 

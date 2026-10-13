@@ -407,6 +407,13 @@ impl Workspace {
                     cx.stop_propagation();
                     this.drop_tab_on(carried.id, ix, cx);
                 }))
+                // A pane carried here goes into this tab, beside the one that has the keyboard there.
+                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)).border_color(theme.accent))
+                .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
+                    cx.stop_propagation();
+                    this.drop_pane_on_tab(carried.id, ix, window, cx);
+                }))
+                .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
                 // A right click opens the menu of the tab (the disc in it still marks its pane at once).
                 .when(!renaming, |this| {
                     let id = tab.id;
@@ -588,6 +595,7 @@ impl Workspace {
                     )
                 });
             let chip = probe::named(chip, move || format!("tab-{ix}"));
+            let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
             if widgets::moves() && self.arrived == Some(tab.id) {
                 chip.with_animation(("tab-arrives", tab.id), Animation::new(widgets::FADE), |chip, done| {
                     chip.opacity(widgets::settle(done))
@@ -710,21 +718,34 @@ impl Workspace {
                         .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                             let last = this.tabs.len().saturating_sub(1);
                             this.move_tab(carried.id, last, cx);
+                        }))
+                        // A pane carried here has a tab of its own.
+                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                        .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                            this.break_pane_out(carried.id, window, cx);
                         })),
                     || "new-tab".to_string(),
                 ))
                 .child({
                     let spare = self.spare.clone();
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .on_mouse_down(MouseButton::Left, drag_window)
-                        // Takes no room: it is how wide the free space is.
-                        .child(
-                            canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
-                                .absolute()
-                                .size_full(),
-                        )
+                    probe::named(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .on_mouse_down(MouseButton::Left, drag_window)
+                            // A pane carried to the free space of the strip has a tab of its own, as on the plus.
+                            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                            .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                                this.break_pane_out(carried.id, window, cx);
+                            }))
+                            // Takes no room: it is how wide the free space is.
+                            .child(
+                                canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
+                                    .absolute()
+                                    .size_full(),
+                            ),
+                        || "strip-free".to_string(),
+                    )
                 })
             })
             // With the sessions beside the panes, the project is told there, at the head of their panel.

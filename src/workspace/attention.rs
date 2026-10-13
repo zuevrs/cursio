@@ -345,6 +345,7 @@ impl Workspace {
             name: info.name.clone(),
             kept_with: None,
             pinned: false,
+            zoomed: None,
         });
         self.touch(cx);
         cx.notify();

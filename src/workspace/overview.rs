@@ -538,10 +538,10 @@ impl Workspace {
         let (name, folder) = self.tab_label(ix, cx);
         let caption = self.facts_caption(ix, card_w, cx);
         let picture_h = card_w * PICTURE_RATIO;
-        // The panes as they are split, a hairline between them.
+        // The panes as they are split, a hairline between them; a tab with a zoomed pane is the picture of that one.
         let arts: Vec<Art> = tab
             .root
-            .layout(Rect::new(0.0, 0.0, card_w, picture_h), 1.0)
+            .layout_zoomed(Rect::new(0.0, 0.0, card_w, picture_h), 1.0, tab.zoomed)
             .panes
             .into_iter()
             .filter_map(|(id, rect)| self.art_of(id, rect, cx))

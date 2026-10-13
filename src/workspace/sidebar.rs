@@ -681,6 +681,13 @@ impl Workspace {
                 cx.stop_propagation();
                 this.drop_tab_on(carried.id, ix, cx);
             }))
+            // A pane carried here goes into this tab, beside the one that has the keyboard there.
+            .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(theme.pill_hover).border_color(theme.accent))
+            .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
+                cx.stop_propagation();
+                this.drop_pane_on_tab(carried.id, ix, window, cx);
+            }))
+            .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             .when(!renaming && card.is_none(), |this| this.tooltip(tip))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             // The row of a tab that has just begun to ask lights once and fades, as a pane does when the bell rings.
@@ -694,6 +701,7 @@ impl Workspace {
             .child(self.side_face(row))
             .child(words);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
+        let body = probe::named(body, move || format!("drop-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
             body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| {
                 row.opacity(widgets::settle(done))
@@ -899,6 +907,11 @@ impl Workspace {
                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                     let last = this.tabs.len().saturating_sub(1);
                     this.move_tab(carried.id, last, cx);
+                }))
+                // A pane carried here has a tab of its own.
+                .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
+                .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
+                    this.break_pane_out(carried.id, window, cx);
                 })),
             || "new-tab".to_string(),
         ));

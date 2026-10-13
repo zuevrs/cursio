@@ -192,7 +192,7 @@ impl Workspace {
         let tints = self.tab_tints();
         for (ix, tab) in self.tabs.iter().enumerate() {
             out.push_str(&format!(
-                "{} tab {ix}{}{}{}{}{}\n",
+                "{} tab {ix}{}{}{}{}{}{}\n",
                 if ix == self.active { ">" } else { " " },
                 if ix == self.active { " (active)" } else { "" },
                 tab.name
@@ -213,6 +213,8 @@ impl Workspace {
                     .unwrap_or_default(),
                 // Pinned to the start of the row.
                 if tab.pinned { " [pinned]" } else { "" },
+                // A pane fills it: its chip has a small dot.
+                if layout::keep_zoom(tab.zoomed, &tab.root).is_some() { " [zoom dot]" } else { "" },
             ));
             for id in tab.root.leaves() {
                 let (heading, link) = self
@@ -274,6 +276,9 @@ impl Workspace {
                                 project.branch.as_ref().map(|branch| format!(" on {branch}")).unwrap_or_default()
                             ));
                         }
+                        if tab.zoomed == Some(id) {
+                            link.push_str(" [zoomed]");
+                        }
                         (terminal.heading(), link)
                     })
                     .unwrap_or_default();
@@ -284,6 +289,7 @@ impl Workspace {
             }
         }
         out.push_str(&self.look_report());
+        out.push_str(&self.zoom_report());
         out.push_str(&self.task_report(cx));
         // What the strip of tabs shows: where it is, and how far it is moved.
         let strip = self.tab_scroll.bounds();
@@ -399,7 +405,11 @@ impl Workspace {
         if let Some(menu) = &self.pane_menu {
             let items: Vec<String> = Self::pane_menu_items(menu.selected, &menu.ask)
                 .into_iter()
-                .map(|(label, _, _, _, enabled)| if enabled { label } else { format!("{label} (not now)") })
+                .filter(|_| !menu.own_only)
+                .map(|(label, _, _, _, enabled)| (label, enabled))
+                // Then what is done to the pane itself: zoom, the moves.
+                .chain(self.move_rows(menu.pane, cx).into_iter().map(|(label, _, _, _, enabled)| (label, enabled)))
+                .map(|(label, enabled)| if enabled { label } else { format!("{label} (not now)") })
                 .collect();
             out.push_str(&format!("pane menu: open (pane {}): {}\n", menu.pane, items.join(", ")));
         }

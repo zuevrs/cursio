@@ -159,6 +159,17 @@ impl Workspace {
             Command::Browser => self.card_open(card::View::Browser, window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),
+            // The key zooms the pane that has the keyboard, or puts the zoomed one back; the palette lists the one that fits.
+            Command::ZoomPane | Command::UnzoomPane => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.toggle_zoom(id, window, cx);
+                }
+            }
+            Command::BreakPaneOut => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.break_pane_out(id, window, cx);
+                }
+            }
         }
     }
 

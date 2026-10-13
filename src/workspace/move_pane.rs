@@ -1,0 +1,272 @@
+//! A pane moved: to another tab, out to a tab of its own, or against another pane of its tab. By the menu of the pane, or by carrying
+//! its header and dropping it where it should go. Only the arrangement of the tabs changes: the pane is the same pane (its program runs
+//! on, and the rail, which knows panes by their number, still finds it), and the server, which knows panes and not tabs, is told
+//! nothing. How the trees are cut and joined is `layout::move_pane`; this is the window's side of it. A window is one computer's,
+//! so every tab it has is on the same computer as the pane: a pane of another computer can only go to a tab of that computer.
+
+use super::*;
+use crate::layout::{Place, Refused, Side};
+
+/// A pane's header, carried.
+#[derive(Clone)]
+pub(super) struct DraggedPane {
+    pub id: PaneId,
+    pub label: SharedString,
+}
+
+/// How many other tabs the menu of a pane lists to move it to; with more, the rest are a drag away.
+const MENU_TABS: usize = 12;
+
+/// How long a tab's name may be in the menu of a pane.
+const MENU_NAME: usize = 30;
+
+/// The word a side of a pane goes by in the names the scripts know its drop zone by.
+pub(super) fn side_word(side: Side) -> &'static str {
+    match side {
+        Side::Left => "left",
+        Side::Right => "right",
+        Side::Up => "top",
+        Side::Down => "bottom",
+    }
+}
+
+/// Where the tab that a pane breaks out into stands: after the tab it came from, and not among the pinned tabs unless that one is pinned
+/// (a pinned tab is first in the row, and a tab that is not pinned is not).
+fn break_out_at(from: usize, pinned: usize) -> usize {
+    (from + 1).max(pinned)
+}
+
+/// The pane that has the keyboard in a tab after `gone` left it: the one that was after it, else the one before it.
+fn focus_after(order: &[PaneId], gone: PaneId, remaining: &[PaneId]) -> Option<PaneId> {
+    let position = order.iter().position(|pane| *pane == gone)?;
+    order.iter().skip(position + 1).chain(order.iter().take(position).rev()).copied().find(|pane| remaining.contains(pane))
+}
+
+/// A tab's name as the menu says it: not longer than a line of it.
+fn menu_name(name: &str) -> String {
+    if name.chars().count() <= MENU_NAME {
+        name.to_string()
+    } else {
+        format!("{}\u{2026}", name.chars().take(MENU_NAME - 1).collect::<String>().trim_end())
+    }
+}
+
+impl Workspace {
+    /// The tab a pane is in, by its place in the row.
+    pub(super) fn tab_of_pane(&self, id: PaneId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.root.contains(id))
+    }
+
+    /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab, a break out to a tab of
+    /// its own. The label, the name the probes know it by, the keys that do the same, what it does, and whether it can be done now.
+    pub(super) fn move_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, &'static str, PaneDo, bool)> {
+        let Some(from) = self.tab_of_pane(id) else {
+            return Vec::new();
+        };
+        let alone = self.tabs[from].root.leaves().len() == 1;
+        let mut rows = Vec::new();
+        match self.zoom_state(id) {
+            Some(true) => rows.push(("Unzoom Pane".to_string(), "unzoom".to_string(), "\u{21e7}\u{2318}\u{21a9}", PaneDo::Zoom, true)),
+            Some(false) => rows.push(("Zoom Pane".to_string(), "zoom".to_string(), "\u{21e7}\u{2318}\u{21a9}", PaneDo::Zoom, true)),
+            None => {}
+        }
+        for (ix, tab) in self.tabs.iter().enumerate().filter(|(ix, _)| *ix != from).take(MENU_TABS) {
+            let name = menu_name(&self.tab_label(ix, cx).0);
+            // The only pane of a tab takes the tab with it: the line says so, and choosing it is the asking for it.
+            let label = if alone { format!("Move to {name} (closes this tab)") } else { format!("Move to {name}") };
+            rows.push((label, format!("move-{ix}"), "", PaneDo::MoveTo(tab.id), true));
+        }
+        if !alone {
+            rows.push(("Break Pane Out to a Tab".to_string(), "break-out".to_string(), "", PaneDo::BreakOut, true));
+        }
+        rows
+    }
+
+    /// Moves the pane `id` into the tab with the id `tab` and goes there with it: it stands to the right of the pane that has the
+    /// keyboard there. `ends_tab` is the asking for the move of a pane that is all its tab has.
+    pub(super) fn move_pane_to_tab(&mut self, id: PaneId, tab: u64, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(to) = self.tabs.iter().position(|other| other.id == tab) else {
+            return;
+        };
+        let target = self.tabs[to].focused;
+        self.move_pane_to(id, Some(to), Place::Beside(target, Side::Right), ends_tab, window, cx);
+    }
+
+    /// A pane carried to the chip or the row of the tab at `ix`. The only pane of a tab is not taken from it this way: that
+    /// would end the tab, and a drop is no asking for that (the menu of the pane is).
+    pub(super) fn drop_pane_on_tab(&mut self, id: PaneId, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix).map(|tab| tab.id) else {
+            return;
+        };
+        self.move_pane_to_tab(id, tab, false, window, cx);
+    }
+
+    /// A pane carried against a side of another pane (of the tab in front): it stands there.
+    pub(super) fn drop_pane_on_edge(&mut self, id: PaneId, target: PaneId, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(to) = self.tab_of_pane(target) else {
+            return;
+        };
+        self.move_pane_to(id, Some(to), Place::Beside(target, side), false, window, cx);
+    }
+
+    /// The pane `id` taken out of its tab into a tab of its own, which stands after it. A pane that is alone in its tab is in
+    /// one of its own already, and nothing happens.
+    pub(super) fn break_pane_out(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_pane_to(id, None, Place::Alone, false, window, cx);
+    }
+
+    /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
+    fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(from) = self.tab_of_pane(id) else {
+            return;
+        };
+        // Within one tab it is put elsewhere in the same arrangement.
+        if to == Some(from) {
+            let Place::Beside(target, side) = place else {
+                return;
+            };
+            let Ok(root) = layout::rearrange(&self.tabs[from].root, id, target, side) else {
+                return;
+            };
+            let tab = &mut self.tabs[from];
+            tab.root = root;
+            tab.focused = id;
+            tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+            self.after_move(window, cx);
+            return;
+        }
+        let moved = match layout::move_pane(&self.tabs[from].root, to.map(|ix| &self.tabs[ix].root), id, place, ends_tab) {
+            Ok(moved) => moved,
+            Err(Refused::EndsTab) => {
+                self.say_here(
+                    "This is the only pane of its tab, so moving it closes the tab: use Move to in its menu".to_string(),
+                    true,
+                    cx,
+                );
+                return;
+            }
+            Err(_) => return,
+        };
+        // The tab it goes into is found by its id from here on: the one it leaves may be gone, and the places shift.
+        let into = to.map(|ix| self.tabs[ix].id);
+        match moved.from {
+            Some(root) => {
+                let tab = &mut self.tabs[from];
+                let order = tab.root.leaves();
+                tab.root = root;
+                let remaining = tab.root.leaves();
+                if tab.focused == id {
+                    tab.focused = focus_after(&order, id, &remaining).unwrap_or(remaining[0]);
+                }
+                tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+            }
+            // It was all that tab had: the tab ends, with nothing in it to lose (so it is not "closed").
+            None => {
+                self.tabs.remove(from);
+            }
+        }
+        match into {
+            Some(tab) => {
+                let Some(ix) = self.tabs.iter().position(|other| other.id == tab) else {
+                    return;
+                };
+                let joined = &mut self.tabs[ix];
+                joined.root = moved.to;
+                joined.focused = id;
+                // A tab that had a pane zoomed shows all of its panes again, the one that came among them.
+                joined.zoomed = None;
+                self.active = ix;
+                self.scroll_to_tab(ix);
+            }
+            None => {
+                let pinned = self.tabs.iter().take_while(|tab| tab.pinned).count();
+                let at = break_out_at(from, pinned).min(self.tabs.len());
+                let tab = self.next_tab;
+                self.next_tab += 1;
+                self.tabs.insert(at, Tab { id: tab, root: moved.to, focused: id, name: None, kept_with: None, pinned: false, zoomed: None });
+                self.active = at;
+                self.arrived = Some(tab);
+                self.scroll_to_tab(at);
+            }
+        }
+        self.after_move(window, cx);
+    }
+
+    fn after_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// The zones of the pane `id` that a carried pane can be dropped on, over it: one against each edge. They are there only while
+    /// a pane is carried (a Finder file dropped on a pane is the terminal's to take), and not over the pane that is carried.
+    pub(super) fn drop_zones(&self, id: PaneId, rect: Rect, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        if self.carrying.is_none_or(|carried| carried == id) {
+            return Vec::new();
+        }
+        let theme = self.theme;
+        layout::edge_zones(rect.w, rect.h)
+            .into_iter()
+            .enumerate()
+            .map(|(n, (side, zone))| {
+                let word = side_word(side);
+                probe::named(
+                    div()
+                        .id(("drop-edge", id as usize * 4 + n))
+                        .absolute()
+                        .left(px(zone.x))
+                        .top(px(zone.y))
+                        .w(px(zone.w))
+                        .h(px(zone.h))
+                        .bg(theme.accent.opacity(0.08))
+                        .border_1()
+                        .border_color(theme.accent.opacity(0.3))
+                        .drag_over::<DraggedPane>(move |style, _, _, _| style.bg(theme.accent.opacity(0.28)).border_color(theme.accent))
+                        .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
+                            cx.stop_propagation();
+                            this.drop_pane_on_edge(carried.id, id, side, window, cx);
+                        })),
+                    move || format!("drop-edge-{id}-{word}"),
+                )
+                .into_any_element()
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keyboard_goes_to_the_pane_after_the_one_that_left_else_the_one_before() {
+        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3]), Some(3));
+        assert_eq!(focus_after(&[1, 2, 3], 3, &[1, 2]), Some(2));
+        assert_eq!(focus_after(&[1, 2, 3], 1, &[2, 3]), Some(2));
+        // A pane that was not there leaves nobody to go to.
+        assert_eq!(focus_after(&[1, 2], 9, &[1, 2]), None);
+    }
+
+    #[test]
+    fn a_tab_that_a_pane_breaks_out_into_stands_after_its_source_and_never_among_the_pinned() {
+        assert_eq!(break_out_at(0, 0), 1);
+        assert_eq!(break_out_at(2, 1), 3);
+        // The source is pinned, and so are the tabs after it: the new one is first of the others.
+        assert_eq!(break_out_at(0, 2), 2);
+    }
+
+    #[test]
+    fn the_sides_have_the_words_the_scripts_say() {
+        let words: Vec<&str> = [Side::Left, Side::Right, Side::Up, Side::Down].into_iter().map(side_word).collect();
+        assert_eq!(words, ["left", "right", "top", "bottom"]);
+    }
+
+    #[test]
+    fn a_long_name_is_cut_to_a_line_of_the_menu() {
+        assert_eq!(menu_name("api"), "api");
+        let long = "x".repeat(60);
+        let cut = menu_name(&long);
+        assert_eq!(cut.chars().count(), MENU_NAME);
+        assert!(cut.ends_with('\u{2026}'));
+    }
+}
