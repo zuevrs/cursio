@@ -13,6 +13,7 @@ use crate::field::{Field, FieldEvent};
 use crate::hotkey;
 use crate::mcp_setup;
 use crate::probe::{self, named};
+use crate::settings_search;
 use crate::projects;
 use crate::remote;
 use crate::speech::{self, Access};
@@ -27,7 +28,7 @@ use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, HighlightStyle, StyledText,
     FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
     Window, div, point,
@@ -204,8 +205,8 @@ enum Item {
     Heading(&'static str),
     /// A setting: what it is, what it does, and the control that changes it.
     Row(Row),
-    /// Something that is more than a row: a list that grows, a form.
-    Block { words: &'static str, body: AnyElement },
+    /// Something that is more than a row: a list that grows, a form. `label` is what a search lists it as.
+    Block { label: &'static str, words: &'static str, body: AnyElement },
     /// A line about what is wrong.
     Trouble(SharedString),
 }
@@ -213,7 +214,7 @@ enum Item {
 struct Row {
     title: &'static str,
     detail: Option<(SharedString, Hsla)>,
-    /// More words that find it, which it does not say.
+    /// More words that find it, which it does not say (a row that declares none is found by its label and what it says).
     words: &'static str,
     control: AnyElement,
 }
@@ -296,6 +297,28 @@ enum There {
     Unsaid(String),
 }
 
+/// A row that goes with what is searched for: where it is, what it says, and the letters of its name that were looked for.
+struct Found {
+    page: Page,
+    title: &'static str,
+    detail: SharedString,
+    marks: Vec<std::ops::Range<usize>>,
+}
+
+/// The row that a search took the person to, lit for a moment so that it is seen among the others.
+struct Flash {
+    page: Page,
+    title: &'static str,
+    /// Whether the page was scrolled to it already: it is once, and the person's own scrolling is let be after.
+    scrolled: std::cell::Cell<bool>,
+}
+
+/// How long the row that was gone to stays lit.
+const FLASH: std::time::Duration = std::time::Duration::from_millis(1800);
+
+/// The page that was open last, kept for the next time the settings are opened (and, in a file, the next time Cursio is).
+static LAST_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub struct SettingsView {
     focus: FocusHandle,
     /// What the file says now: what the controls show.
@@ -377,6 +400,15 @@ pub struct SettingsView {
     /// Whether the user's shell was asked for them, which it is once.
     acp_asked: bool,
     _acp_look: Option<Task<()>>,
+    /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
+    results_shown: Vec<(Page, &'static str)>,
+    cursor: usize,
+    /// How many rows each page has of what is searched for, as the list of pages tells it.
+    counts: [usize; Page::ALL.len()],
+    /// The row that was gone to, while it is lit, and the place it was laid out at (to scroll to it once).
+    flash: Option<Flash>,
+    flash_at: std::cell::Cell<Option<usize>>,
+    _flash_task: Option<Task<()>>,
 }
 
 impl SettingsView {
@@ -393,7 +425,11 @@ impl SettingsView {
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
-        let search_changes = cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify());
+        let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
+            // What was typed is a new search: the keyboard is on its best row again.
+            this.cursor = 0;
+            cx.notify();
+        });
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -421,7 +457,7 @@ impl SettingsView {
             there: HashMap::new(),
             there_said: HashMap::new(),
             there_busy: None,
-            page: Page::Appearance,
+            page: Page::ALL[LAST_PAGE.load(std::sync::atomic::Ordering::Relaxed).min(Page::ALL.len() - 1)],
             search,
             _search_changes: search_changes,
             scroll: ScrollHandle::new(),
@@ -438,6 +474,12 @@ impl SettingsView {
             acp_found: agents::installed(&acp_programs(), &agents::search_dirs()),
             acp_asked: false,
             _acp_look: None,
+            results_shown: Vec::new(),
+            cursor: 0,
+            counts: [0; Page::ALL.len()],
+            flash: None,
+            flash_at: std::cell::Cell::new(None),
+            _flash_task: None,
         };
         window.focus(&view.focus, cx);
         view
@@ -478,6 +520,7 @@ impl SettingsView {
             self.stop_recording(cx);
         }
         self.page = page;
+        LAST_PAGE.store(Page::ALL.iter().position(|known| *known == page).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         if page == Page::Projects {
             self.root_note = None;
             self.look_in_roots(cx);
@@ -658,6 +701,21 @@ impl SettingsView {
         }
         out.push_str(&format!("  scrollback: {}\n", self.config.terminal.scrollback));
         out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
+        if !self.results_shown.is_empty() {
+            let shown: Vec<String> =
+                self.results_shown.iter().map(|(page, title)| format!("{}/{title}", page.name())).collect();
+            out.push_str(&format!("  results: {} (the keyboard is on {})\n", shown.join("; "), self.cursor));
+            let counts: Vec<String> = Page::ALL
+                .iter()
+                .zip(self.counts)
+                .filter(|(_, count)| *count > 0)
+                .map(|(page, count)| format!("{} {count}", page.name()))
+                .collect();
+            out.push_str(&format!("  counts: {}\n", counts.join(", ")));
+        }
+        if let Some(flash) = &self.flash {
+            out.push_str(&format!("  lit: {} on {}\n", flash.title, flash.page.name()));
+        }
         if !self.config.project_roots.is_empty() {
             out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
         }
@@ -1268,8 +1326,15 @@ impl SettingsView {
             }
             // Tab does not go on to what is behind the settings.
             "tab" => cx.stop_propagation(),
-            // The search is what is typed: Return has nothing more to say.
-            "enter" if in_search => cx.stop_propagation(),
+            // What was found: the arrows move through it and Return goes to the row; with nothing found it has nothing to say.
+            "enter" if in_search => {
+                self.open_result(self.cursor, window, cx);
+                cx.stop_propagation();
+            }
+            "down" | "up" if in_search && !self.results_shown.is_empty() => {
+                self.move_result(event.keystroke.key == "down", cx);
+                cx.stop_propagation();
+            }
             // Looking for something: a slash, as in a browser, or Cmd-F.
             "/" if bare && !in_field => self.focus_search(window, cx),
             "f" if held.platform && !held.control && !held.alt => self.focus_search(window, cx),
@@ -1467,9 +1532,28 @@ impl SettingsView {
                     // With words under the title the control stands on the title's line, whatever the words come to;
                     // with none it is the middle of the row.
                     let told = row.detail.is_some();
+                    let lit = self.flash.as_ref().is_some_and(|flash| flash.page == self.page && flash.title == row.title);
+                    if lit && self.flash.as_ref().is_some_and(|flash| !flash.scrolled.get()) {
+                        self.flash_at.set(Some(laid.len()));
+                    }
                     laid.push(
                         div()
                             .flex_none()
+                            .relative()
+                            .when(lit, |line| {
+                                // A wash that fades where motion is wanted, and stays while the row is lit where it is not.
+                                let wash = div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(-controls::SM))
+                                    .right(px(-controls::SM))
+                                    .rounded(px(controls::RADIUS_CARD))
+                                    .bg(theme.accent.opacity(0.16));
+                                line.child(widgets::eased(widgets::moves(), wash, "settings-flash", FLASH, |wash: Div, done| {
+                                    wash.opacity(1.0 - widgets::settle(done))
+                                }))
+                            })
                             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
                             .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
                             .flex()
@@ -1592,13 +1676,13 @@ impl SettingsView {
     }
 
     /// A word in capitals over a section of a page: the same over a group of rows and over a form.
-    fn caption(&self, title: &'static str) -> Div {
+    fn caption(&self, title: impl AsRef<str>) -> Div {
         div()
             .flex_none()
             .text_size(px(11.5))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(self.theme.text_dim)
-            .child(title.to_uppercase())
+            .child(title.as_ref().to_uppercase())
     }
 
     /// What a section is for, in words that are read once.
@@ -2643,6 +2727,7 @@ impl SettingsView {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => vec![Item::Block {
+                label: "Project folders",
                 words: "projects folders roots where code repos repositories git look find known directory list palette",
                 body: self.roots_block(window, cx).into_any_element(),
             }],
@@ -2655,9 +2740,9 @@ impl SettingsView {
                 let words = "computers machines ssh remote server host install connect add mac mini";
                 let mut items = Vec::new();
                 if !self.config.machines.is_empty() {
-                    items.push(Item::Block { words, body: self.machine_list(cx).into_any_element() });
+                    items.push(Item::Block { label: "Your computers", words, body: self.machine_list(cx).into_any_element() });
                 }
-                items.push(Item::Block { words, body: self.machine_form(window, cx).into_any_element() });
+                items.push(Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() });
                 items
             }
         }
@@ -2857,6 +2942,7 @@ impl SettingsView {
                 at_once,
             ),
             Item::Block {
+                label: "History file",
                 words: "history file histfile path commands where zsh bash fish",
                 body: self.history_file_block(window, cx).into_any_element(),
             },
@@ -3221,6 +3307,7 @@ impl SettingsView {
         items.extend(vec![
             Item::Heading("Give agents tools"),
             Item::Block {
+                label: "What agents can use",
                 words: "mcp tools give agents panes browser screen computer use pictures mouse keyboard",
                 body: self
                     .lead(
@@ -3253,10 +3340,12 @@ impl SettingsView {
                 ),
             ),
             Item::Block {
+                label: "Which agents have the tools",
                 words: "mcp tools claude codex cursor omp pi opencode give update take away",
                 body: self.tools_agents(cx).into_any_element(),
             },
             Item::Block {
+                label: "How an agent finds the tools",
                 words: "mcp tools how agent knows finds learns own browser overlap duplicate instructions ask",
                 body: self
                     .block_title(
@@ -3496,58 +3585,156 @@ impl SettingsView {
                 welcome,
             ),
             Item::Block {
+                label: "Agents over ACP",
                 words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
                 body: self.over_acp(cx).into_any_element(),
             },
             Item::Block {
+                label: "Programs to follow",
                 words: "programs agents follow track names custom",
                 body: self.programs(window, cx).into_any_element(),
             },
             Item::Block {
+                label: "Agents in the palette",
                 words: "palette command start launch agents custom",
                 body: self.palette_agents(window, cx).into_any_element(),
             },
         ]
     }
 
-    /// Every page's rows that this is looked for in, with the page each is on.
-    /// A row that two pages have is told once.
-    fn found(&self, query: &str, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let mut found = Vec::new();
-        let mut told: Vec<&'static str> = Vec::new();
+    /// The rows of every page that go with what is typed, grouped under the pages in the order of the pages, the best first
+    /// in each. A row that two pages have is told once. A block (a list, a form) is looked for by what it is called.
+    fn found_rows(&self, query: &str, window: &Window, cx: &mut Context<Self>) -> Vec<Found> {
+        struct Known {
+            page: Page,
+            title: &'static str,
+            detail: String,
+            words: &'static str,
+        }
+        let mut known: Vec<Known> = Vec::new();
         for page in Page::ALL {
-            let mut hits = Vec::new();
             for item in self.items(page, window, cx) {
-                let hay = match &item {
-                    Item::Row(row) => format!(
-                        "{} {} {} {}",
-                        row.title,
-                        row.detail.as_ref().map(|(detail, _)| detail.as_ref()).unwrap_or(""),
-                        row.words,
-                        page.title()
-                    ),
-                    Item::Block { words, .. } => format!("{words} {}", page.title()),
-                    Item::Heading(_) | Item::Trouble(_) => continue,
-                }
-                .to_lowercase();
-                if !words.iter().all(|word| hay.contains(word.as_str())) {
-                    continue;
-                }
-                if let Item::Row(row) = &item {
-                    if told.contains(&row.title) {
-                        continue;
+                let (title, detail, words) = match &item {
+                    Item::Row(row) => {
+                        (row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words)
                     }
-                    told.push(row.title);
+                    Item::Block { label, words, .. } => (*label, String::new(), *words),
+                    Item::Heading(_) | Item::Trouble(_) => continue,
+                };
+                if !known.iter().any(|other| other.title == title) {
+                    known.push(Known { page, title, detail, words });
                 }
-                hits.push(item);
-            }
-            if !hits.is_empty() {
-                found.push(Item::Heading(page.title()));
-                found.extend(hits);
             }
         }
+        let entries: Vec<settings_search::Entry> = known
+            .iter()
+            .map(|one| settings_search::Entry { page: one.page.title(), label: one.title, detail: &one.detail, keywords: one.words })
+            .collect();
+        let mut found: Vec<Found> = settings_search::rank(query, &entries)
+            .into_iter()
+            .map(|hit| {
+                let one = &known[hit.index];
+                Found { page: one.page, title: one.title, detail: SharedString::from(one.detail.clone()), marks: hit.marks }
+            })
+            .collect();
+        // Under the names of the pages, in their order; a stable sort keeps the best first within each.
+        found.sort_by_key(|hit| Page::ALL.iter().position(|page| *page == hit.page));
         found
+    }
+
+    /// What was found, as lines to pick from: the name of each page that has some, its number, and under it the rows with the
+    /// letters that were looked for written stronger. The one the keyboard is on is lit.
+    fn result_rows(&self, found: &[Found], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let mut out = Vec::new();
+        let mut under: Option<Page> = None;
+        for (n, hit) in found.iter().enumerate() {
+            if under != Some(hit.page) {
+                under = Some(hit.page);
+                let count = found.iter().filter(|other| other.page == hit.page).count();
+                out.push(
+                    self.caption(format!("{}  \u{b7}  {count}", hit.page.title()))
+                        .pt(px(if n == 0 { 0.0 } else { SECTION_GAP }))
+                        .pb(px(4.0))
+                        .into_any_element(),
+                );
+            }
+            let chosen = n == self.cursor;
+            let title = hit.title;
+            // The letters are marked by their place among the characters; the text takes places among the bytes.
+            let at: Vec<usize> = hit.title.char_indices().map(|(at, _)| at).chain(Some(hit.title.len())).collect();
+            let strong = HighlightStyle {
+                color: Some(theme.accent),
+                font_weight: Some(gpui_kit::FontWeight::BOLD),
+                ..Default::default()
+            };
+            let marks: Vec<_> = hit
+                .marks
+                .iter()
+                .filter(|mark| mark.end < at.len())
+                .map(|mark| (at[mark.start]..at[mark.end], strong))
+                .collect();
+            let line = div()
+                .id(("settings-result", n))
+                .w_full()
+                .flex_none()
+                .px(px(controls::MD))
+                .py(px(crate::scale::row_pad(crate::scale::Row::Setting) - 1.0))
+                .rounded(px(controls::RADIUS_CARD))
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .cursor_pointer()
+                .when(chosen, |line| line.bg(controls::active_fill(&theme)))
+                .when(!chosen, |line| line.hover(|style| style.bg(controls::hover_fill(&theme))))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_result(n, window, cx)))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .line_height(px(TITLE_LINE))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
+                )
+                .when(!hit.detail.is_empty(), |line| {
+                    line.child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(12.0))
+                            .line_height(px(17.0))
+                            .text_color(theme.text_dim)
+                            .child(hit.detail.clone()),
+                    )
+                });
+            out.push(named(line, move || format!("settings-result-{n}")).into_any_element());
+        }
+        out
+    }
+
+    /// Goes to the row that was picked in the list of what was found: its page opens, the search is put away, and the row is
+    /// lit for a moment where it is.
+    fn open_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(&(page, title)) = self.results_shown.get(at) else { return };
+        self.go(page, window, cx);
+        window.focus(&self.focus, cx);
+        self.flash = Some(Flash { page, title, scrolled: std::cell::Cell::new(false) });
+        self._flash_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            let _ = this.update(cx, |this, cx| {
+                this.flash = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The keyboard goes to the next or the last of what was found.
+    fn move_result(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let last = self.results_shown.len().saturating_sub(1);
+        self.cursor = if forward { (self.cursor + 1).min(last) } else { self.cursor.saturating_sub(1) };
+        cx.notify();
     }
 
     /// The side of the card: what is looked for, the pages, and the file. When the window is narrow it is a strip over the
@@ -3593,6 +3780,7 @@ impl SettingsView {
                 }),
             || "search".to_string(),
         );
+        let search = named(search, || "settings-search".to_string());
         let open_config = named(
             widgets::button("open-config", "Open config.toml", Kind::Secondary, theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile))),
@@ -3619,7 +3807,11 @@ impl SettingsView {
                         .children(Page::ALL.iter().enumerate().map(|(ix, page)| {
                             let page = *page;
                             named(
-                                controls::chip(("page-chip", ix), page.title(), theme)
+                                controls::chip(
+                                    ("page-chip", ix),
+                                    if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
+                                    theme,
+                                )
                                     .selected(page == self.page && !searching)
                                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                         this.go(page, window, cx);
@@ -3646,8 +3838,9 @@ impl SettingsView {
             .child(div().h(px(8.0)).flex_none())
             // The pages are the library's menu items: it draws the one that is open and the one that is pointed at,
             // and says which is which to what reads the screen aloud.
-            .children(Page::ALL.map(|page| {
+            .children(Page::ALL.into_iter().enumerate().map(|(ix, page)| {
                 let active = page == self.page && !searching;
+                let count = self.counts[ix];
                 let item = SidebarMenuItem::new(page.title())
                     .active(active)
                     .text_size(px(13.0))
@@ -3656,7 +3849,29 @@ impl SettingsView {
                         window.focus(&this.focus, cx);
                     }))
                     .render(SharedString::from(format!("page-item-{}", page.name())), window, cx);
-                named(div().relative().w_full().flex_none().child(item), move || format!("page-{}", page.name()))
+                named(
+                    div()
+                        .relative()
+                        .w_full()
+                        .flex_none()
+                        .when(searching && count == 0, |row| row.opacity(0.5))
+                        .child(item)
+                        .when(searching, |row| {
+                            row.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right(px(controls::MD))
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.5))
+                                    .text_color(if count > 0 { theme.accent } else { theme.text_faint })
+                                    .child(SharedString::from(count.to_string())),
+                            )
+                        }),
+                    move || format!("page-{}", page.name()),
+                )
             }))
             .child(div().flex_1())
             .child(open_config)
@@ -3718,14 +3933,17 @@ impl Render for SettingsView {
 
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
-        let items = if searching { self.found(&query, window, cx) } else { self.items(self.page, window, cx) };
-        let none_found = searching && items.iter().all(|item| matches!(item, Item::Heading(_)));
+        let found = if searching { self.found_rows(&query, window, cx) } else { Vec::new() };
+        self.results_shown = found.iter().map(|hit| (hit.page, hit.title)).collect();
+        self.cursor = self.cursor.min(found.len().saturating_sub(1));
+        self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
+        let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
+        let none_found = searching && found.is_empty();
         let (title, about) = if searching {
-            let count = items.iter().filter(|item| !matches!(item, Item::Heading(_))).count();
-            let about = if count == 0 {
+            let about = if found.is_empty() {
                 format!("Nothing found for \u{201c}{query}\u{201d}.")
             } else {
-                format!("{count} found for \u{201c}{query}\u{201d}.")
+                format!("{} found for \u{201c}{query}\u{201d}. Up and down to move, Return to go to the setting.", found.len())
             };
             ("Search", about)
         } else {
@@ -3746,7 +3964,7 @@ impl Render for SettingsView {
                 .pb(px(24.0))
                 .flex()
                 .flex_col()
-                .children(self.lay_out(items))
+                .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
                 .when(none_found, |body| {
                     body.child(
                         controls::state_block(
@@ -3762,6 +3980,13 @@ impl Render for SettingsView {
                 }),
             || "settings-body".to_string(),
         );
+
+        if let Some(at) = self.flash_at.take() {
+            self.scroll.scroll_to_top_of_item(at);
+            if let Some(flash) = &self.flash {
+                flash.scrolled.set(true);
+            }
+        }
 
         div()
             .id("settings")
