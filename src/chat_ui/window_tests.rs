@@ -71,7 +71,7 @@ fn what_is_written_stays_in_the_field_with_its_files_while_the_link_to_the_sessi
     let file = a_file("down.txt");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.attach(&[file.clone()], cx);
+            view.attach(std::slice::from_ref(&file), cx);
             view.composer.update(cx, |input, cx| input.set_value("fix the build", window, cx));
             view.send(window, cx);
             assert_eq!(view.draft(cx), "fix the build", "the words are where they were written");
@@ -94,7 +94,7 @@ fn what_is_sent_leaves_the_field_with_its_files(cx: &mut TestAppContext) {
     let file = a_file("up.txt");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.attach(&[file.clone()], cx);
+            view.attach(std::slice::from_ref(&file), cx);
             view.composer.update(cx, |input, cx| input.set_value("fix the build", window, cx));
             view.send(window, cx);
             assert_eq!(view.draft(cx), "", "the field is empty once the words are sent");
