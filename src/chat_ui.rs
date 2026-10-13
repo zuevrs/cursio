@@ -51,7 +51,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod rich;
-#[cfg(test)]
+// These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
+#[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so

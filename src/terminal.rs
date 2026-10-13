@@ -550,8 +550,8 @@ impl Terminal {
         self.write(chat::input_command(input).into_bytes())
     }
 
-    /// The conversation as a program in the pane would tell it, for the tests of the chat window.
-    #[cfg(test)]
+    /// The conversation as a program in the pane would tell it, for the tests of the chat window (they run in the offscreen shape).
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn hears(&mut self, events: &[chat::Event], cx: &mut Context<Self>) {
         for event in events {
             self.hear_chat(&serde_json::to_string(event).expect("an event is JSON"), cx);
