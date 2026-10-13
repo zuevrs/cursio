@@ -79,6 +79,7 @@ mod stdio;
 mod suggest;
 #[cfg(test)]
 mod testkit;
+mod tmuxcc;
 mod tsp;
 mod ttyio;
 mod waiting;

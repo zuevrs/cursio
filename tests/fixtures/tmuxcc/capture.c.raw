@@ -1,0 +1,103 @@
+%begin 1791889942 285 0
+%end 1791889942 285 0
+%session-changed $0 main
+%output %0 sh-3.2$ 
+%window-renamed @0 bash
+%begin 1791889943 291 1
+%end 1791889943 291 1
+%output %0 for i in 1 2
+%output %0  
+%output %0 3
+%output %0 ; d
+%output %0 o
+%output %0  pri
+%output %0 n
+%output %0 tf
+%output %0  '
+%output %0 \134
+%output %0 03
+%output %0 3[
+%output %0 1;
+%output %0 3
+%output %0 %d
+%output %0 ml
+%output %0 in
+%output %0 e %d\134
+%output %0 033
+%output %0 [0m\134
+%output %0 n
+%output %0 ' 
+%output %0 $
+%output %0 i
+%output %0  $
+%output %0 i
+%output %0 ;
+%output %0  
+%output %0 d
+%output %0 on
+%output %0 e
+%output %0 \015\012
+%output %0 \033[1;31mline 1\033[0m\015\012\033[1;32mline 2\033[0m\015\012\033[1;33mline 3\033[0m\015\012
+%output %0 sh-3.2$ 
+%begin 1791889944 292 1
+sh-3.2$ for i in 1 2 3; do printf '\033[1;3%dmline %d\033[0m\n' $i $i; done
+[1m[31mline 1
+[32mline 2
+[33mline 3
+[0msh-3.2$ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%end 1791889944 292 1
+%begin 1791889944 293 1
+sh-3.2$ for i in 1 2 3; do printf '\033[1;3%dmline %d\033[0m\n' $i $i; done
+%end 1791889944 293 1
+%begin 1791889944 294 1
+sh-3.2$ for i in 1 2 3; do printf '\033[1;3%dmline %d\033[0m\n' $i $i; done
+[1m[31mline 1[0m
+[1m[32mline 2[0m
+[1m[33mline 3[0m
+sh-3.2$
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%end 1791889944 294 1
+%begin 1791889945 295 1
+8 4 0 80 24 0
+%end 1791889945 295 1
+%begin 1791889945 296 1
+1|0|0|0|0|1
+%end 1791889945 296 1
+%exit
