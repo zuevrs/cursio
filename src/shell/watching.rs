@@ -314,8 +314,10 @@ impl Shell {
         };
         let now = Instant::now();
         let away = now.saturating_duration_since(self.far.shown);
+        let before = self.far.watches[at].news();
         let asks = self.far.watches[at].answered(said, now);
         self.far.watches[at].schedule(now, Some(away));
+        let changed = !asks.is_empty() || self.far.watches[at].news() != before;
         for ask in &asks {
             let settings = &self.config.notifications;
             if settings.enabled && !notify::window_active(window) && !self.linked(name, cx) {
@@ -325,9 +327,12 @@ impl Shell {
         // The loop waits for what is next; this answer may have made that sooner.
         self.far.task = None;
         self.wake_watching(window, cx);
-        self.refresh_attention(window, cx);
-        self.refresh_rail(window, cx);
-        cx.notify();
+        // While agents work it is asked every few seconds: an answer that says what the last one said draws nothing.
+        if changed {
+            self.refresh_attention(window, cx);
+            self.refresh_rail(window, cx);
+            cx.notify();
+        }
     }
 
     /// Ask it again now (the entry of a computer that cannot be reached has a button for that, and so has an answer that was
