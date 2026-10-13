@@ -72,6 +72,10 @@ pub fn run() {
     } else {
         State::default()
     };
+    // A server of the window's own ends with the process, and the kernel hangs up the terminal of every pane at that very moment, while
+    // the programs on them may be asking it something in their own handlers of the hang-up (macOS 26.5.1 went down on that four times).
+    // So the programs are hung up on first, here, and given the time to go.
+    let ends_with_the_window = (!session.persistent()).then(|| session.clone());
 
     // What the shortcut and the menu bar icon ask for comes from the system's
     // event loop, and is carried out in the app.
@@ -92,6 +96,15 @@ pub fn run() {
             cx.set_reduce_motion(true);
         }
 
+        if let Some(session) = ends_with_the_window {
+            cx.on_app_quit(move |_| {
+                session.shutdown();
+                // The server hangs every program up, waits 250 ms, and ends what is left of them.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                async {}
+            })
+            .detach();
+        }
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &About, _| {
             #[cfg(target_os = "macos")]
