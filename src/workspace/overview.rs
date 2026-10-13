@@ -287,7 +287,12 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
-        self.close_tab_at(ix, window, cx);
+        // A pinned tab asks first: the card stays until it is asked again.
+        let before = self.tabs.len();
+        self.request_close_tab(ix, window, cx);
+        if self.tabs.len() == before {
+            return;
+        }
         let (count, front) = (self.tabs.len(), self.active);
         let Some(overview) = self.overview.as_mut() else {
             return;

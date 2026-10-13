@@ -299,6 +299,9 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
         KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
         KeyBinding::new("cmd-shift-w", CloseTab, Some("Workspace")),
+        // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
+        KeyBinding::new("cmd-shift-t", ReopenClosedTab, Some("Workspace")),
+        KeyBinding::new("cmd-alt-p", PinTab, Some("Workspace")),
         KeyBinding::new("cmd-d", SplitRight, Some("Workspace")),
         KeyBinding::new("cmd-shift-d", SplitDown, Some("Workspace")),
         KeyBinding::new("cmd-shift-]", NextTab, Some("Workspace")),
@@ -359,7 +362,7 @@ fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd--", "cmd-0", "cmd-alt-=", "cmd-alt-+", "cmd-alt--", "cmd-alt-0",
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
-        "cmd-shift-a", "cmd-shift-\\",
+        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }
@@ -439,8 +442,10 @@ fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::separator(),
             MenuItem::action("Close Pane", ClosePane),
             MenuItem::action("Close Tab", CloseTab),
+            MenuItem::action("Reopen Closed Tab", ReopenClosedTab),
             MenuItem::separator(),
             MenuItem::action("Rename Tab…", RenameTab),
+            MenuItem::action("Pin Tab", PinTab),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Copy", CopySelection, OsAction::Copy),

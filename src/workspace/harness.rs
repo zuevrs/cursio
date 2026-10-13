@@ -174,7 +174,7 @@ impl Workspace {
         let tints = self.tab_tints();
         for (ix, tab) in self.tabs.iter().enumerate() {
             out.push_str(&format!(
-                "{} tab {ix}{}{}{}{}\n",
+                "{} tab {ix}{}{}{}{}{}\n",
                 if ix == self.active { ">" } else { " " },
                 if ix == self.active { " (active)" } else { "" },
                 tab.name
@@ -188,11 +188,13 @@ impl Workspace {
                     .flatten()
                     .map(|tint| format!(" [colour: {}]", mark::TINTS[tint].0))
                     .unwrap_or_default(),
-                // The project it was pinned to.
-                tab.pinned
+                // The project it was kept with.
+                tab.kept_with
                     .as_deref()
-                    .map(|root| format!(" [pinned: {}]", projects::name_of(root)))
+                    .map(|root| format!(" [kept with: {}]", projects::name_of(root)))
                     .unwrap_or_default(),
+                // Pinned to the start of the row.
+                if tab.pinned { " [pinned]" } else { "" },
             ));
             for id in tab.root.leaves() {
                 let (heading, link) = self
@@ -273,6 +275,23 @@ impl Workspace {
             -f32::from(self.tab_scroll.offset().x),
         ));
         out.push_str(&self.describe_sidebar(cx));
+        // The tabs that were closed lately, and the ones still being drawn on their way out (none while motion is off).
+        if !self.closed.is_empty() {
+            let home = crate::procinfo::home();
+            let listed: Vec<String> = self
+                .closed
+                .iter()
+                .map(|closed| {
+                    let (title, detail) = tabs::closed_line(closed, home.as_deref());
+                    format!("{title} ({detail}{})", if closed.pinned { ", pinned" } else { "" })
+                })
+                .collect();
+            out.push_str(&format!("closed tabs: {}: {}\n", listed.len(), listed.join(" | ")));
+        }
+        let closing = self.leaving.iter().filter(|ghost| tabs::is_closing(ghost.since.elapsed())).count();
+        if closing > 0 {
+            out.push_str(&format!("closing: {closing}\n"));
+        }
         // The projects whose tabs are folded into one chip, and what each chip stands for.
         for item in self.strip_items() {
             if let tabs::Item::Folded { root, tabs: members } = item {

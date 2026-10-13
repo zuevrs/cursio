@@ -68,6 +68,9 @@ actions!(
         CopyLastOutput,
         // The output of the block the pointer is on.
         SelectBlockOutput,
+        // Tabs: pinned to the start of the row, and brought back when closed.
+        PinTab,
+        ReopenClosedTab,
     ]
 );
 

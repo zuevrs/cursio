@@ -267,8 +267,11 @@ struct Tab {
     focused: PaneId,
     /// The name the user gave it; without one it shows what runs in it.
     name: Option<String>,
-    /// The project the user pinned it to: it stays among that project's tabs, whatever its shell does.
-    pinned: Option<PathBuf>,
+    /// The project the user kept it with: it stays among that project's tabs, whatever its shell does.
+    kept_with: Option<PathBuf>,
+    /// Pinned to the start of the row, as a browser pins a tab: it stands before the others, small, and is closed only
+    /// when asked twice.
+    pinned: bool,
 }
 
 /// A tab's name being typed, in the place of the name.
@@ -679,6 +682,14 @@ pub struct Workspace {
     strip_settling: bool,
     /// The tab that was opened last: it arrives (fades in) rather than appears.
     arrived: Option<u64>,
+    /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
+    closed: Vec<crate::config::ClosedTab>,
+    /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
+    closing_pinned: Option<(u64, Instant)>,
+    /// The project whose tabs were asked to be closed all at once, and when: the same ask again closes them.
+    closing_project: Option<(PathBuf, Instant)>,
+    /// What was closed a moment ago and is drawn on its way out; only while motion is wanted (see `tab_ops::Leaving`).
+    leaving: Vec<tab_ops::Leaving>,
     /// How wide the free space after the tabs was when last drawn: with the
     /// strip itself, the room the tabs have.
     spare: Rc<Cell<f32>>,
@@ -1163,6 +1174,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))
             .on_action(cx.listener(Self::on_open_sessions))
+            .on_action(cx.listener(Self::on_pin_tab))
+            .on_action(cx.listener(Self::on_reopen_closed_tab))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);

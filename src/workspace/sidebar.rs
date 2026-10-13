@@ -34,9 +34,15 @@ pub(super) struct TabMenu {
 enum TabDo {
     Rename,
     Mark,
+    /// Pin it to the start of the row, or let go of that.
     Pin,
     Unpin,
     Close,
+    /// Keep it with the project it is grouped under, or let go of that.
+    Keep,
+    LetGo,
+    CloseOthers,
+    CloseAfter,
 }
 
 /// What the window keeps of the sidebar.
@@ -151,22 +157,96 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::Close => assets::CLOSE,
+        TabDo::Keep | TabDo::LetGo => assets::FOLDER,
+        TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
     }
 }
 
-fn tab_menu_items(pinned: bool, in_project: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+/// The lines of the menu of a tab. `pinned` is a tab pinned to the start of the row; `kept` one that is kept with a
+/// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
+/// kept with; `vertical` says which way "after" goes.
+fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     let mut items = vec![("Rename Tab", "rename", TabDo::Rename), ("Mark Agent\u{2026}", "mark", TabDo::Mark)];
-    if pinned {
-        items.push(("Unpin from Its Project", "unpin", TabDo::Unpin));
+    items.push(if pinned { ("Unpin Tab", "unpin", TabDo::Unpin) } else { ("Pin Tab", "pin", TabDo::Pin) });
+    if kept {
+        items.push(("Let Go of Project", "let-go", TabDo::LetGo));
     } else if in_project {
-        items.push(("Pin to Its Project", "pin", TabDo::Pin));
+        items.push(("Keep with Project", "keep", TabDo::Keep));
     }
-    items.push(("Close Tab", "close", TabDo::Close));
+    items.push((if pinned { "Close Pinned Tab\u{2026}" } else { "Close Tab" }, "close", TabDo::Close));
+    items.push(("Close Other Tabs", "close-others", TabDo::CloseOthers));
+    let after = if vertical { "Close Tabs Below" } else { "Close Tabs to the Right" };
+    items.push((after, "close-after", TabDo::CloseAfter));
     items
 }
 
+/// How high the row of a tab is: a line, or two when the list is of what the agents do, and the quiet line of what the tab
+/// knows of itself makes it one line more.
+fn row_height(two: bool, with_facts: bool) -> f32 {
+    crate::scale::row_height(if two { crate::scale::Row::TabTwo } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }
+}
+
 impl Workspace {
+    /// How high the row of this tab is in the list now.
+    pub(super) fn side_row_height(&self, row: &Row, _cx: &gpui_kit::App) -> f32 {
+        let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
+        let with_facts = !crate::facts::line(&row.facts, self.config.tab_facts, room).is_empty();
+        row_height(self.sidebar.activity, with_facts)
+    }
+
+    /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height and fades, and
+    /// the rows under it come up as it goes. It takes no click.
+    pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (height, serial, row) = (ghost.height, ghost.serial, &ghost.row);
+        // The row is its full height inside a box that shortens: a border would keep the box from reaching nothing.
+        let inside = div()
+            .mx(px(SIDE))
+            .pl(px(10.0))
+            .pr(px(6.0))
+            .h(px(height))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(if row.front { theme.card_border } else { gpui_kit::transparent_black() })
+            .when(row.front, |this| this.bg(theme.pill_active))
+            .child(self.side_face(row))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(13.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(SharedString::from(row.title.clone())),
+                    )
+                    .when(self.sidebar.activity, |this| {
+                        this.child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .line_height(px(15.0))
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(row.second.clone())),
+                        )
+                    }),
+            );
+        let outside = div().h(px(height)).flex_none().overflow_hidden().child(inside);
+        widgets::eased(true, outside, ("side-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
+            let (left, clear) = tabs::closing_look(done);
+            outside.h(px(height * left)).opacity(clear)
+        })
+    }
+
     /// Whether the tabs are asked to be in the sidebar.
     pub(super) fn vertical(&self) -> bool {
         self.config.tabs == crate::config::TabsLayout::Vertical
@@ -341,6 +421,7 @@ impl Workspace {
                     project: self.tab_group(tab).map(Path::to_path_buf),
                     front: ix == self.active,
                     facts: self.tab_facts(ix, cx),
+                    pinned: tab.pinned,
                     title,
                 }
             })
@@ -483,7 +564,21 @@ impl Workspace {
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(4.0)).child(div().flex_1().min_w_0().child(title)).child(more))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(div().flex_1().min_w_0().child(title))
+                    // A pinned tab says so, where it can be seen without resting on it.
+                    .children(row.pinned.then(|| {
+                        probe::named(
+                            div().flex_none().child(glyph(assets::PIN, 11.0, theme.text_faint)),
+                            move || format!("side-pin-{ix}"),
+                        )
+                    }))
+                    .child(more),
+            )
             .when(two && !renaming, |this| {
                 this.child(
                     div()
@@ -524,7 +619,7 @@ impl Workspace {
             .mx(px(SIDE))
             .pl(px(10.0))
             .pr(px(6.0))
-            .h(px(crate::scale::row_height(if two { crate::scale::Row::TabTwo } else { crate::scale::Row::Tab }) + if with_facts { ROW_FACTS } else { 0.0 }))
+            .h(px(row_height(two, with_facts)))
             .flex_none()
             .flex()
             .items_center()
@@ -557,7 +652,7 @@ impl Workspace {
                     MouseButton::Middle,
                     cx.listener(move |this, _: &gpui_kit::MouseUpEvent, window, cx| {
                         cx.stop_propagation();
-                        this.close_tab_at(ix, window, cx);
+                        this.request_close_tab(ix, window, cx);
                     }),
                 )
             })
@@ -707,8 +802,19 @@ impl Workspace {
                         list.push(Self::side_heading(&group.name, theme, heading));
                         heading += 1;
                     }
+                    // A picture of a tab that was just closed stands where its row was: under the row that was above it.
+                    let here = (group.pinned, group.project.clone());
+                    let pictures = |above: Option<u64>| -> Vec<gpui_kit::AnyElement> {
+                        self.leaving
+                            .iter()
+                            .filter(|ghost| ghost.group == here && ghost.above == above)
+                            .map(|ghost| self.side_leaving(ghost))
+                            .collect()
+                    };
+                    list.extend(pictures(None));
                     for at in &group.rows {
                         list.push(self.side_row(&rows[*at], activity, cx));
+                        list.extend(pictures(Some(rows[*at].tab)));
                     }
                 }
             }
@@ -926,7 +1032,7 @@ impl Workspace {
     }
 
     /// The same mark, as small as the discs of the strip.
-    fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
+    pub(super) fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
         let theme = self.theme;
         let ring = match row.look {
             rail::Look::Working => Some(theme.accent),
@@ -950,7 +1056,13 @@ impl Workspace {
         let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
             return;
         };
-        let items = tab_menu_items(self.tabs[ix].pinned.is_some(), self.tab_group(&self.tabs[ix]).is_some());
+        let tab_now = &self.tabs[ix];
+        let items = tab_menu_items(
+            tab_now.pinned,
+            tab_now.kept_with.is_some(),
+            self.tab_group(tab_now).is_some(),
+            self.vertical(),
+        );
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -964,7 +1076,7 @@ impl Workspace {
                         let look = controls::MenuLook {
                             icon: Some(tab_menu_icon(what)),
                             keys: (what == TabDo::Close).then(|| "\u{21e7}\u{2318}W".into()),
-                            destructive: what == TabDo::Close,
+                            destructive: matches!(what, TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter),
                         };
                         probe::named(controls::menu_line(label, look, true, theme), move || format!("tab-menu-{key}"))
                     })
@@ -995,6 +1107,7 @@ impl Workspace {
 
     /// Does what was picked in the menu of a tab, and closes the menu.
     fn tab_menu_do(&mut self, what: TabDo, tab: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let asked_at = self.sidebar.menu.as_ref().map(|menu| menu.at.0);
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         let Some(ix) = self.tabs.iter().position(|candidate| candidate.id == tab) else {
@@ -1004,16 +1117,24 @@ impl Workspace {
             TabDo::Rename => self.start_rename(ix, window, cx),
             TabDo::Mark => {
                 let pane = self.tabs[ix].focused;
-                let at = self.side_width(f32::from(crate::scale::viewport(window).width)) + 24.0;
+                // Beside the list in the sidebar; where the menu itself was asked for in the strip.
+                let at = match asked_at {
+                    Some(x) if !self.vertical() => crate::scale::design(x),
+                    _ => self.side_width(f32::from(crate::scale::viewport(window).width)) + 24.0,
+                };
                 self.open_mark_menu(pane, at, window, cx);
             }
-            TabDo::Pin => {
+            TabDo::Pin => self.set_pinned(tab, true, cx),
+            TabDo::Unpin => self.set_pinned(tab, false, cx),
+            TabDo::Keep => {
                 if let Some(root) = self.tab_root_at(ix) {
-                    self.set_pin(tab, Some(root), cx);
+                    self.set_kept_with(tab, Some(root), cx);
                 }
             }
-            TabDo::Unpin => self.set_pin(tab, None, cx),
-            TabDo::Close => self.close_tab_at(ix, window, cx),
+            TabDo::LetGo => self.set_kept_with(tab, None, cx),
+            TabDo::Close => self.request_close_tab(ix, window, cx),
+            TabDo::CloseOthers => self.close_tabs_but(tab, false, window, cx),
+            TabDo::CloseAfter => self.close_tabs_but(tab, true, window, cx),
         }
         cx.notify();
     }
@@ -1091,18 +1212,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_menu_of_a_tab_offers_the_pin_that_fits() {
-        let keys = |pinned, in_project| -> Vec<&'static str> {
-            tab_menu_items(pinned, in_project).into_iter().map(|(_, key, _)| key).collect()
+    fn the_menu_of_a_tab_offers_the_pin_and_the_project_line_that_fit() {
+        let keys = |pinned, kept, in_project| -> Vec<&'static str> {
+            tab_menu_items(pinned, kept, in_project, false).into_iter().map(|(_, key, _)| key).collect()
         };
-        assert_eq!(keys(false, true), ["rename", "mark", "pin", "close"]);
-        assert_eq!(keys(true, true), ["rename", "mark", "unpin", "close"]);
-        // Pinned to a project, a tab is let go of it even when its shell is in none.
-        assert_eq!(keys(true, false), ["rename", "mark", "unpin", "close"]);
-        // No project, nothing to pin to.
-        assert_eq!(keys(false, false), ["rename", "mark", "close"]);
-        // Closing is the last, and the only one that is not a small thing.
-        assert_eq!(tab_menu_items(false, false).last().map(|item| item.2), Some(TabDo::Close));
+        let tail = ["close", "close-others", "close-after"];
+        let with = |head: &[&'static str]| -> Vec<&'static str> { head.iter().chain(tail.iter()).copied().collect() };
+        // A tab can be pinned, and kept with the project it is in.
+        assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep"]));
+        // Pinned, it can be unpinned; kept with a project, let go of it, even when its shell is in none.
+        assert_eq!(keys(true, true, true), with(&["rename", "mark", "unpin", "let-go"]));
+        assert_eq!(keys(false, true, false), with(&["rename", "mark", "pin", "let-go"]));
+        // No project, nothing to keep it with; the pin is there all the same.
+        assert_eq!(keys(false, false, false), with(&["rename", "mark", "pin"]));
+        // The words say which way "after" goes, and that closing a pinned tab asks.
+        let words = |pinned, vertical| -> Vec<&'static str> {
+            tab_menu_items(pinned, false, false, vertical).into_iter().map(|(label, _, _)| label).collect()
+        };
+        assert_eq!(words(false, true).last(), Some(&"Close Tabs Below"));
+        assert_eq!(words(false, false).last(), Some(&"Close Tabs to the Right"));
+        assert!(words(true, false).contains(&"Close Pinned Tab\u{2026}"));
+        assert!(words(false, false).contains(&"Close Tab"));
     }
 
     #[test]

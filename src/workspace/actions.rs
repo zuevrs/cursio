@@ -15,16 +15,41 @@ impl Workspace {
             Command::ClosePane => {
                 if let Some(tab) = self.tabs.get(self.active) {
                     let id = tab.focused;
-                    self.close_pane_by_id(id, window, cx);
+                    // The last pane of a pinned tab is the tab: closing it asks, as closing the tab does.
+                    if tab.pinned && tab.root.leaves().len() == 1 {
+                        self.request_close_tab(self.active, window, cx);
+                    } else {
+                        self.close_pane_by_id(id, window, cx);
+                    }
                 }
             }
-            Command::CloseTab => self.close_tab_at(self.active, window, cx),
+            Command::CloseTab => self.request_close_tab(self.active, window, cx),
             Command::RenameTab => self.start_rename(self.active, window, cx),
             Command::GroupTabs => self.group_tabs(cx),
             Command::FoldProject => self.fold_front_project(window, cx),
             Command::UnfoldProjects => self.unfold_all(cx),
-            Command::PinTab => self.pin_front_tab(cx),
-            Command::UnpinTab => self.unpin_front_tab(cx),
+            // The key pins the tab in front, or unpins it when it is; the palette lists the one that fits.
+            Command::PinTab => {
+                if let Some(tab) = self.tabs.get(self.active) {
+                    let (id, pinned) = (tab.id, tab.pinned);
+                    self.set_pinned(id, !pinned, cx);
+                }
+            }
+            Command::UnpinTab => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) {
+                    self.set_pinned(id, false, cx);
+                }
+            }
+            Command::KeepWithProject => self.keep_front_tab(cx),
+            Command::LetGoOfProject => self.let_go_front_tab(cx),
+            Command::CloseOtherTabs | Command::CloseTabsToTheRight => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.id) {
+                    self.close_tabs_but(id, command == Command::CloseTabsToTheRight, window, cx);
+                }
+            }
+            Command::ReopenClosedTab => self.reopen_closed_tab(0, window, cx),
+            Command::ReopenClosedTabs => self.open_closed_tabs(window, cx),
+            Command::CloseProjectTabs => self.close_project_tabs(window, cx),
             Command::GoToTab => self.open_tabs(window, cx),
             Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
@@ -134,6 +159,14 @@ impl Workspace {
 
     pub(super) fn on_close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::CloseTab, window, cx);
+    }
+
+    pub(super) fn on_pin_tab(&mut self, _: &PinTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::PinTab, window, cx);
+    }
+
+    pub(super) fn on_reopen_closed_tab(&mut self, _: &ReopenClosedTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ReopenClosedTab, window, cx);
     }
 
     pub(super) fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {

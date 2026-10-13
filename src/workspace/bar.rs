@@ -1,6 +1,45 @@
 use super::*;
 
 impl Workspace {
+    /// The picture of a tab that was closed a moment ago, narrowing and fading where its chip was; the tabs after it come to
+    /// the gap as it goes. It is a picture and nothing else: it takes no click.
+    pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (width, serial, row) = (ghost.width, ghost.serial, &ghost.row);
+        // The chip is its full size inside a box that narrows: a border or a padding would keep the box from reaching nothing.
+        let inside = div()
+            .w(px(width))
+            .h(px(tabs::HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .pl(px(controls::XS))
+            .rounded(px(controls::RADIUS))
+            .border_1()
+            .border_color(if row.front { theme.pill_active_border } else { gpui_kit::transparent_black() })
+            .when(row.front, |this| this.bg(controls::active_fill(&theme)))
+            .child(self.side_face_small(row))
+            .when(!row.pinned, |this| {
+                this.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if row.front { theme.text } else { theme.text_dim })
+                        .child(SharedString::from(row.title.clone())),
+                )
+            });
+        let outside = div().h(px(tabs::HEIGHT)).w(px(width)).flex_none().overflow_hidden().child(inside);
+        widgets::eased(true, outside, ("tab-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
+            let (left, clear) = tabs::closing_look(done);
+            // The gap before the next chip goes with it, so that nothing jumps when the picture is taken away.
+            outside.w(px(width * left)).mr(px(-tabs::GAP * (1.0 - left))).opacity(clear)
+        })
+    }
+
     /// One chip for the tabs of a project that is folded: its name and colour, how many tabs it stands
     /// for, and how many of their panes ask something of the user. A click puts the tabs back.
     fn folded_chip(
@@ -25,8 +64,18 @@ impl Workspace {
             .filter_map(|ix| self.tabs.get(*ix))
             .map(|tab| tab.root.leaves().iter().filter(|pane| wants(pane)).count())
             .sum();
+        // What the agents in the tabs do, that the chip would otherwise hide: one at work, one that stopped with an error.
+        let (mut working, mut failed) = (0, 0);
+        for pane in members.iter().filter_map(|ix| self.tabs.get(*ix)).flat_map(|tab| tab.root.leaves()) {
+            let state = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).status.as_ref().map(|status| status.state));
+            match state {
+                Some(AgentState::Working) => working += 1,
+                Some(AgentState::Error) => failed += 1,
+                _ => {}
+            }
+        }
         let names: Vec<String> = members.iter().map(|ix| self.tab_label(*ix, cx).0).collect();
-        let tip = if asking > 0 { format!("{} tabs, {asking} ask something of you", members.len()) } else { names.join(", ") };
+        let tip = tabs::fold_tip(&names, asking, working, failed);
         let root = root.to_path_buf();
         let join = root.clone();
         let chip = div()
@@ -105,6 +154,11 @@ impl Workspace {
                         .child(SharedString::from(asking.to_string())),
                 )
             })
+            // An error is told by a red dot and work by a breathing one: both are in the tabs that the chip hides.
+            .when(failed > 0 || working > 0, |this| {
+                let dot = div().size(px(6.0)).flex_none().rounded_full().bg(if failed > 0 { theme.danger } else { theme.accent });
+                this.child(if failed > 0 { dot.into_any_element() } else { widgets::breathing(dot, ("tab-folded-busy", id)) })
+            })
             .child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, colour.opacity(0.8)));
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
@@ -139,7 +193,9 @@ impl Workspace {
         let room = self.strip_room();
         // What the strip has: the tabs, and a chip for each project whose tabs are folded.
         let items = self.strip_items();
-        let cell = tabs::cell_width(room, items.len());
+        // The pinned tabs are small and stand before the strip that moves: its room is for the others.
+        let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
+        let cell = tabs::cell_width(room, items.len() - pinned_items);
         // The first tab of each run of a project says which it is, if all of them
         // fit with that said: with more tabs than room, their colour is all they have.
         let labels: Vec<Option<(String, f32)>> = {
@@ -147,7 +203,10 @@ impl Workspace {
             let roots: Vec<Option<&Path>> = items
                 .iter()
                 .map(|item| match item {
-                    tabs::Item::Tab(ix) => self.tabs.get(*ix).and_then(|tab| self.tab_group(tab)),
+                    // A pinned tab says nothing of its project but by its colour.
+                    tabs::Item::Tab(ix) => {
+                        self.tabs.get(*ix).filter(|tab| !tab.pinned).and_then(|tab| self.tab_group(tab))
+                    }
                     tabs::Item::Folded { root, .. } => Some(root.as_path()),
                 })
                 .collect();
@@ -160,14 +219,15 @@ impl Workspace {
                     said[*ix] = Some(tabs::label_of(&projects::name_of(root)));
                 }
             }
-            let needed = items.len() as f32 * tabs::MIN_WIDTH
-                + items.len().saturating_sub(1) as f32 * tabs::GAP
+            let loose = items.len() - pinned_items;
+            let needed = loose as f32 * tabs::MIN_WIDTH
+                + loose.saturating_sub(1) as f32 * tabs::GAP
                 + said.iter().flatten().map(|(_, width)| *width).sum::<f32>()
                 + items.iter().filter(|item| matches!(item, tabs::Item::Folded { .. })).count() as f32 * 40.0;
             if cell.is_none() && room >= needed { said } else { vec![None; self.tabs.len()] }
         };
 
-        let tabs = items.iter().map(|item| {
+        let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
             let ix = match item {
                 tabs::Item::Tab(ix) => *ix,
                 tabs::Item::Folded { root, tabs: members } => {
@@ -183,6 +243,8 @@ impl Workspace {
                 .filter(|renaming| renaming.tab == tab.id)
                 .map(|renaming| renaming.field.clone());
             let renaming = field.is_some();
+            // A pinned tab is small: its disc and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
+            let compact = tab.pinned && !renaming;
             let carried = DraggedTab {
                 id: tab.id,
                 from: ix,
@@ -291,8 +353,11 @@ impl Workspace {
                 }))
                 .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
                 .flex_shrink(1.0)
-                .when_some(cell.filter(|_| !renaming), |this, cell| {
+                .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
                     this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
+                })
+                .when(compact, |this| {
+                    this.w(px(tabs::PINNED_WIDTH)).min_w(px(tabs::PINNED_WIDTH)).max_w(px(tabs::PINNED_WIDTH)).flex_none().justify_center()
                 })
                 .flex()
                 .items_center()
@@ -309,7 +374,10 @@ impl Workspace {
             let chip = controls::lit(chip, ElementId::from(("tab", tab.id)), active, controls::RADIUS, &theme, window, cx);
             // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked.
             let card = (!renaming).then(|| self.facts_card(ix, self.tab_label(ix, cx).0, None, cx)).flatten();
+            // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
+            let says = compact.then(|| widgets::tip_with(name.clone(), folder.clone().unwrap_or_else(|| "Pinned tab".to_string()), theme));
             let chip = chip
+                .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
                 .when_some(card, |this, card| this.hoverable_tooltip(card))
                 .when(!renaming, |this| {
                     this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -335,14 +403,14 @@ impl Workspace {
                     cx.stop_propagation();
                     this.drop_tab_on(carried.id, ix, cx);
                 }))
-                // A right click marks the pane that is in front in it.
+                // A right click opens the menu of the tab (the disc in it still marks its pane at once).
                 .when(!renaming, |this| {
+                    let id = tab.id;
                     this.on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if let Some(pane) = this.tabs.get(ix).map(|tab| tab.focused) {
-                                this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
-                            }
+                            cx.stop_propagation();
+                            this.open_tab_menu(id, event.position, window, cx);
                         }),
                     )
                 })
@@ -380,8 +448,8 @@ impl Workspace {
                     ))
                 })
                 .when_some(stack, |this, stack| this.child(stack))
-                // A tab that was pinned to a project says so, and a click on it lets it go.
-                .when_some(tab.pinned.as_deref().map(projects::name_of), |this, pinned_to| {
+                // A tab that was kept with a project says so, and a click on it lets it go.
+                .when_some(tab.kept_with.as_deref().map(projects::name_of).filter(|_| !compact), |this, kept_with| {
                     let colour: Hsla = tints
                         .get(ix)
                         .copied()
@@ -390,7 +458,7 @@ impl Workspace {
                     let id = tab.id;
                     this.child(probe::named(
                         widgets::pill(
-                            ("tab-pin", id),
+                            ("tab-keep", id),
                             16.0,
                             widgets::Colours {
                                 fill: gpui_kit::transparent_black(),
@@ -402,19 +470,26 @@ impl Workspace {
                             .size(px(16.0))
                             .justify_center()
                             .tooltip(widgets::tip_of(
-                                format!("Pinned to {pinned_to}"),
+                                format!("Kept with {kept_with}"),
                                 Some("It stays among that project's tabs. A click lets it go"),
                                 theme,
                             ))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
-                                this.set_pin(id, None, cx);
+                                this.set_kept_with(id, None, cx);
                             }))
-                            .child(glyph(assets::PIN, controls::ICON_SMALL, colour)),
+                            .child(glyph(assets::FOLDER, controls::ICON_SMALL, colour)),
+                        move || format!("tab-keep-{ix}"),
+                    ))
+                })
+                // A pinned tab says so after its disc.
+                .when(tab.pinned, |this| {
+                    this.child(probe::named(
+                        div().flex_none().flex().items_center().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint)),
                         move || format!("tab-pin-{ix}"),
                     ))
                 })
-                .child(match field {
+                .when(!compact, |this| this.child(match field {
                     Some(field) => div()
                         .flex_1()
                         .min_w_0()
@@ -465,8 +540,8 @@ impl Workspace {
                             )
                         })
                         .into_any_element(),
-                })
-                .when(asking > 1 && !renaming, |this| {
+                }))
+                .when(asking > 1 && !renaming && !compact, |this| {
                     this.child(
                         div()
                             .flex_none()
@@ -484,14 +559,14 @@ impl Workspace {
                             .child(SharedString::from(asking.to_string())),
                     )
                 })
-                // The close shows on the tab that is picked and on the one that is pointed at.
-                .when(!renaming, |this| this.child(
+                // The close shows on the tab that is picked and on the one that is pointed at; a pinned tab has none.
+                .when(!renaming && !tab.pinned, |this| this.child(
                     controls::small_button(("tab-close", tab.id), assets::CLOSE, theme)
                         .opacity(if active { 0.7 } else { 0.0 })
                         .group_hover(group, |style| style.opacity(1.0))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.close_tab_at(ix, window, cx);
+                            this.request_close_tab(ix, window, cx);
                         })),
                 ))
                 // The colour of its project, as a line under the tab.
@@ -517,7 +592,38 @@ impl Workspace {
             } else {
                 chip.into_any_element()
             }
-        });
+        }).collect();
+
+        // The pinned tabs stand in a row of their own before the strip, which is the one that moves. A picture of a tab that
+        // was just closed goes where its chip was: before the chip of the tab that came after it, or at the end of the row it
+        // was in; one whose place is gone from the strip (folded away) is not drawn.
+        let first_of = |item: &tabs::Item| -> (u64, bool) {
+            match item {
+                tabs::Item::Tab(ix) => (self.tabs[*ix].id, self.tabs[*ix].pinned),
+                tabs::Item::Folded { tabs: members, .. } => (self.tabs[members[0]].id, false),
+            }
+        };
+        let mut pinned_row: Vec<gpui_kit::AnyElement> = Vec::new();
+        let mut strip_row: Vec<gpui_kit::AnyElement> = Vec::new();
+        let mut placed = vec![false; self.leaving.len()];
+        for (item, chip) in items.iter().zip(built) {
+            let (first, pinned) = first_of(item);
+            let row = if pinned { &mut pinned_row } else { &mut strip_row };
+            for (at, ghost) in self.leaving.iter().enumerate() {
+                if !placed[at] && ghost.next == Some(first) && ghost.row.pinned == pinned {
+                    placed[at] = true;
+                    row.push(self.chip_leaving(ghost));
+                }
+            }
+            row.push(chip);
+        }
+        for (at, ghost) in self.leaving.iter().enumerate() {
+            if !placed[at] && (ghost.next.is_none() || ghost.row.pinned) {
+                let row = if ghost.row.pinned { &mut pinned_row } else { &mut strip_row };
+                row.push(self.chip_leaving(ghost));
+            }
+        }
+        let (has_pins, has_rest) = (!pinned_row.is_empty(), !strip_row.is_empty());
 
         // More tabs than the strip shows: a way to all of them, by name.
         let hidden = self.tab_scroll.max_offset().x > px(2.0);
@@ -551,6 +657,10 @@ impl Workspace {
             .when(!vertical, |this| {
                 this.child(host)
                     .child(controls::separator(&theme))
+                    .children(has_pins.then(|| {
+                        div().flex_none().flex().items_center().gap(px(tabs::GAP)).children(pinned_row)
+                    }))
+                    .when(has_pins && has_rest, |this| this.child(controls::separator(&theme)))
                     .child(
                         div()
                             .id("tab-strip")
@@ -560,7 +670,7 @@ impl Workspace {
                             .gap(px(4.0))
                             .overflow_x_scroll()
                             .track_scroll(&self.tab_scroll)
-                            .children(tabs),
+                            .children(strip_row),
                     )
             })
             .children(front)
@@ -680,9 +790,9 @@ impl Workspace {
         of(&tab.focused).or_else(|| tab.root.leaves().iter().find_map(of))
     }
 
-    /// The folder of the project a tab is grouped under: the one it was pinned to, or else the one it is in.
+    /// The folder of the project a tab is grouped under: the one it was kept with, or else the one it is in.
     pub(super) fn tab_group<'a>(&'a self, tab: &'a Tab) -> Option<&'a Path> {
-        tabs::group_of(tab.pinned.as_deref(), self.tab_project(tab).map(|found| found.root.as_path()))
+        tabs::group_of(tab.kept_with.as_deref(), self.tab_project(tab).map(|found| found.root.as_path()))
     }
 
     /// The folder of the project the tab at `ix` is grouped under, when it is in one.
@@ -693,20 +803,27 @@ impl Workspace {
 
     /// Whether the tab at `ix` is folded away: its project is folded, and it is not the one in front.
     pub(super) fn tab_folded(&self, ix: usize) -> bool {
-        ix != self.active && self.tab_root_at(ix).is_some_and(|root| self.folded.contains(&root))
+        ix != self.active
+            && !self.tabs.get(ix).is_some_and(|tab| tab.pinned)
+            && self.tab_root_at(ix).is_some_and(|root| self.folded.contains(&root))
     }
 
     /// What the strip shows: each tab, or one chip for the tabs of a folded project that stand together.
     pub(super) fn strip_items(&self) -> Vec<tabs::Item> {
+        // A pinned tab is never folded into a chip: it is small already, and stands where it was pinned.
         let roots: Vec<Option<&Path>> =
-            self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+            self.tabs.iter().map(|tab| if tab.pinned { None } else { self.tab_group(tab) }).collect();
         tabs::strip_items(&roots, self.active, |root| self.folded.contains(root))
     }
 
     /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded).
     pub(super) fn scroll_to_tab(&self, ix: usize) {
+        // The chips of the pinned tabs are in a row of their own, so the place in the strip is among the others.
+        let pinned = self.tabs.iter().take_while(|tab| tab.pinned).count();
         let slot = tabs::slot_of(&self.strip_items(), ix).unwrap_or(ix);
-        self.tab_scroll.scroll_to_item(slot);
+        if let Some(slot) = slot.checked_sub(pinned) {
+            self.tab_scroll.scroll_to_item(slot);
+        }
     }
 
     /// Folds the tabs of a project into one chip. The tab in front goes to another project's tab first,

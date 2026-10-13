@@ -1646,14 +1646,52 @@ pub struct TabState {
     /// The name the user gave the tab; without one it shows what runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The folder of the project the user pinned the tab to: it stays among that project's tabs, whatever
-    /// its shell does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pinned: Option<String>,
+    /// The folder of the project the user kept the tab with: it stays among that project's tabs, whatever
+    /// its shell does. Written as `pinned`, which is what it was called before a tab could be pinned to the
+    /// start of the row.
+    #[serde(default, rename = "pinned", skip_serializing_if = "Option::is_none")]
+    pub kept_with: Option<String>,
+    /// Whether the user pinned the tab to the start of the row, as a browser does. Written as `pin`; a layout
+    /// from before this has none, and its tabs are not pinned.
+    #[serde(default, rename = "pin", skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     /// What the user marked the panes with (a colour, a picture), by the number
     /// of the pane: `coral:rocket`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub marks: std::collections::BTreeMap<u32, String>,
+}
+
+/// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
+/// called and marked with, and the session of the agent in it, if that can be gone back to. The program that ran in it
+/// is not kept: closing a tab ends it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClosedTab {
+    /// What the tab said of itself when it was closed, for the list of closed tabs.
+    pub title: String,
+    /// The name the user gave the tab, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What the pane in front was marked with (a colour, a picture): `coral:rocket`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
+    /// Whether it was pinned to the start of the row (`pin`, as in a tab's own record: `pinned` there is the project).
+    #[serde(rename = "pin", skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The folder of the project it was kept with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_with: Option<String>,
+    /// The folder of the pane in front.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// The agent that ran in it (`sessions::Product::key`) and the session it was in, when it can be gone back to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Whether that was as a conversation (a chat) and not in the agent's own screen.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
 }
 
 /// Where the window was, in points on the screen.
@@ -1766,6 +1804,9 @@ pub struct State {
     /// What was picked in the one search lately (see `palette::goto::Recent`), the latest first: a key for each, not a thing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub goto_recent: Vec<String>,
+    /// The tabs that were closed lately, the latest first: "Reopen Closed Tab" brings the first back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed_tabs: Vec<ClosedTab>,
 }
 
 impl State {
@@ -2345,7 +2386,8 @@ mod tests {
                 },
                 focused: 2,
                 name: Some("build".into()),
-                pinned: Some("/Users/me/code/app".into()),
+                kept_with: Some("/Users/me/code/app".into()),
+                pinned: true,
                 marks: [(1, "coral:rocket".to_string()), (2, "sky".to_string())].into(),
             }],
             appearance: Some("dark".into()),
@@ -2376,6 +2418,17 @@ mod tests {
             sessions: true,
             sessions_width: Some(280.0),
             goto_recent: vec!["cmd:Split Right".into(), "file:/Users/me/code/app/src/main.rs".into()],
+            closed_tabs: vec![ClosedTab {
+                title: "build".into(),
+                name: Some("build".into()),
+                mark: Some("coral:rocket".into()),
+                pinned: true,
+                kept_with: Some("/Users/me/code/app".into()),
+                cwd: Some("/Users/me/code/app".into()),
+                agent: Some("claude".into()),
+                session: Some("5f2c".into()),
+                chat: false,
+            }],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -2390,11 +2443,24 @@ mod tests {
         assert!(serde_json::from_str::<State>(old).unwrap().tabs[0].marks.is_empty());
         let plain = State { tabs: vec![TabState { marks: Default::default(), ..state.tabs[0].clone() }], ..state.clone() };
         assert!(!serde_json::to_string(&plain).unwrap().contains("marks"));
-        // The project a tab is pinned to is written, and a tab that is pinned to none writes none.
+        // The project a tab is kept with is written (as `pinned`, as it always was), and a tab that is kept with none
+        // writes none.
         assert!(text.contains(r#""pinned":"/Users/me/code/app""#));
-        let free = State { tabs: vec![TabState { pinned: None, ..state.tabs[0].clone() }], ..state.clone() };
+        let free = State { tabs: vec![TabState { kept_with: None, ..state.tabs[0].clone() }], ..state.clone() };
         assert!(!serde_json::to_string(&free).unwrap().contains("pinned"));
-        assert_eq!(serde_json::from_str::<State>(old).unwrap().tabs[0].pinned, None);
+        assert_eq!(serde_json::from_str::<State>(old).unwrap().tabs[0].kept_with, None);
+        // A tab pinned to the start of the row says so; one that is not writes nothing, and a layout from before
+        // there were pinned tabs reads as having none, and no closed tabs.
+        assert!(text.contains(r#""pin":true"#));
+        let loose = State {
+            tabs: vec![TabState { pinned: false, ..state.tabs[0].clone() }],
+            closed_tabs: Vec::new(),
+            ..state.clone()
+        };
+        assert!(!serde_json::to_string(&loose).unwrap().contains("\"pin\""));
+        assert!(!serde_json::from_str::<State>(old).unwrap().tabs[0].pinned);
+        assert!(serde_json::from_str::<State>(old).unwrap().closed_tabs.is_empty());
+        assert!(text.contains(r#""closed_tabs":[{"title":"build""#));
         assert!(text.contains(r#""name":"build""#));
         assert!(text.contains(r#""style":"dropdown""#));
         assert!(text.contains(r#""fullscreen":true"#));
