@@ -521,8 +521,29 @@ pub enum Setup {
 fn log_of(new: &Path, name: &str) -> PathBuf {
     match git_dir_of(new) {
         Some(admin) => admin.join(SETUP_LOG),
-        None => std::env::temp_dir().join(format!("cursio-setup-{name}-{}.log", std::process::id())),
+        None => private_log_in(&std::env::temp_dir(), name),
     }
+}
+
+/// A log of its own, made here and now: a name that is known beforehand (a name and a process) is a name that someone else
+/// on the computer can have made first, as a link to a file of the person's, which the setup would then write over. The file is
+/// made as a new one (and with a part of its name that is not guessed), and is the person's alone.
+fn private_log_in(folder: &Path, name: &str) -> PathBuf {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    let mut path = PathBuf::new();
+    for _ in 0..100 {
+        // `RandomState` is seeded from what the system gives for random numbers, and by each use differently.
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u32(std::process::id());
+        path = folder.join(format!("cursio-setup-{name}-{}-{:08x}.log", std::process::id(), hasher.finish() as u32));
+        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(_) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            // Not made: the setup's own opening of it says why when it is not there.
+            Err(_) => return path,
+        }
+    }
+    path
 }
 
 #[cfg(test)]
@@ -1425,6 +1446,25 @@ mod tests {
 
     fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
         plan(project, name, base, &Options::default())
+    }
+
+    #[test]
+    fn the_log_of_a_setup_is_a_new_file_of_its_own_and_not_one_that_someone_made_first() {
+        let dir = folder("log");
+        // The old name was known beforehand, so that someone else could have made it first, as a link to a file of the person's.
+        let old_name = dir.join(format!("cursio-setup-t-{}.log", std::process::id()));
+        let precious = dir.join("precious.txt");
+        fs::write(&precious, "keep").unwrap();
+        std::os::unix::fs::symlink(&precious, &old_name).unwrap();
+        let log = private_log_in(&dir, "t");
+        assert_ne!(log, old_name, "the name is the one that was known before");
+        let meta = fs::symlink_metadata(&log).unwrap();
+        assert!(meta.is_file() && meta.len() == 0, "it is a new file: {meta:?}");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        // Another is another, and what the link pointed at was not touched.
+        assert_ne!(private_log_in(&dir, "t"), log);
+        assert_eq!(fs::read_to_string(&precious).unwrap(), "keep");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
