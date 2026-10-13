@@ -37,12 +37,25 @@ enum Stage {
 /// The line under the end of a turn that was kept: that its files were, how many the turn changed, and, at its right, the way to take
 /// it back. The way shows on the last such line all the time, and on the others when the pointer is on the line (as the buttons at the
 /// end of a turn do); where the agent is at work, or is on another computer (whose files are not here), it is not offered.
+/// Whether the conversation is on this computer and at rest, with no undo already running.
+fn idle_for_undo(local: bool, sheet_working: bool, turn_working: bool, asked: bool) -> bool {
+    local && !sheet_working && !turn_working && !asked
+}
+
+fn may_undo(this: &ChatView, cx: &App) -> bool {
+    let sheet_working = this.undo.as_ref().is_some_and(|sheet| matches!(sheet.stage, Stage::Working(_)));
+    let Some(log) = this.terminal.read(cx).chat() else {
+        return false;
+    };
+    idle_for_undo(this.local, sheet_working, log.working.is_some(), log.asked().is_some())
+}
+
 pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (last, busy, local) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. })) == Some(ix));
-            (last, log.is_none_or(|log| log.working.is_some() || log.asked().is_some()), this.local)
+            (last, !may_undo(this, cx), this.local)
         })
         .unwrap_or((false, true, false));
     let group: SharedString = format!("checkpoint-{ix}").into();
@@ -92,8 +105,8 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
 /// What an undo did, as a line of the conversation, with the way to take it back while there is one.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn undone_row(ix: usize, turn: u32, again: bool, words: &str, can_go_back: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let busy = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_none_or(|log| log.working.is_some())).unwrap_or(true);
-    let way = can_go_back.then(|| {
+    let (busy, local) = view.read_with(cx, |this, cx| (!may_undo(this, cx), this.local)).unwrap_or((true, false));
+    let way = (can_go_back && local).then(|| {
         let back = view.clone();
         named(
             Button::new(("undo-again", ix))
@@ -156,7 +169,10 @@ impl ChatView {
     /// The last turn of the conversation, when it can be taken back from here: it was kept and changed files, the files are on this
     /// computer, and the agent is at rest.
     fn last_turn_to_undo(&self, cx: &App) -> Option<Turn> {
-        let log = self.terminal.read(cx).chat().filter(|log| self.local && log.working.is_none() && log.asked().is_none())?;
+        if !may_undo(self, cx) {
+            return None;
+        }
+        let log = self.terminal.read(cx).chat()?;
         kept::last_kept(&log.items).map(|(_, turn)| turn)
     }
 
@@ -201,6 +217,9 @@ impl ChatView {
 
     /// Puts the files back, off the thread of the window.
     fn undo_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !may_undo(self, cx) {
+            return;
+        }
         let Some(sheet) = self.undo.as_mut() else { return };
         let Stage::Ready(reading) = &sheet.stage else { return };
         if reading.would_write(sheet.overwrite) == 0 {
@@ -249,6 +268,9 @@ impl ChatView {
 
     /// Takes back an undo, from the checkpoints that it made: what was changed since is not touched, and is said so.
     fn undo_again(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !may_undo(self, cx) {
+            return;
+        }
         let found = self.terminal.read(cx).chat().and_then(|log| match log.items.get(ix) {
             Some(Item::Undone { turn, again, root, around: Some(way), .. }) => Some((*turn, *again, std::path::PathBuf::from(root), way.clone())),
             _ => None,
@@ -500,5 +522,19 @@ impl ChatView {
             }))
             .when(more > 0, |list| list.child(div().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(format!("and {more} more")))))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_waits_when_remote_or_when_a_turn_an_ask_or_another_undo_is_under_way() {
+        assert!(idle_for_undo(true, false, false, false));
+        assert!(!idle_for_undo(false, false, false, false), "remote conversations do not undo local files");
+        assert!(!idle_for_undo(true, true, false, false), "another undo is already writing");
+        assert!(!idle_for_undo(true, false, true, false), "the agent is mid-turn");
+        assert!(!idle_for_undo(true, false, false, true), "the agent is waiting on an ask");
     }
 }
