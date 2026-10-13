@@ -28,7 +28,7 @@ pub enum Action {
     Edit,
     /// Say it to the agent again as it was, as a new turn.
     Again,
-    /// Begin another session from here, which goes on from this message: only for an agent that says it can.
+    /// Begin another session from the end of this one, in a tab of its own: only for an agent that says it can.
     Fork,
 }
 
@@ -67,7 +67,7 @@ impl Action {
             Action::Pin => "Keep it in the Pinned list of this session",
             Action::Edit => "Put the words and files back in the field. Sending is a new turn: the agent's history is not rewritten",
             Action::Again => "The same words and files, as a new turn",
-            Action::Fork => "Begin another session that goes on from this message",
+            Action::Fork => "Opens a new tab with a session made from the whole of this one. The protocol cannot fork from a single message",
         }
     }
 }
@@ -85,7 +85,8 @@ pub struct Now {
 
 impl Now {
     pub fn of(log: &ChatLog) -> Now {
-        Now { open: log.ready && !log.over, busy: log.working.is_some() || log.asked().is_some(), can_fork: log.can_fork }
+        // A fork is of a session that is known by its id: the agent says which once it has one.
+        Now { open: log.ready && !log.over, busy: log.working.is_some() || log.asked().is_some(), can_fork: log.can_fork && log.session.is_some() }
     }
 }
 

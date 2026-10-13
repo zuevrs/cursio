@@ -12,6 +12,7 @@ mod files_view;
 mod firstrun;
 mod forms;
 mod goto;
+mod handoff;
 mod harness;
 mod look;
 mod menus;

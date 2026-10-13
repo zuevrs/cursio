@@ -196,6 +196,8 @@ pub enum Command {
     /// The last turn of the chat in front taken back, from the sheet that its Undo opens (shown only for a chat whose last turn was kept
     /// with checkpoints and changed files).
     UndoLastTurn,
+    /// The session in the pane in front forked, or handed to another agent: a menu with the lines that the pane's own menu has for it.
+    HandOff,
 }
 
 impl Command {
@@ -286,6 +288,7 @@ impl Command {
         Command::UnzoomPane,
         Command::BreakPaneOut,
         Command::UndoLastTurn,
+        Command::HandOff,
     ];
 
     pub fn title(self) -> &'static str {
@@ -376,6 +379,7 @@ impl Command {
             Command::UnzoomPane => "Unzoom Pane",
             Command::BreakPaneOut => "Break Pane Out to a Tab",
             Command::UndoLastTurn => "Undo the Last Turn",
+            Command::HandOff => "Hand Off This Session...",
         }
     }
 
@@ -465,6 +469,7 @@ impl Command {
             | Command::ShowScheduleRuns
             | Command::BreakPaneOut
             | Command::UndoLastTurn
+            | Command::HandOff
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -591,6 +596,7 @@ impl Command {
             Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
             Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
             Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent chat files changes last put",
+            Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session conversation brief claude codex omp pi cursor opencode",
         }
     }
 }

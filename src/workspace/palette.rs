@@ -425,6 +425,8 @@ impl Workspace {
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
                     Command::BreakPaneOut => front.is_some_and(|tab| tab.root.leaves().len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
+                    // Only where there is an agent's session to carry on.
+                    Command::HandOff => front.is_some_and(|tab| self.switch_of(tab.focused, cx).is_some()),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

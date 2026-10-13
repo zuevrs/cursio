@@ -154,6 +154,8 @@ pub(super) enum SessionDo {
     CopyId,
     CopyCommand,
     Reveal,
+    /// Fork it, or hand it to another agent (see `workspace::handoff`).
+    Carry(crate::workspace::handoff::Carry),
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -816,6 +818,11 @@ impl Workspace {
 
     // ---- the menu of a row ---------------------------------------------------------------------------------------------------
 
+    /// The session of this agent that has this id, when the list of sessions has read it: where a hand-off from a pane finds the file.
+    pub(in crate::workspace) fn listed_session(&self, product: sessions::Product, id: &str) -> Option<sessions::Past> {
+        self.files.card.earlier.as_ref()?.list.iter().find(|past| past.product == product && past.id == id).cloned()
+    }
+
     /// Opens the menu of a session where it was asked for. The keyboard goes to it, to be given back when it is closed.
     fn open_session_menu(&mut self, item: Item, seen: Seen, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
@@ -832,18 +839,25 @@ impl Workspace {
             Seen::Said(_) => true,
         };
         let local = self.machine.is_none();
-        let lines = menu_lines(terminal, chat, own.is_some(), file.is_some() && local, pinned, hidden);
+        let mut lines: Vec<(String, String, SessionDo)> =
+            menu_lines(terminal, chat, own.is_some(), file.is_some() && local, pinned, hidden).into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)).collect();
+        // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
+        let first_carry = lines.len();
+        if let Some(product) = product {
+            lines.extend(self.row_carry_lines(product, &id, file.is_some()).into_iter().map(|(label, key, what)| (label, key, SessionDo::Carry(what))));
+        }
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(216.0));
-            for (label, key, what) in lines {
+            for (ix, (label, key, what)) in lines.into_iter().enumerate() {
                 let (this, item, seen) = (this.clone(), item.clone(), seen.clone());
                 // A line that gives or takes something away, and a line that only copies, sit apart from the first ones.
-                if matches!(what, SessionDo::CopyId) {
+                if matches!(what, SessionDo::CopyId) || ix == first_carry {
                     menu = menu.separator();
                 }
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        probe::named(controls::menu_line(label, controls::MenuLook::default(), true, theme), move || {
+                        let key = key.clone();
+                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || {
                             format!("session-menu-{key}")
                         })
                     })
@@ -930,6 +944,14 @@ impl Workspace {
                 if let Some(command) = product.and_then(|product| product.resume(&id)) {
                     cx.write_to_clipboard(ClipboardItem::new_string(command));
                     cx.emit(WorkspaceEvent::Tell("Copied the command that resumes it".to_string()));
+                }
+            }
+            SessionDo::Carry(carry) => {
+                if let Seen::File(past) = seen {
+                    match carry {
+                        crate::workspace::handoff::Carry::Fork => self.fork_row(past, window, cx),
+                        crate::workspace::handoff::Carry::HandOff(to) => self.hand_off_row(past, to, window, cx),
+                    }
                 }
             }
             SessionDo::Reveal => {
