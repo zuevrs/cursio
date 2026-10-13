@@ -68,6 +68,20 @@ impl Workspace {
         view.update(cx, |view, cx| view.type_input(text, cx));
     }
 
+    /// Composes text in the terminal in front, as an input method does (the `ime` step), or ends the composition with
+    /// the text (`commit`).
+    pub fn compose_text(&mut self, text: &str, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
+            view.update(cx, |view, cx| view.compose_input(text, caret, window, cx));
+        }
+    }
+
+    pub fn commit_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
+            view.update(cx, |view, cx| view.commit_input(text, window, cx));
+        }
+    }
+
     /// Puts files on the message being written in the conversation of the pane in front, as if they were dropped
     /// there.
     pub fn attach_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
@@ -230,6 +244,9 @@ impl Workspace {
                         }
                         if let Some(note) = self.panes.get(&id).and_then(|pane| pane.note.as_ref()) {
                             link.push_str(&format!(" [note{}: {}]", if note.bad { " (trouble)" } else { "" }, note.text));
+                        }
+                        if let Some(text) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).composing().map(str::to_owned)) {
+                            link.push_str(&format!(" [composing: {text:?}]"));
                         }
                         if let Some(hint) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
                             link.push_str(&format!(" [hint: {hint:?}]"));

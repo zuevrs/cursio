@@ -6,6 +6,7 @@
 //! what keeps a proportional text engine on a strict grid.
 
 use crate::blocks;
+use crate::compose;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
 use alacritty_terminal::index::Line;
@@ -77,7 +78,8 @@ pub struct Layout {
     /// The rest of a command that could follow what is typed, in pieces that
     /// are put where they go.
     hint: Vec<(Point<Pixels>, ShapedLine)>,
-    marked: Option<(Bounds<Pixels>, ShapedLine)>,
+    /// The text an input method is composing, a piece for each row it runs over (see `compose`).
+    marked: Vec<(Bounds<Pixels>, ShapedLine)>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -291,6 +293,7 @@ impl Element for TerminalElement {
         let mut builds: Vec<RowBuild> = (0..rows).map(|_| RowBuild::new(cols)).collect();
         let mut blocks_out = Vec::new();
         let mut cursor_info = None;
+        let mut marked_from = None;
         let suggestion;
         let mode;
         let shown_offset;
@@ -303,6 +306,12 @@ impl Element for TerminalElement {
             mode = content.mode;
             let selection = content.selection;
             let cursor = content.cursor;
+            // Text being composed begins where the program's next character would go (see `compose`).
+            if marked_text.as_ref().is_some_and(|text| !text.is_empty()) {
+                let grid = term.grid();
+                let line = grid.cursor.point.line.0 + display_offset;
+                marked_from = Some(compose::begins_at((line.max(0) as usize, grid.cursor.point.column.0), grid.cursor.input_needs_wrap));
+            }
 
             // Where a ligature is broken, so that what is edited there is seen as the letters it is.
             let cursor_cell = (ligatures && mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden)
@@ -339,7 +348,7 @@ impl Element for TerminalElement {
                     build.bg[col] = Some(to_hsla(palette.resolve(bg_color, colors)));
                 }
                 if selection.is_some_and(|range| range.contains(indexed.point)) {
-                    build.selected[col] = true;
+                    select_cell(&mut build.selected, col, flags);
                 }
 
                 let mut ch = drawn(cell.c);
@@ -651,28 +660,32 @@ impl Element for TerminalElement {
             }
         }
 
-        // Text being composed by an input method, drawn at the cursor.
-        let marked = marked_text.filter(|text| !text.is_empty()).and_then(|text| {
-            let (row, col) = cursor_info.map(|(row, col, ..)| (row, col))?;
-            let run = TextRun {
-                len: text.len(),
-                font: regular.clone(),
-                color: to_hsla(palette.fg),
-                background_color: Some(theme.pill_active),
-                underline: Some(UnderlineStyle {
-                    thickness: px(1.0),
-                    color: Some(to_hsla(palette.fg)),
-                    wavy: false,
-                }),
-                strikethrough: None,
-            };
-            let line = text_system.shape_line(SharedString::from(text), font_size, &[run], None);
-            let width = line.width();
-            Some((
-                Bounds::new(cell_at(row, col), size(width, px(cell_h))),
-                line,
-            ))
-        });
+        // Text being composed by an input method, drawn over the grid from the cursor on, a piece for each row it runs
+        // over, with the underline that says it is not the program's yet.
+        let marked: Vec<(Bounds<Pixels>, ShapedLine)> = match (marked_from, marked_text) {
+            (Some(from), Some(text)) => compose::lay_out(&text, from, rows, cols)
+                .pieces
+                .into_iter()
+                .map(|piece| {
+                    let run = TextRun {
+                        len: piece.text.len(),
+                        font: regular.clone(),
+                        color: to_hsla(palette.fg),
+                        background_color: None,
+                        underline: Some(UnderlineStyle {
+                            thickness: px(1.0),
+                            color: Some(to_hsla(palette.fg)),
+                            wavy: false,
+                        }),
+                        strikethrough: None,
+                    };
+                    let line = text_system.shape_line(SharedString::from(piece.text), font_size, &[run], Some(px(cell_w)));
+                    let area = Bounds::new(cell_at(piece.row, piece.col), size(px(cell_w * piece.cells as f32), px(cell_h)));
+                    (area, line)
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
@@ -812,7 +825,7 @@ impl Element for TerminalElement {
                 window.paint_quad(fill(*rect, layout.link_color));
             }
 
-            if let Some((area, line)) = &layout.marked {
+            for (area, line) in &layout.marked {
                 window.paint_quad(fill(*area, layout.selection_color));
                 let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
             }
@@ -820,9 +833,71 @@ impl Element for TerminalElement {
     }
 }
 
+/// Marks the cell at `col` as selected. A wide character is selected whole, whichever of its two cells the selection
+/// reaches: the highlight never covers half of one.
+fn select_cell(selected: &mut [bool], col: usize, flags: Flags) {
+    selected[col] = true;
+    if flags.contains(Flags::WIDE_CHAR) && col + 1 < selected.len() {
+        selected[col + 1] = true;
+    }
+    if flags.contains(Flags::WIDE_CHAR_SPACER) && col > 0 {
+        selected[col - 1] = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::drawn;
+    use super::{drawn, select_cell};
+    use alacritty_terminal::term::cell::Flags;
+
+    /// The contrast of two colours as the web content guidelines have it: 1 for the same colour, 21 for black on white.
+    fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let light = |c: [f32; 3]| {
+            let linear = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
+        };
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn selected_text_can_be_read_in_every_look() {
+        use crate::theme::{Theme, schemes};
+        let mut worst = (f32::MAX, "");
+        for scheme in schemes::all() {
+            let palette = Theme::from_scheme(scheme).term;
+            let under = gpui_kit::Rgba::from(palette.selection);
+            let bg = |c: alacritty_terminal::vte::ansi::Rgb| [c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0];
+            // The highlight is put on the cell's own background, as much of it as its opacity says.
+            let behind: Vec<f32> = bg(palette.bg).iter().zip([under.r, under.g, under.b]).map(|(back, over)| back * (1.0 - under.a) + over * under.a).collect();
+            let seen = contrast(bg(palette.fg), [behind[0], behind[1], behind[2]]);
+            if seen < worst.0 {
+                worst = (seen, scheme.id);
+            }
+            // The text of every colour that is plain (not the dark greys of black) stays readable on it, as far as the
+            // look itself lets it.
+            assert!(seen >= 3.0, "{}: text over the selection has a contrast of {seen:.2}", scheme.id);
+        }
+        eprintln!("worst contrast of text over the selection: {:.2} ({})", worst.0, worst.1);
+    }
+
+    #[test]
+    fn a_wide_character_is_highlighted_whole_from_either_of_its_cells() {
+        // Cells 2 and 3 are one character: the first, then its spacer.
+        let mut from_the_left = [false; 6];
+        select_cell(&mut from_the_left, 2, Flags::WIDE_CHAR);
+        assert_eq!(from_the_left, [false, false, true, true, false, false]);
+        let mut from_the_right = [false; 6];
+        select_cell(&mut from_the_right, 3, Flags::WIDE_CHAR_SPACER);
+        assert_eq!(from_the_right, [false, false, true, true, false, false]);
+        // A plain cell is itself, and a wide one at the very edge has no cell to the right to take.
+        let mut plain = [false; 3];
+        select_cell(&mut plain, 1, Flags::empty());
+        assert_eq!(plain, [false, true, false]);
+        let mut edge = [false; 3];
+        select_cell(&mut edge, 2, Flags::WIDE_CHAR);
+        assert_eq!(edge, [false, false, true]);
+    }
 
     #[test]
     fn a_tab_that_was_moved_over_is_drawn_as_a_blank_and_the_rest_as_it_is() {

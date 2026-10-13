@@ -7,6 +7,7 @@ use crate::actions::{
 };
 use crate::cmdblocks::{self, Part, Status, Tick};
 use crate::complete::{self, Candidate, Choices};
+use crate::compose;
 use crate::element::TerminalElement;
 use crate::findbar::{FindBar, FindEvent};
 use crate::history;
@@ -40,6 +41,26 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How often the history scrolls while a selection is dragged past the edge of the pane.
+const DRAG_SCROLL: Duration = Duration::from_millis(40);
+
+/// How many lines the history scrolls at a time for a drag that has gone `beyond` the pane's top edge (positive) or
+/// its bottom edge (negative), in points, with rows of `row` points: one for a pointer just past the edge, and one more
+/// for each row it is away from it, so that a long way is covered in a short time and a short way can be aimed at.
+/// Positive is up into the history, as `Scroll::Delta` is.
+pub(crate) fn autoscroll_lines(beyond: f32, row: f32) -> i32 {
+    if beyond == 0.0 {
+        return 0;
+    }
+    let away = (beyond.abs() / row.max(1.0)).floor() as i32;
+    let lines = (1 + away).min(MOST_LINES_A_TICK);
+    if beyond > 0.0 { lines } else { -lines }
+}
+
+/// The most that one tick of an autoscroll covers: a whole screenful or two, not more.
+const MOST_LINES_A_TICK: i32 = 40;
 
 /// Where the terminal was last painted, so that pointer positions can be
 /// turned into cells.
@@ -182,6 +203,8 @@ pub struct TerminalView {
     pub bar: HistoryBar,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
+    /// Where the input method's caret is inside what it composes, in UTF-16 units (the end, when it said nothing).
+    marked_caret: usize,
     /// The bar for finding text in this pane, while it is open.
     pub find: Option<Entity<FindBar>>,
     find_events: Option<Subscription>,
@@ -194,6 +217,12 @@ pub struct TerminalView {
     hover_row: Option<i32>,
 
     selecting: bool,
+    /// Where the pointer last was while a selection was being dragged, which may be outside the pane.
+    drag_to: Option<Point<Pixels>>,
+    /// When the history last scrolled for a drag past the edge.
+    scrolled_for_drag: Option<Instant>,
+    /// Keeps the history scrolling while the pointer rests outside the pane with the button down.
+    autoscroll: Option<Task<()>>,
     reported_button: Option<Button>,
     last_reported_cell: Option<(usize, usize)>,
     scroll_remainder: f32,
@@ -219,6 +248,9 @@ impl TerminalView {
             cx.on_blur(&focus, window, |this, _, cx| {
                 this.terminal.read(cx).focus_changed(false);
                 this.offer = None;
+                // What was being composed goes with the keyboard: the input method has another view to ask now, and
+                // would never say that this one's text is over.
+                this.marked_text = None;
                 cx.notify();
             }),
         ];
@@ -245,6 +277,7 @@ impl TerminalView {
             geometry: Geometry::default(),
             bar,
             marked_text: None,
+            marked_caret: 0,
             find: None,
             find_events: None,
             hover_link: None,
@@ -252,6 +285,9 @@ impl TerminalView {
             tick_rows: Vec::new(),
             hover_row: None,
             selecting: false,
+            drag_to: None,
+            scrolled_for_drag: None,
+            autoscroll: None,
             reported_button: None,
             last_reported_cell: None,
             scroll_remainder: 0.0,
@@ -328,6 +364,29 @@ impl TerminalView {
         self.note_text(text, cx);
         self.terminal.read(cx).input(text.as_bytes().to_vec());
         cx.notify();
+    }
+
+    /// Composes as an input method does while a word is being made up, for tests: `text` is shown at the cursor,
+    /// underlined, with the caret `caret` UTF-16 units into it (at its end when it is not given).
+    pub fn compose_input(&mut self, text: &str, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        gpui_kit::EntityInputHandler::replace_and_mark_text_in_range(self, None, text, caret.map(|caret| caret..caret), window, cx);
+    }
+
+    /// Ends what was composed with `text`, as the input method does when a word is chosen, for tests.
+    pub fn commit_input(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        gpui_kit::EntityInputHandler::replace_text_in_range(self, None, text, window, cx);
+    }
+
+    /// What was being composed is over, without being typed: the pane went out of sight, or lost the keyboard.
+    pub fn end_composition(&mut self, cx: &mut Context<Self>) {
+        if self.marked_text.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// What an input method is composing here, if anything, for tests.
+    pub fn composing(&self) -> Option<&str> {
+        self.marked_text.as_deref()
     }
 
     /// Goes to the next match, if the bar is open: toward older text, or
@@ -418,6 +477,72 @@ impl TerminalView {
         )
     }
 
+    /// Where on the grid the input method's `range` of what it composes is: the row, the column and how many cells
+    /// it covers. With nothing composed it is the cell where the program's next character goes. The drawing of the
+    /// composed text is worked out from the same place (`compose`), so that the candidate window is where it is.
+    fn composition_cells(&self, range: Range<usize>, cx: &App) -> (usize, usize, usize) {
+        let terminal = self.terminal.read(cx);
+        let (cols, rows) = terminal.size();
+        let (line, column, wrap) = {
+            let term = terminal.term.lock();
+            let grid = term.grid();
+            (grid.cursor.point.line.0 + grid.display_offset() as i32, grid.cursor.point.column.0, grid.cursor.input_needs_wrap)
+        };
+        let at = compose::begins_at((line.max(0) as usize, column), wrap);
+        match &self.marked_text {
+            Some(text) => compose::cells_of(&compose::lay_out(text, at, rows as usize, cols as usize), range),
+            None => (at.0.min((rows as usize).saturating_sub(1)), at.1.min((cols as usize).saturating_sub(1)), 1),
+        }
+    }
+
+    /// The selection goes on to where the pointer is, and the history scrolls when the pointer is past the top or the
+    /// bottom of the pane: faster the farther it is (`autoscroll_lines`), never more often than every `DRAG_SCROLL`.
+    fn drag_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let bounds = self.geometry.bounds;
+        let beyond = if position.y < bounds.origin.y {
+            f32::from(bounds.origin.y - position.y)
+        } else if position.y > bounds.origin.y + bounds.size.height {
+            -f32::from(position.y - (bounds.origin.y + bounds.size.height))
+        } else {
+            0.0
+        };
+        let lines = autoscroll_lines(beyond, f32::from(self.geometry.cell.height));
+        if lines != 0 && self.scrolled_for_drag.is_none_or(|at| at.elapsed() >= DRAG_SCROLL) {
+            self.terminal.read(cx).scroll(Scroll::Delta(lines));
+            self.scrolled_for_drag = Some(Instant::now());
+        }
+        // After the scroll: the line under the pointer is another one.
+        let (point, side) = self.grid_point(position, cx);
+        self.terminal.read(cx).update_selection(point, side);
+        cx.notify();
+    }
+
+    /// Keeps the history scrolling while the pointer rests past the edge with the button down: the mouse does not
+    /// move then, and says nothing.
+    fn keep_scrolling(&mut self, cx: &mut Context<Self>) {
+        if self.autoscroll.is_some() {
+            return;
+        }
+        self.autoscroll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(DRAG_SCROLL).await;
+                let more = this
+                    .update(cx, |this, cx| match this.drag_to {
+                        Some(position) if this.selecting && !this.geometry.bounds.contains(&position) => {
+                            this.drag_selection(position, cx);
+                            true
+                        }
+                        _ => false,
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |this, _| this.autoscroll = None);
+        }));
+    }
+
     fn report(&self, action: MouseAction, position: Point<Pixels>, modifiers: &gpui_kit::Modifiers, cx: &App) {
         let (col, row) = self.cell_at(position, cx);
         let terminal = self.terminal.read(cx);
@@ -430,6 +555,18 @@ impl TerminalView {
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
         let mode = self.mode(cx);
+
+        // While text is being composed the keys are the input method's, and the system hands them to it first: one that
+        // gets here was declined by it, and is not the program's either. Escape ends the composition. A chord with
+        // Control or Command is not part of one.
+        if self.marked_text.is_some() && !modifiers.control && !modifiers.platform {
+            if keystroke.key == "escape" {
+                self.marked_text = None;
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
 
         // Shift with a paging key scrolls the history instead of going to the
         // program, unless the program has its own screen.
@@ -1145,15 +1282,23 @@ impl TerminalView {
             return;
         }
         if button == Button::Left {
-            let kind = match event.click_count {
-                0 | 1 if event.modifiers.alt => SelectionType::Block,
-                0 | 1 => SelectionType::Simple,
-                2 => SelectionType::Semantic,
-                _ => SelectionType::Lines,
-            };
             let (point, side) = self.grid_point(event.position, cx);
-            self.terminal.read(cx).begin_selection(kind, point, side);
+            // Shift with a click takes what is selected on to the click, as in every editor; a double or a triple
+            // click has its own idea of what to select.
+            let extended = event.modifiers.shift
+                && event.click_count <= 1
+                && self.terminal.read(cx).extend_selection(point, side);
+            if !extended {
+                let kind = match event.click_count {
+                    0 | 1 if event.modifiers.alt => SelectionType::Block,
+                    0 | 1 => SelectionType::Simple,
+                    2 => SelectionType::Semantic,
+                    _ => SelectionType::Lines,
+                };
+                self.terminal.read(cx).begin_selection(kind, point, side);
+            }
             self.selecting = true;
+            self.drag_to = None;
             cx.notify();
         } else if button == Button::Middle {
             self.paste_text(cx);
@@ -1167,17 +1312,12 @@ impl TerminalView {
         self.hover_blocks(inside, event.position, cx);
 
         if self.selecting && event.pressed_button == Some(MouseButton::Left) {
-            let (point, side) = self.grid_point(event.position, cx);
-            let bounds = self.geometry.bounds;
-            let terminal = self.terminal.read(cx);
-            // Dragging past the top or bottom edge scrolls the history.
-            if event.position.y < bounds.origin.y {
-                terminal.scroll(Scroll::Delta(1));
-            } else if event.position.y > bounds.origin.y + bounds.size.height {
-                terminal.scroll(Scroll::Delta(-1));
+            // Dragging past the top or bottom edge scrolls the history, and goes on doing so while the pointer rests there.
+            self.drag_to = Some(event.position);
+            self.drag_selection(event.position, cx);
+            if !self.geometry.bounds.contains(&event.position) {
+                self.keep_scrolling(cx);
             }
-            terminal.update_selection(point, side);
-            cx.notify();
             return;
         }
 
@@ -1205,6 +1345,9 @@ impl TerminalView {
     pub fn mouse_released(&mut self, event: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.selecting && event.button == MouseButton::Left {
             self.selecting = false;
+            self.drag_to = None;
+            self.scrolled_for_drag = None;
+            self.autoscroll = None;
             // A click that selected nothing copies nothing: the clipboard
             // keeps what it had.
             if self.copy_on_select {
@@ -1675,8 +1818,10 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
+        // Nothing of the program's text is the input method's to select; while it composes, the caret is where it put it.
+        let caret = if self.marked_text.is_some() { self.marked_caret } else { 0 };
         Some(UTF16Selection {
-            range: 0..0,
+            range: caret..caret,
             reversed: false,
         })
     }
@@ -1704,10 +1849,14 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // What was composed is over, whether this is it or something else.
         self.marked_text = None;
-        self.narrow_list(text);
-        self.note_text(text, cx);
-        self.terminal.read(cx).input(text.to_owned().into_bytes());
+        if !text.is_empty() {
+            self.narrow_list(text);
+            self.note_text(text, cx);
+            // Typed as it is, once, as UTF-8: it is not a paste, and the program is told of no brackets.
+            self.terminal.read(cx).input(text.to_owned().into_bytes());
+        }
         cx.notify();
     }
 
@@ -1715,37 +1864,40 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         &mut self,
         _range: Option<Range<usize>>,
         new_text: &str,
-        _new_selected_range: Option<Range<usize>>,
+        new_selected_range: Option<Range<usize>>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.marked_text = (!new_text.is_empty()).then(|| new_text.to_owned());
+        if new_text.is_empty() {
+            self.marked_text = None;
+        } else {
+            // What is composed is shown at the cursor, which is where typing goes: a pane that was scrolled back
+            // comes down to it, as it does for a key.
+            self.terminal.read(cx).show_live_screen();
+            let units = new_text.encode_utf16().count();
+            self.marked_caret = new_selected_range.map_or(units, |range| range.start.min(units));
+            self.marked_text = Some(new_text.to_owned());
+        }
         cx.notify();
     }
 
     fn bounds_for_range(
         &mut self,
-        _range: Range<usize>,
+        range: Range<usize>,
         element_bounds: Bounds<Pixels>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        // Where the input method's candidate window should appear: at the
-        // cursor.
-        let terminal = self.terminal.read(cx);
-        let (row, col) = {
-            let term = terminal.term.lock();
-            let cursor = term.grid().cursor.point;
-            let offset = term.grid().display_offset() as i32;
-            ((cursor.line.0 + offset).max(0) as usize, cursor.column.0)
-        };
+        // Where the input method's candidate window should appear: at the part of what is composed that it asks
+        // about, and at the cursor when nothing is.
+        let (row, col, cells) = self.composition_cells(range, cx);
         let cell = self.geometry.cell;
         Some(Bounds::new(
             gpui_kit::point(
                 element_bounds.origin.x + cell.width * col as f32,
                 element_bounds.origin.y + cell.height * row as f32,
             ),
-            cell,
+            gpui_kit::size(cell.width * cells as f32, cell.height),
         ))
     }
 
@@ -1774,7 +1926,24 @@ pub(crate) fn shell_quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{looked_back_for, rows_from_top, shell_quote};
+    use super::{autoscroll_lines, looked_back_for, rows_from_top, shell_quote};
+
+    #[test]
+    fn a_drag_past_the_edge_scrolls_faster_the_further_it_is_from_it() {
+        // Up is into the history (positive), down is toward the live screen.
+        assert_eq!(autoscroll_lines(0.0, 17.0), 0);
+        assert_eq!(autoscroll_lines(2.0, 17.0), 1);
+        assert_eq!(autoscroll_lines(-2.0, 17.0), -1);
+        // One more line for each row the pointer is away.
+        assert_eq!(autoscroll_lines(17.0, 17.0), 2);
+        assert_eq!(autoscroll_lines(85.0, 17.0), 6);
+        assert_eq!(autoscroll_lines(-85.0, 17.0), -6);
+        // It never falls as the pointer goes further, and a pointer far off the screen has a ceiling.
+        let speeds: Vec<i32> = (0..40).map(|n| autoscroll_lines(n as f32 * 11.0, 17.0)).collect();
+        assert!(speeds.windows(2).all(|pair| pair[0] <= pair[1]), "{speeds:?}");
+        assert_eq!(autoscroll_lines(1.0e6, 17.0), 40);
+        assert_eq!(autoscroll_lines(-1.0e6, 17.0), -40);
+    }
 
     #[test]
     fn paths_are_quoted_only_when_needed() {

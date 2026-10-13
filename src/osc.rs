@@ -28,8 +28,20 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 /// through to be answered with an empty clipboard, so a program that asks is not left waiting, and never sees what
 /// the person copied.
 pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
-    Config { scrolling_history: scrollback, osc52, kitty_keyboard: true, ..Config::default() }
+    Config {
+        scrolling_history: scrollback,
+        osc52,
+        kitty_keyboard: true,
+        semantic_escape_chars: WORD_ENDS.to_string(),
+        ..Config::default()
+    }
 }
+
+/// What ends a word for a double click: blanks, brackets and braces, quotes, a comma, a semicolon, a pipe, a backtick,
+/// and the vertical line of a box. Nothing that is in a path (`/ . - _ ~ + @ %`) or in a URL (`: ? & = # %`) does, so
+/// that `~/src/cursio.rs:12:5` and `https://example.com/a?b=c#d` are each taken whole, and a word between quotes is
+/// taken without them.
+pub const WORD_ENDS: &str = ",;`|\"' ()[]{}<>\t\u{2502}";
 
 /// The answer to `CSI > q` (XTVERSION): what the terminal is, and which version. xterm made the question up and kitty,
 /// foot and WezTerm answer in the same shape, `name(version)` in a device control string; a program matches on the
