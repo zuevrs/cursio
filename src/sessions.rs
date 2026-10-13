@@ -1453,6 +1453,17 @@ mod tests {
     }
 
     #[test]
+    fn a_session_of_omp_is_gone_back_to_as_a_chat_by_loading_it_over_omps_own_acp() {
+        // omp speaks ACP itself (`omp acp`) and tells what was said in a session when it is loaded: the row of the card starts that,
+        // named by the id, and the same words without an id begin a new conversation.
+        assert_eq!(
+            Product::Omp.resume_as_chat("01a0fb89-997a-7000"),
+            Some("\"$CURSIO_BIN\" acp --name \"omp\" --resume 01a0fb89-997a-7000 -- omp acp".to_string())
+        );
+        assert_eq!(Product::Omp.chat(None), Some("\"$CURSIO_BIN\" acp --name \"omp\" -- omp acp".to_string()));
+    }
+
+    #[test]
     fn a_pane_that_goes_back_to_a_session_is_in_it_from_the_start_in_either_form() {
         for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
             // Its own screen: what `resume` types. As a chat: what `resume_as_chat` types. The session is the id either way.
