@@ -1828,22 +1828,25 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
         }
         at = end.max(at + 1);
     }
+    // What follows a place in the same turn, for each place, found from the end back in one pass (a look ahead from each run would
+    // read the rest of a long turn once for every run in it): whether the agent said something, which is what a turn is for, and
+    // whether the turn is over (its footer, which says how long it took).
+    let mut after: Vec<(bool, Option<u64>)> = vec![(false, None); count + 1];
+    for (at, item) in items.iter().enumerate().rev() {
+        after[at] = match item {
+            Item::Said(_) => (true, after[at + 1].1),
+            Item::Footer { secs, .. } => (false, Some(*secs)),
+            Item::User { queued: false, .. } => (false, None),
+            _ => after[at + 1],
+        };
+    }
+    let mut in_turn: HashMap<usize, usize> = HashMap::new();
+    for &(first, _) in &runs {
+        *in_turn.entry(turns[first]).or_default() += 1;
+    }
     for &(first, end) in &runs {
-        // What follows in the same turn: whether the turn is over (its footer, which says how long it took), and whether the agent said
-        // something after the work, which is what the turn is for.
-        let (mut said, mut over) = (false, None);
-        for item in &items[end..] {
-            match item {
-                Item::Said(_) => said = true,
-                Item::Footer { secs, .. } => {
-                    over = Some(*secs);
-                    break;
-                }
-                Item::User { queued: false, .. } => break,
-                _ => {}
-            }
-        }
-        let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
+        let (said, over) = after[end];
+        let alone = in_turn[&turns[first]] == 1;
         shown[first] = Shown::Run(end - first);
         shown[first + 1..end].fill(Shown::Inside(first));
         shut[first..end].fill(over.is_some() && said);
@@ -2038,6 +2041,42 @@ fn turn_edits(items: &[Item], footer: usize) -> Vec<Edited> {
     files
 }
 
+/// What `turn_edits` tells of each file without the lines that it copies: where the file is, how many lines went in and how many came
+/// out, the same files in the same order. It is what tells, at every change of the conversation, whether the card at the end of a
+/// turn is as it was: a look at the turn, and no copy of what a long diff shows.
+fn turn_counts(items: &[Item], footer: usize) -> Vec<(&str, usize, usize)> {
+    let end = footer.min(items.len());
+    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let mut files: Vec<(&str, usize, usize)> = Vec::new();
+    let mut place: HashMap<&str, usize> = HashMap::new();
+    for item in &items[start..end] {
+        let Item::Tool(tool) = item else { continue };
+        let mut at: Option<usize> = None;
+        for detail in &tool.details {
+            match detail {
+                Detail::File(path) => {
+                    at = Some(*place.entry(path.as_str()).or_insert_with(|| {
+                        files.push((path.as_str(), 0, 0));
+                        files.len() - 1
+                    }));
+                }
+                Detail::Added(_) => {
+                    if let Some(at) = at {
+                        files[at].1 += 1;
+                    }
+                }
+                Detail::Removed(_) => {
+                    if let Some(at) = at {
+                        files[at].2 += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    files
+}
+
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
 fn contrast(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla) -> f32 {
@@ -2190,7 +2229,7 @@ fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
             slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
             // The card of what a turn changed is part of the row that ends the turn.
             if matches!(item, Item::Footer { .. }) {
-                turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
+                turn_counts(&log.items, at).hash(&mut hasher);
             }
             (again == Some(at)).hash(&mut hasher);
             hasher.finish()
@@ -4368,6 +4407,217 @@ mod tests {
         let plain = ends(vec![user("a"), footer()]);
         let edited = ends(vec![user("a"), edit("1", vec![Detail::File("a.rs".into()), Detail::Added("x".into())]), footer()]);
         assert_ne!(plain, edited, "the row that ends a turn that changed files has a card, and is measured again");
+    }
+
+    /// `slots` as it was made before it was linear: for each run, a look over the rest of the turn for what follows it, and a count
+    /// of the runs of its turn. It is the oracle of the test of the one that is.
+    fn slots_the_old_way(items: &[Item], heads: &[usize]) -> Vec<Slot> {
+        let count = items.len();
+        let mut shown = vec![Shown::Plain; count];
+        let mut shut = vec![false; count];
+        let mut worked = vec![None; count];
+        let mut turns = vec![0usize; count];
+        let mut began = 0;
+        for (at, item) in items.iter().enumerate() {
+            turns[at] = began;
+            if matches!(item, Item::User { queued: false, .. }) {
+                began = at + 1;
+            }
+        }
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut at = 0;
+        while at < count {
+            if paired(items, at) {
+                shown[at] = Shown::Hidden;
+            }
+            let mut end = at;
+            while works(items, end) {
+                end += 1;
+            }
+            if end > at {
+                runs.push((at, end));
+            }
+            at = end.max(at + 1);
+        }
+        for &(first, end) in &runs {
+            let (mut said, mut over) = (false, None);
+            for item in &items[end..] {
+                match item {
+                    Item::Said(_) => said = true,
+                    Item::Footer { secs, .. } => {
+                        over = Some(*secs);
+                        break;
+                    }
+                    Item::User { queued: false, .. } => break,
+                    _ => {}
+                }
+            }
+            let alone = runs.iter().filter(|(other, _)| turns[*other] == turns[first]).count() == 1;
+            shown[first] = Shown::Run(end - first);
+            shown[first + 1..end].fill(Shown::Inside(first));
+            shut[first..end].fill(over.is_some() && said);
+            worked[first] = over.filter(|_| alone);
+        }
+        let mut before: Option<Kind> = None;
+        let mut wanted = heads.iter().copied().peekable();
+        let mut slots = Vec::with_capacity(count);
+        for (at, (item, shown)) in items.iter().zip(shown).enumerate() {
+            slots.push(match shown {
+                Shown::Hidden => Slot { shown, turn: turns[at], ..Slot::ALONE },
+                Shown::Inside(_) => Slot { gap: S1, shown, shut: shut[at], turn: turns[at], ..Slot::ALONE },
+                _ => {
+                    let kind = kind_of(item);
+                    let starts = matches!(kind, Kind::Voice | Kind::Work | Kind::Card) && matches!(before, None | Some(Kind::User | Kind::End));
+                    let mut head = false;
+                    while starts && wanted.next_if(|from| *from <= at).is_some() {
+                        head = true;
+                    }
+                    let gap = gap_above(before, kind, starts);
+                    before = Some(kind);
+                    Slot { gap, head, shown, shut: shut[at], worked: worked[at], turn: turns[at] }
+                }
+            });
+        }
+        slots
+    }
+
+    /// `signatures` as it was made before the card of a turn was counted without copying its lines: through `turn_edits`.
+    fn signatures_the_old_way(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
+        let again = log.retry().map(|retry| retry.row);
+        log.items
+            .iter()
+            .enumerate()
+            .map(|(at, item)| {
+                let mut hasher = DefaultHasher::new();
+                signature(item).hash(&mut hasher);
+                slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked)).hash(&mut hasher);
+                if matches!(item, Item::Footer { .. }) {
+                    turn_edits(&log.items, at).iter().map(|file| (&file.path, file.added, file.removed)).collect::<Vec<_>>().hash(&mut hasher);
+                }
+                (again == Some(at)).hash(&mut hasher);
+                hasher.finish()
+            })
+            .collect()
+    }
+
+    /// A day of an agent's work as one conversation: a turn for each number of `units`, each unit a run of work (an edit and a
+    /// thought) and the words that follow it, a note now and then, a message that waits for its turn in the second turn; every turn but
+    /// the last has its end.
+    fn a_day_of_work(units: &[usize]) -> Vec<Item> {
+        let mut items = Vec::new();
+        let mut id = 0;
+        for (turn, &count) in units.iter().enumerate() {
+            items.push(user("a task"));
+            for unit in 0..count {
+                id += 1;
+                let lines = vec![
+                    Detail::File(format!("src/file{}.rs", id % 40)),
+                    Detail::Same("x".into()),
+                    Detail::Removed("old".into()),
+                    Detail::Added("new".into()),
+                    Detail::Added("newer".into()),
+                    Detail::Skip(3),
+                    Detail::Added("more".into()),
+                    Detail::More(2),
+                ];
+                items.push(edit(&id.to_string(), lines));
+                items.push(Item::Thought("thinking".into()));
+                items.push(Item::Said(format!("step {unit}")));
+                if unit % 3 == 0 {
+                    items.push(Item::Note { text: "a note".into(), bad: false });
+                }
+                if turn == 1 && unit == count / 2 {
+                    items.push(Item::User { text: "and then".into(), queued: true, files: Vec::new() });
+                }
+            }
+            if turn + 1 < units.len() {
+                items.push(Item::Footer { how: How::Fine, words: "done".into(), secs: 10 + turn as u64 });
+            }
+        }
+        items
+    }
+
+    #[test]
+    fn the_slots_and_the_signatures_of_a_long_conversation_are_what_the_slow_way_made_and_take_no_time() {
+        // A day of work, 3,000 runs in five turns (one of them is over and has a single run, the last is going on): the same slots
+        // as before.
+        let day = a_day_of_work(&[2000, 700, 300, 1, 1]);
+        assert!(day.len() > 10_000, "{} rows", day.len());
+        for heads in [vec![], vec![0], vec![0, 7, 9000]] {
+            assert_eq!(slots(&day, &heads), slots_the_old_way(&day, &heads), "heads {heads:?}");
+        }
+        // What the card of a turn is told by is what `turn_edits` makes of the turn, less its lines.
+        let counted_as_copied = |items: &[Item]| {
+            let mut ends = 0;
+            for (at, item) in items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Footer { .. })) {
+                let copied = turn_edits(items, at);
+                let copied: Vec<_> = copied.iter().map(|file| (file.path.as_str(), file.added, file.removed)).collect();
+                assert_eq!(turn_counts(items, at), copied, "the card of the turn that ends at row {at} ({item:?})");
+                ends += 1;
+            }
+            assert!(ends > 0);
+        };
+        counted_as_copied(&day);
+        let log = chat::ChatLog { items: day, ..Default::default() };
+        let all = slots(&log.items, &[0]);
+        assert!(all.iter().any(|slot| slot.worked.is_some()) && all.iter().any(|slot| slot.shut), "the log has what the test is of");
+        assert_eq!(signatures(&log, &all), signatures_the_old_way(&log, &all), "a row is measured again when it was, and not else");
+        // The little ones that have all the kinds of rows: a question that stands for a tool, a message that waits, a plan, a note, a
+        // turn that is one run, and one that is going on; the first rows of it, all the way to its end.
+        let zoo = vec![
+            user("first"),
+            Item::Thought("hmm".into()),
+            tool("1", "Read", "read", ToolState::Done),
+            tool("2", "Edit", "edit", ToolState::Done),
+            permission("Edit", false),
+            Item::Said("words".into()),
+            edit("3", vec![Detail::File("a.rs".into()), Detail::Added("x".into())]),
+            edit(
+                "7",
+                vec![
+                    Detail::Added("before any file".into()),
+                    Detail::File("b.rs".into()),
+                    Detail::Added("y".into()),
+                    Detail::Removed("z".into()),
+                    Detail::File("a.rs".into()),
+                    Detail::Added("w".into()),
+                    Detail::Same("s".into()),
+                    Detail::File("b.rs".into()),
+                    Detail::Removed("v".into()),
+                    Detail::More(4),
+                ],
+            ),
+            Item::User { text: "queued".into(), queued: true, files: Vec::new() },
+            Item::Plan(Vec::new()),
+            Item::Note { text: "n".into(), bad: true },
+            footer(),
+            user("second"),
+            tool("4", "Run", "execute", ToolState::Running),
+            Item::Said("again".into()),
+            tool("5", "Run", "execute", ToolState::Done),
+            footer(),
+            user("third"),
+            Item::Thought("alone in its turn".into()),
+            footer(),
+            user("fourth"),
+            tool("6", "Run", "execute", ToolState::Running),
+        ];
+        counted_as_copied(&zoo);
+        for end in 0..=zoo.len() {
+            for heads in [vec![], vec![0, 11]] {
+                assert_eq!(slots(&zoo[..end], &heads), slots_the_old_way(&zoo[..end], &heads), "the first {end} rows, heads {heads:?}");
+            }
+        }
+        // Ten times as much, in one turn, as a long day of an agent's streaming is: what `sync` does at each piece of it is bounded.
+        let huge = chat::ChatLog { items: a_day_of_work(&[30_000, 1]), ..Default::default() };
+        assert!(huge.items.len() > 100_000);
+        let began = Instant::now();
+        let slotted = slots(&huge.items, &[0]);
+        let told = signatures(&huge, &slotted);
+        let took = began.elapsed();
+        eprintln!("slots and signatures of {} rows with 30,000 runs: {took:?}", huge.items.len());
+        assert_eq!(told.len(), huge.items.len());
+        assert!(took < Duration::from_millis(400), "{took:?} for {} rows", huge.items.len());
     }
 
     #[test]
