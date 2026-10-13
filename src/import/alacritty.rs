@@ -1,0 +1,368 @@
+//! Alacritty: `alacritty.toml` (a table for each part), the older `alacritty.yml` (a small part of YAML: nested keys and
+//! plain values), and the colour files that either of them `import`s.
+
+use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
+use std::path::Path;
+
+/// The text of a colour file that a config names (`import = ["~/.config/alacritty/themes/nord.toml"]`): only a file under
+/// the person's home, and a small one.
+pub fn read_import(home: &Path, named: &str) -> Option<String> {
+    let path = match named.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => Path::new(named).to_path_buf(),
+    };
+    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(home) {
+        return None;
+    }
+    let bytes = super::read_limited(&path, 64 * 1024).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The colours in a table `{ black = "#..", red = .. }` of the eight, into the slots from `first`.
+fn eight(table: Option<&toml::Value>, first: usize, colours: &mut Colours) {
+    let Some(table) = table.and_then(toml::Value::as_table) else { return };
+    for (at, name) in ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].into_iter().enumerate() {
+        if let Some(shade) = table.get(name).and_then(toml::Value::as_str).and_then(colour) {
+            colours.ansi[first + at] = Some(shade);
+        }
+    }
+}
+
+fn colours_of(root: &toml::Table, colours: &mut Colours) {
+    let Some(table) = root.get("colors").and_then(toml::Value::as_table) else { return };
+    let text = |parent: Option<&toml::Value>, key: &str| -> Option<[u8; 3]> {
+        parent.and_then(toml::Value::as_table)?.get(key)?.as_str().and_then(colour)
+    };
+    colours.bg = text(table.get("primary"), "background").or(colours.bg);
+    colours.fg = text(table.get("primary"), "foreground").or(colours.fg);
+    colours.cursor = text(table.get("cursor"), "cursor").or(colours.cursor);
+    colours.selection_bg = text(table.get("selection"), "background").or(colours.selection_bg);
+    colours.selection_fg = text(table.get("selection"), "text").or(colours.selection_fg);
+    eight(table.get("normal"), 0, colours);
+    eight(table.get("bright"), 8, colours);
+}
+
+/// `alacritty.toml`, with the colour files that it imports read by `read_import` (the first of them is under the others).
+pub fn parse_toml(text: &str, read_import: &dyn Fn(&str) -> Option<String>) -> Imported {
+    let mut out = Imported::new(Source::Alacritty);
+    let root: toml::Table = match toml::from_str(text) {
+        Ok(root) => root,
+        Err(error) => {
+            out.skip("the whole file", format!("it is not TOML that can be read ({})", error.message()));
+            return out.finish();
+        }
+    };
+    let section = |name: &str| root.get(name).and_then(toml::Value::as_table);
+    let mut colours = Colours::default();
+    // What is imported is under what the file says itself, and a later import is over an earlier one.
+    let imports: Vec<String> = root
+        .get("import")
+        .or_else(|| section("general").and_then(|general| general.get("import")))
+        .and_then(toml::Value::as_array)
+        .map(|list| list.iter().filter_map(|one| one.as_str().map(str::to_string)).take(8).collect())
+        .unwrap_or_default();
+    for named in &imports {
+        match read_import(named).and_then(|text| toml::from_str::<toml::Table>(&text).ok()) {
+            Some(table) => colours_of(&table, &mut colours),
+            None => out.skip(format!("import {named}"), "the file is not under your home folder, or is not there, or is not TOML"),
+        }
+    }
+    colours_of(&root, &mut colours);
+    out.set_colours(colours);
+    if let Some(font) = section("font") {
+        let family = font.get("normal").and_then(toml::Value::as_table).and_then(|normal| normal.get("family")).and_then(toml::Value::as_str);
+        let size = font.get("size").and_then(|size| size.as_float().or_else(|| size.as_integer().map(|whole| whole as f64)));
+        out.set_font(family.unwrap_or(""), size.map(|size| size as f32));
+    }
+    let history = section("scrolling").and_then(|scrolling| scrolling.get("history")).and_then(toml::Value::as_integer);
+    if let Some(history) = history {
+        out.set_scrollback(history.max(0) as usize);
+    }
+    let window = section("window");
+    // `option_as_alt` is the Mac's: Both and the left or right one are a Meta key.
+    if let Some(word) = window.and_then(|window| window.get("option_as_alt")).and_then(toml::Value::as_str) {
+        match word {
+            "Both" => out.option_as_meta = Some(true),
+            "OnlyLeft" | "OnlyRight" => {
+                out.option_as_meta = Some(true);
+                out.notes.push(format!("Alacritty makes only one Option key a Meta key ({word}); in Cursio both are"));
+            }
+            "None" => out.option_as_meta = Some(false),
+            _ => {}
+        }
+    }
+    out.opacity = window.and_then(|window| window.get("opacity")).and_then(|opacity| opacity.as_float()).map(|opacity| opacity as f32);
+    if let Some(save) = section("selection").and_then(|selection| selection.get("save_to_clipboard")).and_then(toml::Value::as_bool) {
+        out.copy_on_select = Some(save);
+    }
+    out.cursor_style = section("cursor")
+        .and_then(|cursor| cursor.get("style"))
+        .and_then(|style| style.as_table().and_then(|table| table.get("shape")).or(Some(style)))
+        .and_then(toml::Value::as_str)
+        .map(str::to_string);
+    let program = section("terminal").and_then(|terminal| terminal.get("shell")).or_else(|| section("shell").map(|_| &root["shell"]));
+    out.shell = program
+        .and_then(|shell| shell.as_table().and_then(|table| table.get("program")).or(Some(shell)))
+        .and_then(toml::Value::as_str)
+        .map(str::to_string);
+    let bindings = root.get("keyboard").and_then(toml::Value::as_table).and_then(|keyboard| keyboard.get("bindings")).or_else(|| root.get("key_bindings")).and_then(toml::Value::as_array).map_or(0, Vec::len);
+    if bindings > 0 {
+        out.keybinds_note.push(format!("{bindings} key bindings: Cursio's keys are in Settings, Shortcuts"));
+    }
+    out.finish()
+}
+
+/// The part of YAML that `alacritty.yml` is written in: nested keys by indent, and plain or quoted values on one line.
+/// Anything with a list, an anchor or a block is left, and said to be.
+fn yaml_pairs(text: &str, skipped: &mut Vec<String>) -> Vec<(String, String)> {
+    let mut path: Vec<(usize, String)> = Vec::new();
+    let mut out = Vec::new();
+    for (at, line) in text.lines().enumerate() {
+        if at >= MOST_LINES || line.len() > MOST_LINE {
+            break;
+        }
+        let without_comment = match line.find(" #") {
+            Some(cut) => &line[..cut],
+            None => line,
+        };
+        let trimmed = without_comment.trim_end();
+        let indent = trimmed.len() - trimmed.trim_start().len();
+        let body = trimmed.trim_start();
+        if body.is_empty() || body.starts_with('#') || body == "---" {
+            continue;
+        }
+        if body.starts_with('-') || body.starts_with('&') || body.starts_with('*') || body.starts_with('|') || body.starts_with('>') {
+            if let Some((_, key)) = path.last() {
+                let note = format!("a list or an anchor under {key}");
+                if !skipped.contains(&note) {
+                    skipped.push(note);
+                }
+            }
+            continue;
+        }
+        let Some((key, value)) = body.split_once(':') else { continue };
+        let key = key.trim().trim_matches(|ch| ch == '"' || ch == '\'').to_string();
+        while path.last().is_some_and(|(deeper, _)| *deeper >= indent) {
+            path.pop();
+        }
+        let value = value.trim().trim_matches(|ch| ch == '"' || ch == '\'');
+        if value.is_empty() {
+            path.push((indent, key));
+        } else {
+            let mut full: Vec<&str> = path.iter().map(|(_, key)| key.as_str()).collect();
+            full.push(&key);
+            out.push((full.join("."), value.to_string()));
+        }
+        if path.len() > 12 {
+            break;
+        }
+    }
+    out
+}
+
+/// `alacritty.yml`.
+pub fn parse_yaml(text: &str) -> Imported {
+    let mut out = Imported::new(Source::Alacritty);
+    let mut unread = Vec::new();
+    let pairs = yaml_pairs(text, &mut unread);
+    let get = |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
+    let mut colours = Colours {
+        bg: get("colors.primary.background").and_then(colour),
+        fg: get("colors.primary.foreground").and_then(colour),
+        cursor: get("colors.cursor.cursor").and_then(colour),
+        selection_bg: get("colors.selection.background").and_then(colour),
+        selection_fg: get("colors.selection.text").and_then(colour),
+        ..Colours::default()
+    };
+    for (first, group) in [(0, "normal"), (8, "bright")] {
+        for (at, name) in ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].into_iter().enumerate() {
+            colours.ansi[first + at] = get(&format!("colors.{group}.{name}")).and_then(colour);
+        }
+    }
+    out.set_colours(colours);
+    out.set_font(get("font.normal.family").unwrap_or(""), get("font.size").and_then(|size| size.parse().ok()));
+    if let Some(history) = get("scrolling.history").and_then(|history| history.parse::<usize>().ok()) {
+        out.set_scrollback(history);
+    }
+    out.opacity = get("window.opacity").and_then(|opacity| opacity.parse().ok());
+    out.option_as_meta = match get("window.option_as_alt") {
+        Some("Both" | "OnlyLeft" | "OnlyRight") => Some(true),
+        Some("None") => Some(false),
+        _ => None,
+    };
+    out.copy_on_select = get("selection.save_to_clipboard").map(|word| word == "true");
+    out.shell = get("shell.program").or_else(|| get("shell")).map(str::to_string);
+    for what in unread {
+        out.skip(what, "it is written in a form that this small reader of YAML does not follow");
+    }
+    out.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TYPICAL: &str = r##"
+import = ["~/.config/alacritty/themes/nord.toml"]
+
+[font]
+size = 13.5
+[font.normal]
+family = "MesloLGS NF"
+style = "Regular"
+
+[colors.primary]
+background = "#101010"
+
+[colors.normal]
+red = "#ff0000"
+
+[scrolling]
+history = 20000
+
+[window]
+opacity = 0.95
+option_as_alt = "OnlyLeft"
+
+[selection]
+save_to_clipboard = true
+
+[cursor]
+style = { shape = "Beam", blinking = "On" }
+
+[terminal.shell]
+program = "/bin/zsh"
+args = ["-l"]
+
+[[keyboard.bindings]]
+key = "N"
+mods = "Command"
+action = "CreateNewWindow"
+"##;
+
+    const NORD: &str = "[colors.primary]\nbackground = \"#2e3440\"\nforeground = \"#d8dee9\"\n[colors.normal]\nblack = \"#3b4252\"\nred = \"#bf616a\"\n[colors.bright]\nwhite = \"#eceff4\"\n";
+
+    fn imports(name: &str) -> Option<String> {
+        name.ends_with("nord.toml").then(|| NORD.to_string())
+    }
+
+    #[test]
+    fn a_typical_toml_comes_with_the_colour_file_it_imports_under_it() {
+        let imported = parse_toml(TYPICAL, &imports);
+        assert_eq!(imported.font_family.as_deref(), Some("MesloLGS NF"));
+        assert_eq!(imported.font_size, Some(13.5));
+        assert_eq!(imported.scrollback, Some(20_000));
+        assert_eq!(imported.option_as_meta, Some(true));
+        assert_eq!(imported.copy_on_select, Some(true));
+        let palette = imported.colours.as_ref().unwrap();
+        assert_eq!(palette.bg, [0x10, 0x10, 0x10]);
+        assert_eq!(palette.fg, [0xd8, 0xde, 0xe9]);
+        assert_eq!(palette.ansi[1], [0xff, 0, 0]);
+        assert_eq!(palette.ansi[0], [0x3b, 0x42, 0x52]);
+        assert_eq!(palette.ansi[15], [0xec, 0xef, 0xf4]);
+        assert_eq!(imported.keybinds_note.len(), 1);
+        let skipped: Vec<&str> = imported.skipped.iter().map(|skipped| skipped.what.as_str()).collect();
+        assert!(skipped.iter().any(|what| what.starts_with("cursor style (Beam)")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("shell (/bin/zsh)")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
+        assert!(imported.notes.iter().any(|note| note.contains("only one Option key")));
+    }
+
+    #[test]
+    fn a_minimal_toml_and_an_empty_one() {
+        let imported = parse_toml("[font]\nsize = 12\n", &|_| None);
+        assert_eq!(imported.font_size, Some(12.0));
+        assert!(imported.font_family.is_none());
+        assert!(parse_toml("", &|_| None).is_empty());
+        // A colour file alone.
+        let colours = parse_toml(NORD, &|_| None);
+        assert!(colours.colours.is_some() && colours.font_size.is_none());
+    }
+
+    #[test]
+    fn a_toml_that_is_broken_or_hostile_is_said_and_not_a_crash() {
+        let imported = parse_toml("[font\nsize = ", &|_| None);
+        assert!(imported.is_empty());
+        assert_eq!(imported.skipped.len(), 1);
+        assert!(imported.skipped[0].why.contains("not TOML"), "{:?}", imported.skipped);
+        let nested = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let _ = parse_toml(&format!("a = {nested}"), &|_| None);
+        let _ = parse_toml(&"x".repeat(200_000), &|_| None);
+        let _ = parse_toml("history = \u{0}\u{1}", &|_| None);
+        // Numbers of the wrong kind or size.
+        let imported = parse_toml("[scrolling]\nhistory = -5\n[font]\nsize = \"big\"\n[colors.primary]\nbackground = 12\n", &|_| None);
+        assert_eq!(imported.scrollback, Some(0));
+        assert!(imported.font_size.is_none() && imported.colours.is_none());
+        let imported = parse_toml("[scrolling]\nhistory = 9999999999\n", &|_| None);
+        assert_eq!(imported.scrollback, Some(100_000));
+        // An import that cannot be read is said.
+        let imported = parse_toml("import = [\"/etc/passwd\", \"../../x.toml\"]\n[font]\nsize = 11\n", &|_| None);
+        assert_eq!(imported.skipped.len(), 2);
+    }
+
+    #[test]
+    fn an_import_is_read_only_from_under_the_home_folder() {
+        let home = super::super::tests::folder("alacritty-home");
+        std::fs::create_dir_all(home.join(".config/alacritty/themes")).unwrap();
+        std::fs::write(home.join(".config/alacritty/themes/nord.toml"), NORD).unwrap();
+        assert!(read_import(&home, "~/.config/alacritty/themes/nord.toml").is_some());
+        assert!(read_import(&home, &format!("{}/.config/alacritty/themes/nord.toml", home.display())).is_some());
+        assert!(read_import(&home, "~/../../etc/passwd").is_none());
+        assert!(read_import(&home, "/etc/passwd").is_none());
+        assert!(read_import(&home, "relative/nord.toml").is_none());
+        assert!(read_import(&home, "~/.config/alacritty/themes/none.toml").is_none());
+    }
+
+    const YAML: &str = "# old
+font:
+  normal:
+    family: Monaco   # the one I like
+    style: Regular
+  size: 11.0
+colors:
+  primary:
+    background: '0x1d1f21'
+    foreground: '#c5c8c6'
+  normal:
+    black:   '0x1d1f21'
+    red:     '0xcc6666'
+  bright:
+    white:   '0xffffff'
+scrolling:
+  history: 5000
+window:
+  opacity: 0.9
+  option_as_alt: Both
+key_bindings:
+  - { key: V, mods: Command, action: Paste }
+";
+
+    #[test]
+    fn the_old_yaml_is_read_as_far_as_it_goes() {
+        let imported = parse_yaml(YAML);
+        assert_eq!(imported.font_family.as_deref(), Some("Monaco"));
+        assert_eq!(imported.font_size, Some(11.0));
+        assert_eq!(imported.scrollback, Some(5000));
+        assert_eq!(imported.option_as_meta, Some(true));
+        let palette = imported.colours.as_ref().unwrap();
+        assert_eq!(palette.bg, [0x1d, 0x1f, 0x21]);
+        assert_eq!(palette.fg, [0xc5, 0xc8, 0xc6]);
+        assert_eq!(palette.ansi[1], [0xcc, 0x66, 0x66]);
+        assert_eq!(palette.ansi[15], [0xff, 0xff, 0xff]);
+        assert!(imported.skipped.iter().any(|skipped| skipped.what.contains("key_bindings")), "{:?}", imported.skipped);
+    }
+
+    #[test]
+    fn a_hostile_yaml_is_not_a_crash() {
+        assert!(parse_yaml("").is_empty());
+        let mut deep = String::new();
+        for level in 0..400 {
+            deep.push_str(&format!("{}k{level}:\n", " ".repeat(level)));
+        }
+        let _ = parse_yaml(&deep);
+        let _ = parse_yaml(&format!("font:\n  size: {}\n", "9".repeat(10_000)));
+        let _ = parse_yaml("\u{0}: \u{1}\n::::\n- - -\n&a *a\n");
+        let imported = parse_yaml("scrolling:\n  history: -1\nfont:\n  size: nan\n");
+        assert!(imported.scrollback.is_none() && imported.font_size.is_none());
+    }
+}

@@ -8,6 +8,7 @@
 use crate::assets;
 use crate::config::Config;
 use crate::firstrun::{self, Found, Next, Phase, Probe, Row};
+use crate::import::Source;
 use crate::probe::{self, named};
 use crate::settings_ui::describe_key;
 use crate::speech::{self, Access};
@@ -61,6 +62,9 @@ pub enum WelcomeEvent {
     SignIn(Agent),
     /// The first tab is to be opened, in this folder, with this line typed into it (none: a shell and nothing else).
     Start { folder: Option<PathBuf>, command: Option<String> },
+    /// The settings of another terminal are to be read and offered, in the dialog that does it (the click was the word that
+    /// they may be read).
+    Import(Source),
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -77,28 +81,22 @@ fn tail(text: &str, most: usize) -> String {
     format!("\u{2026}{end}")
 }
 
-/// The three steps.
+/// The steps: three, and a fourth when another terminal left settings on this Mac (it is the second).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Agents,
     FirstTab,
     Hints,
+    Look,
 }
 
 impl Step {
-    fn number(self) -> usize {
-        match self {
-            Step::Agents => 1,
-            Step::FirstTab => 2,
-            Step::Hints => 3,
-        }
-    }
-
     fn title(self) -> &'static str {
         match self {
             Step::Agents => "Your agents",
             Step::FirstTab => "Your first tab",
             Step::Hints => "From anywhere",
+            Step::Look => "Bring your look along",
         }
     }
 
@@ -109,22 +107,7 @@ impl Step {
             }
             Step::FirstTab => "A folder, and an agent to start in it. Nothing is installed or changed by this.",
             Step::Hints => "Keys that work whatever you are doing, and what dictation will ask for.",
-        }
-    }
-
-    fn after(self) -> Option<Step> {
-        match self {
-            Step::Agents => Some(Step::FirstTab),
-            Step::FirstTab => Some(Step::Hints),
-            Step::Hints => None,
-        }
-    }
-
-    fn before(self) -> Option<Step> {
-        match self {
-            Step::Agents => None,
-            Step::FirstTab => Some(Step::Agents),
-            Step::Hints => Some(Step::FirstTab),
+            Step::Look => "Another terminal left its settings here: its font, its colours and what it keeps above the screen can come along.",
         }
     }
 }
@@ -156,6 +139,8 @@ pub struct WelcomeView {
     access: Access,
     scroll: ScrollHandle,
     _asking: Option<Task<()>>,
+    /// The terminals that left settings on this Mac, by their files being there: none of them was opened.
+    looks: Vec<crate::import::Found>,
 }
 
 impl WelcomeView {
@@ -180,10 +165,35 @@ impl WelcomeView {
             access: speech::access(),
             scroll: ScrollHandle::new(),
             _asking: None,
+            looks: crate::import::found(),
         };
         window.focus(&view.focus, cx);
         view.ask(cx);
         view
+    }
+
+    /// The steps in their order: the one about the look comes only when another terminal left settings.
+    fn steps(&self) -> Vec<Step> {
+        let mut steps = vec![Step::Agents];
+        if !self.looks.is_empty() {
+            steps.push(Step::Look);
+        }
+        steps.extend([Step::FirstTab, Step::Hints]);
+        steps
+    }
+
+    fn number(&self, step: Step) -> usize {
+        self.steps().iter().position(|known| *known == step).map_or(1, |at| at + 1)
+    }
+
+    fn after(&self, step: Step) -> Option<Step> {
+        let steps = self.steps();
+        steps.iter().position(|known| *known == step).and_then(|at| steps.get(at + 1)).copied()
+    }
+
+    fn before(&self, step: Step) -> Option<Step> {
+        let steps = self.steps();
+        steps.iter().position(|known| *known == step).and_then(|at| at.checked_sub(1)).and_then(|at| steps.get(at)).copied()
     }
 
     /// Asks the programs what they say of themselves, in the background: what comes is taken in as it comes.
@@ -253,13 +263,25 @@ impl WelcomeView {
     /// What the welcome says, for tests.
     pub fn describe(&self) -> String {
         let mut out = String::from("welcome: open\n");
-        out.push_str(&format!("  step: {} of 3 ({})\n", self.step.number(), self.step.title()));
+        out.push_str(&format!("  step: {} of {} ({})\n", self.number(self.step), self.steps().len(), self.step.title()));
         match self.step {
             Step::Agents => self.describe_agents(&mut out),
             Step::FirstTab => self.describe_first_tab(&mut out),
             Step::Hints => self.describe_hints(&mut out),
+            Step::Look => self.describe_look(&mut out),
         }
         out
+    }
+
+    fn describe_look(&self, out: &mut String) {
+        for found in &self.looks {
+            out.push_str(&format!(
+                "  terminal: {} ({}) [Look at it]\n",
+                found.source.title(),
+                crate::install::shown(&found.path)
+            ));
+        }
+        out.push_str("  nothing of them has been read\n");
     }
 
     fn describe_agents(&self, out: &mut String) {
@@ -352,7 +374,11 @@ impl WelcomeView {
     /// The button of the step that says "go on": the next step, or the first tab, or the end.
     fn primary(&mut self, cx: &mut Context<Self>) {
         match self.step {
-            Step::Agents => self.go(Step::FirstTab, cx),
+            Step::Agents | Step::Look => {
+                if let Some(next) = self.after(self.step) {
+                    self.go(next, cx);
+                }
+            }
             Step::FirstTab => self.start(cx),
             Step::Hints => cx.emit(WelcomeEvent::Done),
         }
@@ -836,6 +862,54 @@ impl WelcomeView {
             .child(self.note("Start opens the tab and runs the agent in it, as the palette would. You can change it all there later."))
     }
 
+    /// The step about the look: the terminals that left settings, each with the click that reads it. Nothing is read before.
+    fn look_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let rows = self.looks.iter().enumerate().map(|(ix, found)| {
+            let source = found.source;
+            div()
+                .flex_none()
+                .min_h(px(46.0))
+                .py(px(7.0))
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(source.title()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(tail(&crate::install::shown(&found.path), 52))),
+                        ),
+                )
+                .child(named(
+                    widgets::button(("look-at", ix), "Look at it\u{2026}", Kind::Primary, theme)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Import(source)))),
+                    move || format!("welcome-look-{}", source.word()),
+                ))
+        });
+        self.body()
+            .child(self.note(
+                "Cursio saw that these files exist, and has not opened them. A click on Look at it reads that one file (nothing in it is run) \
+                 and shows what would come along and what would stay behind; nothing is changed until you press Import there.",
+            ))
+            .children(rows)
+            .child(self.note("The config is copied before anything is written, and Settings, Appearance, Import has Undo import."))
+    }
+
     /// Step 3: the keys that work from anywhere, and dictation.
     fn hints_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
@@ -912,12 +986,15 @@ impl Render for WelcomeView {
             Step::Agents => self.agents_body(cx),
             Step::FirstTab => self.first_tab_body(cx),
             Step::Hints => self.hints_body(cx),
+            Step::Look => self.look_body(cx),
         };
         let (primary_label, primary_name) = match step {
-            Step::Agents => ("Next", "welcome-next"),
+            Step::Agents | Step::Look => ("Next", "welcome-next"),
             Step::FirstTab => ("Start", "welcome-start"),
             Step::Hints => ("Done", "welcome-done"),
         };
+        let (number, count) = (self.number(step), self.steps().len());
+        let (before, after) = (self.before(step), self.after(step));
 
         div()
             .id("welcome")
@@ -968,8 +1045,7 @@ impl Render for WelcomeView {
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text_dim)
                                             .child(SharedString::from(format!(
-                                                "WELCOME TO CURSIO \u{b7} STEP {} OF 3",
-                                                step.number()
+                                                "WELCOME TO CURSIO \u{b7} STEP {number} OF {count}"
                                             ))),
                                     )
                                     .child(
@@ -1013,14 +1089,14 @@ impl Render for WelcomeView {
                                     || "welcome-settings".to_string(),
                                 ))
                             })
-                            .when_some(step.before(), |footer, before| {
+                            .when_some(before, |footer, before| {
                                 footer.child(named(
                                     widgets::button("welcome-back", "Back", Kind::Quiet, theme)
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(before, cx))),
                                     || "welcome-back".to_string(),
                                 ))
                             })
-                            .when_some(step.after(), |footer, after| {
+                            .when_some(after, |footer, after| {
                                 footer.child(named(
                                     widgets::button("welcome-skip", "Skip", Kind::Quiet, theme)
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(after, cx))),

@@ -8,6 +8,7 @@ use crate::config::{Config, MachineConfig, State, SummonStyle, WindowState};
 use crate::config_edit::{self, Pick};
 use crate::farwatch;
 use crate::hotkey::{self, Hotkey};
+use crate::import_ui::{ImportEvent, ImportView};
 use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
 use crate::menu::{self, Press};
 use crate::rail::{self, Look, Show};
@@ -236,6 +237,10 @@ pub struct Shell {
     /// Looks at the config file now and then.
     config_watch: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
+    /// The dialog that brings another terminal's settings along, while it is open over the window (and over the welcome
+    /// or the settings that asked for it).
+    import: Option<Entity<ImportView>>,
+    _import_events: Option<Subscription>,
 }
 
 impl Shell {
@@ -394,6 +399,8 @@ impl Shell {
             config_seen: config_stamp(),
             config_watch: None,
             _subscriptions: subscriptions,
+            import: None,
+            _import_events: None,
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -911,7 +918,68 @@ impl Shell {
                 let (folder, command) = (folder.clone(), command.clone());
                 self.local().update(cx, |workspace, cx| workspace.open_tab_running(folder, command, window, cx));
             }
+            WelcomeEvent::Import(source) => self.open_import(Some(*source), window, cx),
         }
+    }
+
+    // ---- the import of another terminal's settings ---------------------------
+
+    /// Opens the dialog that brings another terminal's settings along, over what is open (the welcome or the settings
+    /// keep their place under it). With a terminal named, its settings are read at once: the click that named it was the
+    /// person's word that it may be read.
+    pub fn open_import(&mut self, first: Option<crate::import::Source>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(import) = &self.import {
+            import.update(cx, |import, cx| {
+                import.take_keyboard(window, cx);
+                if let Some(source) = first {
+                    import.read_source(source, cx);
+                }
+            });
+            return;
+        }
+        let theme = self.local().read(cx).theme;
+        let found = crate::import::found();
+        let view = cx.new(|cx| ImportView::new(found, theme, window, cx));
+        if let Some(source) = first {
+            view.update(cx, |view, cx| view.read_source(source, cx));
+        }
+        self._import_events = Some(cx.subscribe_in(&view, window, Self::on_import));
+        self.import = Some(view);
+        cx.notify();
+    }
+
+    fn close_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.import.take().is_none() {
+            return;
+        }
+        self._import_events = None;
+        // The keyboard goes back to what was under it: the welcome, the settings, or the pane that had it.
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| welcome.take_keyboard(window, cx));
+        } else if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+        } else if let Some(workspace) = self.workspace() {
+            workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn on_import(&mut self, _: &Entity<ImportView>, event: &ImportEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            ImportEvent::Close => self.close_import(window, cx),
+            ImportEvent::Changed => self.after_import(window, cx),
+        }
+    }
+
+    /// An import was written or taken back: the looks in the folder are read again, and the config as the file says it now
+    /// is taken up, as it is when the settings change it.
+    fn after_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for problem in theme::custom::reload(&crate::import::schemes_dir()) {
+            eprintln!("cursio: a look that came from another terminal: {problem}");
+        }
+        let config = crate::app::reloaded_config();
+        self.config_seen = config_stamp();
+        self.apply_config(config, window, cx);
     }
 
     // ---- the settings --------------------------------------------------------
@@ -1000,6 +1068,7 @@ impl Shell {
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
             }
+            SettingsEvent::Import => self.open_import(None, window, cx),
         }
     }
 
@@ -1126,6 +1195,10 @@ impl Shell {
                 welcome.set_theme(theme, cx);
                 welcome.show(&new, cx);
             });
+        }
+        if let Some(import) = &self.import {
+            let theme = self.local().read(cx).theme;
+            import.update(cx, |import, cx| import.set_theme(theme, cx));
         }
         self.refresh_rail(window, cx);
         cx.notify();
@@ -3179,6 +3252,9 @@ impl Shell {
             let local = local.read(cx);
             out.push_str(&format!("  in use: text {}, {:?}\n", local.font_size(), local.theme.appearance));
         }
+        if let Some(import) = &self.import {
+            out.push_str(&import.read(cx).describe());
+        }
         out
     }
 
@@ -3393,5 +3469,6 @@ impl Render for Shell {
             // Over everything else, with the keyboard.
             .children(self.settings.clone())
             .children(self.welcome.clone())
+            .children(self.import.clone())
     }
 }

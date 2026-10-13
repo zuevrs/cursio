@@ -70,6 +70,13 @@ pub const VERBS: &[Verb] = &[
     verb("acp", "talk with an agent that speaks the Agent Client Protocol", &[], &["--approve", "--prompt", "--once", "--help"], More::Paths),
     verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
     verb("report", "a file of what is needed to look into a problem, with the secrets out", &[], &["--out", "--help"], More::Paths),
+    verb(
+        "import",
+        "bring along the font, colours and scrollback of another terminal",
+        &[],
+        &["--from", "--file", "--dry-run", "--json", "--undo", "--help"],
+        More::Paths,
+    ),
     verb("browser", "a browser of its own for agents", &["open", "snapshot", "click", "type", "shot"], &["--help"], More::Nothing),
     verb(
         "mcp",
