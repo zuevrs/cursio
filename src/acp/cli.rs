@@ -309,16 +309,15 @@ pub(super) struct Agent {
     pub(super) to: Outbox,
     /// Set when it is let go of: what it says after is not heard, and that it ended is no event.
     retired: Arc<AtomicBool>,
-    /// Set when it was waited for: there is nothing left of it to end.
-    reaped: Arc<AtomicBool>,
 }
 
 impl Agent {
     /// Lets go of it, as a connection that was and is not the one that goes on: what it says from now on is not heard, it
-    /// is asked to end, and it is made to if it does not.
+    /// is asked to end, and it is made to if it does not. The agent's own end is not its group's (see `end_group`): it may
+    /// end at the request, and a child of it that ignores the request is left, so what is left of the group is what is asked.
     fn retire(self) {
         self.retired.store(true, Ordering::Release);
-        let Agent { pid, to, reaped, .. } = self;
+        let Agent { pid, to, .. } = self;
         drop(to);
         // SAFETY: signals the agent's group, which is ours to end.
         unsafe {
@@ -326,9 +325,10 @@ impl Agent {
         }
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            if !reaped.load(Ordering::Acquire) {
-                // SAFETY: as above.
-                unsafe {
+            // SAFETY: as above; signal 0 only asks whether anyone of the group is left (its number is not given out again
+            // while one is).
+            unsafe {
+                if libc::kill(-pid, 0) == 0 {
                     libc::kill(-pid, libc::SIGKILL);
                 }
             }
@@ -352,7 +352,6 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
     let from_agent = child.stdout.take().expect("piped");
     let errors = child.stderr.take().expect("piped");
     let retired = Arc::new(AtomicBool::new(false));
-    let reaped = Arc::new(AtomicBool::new(false));
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -382,12 +381,11 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
             says_retired.load(Ordering::Acquire) || says_backlog.send(&says_tx, event_of(line, long), &says_retired)
         });
     });
-    let (end_tx, end_retired, end_reaped) = (tx.clone(), retired.clone(), reaped.clone());
+    let (end_tx, end_retired) = (tx.clone(), retired.clone());
     std::thread::spawn(move || {
         // It is waited for itself and not for its pipes: a child of it that inherited them holds them open after it is gone,
         // and what it says then has no end.
         let code = child.wait().ok().and_then(|status| status.code());
-        end_reaped.store(true, Ordering::Release);
         // What it said last is in the pipes still, and its error output comes before that it ended: the readers are given a
         // moment to pass it on, and are not waited for after it.
         let until = Instant::now() + LAST_WORDS;
@@ -399,7 +397,7 @@ pub(super) fn start_agent(command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>,
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired, reaped })
+    Ok(Agent { pid, to, retired })
 }
 
 /// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
@@ -1053,6 +1051,35 @@ mod tests {
             libc::kill(child, libc::SIGKILL);
         }
         assert!(!alive, "the child that ignores SIGTERM was left running");
+    }
+
+    #[test]
+    fn an_agent_that_is_let_go_of_takes_its_group_with_it_though_the_agent_itself_ended_at_the_request() {
+        let (tx, rx) = mpsc::channel();
+        // The agent ends at once when it is asked to (and is waited for then); its child ignores the request and says its number.
+        let script = "trap 'exit 0' TERM; (trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & wait";
+        let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        let child = loop {
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(Ev::Noise(line)) => break line.trim().parse::<i32>().expect("a number"),
+                Ok(_) => {}
+                Err(_) => panic!("the agent did not say its child"),
+            }
+        };
+        let began = Instant::now();
+        agent.retire();
+        // `retire` kills what is left two seconds after it asks: the child is gone soon after, and not before.
+        let until = began + Duration::from_secs(8);
+        // SAFETY: signal 0 only asks whether the process is there.
+        while Instant::now() < until && unsafe { libc::kill(child, 0) } == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: as above; and the child is not left, whatever the test found.
+        let alive = unsafe { libc::kill(child, 0) } == 0;
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+        }
+        assert!(!alive, "the child that ignores SIGTERM was left running after its agent was let go of, ended by the request");
     }
 
     #[test]
