@@ -1034,14 +1034,7 @@ impl Server {
             }
             inner.term.mode().contains(alacritty_terminal::term::TermMode::BRACKETED_PASTE)
         };
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        let bytes = if bracketed {
-            // A paste must not be able to end itself early.
-            let text = text.replace("\x1b[201~", "");
-            format!("\x1b[200~{text}\x1b[201~").into_bytes()
-        } else {
-            text.into_bytes()
-        };
+        let bytes = say_bytes(text, bracketed);
         pane.write(bytes);
         if !enter {
             return done(Ok(()));
@@ -1628,6 +1621,16 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
         inner.status = None;
         inner.trail.clear();
         inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
+    }
+}
+
+fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed {
+        let text = text.replace(['\x1b', '\x03'], "");
+        format!("\x1b[200~{text}\x1b[201~").into_bytes()
+    } else {
+        text.into_bytes()
     }
 }
 
@@ -3512,5 +3515,11 @@ sleep 6
         let listed = late.wait_for(within, |reply| match reply { Reply::Panes(panes) => Some(format!("{panes:?}")), _ => None }).expect("the list");
         assert!(!listed.contains(first.reveal()) && !listed.contains(third.reveal()), "the list of panes holds no key");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bracketed_say_strips_escape_and_interrupt_bytes() {
+        assert_eq!(say_bytes("a\x1bb\x03c\nd", true), b"\x1b[200~abc\rd\x1b[201~");
+        assert_eq!(say_bytes("a\nb", false), b"a\rb");
     }
 }
