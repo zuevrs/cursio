@@ -84,6 +84,10 @@
 //! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
 //!                     asks, a key is not to answer blind: `if Update available => key esc`)
 //! quit
+//! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `chat`,
+//!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
+//!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
+//!                     stderr, and goes on (the check that follows then fails with the file it reads)
 //! ```
 
 use crate::config::SummonStyle;
@@ -1004,6 +1008,25 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     cx.update(|cx| cx.quit());
                     return;
                 }
+                // `wait_for KIND MILLISECONDS TEXT`: until that report says TEXT, and no longer than that.
+                "wait_for" => match parse_wait(rest) {
+                    Ok(wait) => {
+                        let began = std::time::Instant::now();
+                        loop {
+                            draw_now(&window, cx);
+                            let seen = report_of(&wait.kind, &shell, cx);
+                            match verdict(seen.as_deref(), &wait.text, began.elapsed(), wait.limit) {
+                                Waited::Found => break,
+                                Waited::Out => {
+                                    eprintln!("{}", gave_up(&wait, seen.as_deref().unwrap_or_default()));
+                                    break;
+                                }
+                                Waited::Keep => cx.background_executor().timer(Duration::from_millis(50)).await,
+                            }
+                        }
+                    }
+                    Err(why) => eprintln!("cursio: wait_for: {why}"),
+                },
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
@@ -1217,4 +1240,121 @@ fn unescape(text: &str) -> String {
         }
     }
     out
+}
+
+/// The reports that a `wait_for` may look at: what the step of the same name writes to a file.
+const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "chat", "history"];
+
+/// What a `wait_for` step asks for.
+#[derive(Debug, PartialEq, Eq)]
+struct Wait {
+    kind: String,
+    limit: Duration,
+    text: String,
+}
+
+/// `KIND MILLISECONDS TEXT`; the text is the rest of the line as it is, and may have spaces in it.
+fn parse_wait(rest: &str) -> Result<Wait, String> {
+    let mut words = rest.trim_start().splitn(3, ' ');
+    let kind = words.next().unwrap_or("");
+    if !REPORTS.contains(&kind) {
+        return Err(format!("{kind:?} is not a report to look at (one of {})", REPORTS.join(", ")));
+    }
+    let limit = words.next().and_then(|ms| ms.parse::<u64>().ok()).ok_or("the time to wait is a number of milliseconds")?;
+    let text = words.next().map(str::trim_end).filter(|text| !text.is_empty()).ok_or("there is no text to wait for")?;
+    Ok(Wait { kind: kind.to_string(), limit: Duration::from_millis(limit), text: text.to_string() })
+}
+
+/// Where a `wait_for` stands after a look.
+#[derive(Debug, PartialEq, Eq)]
+enum Waited {
+    Found,
+    Keep,
+    Out,
+}
+
+fn verdict(seen: Option<&str>, wanted: &str, waited: Duration, limit: Duration) -> Waited {
+    if seen.is_some_and(|seen| seen.contains(wanted)) {
+        Waited::Found
+    } else if waited >= limit {
+        Waited::Out
+    } else {
+        Waited::Keep
+    }
+}
+
+/// What a `wait_for` says when its time is out: what it waited for and what was there instead, the end of it, on one line.
+fn gave_up(wait: &Wait, seen: &str) -> String {
+    let mut tail: Vec<&str> = seen.lines().rev().filter(|line| !line.trim().is_empty()).take(12).collect();
+    tail.reverse();
+    format!(
+        "cursio: wait_for {} gave up after {} ms: {:?} is not in it; it ends with: {}",
+        wait.kind,
+        wait.limit.as_millis(),
+        wait.text,
+        if tail.is_empty() { "(nothing)".to_string() } else { tail.join(" | ") }
+    )
+}
+
+/// The text of a report, as the step of its name would write it.
+fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp) -> Option<String> {
+    match kind {
+        "dump" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).screen_text(cx))).ok().flatten(),
+        "describe" => shell.read_with(cx, |shell, cx| shell.describe(cx)).ok(),
+        "rail" => shell.read_with(cx, |shell, cx| shell.rail_report(cx)).ok(),
+        "tabnames" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).tab_names_report(cx))).ok().flatten(),
+        "chat" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))).ok().flatten(),
+        "history" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))).ok().flatten(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_names_a_report_a_time_and_the_text_with_its_spaces() {
+        assert_eq!(
+            parse_wait("describe 20000 [tab menu: 2 words after \"\"").unwrap(),
+            Wait { kind: "describe".into(), limit: Duration::from_millis(20_000), text: "[tab menu: 2 words after \"\"".into() }
+        );
+        assert_eq!(parse_wait("  dump 5 x ").unwrap().text, "x");
+        for (bad, says) in [
+            ("", "not a report"),
+            ("screen 100 x", "not a report"),
+            ("dump", "number of milliseconds"),
+            ("dump soon x", "number of milliseconds"),
+            ("dump -5 x", "number of milliseconds"),
+            ("dump 100", "no text"),
+            ("dump 100   ", "no text"),
+        ] {
+            let why = parse_wait(bad).unwrap_err();
+            assert!(why.contains(says), "{bad:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn it_goes_on_the_moment_the_text_is_there_and_not_before_the_time_is_out() {
+        let limit = Duration::from_secs(10);
+        let at = |seen, secs| verdict(seen, "menu: List", Duration::from_secs(secs), limit);
+        assert_eq!(at(Some("card: x\nmenu: List\n"), 0), Waited::Found);
+        // What is there at the last moment counts: a report that came in just in time is not a failure.
+        assert_eq!(at(Some("menu: List"), 10), Waited::Found);
+        assert_eq!(at(Some("card: none"), 3), Waited::Keep);
+        assert_eq!(at(None, 3), Waited::Keep, "a window that has nothing to say yet is waited for");
+        assert_eq!(at(Some("card: none"), 10), Waited::Out);
+        assert_eq!(at(None, 11), Waited::Out);
+    }
+
+    #[test]
+    fn what_it_saw_is_said_when_it_gives_up_and_only_the_end_of_it() {
+        let wait = parse_wait("dump 1500 chose option 2").unwrap();
+        let screen: String = (1..=30).map(|n| format!("row {n}\n\n")).collect();
+        let said = gave_up(&wait, &screen);
+        assert!(said.contains("dump") && said.contains("1500 ms") && said.contains("\"chose option 2\""), "{said}");
+        assert!(said.ends_with("row 30") && said.contains("row 19 | row 20") && !said.contains("row 18"), "{said}");
+        assert!(gave_up(&wait, "").ends_with("(nothing)"));
+        assert!(!said.contains('\n'), "one line");
+    }
 }
