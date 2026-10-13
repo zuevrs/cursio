@@ -1200,7 +1200,7 @@ impl Render for CardView {
                                 .rounded(px(5.0))
                                 .border_1()
                                 .border_color(if on { tone } else { theme.text_faint })
-                                .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, 11.0, white())))
+                                .when(on, |this| this.bg(tone).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, white())))
                         }))
                 });
                 body = body.child(

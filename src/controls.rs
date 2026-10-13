@@ -1091,8 +1091,9 @@ mod icon_tests {
         }
     }
 
-    /// What there is already, which is not for the picture set to answer for: the chat's (`chat_states.rs` draws a triangle
-    /// before "Details", and wants the chevron icon), and the keys written out as words.
+    /// What there is already that the scan reads and that is not for this set to answer for: nothing. (The chat's triangle
+    /// before "Details" in `chat_states.rs` is picked by an `if` inside `SharedString::from(`, which the scan does not follow;
+    /// it wants the chevron icon and is named in design2's icons.md.)
     const KNOWN: &[(&str, &str)] = &[];
 
     #[test]

@@ -152,9 +152,9 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         .text_size(px(11.5))
         .text_color(theme.text_dim)
         .child(if bad {
-            glyph(assets::ALERT, 12.0, theme.danger)
+            glyph(assets::ALERT, controls::ICON, theme.danger)
         } else {
-            glyph(assets::CHECK, 12.0, theme.accent)
+            glyph(assets::CHECK, controls::ICON, theme.accent)
         })
         .child(div().min_w_0().truncate().child(SharedString::from(said)));
     if still {
