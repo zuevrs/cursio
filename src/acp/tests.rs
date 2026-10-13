@@ -3548,3 +3548,164 @@ fn omps_usage_comes_when_a_turn_ends_and_the_usage_in_the_answer_to_the_prompt_i
     assert_eq!(chips, [&chip], "{told:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Fine, .. })), "{told:?}");
 }
+
+// ---- omp's todo list and the subagents it runs, as data (`acp::plan`)
+//
+// The `todo` tool's result has the whole list, with its phases, in `details.phases` (acp-event-mapper.ts `extractTodoPhases`), where the
+// `plan` update that is made of it has only the tasks; the `task` tool says the subagents it runs in `details.progress` of its updates.
+
+/// The result of omp's `todo` tool, as its ACP server tells it (`rawOutput` of the update that ends the call): the whole list is in
+/// `details.phases` (`extractTodoPhases` of acp-event-mapper.ts), each task as `TodoItem` of omp's RPC wire.
+fn omp_todo_result() -> Value {
+    json!({"content": [{"type": "text", "text": "Todo list updated"}], "details": {"phases": [
+        {"name": "Setup", "tasks": [{"content": "Read the spec", "status": "completed"}, {"content": "Write the parser", "status": "in_progress"}]},
+        {"name": "Ship", "tasks": [{"content": "Get a review", "status": "blocked", "blocker": "waits for CI"}, {"content": "An old idea", "status": "abandoned"}]},
+    ]}})
+}
+
+/// The flat plan that omp's event mapper makes of it: abandoned is completed, blocked is pending (`todoStatusMap`).
+fn omp_flat_plan() -> Value {
+    json!({"sessionUpdate": "plan", "entries": [
+        {"content": "Read the spec", "priority": "medium", "status": "completed"},
+        {"content": "Write the parser", "priority": "medium", "status": "in_progress"},
+        {"content": "Get a review", "priority": "medium", "status": "pending"},
+        {"content": "An old idea", "priority": "medium", "status": "completed"},
+    ]})
+}
+
+fn todos_told(told: &[chat::Event]) -> Vec<Vec<plan::Phase>> {
+    told.iter().filter_map(|event| if let chat::Event::Todos { phases } = event { Some(phases.clone()) } else { None }).collect()
+}
+
+#[test]
+fn omps_todo_list_is_told_whole_with_its_phases_and_cleared_when_omp_clears_it() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "plan it".into(), files: vec![] });
+    talk.heard();
+    talk.update(call("t1", "Update todos", "other", "in_progress"));
+    let ended = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": omp_todo_result()});
+    talk.update(ended.clone());
+    talk.update(omp_flat_plan());
+    let told = talk.heard();
+    let lists = todos_told(&told);
+    assert_eq!(lists.len(), 1, "{told:?}");
+    // What the flat plan loses is there: the names of the phases, what blocks a task, what was given up.
+    assert_eq!(lists[0].iter().map(|phase| phase.name.as_str()).collect::<Vec<_>>(), ["Setup", "Ship"]);
+    assert_eq!(lists[0][1].tasks[0].blocker.as_deref(), Some("waits for CI"));
+    assert_eq!(lists[0][1].tasks[1].status, plan::TodoStatus::Abandoned);
+    // The flat plan is told as it was before, for the row of the plan and its chip.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Plan { steps } if steps.len() == 4)), "{told:?}");
+    // The window reads it, and a script can: the same lines as for the plan chip, and the list.
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    let lines = log.describe();
+    assert!(lines.contains(&"todos 2/4, 1 blocked".to_string()), "{lines:?}");
+    assert!(lines.contains(&"  [!] Get a review (blocked: waits for CI)".to_string()), "{lines:?}");
+    assert!(lines.contains(&"todo at: Write the parser".to_string()), "{lines:?}");
+
+    // The same list told again is no news; a call that failed says no list; what is not a list is not one.
+    talk.update(ended);
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "failed", "rawOutput": {"details": {"phases": []}}}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t3", "status": "completed", "rawOutput": {"details": {"path": "a.rs"}}}));
+    assert!(todos_told(&talk.heard()).is_empty());
+    // A window that comes later is told the list, after what the agent is.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert_eq!(todos_told(&again), lists);
+    assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
+    // omp clears the list (`todo_auto_clear`, a plan with no entries) and the window is told that there is none.
+    talk.update(json!({"sessionUpdate": "plan", "entries": []}));
+    assert_eq!(todos_told(&talk.heard()), vec![Vec::<plan::Phase>::new()]);
+    // An agent that has no list and says a plan with nothing in it says nothing new.
+    talk.update(json!({"sessionUpdate": "plan", "entries": []}));
+    assert!(todos_told(&talk.heard()).is_empty());
+}
+
+#[test]
+fn an_agent_that_is_not_omp_has_no_todo_list_to_tell() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.update(omp_flat_plan());
+    talk.update(call("t1", "Read main.rs", "read", "in_progress"));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": {"content": [], "details": {"path": "main.rs"}}}));
+    talk.update(json!({"sessionUpdate": "plan", "entries": []}));
+    let told = talk.heard();
+    assert!(todos_told(&told).is_empty() && !told.iter().any(|event| matches!(event, chat::Event::Subagents { .. })), "{told:?}");
+}
+
+#[test]
+fn the_subagents_that_omps_task_tool_says_it_runs_are_told_to_the_window_as_a_roster() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "look into it".into(), files: vec![] });
+    talk.heard();
+    talk.update(call("t1", "Searching the loaders", "other", "in_progress"));
+    let running = |first: &str, second: &str, tokens: u64| {
+        json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress", "rawOutput": {"content": [], "details": {"results": [], "progress": [
+            {"id": "FindLoader", "index": 0, "agent": "explore", "agentSource": "bundled", "status": first, "task": "FindLoader", "description": "Find the loader",
+             "toolCount": 2, "tokens": tokens, "durationMs": 1500, "currentTool": "grep"},
+            {"id": "FindWriter", "index": 1, "agent": "explore", "agentSource": "bundled", "status": second, "task": "FindWriter", "description": "Find the writer"},
+        ]}}})
+    };
+    let roster_of = |told: &[chat::Event]| -> Vec<Vec<plan::Subagent>> {
+        told.iter().filter_map(|event| if let chat::Event::Subagents { items } = event { Some(items.clone()) } else { None }).collect()
+    };
+    talk.update(running("running", "pending", 900));
+    let told = talk.heard();
+    let rosters = roster_of(&told);
+    assert_eq!(rosters.len(), 1, "{told:?}");
+    assert_eq!(rosters[0].iter().map(|agent| (agent.id.as_str(), agent.status)).collect::<Vec<_>>(), [("FindLoader", plan::AgentStatus::Running), ("FindWriter", plan::AgentStatus::Pending)]);
+    assert_eq!(rosters[0][0].parent_call.as_deref(), Some("t1"), "the card it belongs to");
+    assert_eq!(rosters[0][0].glance.as_ref().map(|glance| (glance.tokens, glance.tool.as_deref())), Some((900, Some("grep"))));
+    // The same again is no news; what moves on is told whole.
+    talk.update(running("running", "pending", 900));
+    assert!(roster_of(&talk.heard()).is_empty());
+    talk.update(running("completed", "running", 2400));
+    let told = talk.heard();
+    let rosters = roster_of(&told);
+    assert_eq!(rosters.len(), 1, "{told:?}");
+    assert_eq!((rosters[0][0].status, rosters[0][1].status), (plan::AgentStatus::Completed, plan::AgentStatus::Running));
+    // The window reads it, and so does a script.
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    assert_eq!(log.subagents.len(), 2);
+    let lines = log.describe();
+    assert!(lines.contains(&"subagents 1/2 running".to_string()), "{lines:?}");
+    assert!(lines.contains(&"subagent running explore#1: Find the writer".to_string()), "{lines:?}");
+    // A window that comes later is told the roster.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert_eq!(roster_of(&again), rosters);
+    // A call that failed says no roster.
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "status": "failed", "rawOutput": {"details": {"progress": [{"id": "x", "status": "running"}]}}}));
+    assert!(roster_of(&talk.heard()).is_empty());
+}
+
+#[test]
+fn the_todo_list_that_an_omp_session_had_is_there_when_it_is_gone_back_to() {
+    let id = "01a0fb89-997a-7000-8000-0123456789ab";
+    let mut talk = Talk::new(Options { resume: Some(id.into()), ..chatty() });
+    up_with(&mut talk, omp_capabilities());
+    // The result of the `todo` tool is replayed with the rest, and has the whole list in it; the flat plan follows it.
+    in_session(&mut talk, id, user_said("m1", "plan the parser"));
+    in_session(&mut talk, id, call("t1", "Update todos", "other", "in_progress"));
+    in_session(&mut talk, id, json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": omp_todo_result()}));
+    in_session(&mut talk, id, omp_flat_plan());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"configOptions": omp_session("openai/gpt-5.2", "medium", &["low", "medium", "high"], "default")["configOptions"]}}));
+    let told = talk.heard();
+    let lists = todos_told(&told);
+    assert_eq!(lists.len(), 1, "the list it had comes back with the conversation: {told:?}");
+    assert_eq!(lists[0].iter().map(|phase| phase.name.as_str()).collect::<Vec<_>>(), ["Setup", "Ship"]);
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Resumed { loaded: true, .. })), "{told:?}");
+    // A window that comes later is told it as well.
+    talk.says(chat::Input::Resend);
+    assert_eq!(todos_told(&talk.heard()), lists);
+}

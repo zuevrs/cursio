@@ -22,6 +22,7 @@ mod engine;
 mod fuzz;
 mod list;
 mod options;
+pub mod plan;
 #[cfg(test)]
 mod tests;
 mod tools;
