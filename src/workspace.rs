@@ -1046,7 +1046,7 @@ impl Render for Workspace {
         if self.pick.is_none() && self.pick_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
-        if !self.card_peeking() && self.peek_focus.is_focused(window) {
+        if !self.card_peeking() && self.peek_focus.contains_focused(window, cx) {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);

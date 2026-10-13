@@ -953,6 +953,26 @@ impl Schedules {
     }
 }
 
+/// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side. Only the
+/// kit's viewer (`diff_kit`) draws it side by side.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffView {
+    #[default]
+    Unified,
+    Split,
+}
+
+impl DiffView {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            DiffView::Unified => "unified",
+            DiffView::Split => "split",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -1043,6 +1063,12 @@ pub struct Config {
     /// Whether the rail's windows ask to be on every Space, which is what they do unless this says `false`
     /// (`rail_everywhere()` is the answer; the file's own word is kept so that a default is not written out).
     pub rail_everywhere: Option<bool>,
+    /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
+    /// switches it and the file remembers it.
+    pub diff_view: DiffView,
+    /// A prototype, off unless asked for: the change over the panes is drawn by the kit's `Diff` (virtual list, split view,
+    /// selection and copy) and not by Cursio's own rows. See `.par/runs/diffkit/kit-vs-ours.md` for why it is not the default.
+    pub diff_kit: bool,
 }
 
 impl Config {
@@ -1406,6 +1432,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the screen. A chat that is running keeps what it began with. (The settings, Tools,
 # switch it on.)
 # chat_tools = "none"
+
+# How the change over the panes (a file in Changes) shows its two versions: "unified"
+# (the default: one under the other) or "split" (side by side, in the kit's viewer
+# only: see diff_kit). The head of the change switches it and remembers it here.
+# diff_view = "unified"
+# Whether that change is drawn by the kit's viewer: a prototype, off (false) unless asked for.
+# diff_kit = false
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence
 # OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
@@ -2371,6 +2404,16 @@ mod tests {
         assert_eq!(Config::parse("tabs = \"vertical\"").unwrap().tabs, TabsLayout::Vertical);
         assert_eq!(Config::parse("tabs = \"horizontal\"").unwrap().tabs, TabsLayout::Horizontal);
         assert!(Config::parse("tabs = \"diagonal\"").is_err());
+    }
+
+    #[test]
+    fn the_diff_is_one_under_the_other_unless_the_config_says_split() {
+        let config = Config::parse("").unwrap();
+        assert_eq!((config.diff_view, config.diff_kit), (DiffView::Unified, false));
+        assert_eq!(Config::parse("diff_view = \"split\"").unwrap().diff_view, DiffView::Split);
+        assert!(Config::parse("diff_view = \"unified\"\ndiff_kit = true").unwrap().diff_kit);
+        assert!(Config::parse("diff_view = \"diagonal\"").is_err());
+        assert_eq!((DiffView::Unified.word(), DiffView::Split.word()), ("unified", "split"));
         // What the sidebar keeps is in the layout only once it differs from what it starts as.
         let state = State { sidebar_width: Some(300.0), sidebar_activity: true, ..State::default() };
         let text = serde_json::to_string(&state).unwrap();
