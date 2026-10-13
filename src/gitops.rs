@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 mod cli;
 mod gh;
 pub mod watcher;
-pub use cli::command;
+pub use cli::{answer, command};
 pub use gh::{Check, CheckState, Checks, Mergeable, Pr, PrState, Review, Summary, checks, pr_create, pr_for_branch};
 
 /// A commit's name: its hash, in full.
@@ -956,6 +956,19 @@ fn knows_who(root: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Who a commit would be by, as git knows it from the person's config: `Ada <ada@example.com>`. `Error::NoIdentity` where
+/// there is no name and email (nothing is made up from the computer's name, as `commit` does not either).
+pub fn author(root: &Path) -> Result<String, Error> {
+    let ran = git(root, &["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"], QUICK, true, None)?;
+    if !ran.ok() {
+        return Err(if ran.said().contains("not a git repository") { Error::NotARepo } else { Error::NoIdentity });
+    }
+    // `Ada <ada@example.com> 1700000000 +0300`: what is before the date.
+    let said = ran.out();
+    let said = said.trim();
+    Ok(said.rfind('>').map_or(said, |end| &said[..=end]).to_string())
 }
 
 /// The commit that HEAD is at.
