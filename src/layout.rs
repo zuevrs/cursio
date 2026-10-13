@@ -368,6 +368,141 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     a1.min(b1) - a0.max(b0)
 }
 
+// ---- one pane zoomed, and a pane moved --------------------------------------------------------------------------
+
+/// The edge of a pane that something is put against.
+pub type Side = Direction;
+
+/// Where a pane that is moved goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Against one side of another pane, which gives it half of its room.
+    Beside(PaneId, Side),
+    /// Into a tab of its own.
+    Alone,
+}
+
+/// Why a pane was not moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The pane, or the one it was to go beside, is not in the arrangement it was said to be in.
+    Missing,
+    /// There is nothing to do: it was to go beside itself, or to a tab of its own from a tab where it is alone.
+    Nothing,
+    /// It is the only pane of its tab, which would end with it; a move that says it may (`ends_tab`) goes through.
+    EndsTab,
+}
+
+/// The two arrangements after a pane moved from the first to the second.
+#[derive(Clone, Debug)]
+pub struct Moved {
+    /// What is left of the tab it came from; none when it was the only pane there, and the tab ends.
+    pub from: Option<Node>,
+    /// The arrangement it is in now (for `Place::Alone`, the tab it makes).
+    pub to: Node,
+}
+
+impl Node {
+    /// Whether `id` can be zoomed: it is one of several panes (a lone pane already has the whole tab).
+    pub fn zoomable(&self, id: PaneId) -> bool {
+        self.contains(id) && self.leaves().len() > 1
+    }
+
+    /// `layout`, with the pane `zoomed` taking all of `area` when it can be zoomed: the others have no rectangle and the
+    /// dividers are gone, while the tree is not touched, so that every pane has its room again when it is unzoomed.
+    pub fn layout_zoomed(&self, area: Rect, gap: f32, zoomed: Option<PaneId>) -> Layout {
+        match zoomed.filter(|id| self.zoomable(*id)) {
+            Some(id) => Layout { panes: vec![(id, area)], dividers: Vec::new() },
+            None => self.layout(area, gap),
+        }
+    }
+
+    /// The tree with the pane `new` against the `side` of the pane `target`, taking `share` of the room that the two have
+    /// between them; no other pane changes. A tree without `target` comes back as it was.
+    pub fn insert_leaf(self, target: PaneId, new: PaneId, side: Side, share: f32) -> Node {
+        match self {
+            Node::Leaf(id) if id == target => {
+                let share = share.clamp(0.05, 0.95);
+                let (axis, new_first) = match side {
+                    Direction::Left => (Axis::Columns, true),
+                    Direction::Right => (Axis::Columns, false),
+                    Direction::Up => (Axis::Rows, true),
+                    Direction::Down => (Axis::Rows, false),
+                };
+                let (new, old) = (Box::new(Node::Leaf(new)), Box::new(Node::Leaf(id)));
+                if new_first {
+                    Node::Split { axis, ratio: share, first: new, second: old }
+                } else {
+                    Node::Split { axis, ratio: 1.0 - share, first: old, second: new }
+                }
+            }
+            Node::Leaf(id) => Node::Leaf(id),
+            Node::Split { axis, ratio, first, second } if first.contains(target) => {
+                Node::Split { axis, ratio, first: Box::new(first.insert_leaf(target, new, side, share)), second }
+            }
+            Node::Split { axis, ratio, first, second } => {
+                Node::Split { axis, ratio, first, second: Box::new(second.insert_leaf(target, new, side, share)) }
+            }
+        }
+    }
+}
+
+/// The pane a tab keeps zoomed after its arrangement changed (a pane closed, one moved away): it stays while it is one of
+/// several panes, and is let go of when it is gone or is the last.
+pub fn keep_zoom(zoomed: Option<PaneId>, root: &Node) -> Option<PaneId> {
+    zoomed.filter(|id| root.zoomable(*id))
+}
+
+/// Moves the pane `id` out of the tab arranged as `from`, to `place`: beside a pane of the tab arranged as `to`, or into a tab of
+/// its own. Only the arrangements change (the pane's program is the window's business and does not restart), so its id stays.
+/// When it is the only pane of its tab the tab ends with it, which is refused unless `ends_tab` says that was asked for.
+/// A move within one tab is `rearrange`.
+pub fn move_pane(from: &Node, to: Option<&Node>, id: PaneId, place: Place, ends_tab: bool) -> Result<Moved, Refused> {
+    if !from.contains(id) {
+        return Err(Refused::Missing);
+    }
+    let only = from.leaves().len() == 1;
+    match place {
+        Place::Alone if only => Err(Refused::Nothing),
+        Place::Alone => Ok(Moved { from: from.clone().remove(id), to: Node::Leaf(id) }),
+        Place::Beside(target, _) if target == id => Err(Refused::Nothing),
+        Place::Beside(target, side) => {
+            let to = to.filter(|tree| tree.contains(target) && !tree.contains(id)).ok_or(Refused::Missing)?;
+            if only && !ends_tab {
+                return Err(Refused::EndsTab);
+            }
+            Ok(Moved { from: from.clone().remove(id), to: to.clone().insert_leaf(target, id, side, 0.5) })
+        }
+    }
+}
+
+/// Moves the pane `id` against the `side` of `target`, both in the one arrangement `root`.
+pub fn rearrange(root: &Node, id: PaneId, target: PaneId, side: Side) -> Result<Node, Refused> {
+    if !root.contains(id) || !root.contains(target) {
+        return Err(Refused::Missing);
+    }
+    if id == target {
+        return Err(Refused::Nothing);
+    }
+    let rest = root.clone().remove(id).ok_or(Refused::Missing)?;
+    Ok(rest.insert_leaf(target, id, side, 0.5))
+}
+
+/// How much of a pane's width and height each edge zone takes, while a pane is carried over it.
+pub const EDGE_ZONE: f32 = 0.3;
+
+/// The four zones of a pane that a carried pane can be dropped on, as rectangles in the pane's own coordinates: the left and
+/// right strips take the whole height, the top and bottom ones what is between them, and the middle belongs to none.
+pub fn edge_zones(width: f32, height: f32) -> [(Side, Rect); 4] {
+    let (across, down) = (width * EDGE_ZONE, height * EDGE_ZONE);
+    [
+        (Direction::Left, Rect::new(0.0, 0.0, across, height)),
+        (Direction::Right, Rect::new(width - across, 0.0, across, height)),
+        (Direction::Up, Rect::new(across, 0.0, width - 2.0 * across, down)),
+        (Direction::Down, Rect::new(across, height - down, width - 2.0 * across, down)),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,5 +627,167 @@ mod tests {
         let back = Node::from_state(&state, &mut |id, _| (id != 2).then_some(id)).unwrap();
         assert_eq!(back.leaves(), vec![1, 3]);
         assert!(Node::from_state(&state, &mut |_, _| None).is_none());
+    }
+
+    // ---- one pane zoomed, and a pane moved -----------------------------------------
+
+    /// 1 beside (2 over 3).
+    fn three() -> Node {
+        let mut root = two_columns();
+        root.split(2, 3, Axis::Rows);
+        root
+    }
+
+    fn columns_of(a: PaneId, b: PaneId) -> Node {
+        let mut root = Node::Leaf(a);
+        assert!(root.split(a, b, Axis::Columns));
+        root
+    }
+
+    fn sorted(root: &Node) -> Vec<PaneId> {
+        let mut leaves = root.leaves();
+        leaves.sort_unstable();
+        leaves
+    }
+
+    #[test]
+    fn a_zoomed_pane_has_the_whole_area_and_the_others_nothing() {
+        let root = three();
+        let area = Rect::new(12.0, 38.0, 808.0, 408.0);
+        let before = root.layout(area, 8.0);
+        let zoomed = root.layout_zoomed(area, 8.0, Some(2));
+        assert_eq!(zoomed.panes, vec![(2, area)]);
+        assert!(zoomed.dividers.is_empty(), "no divider is left to drag");
+        assert_eq!(zoomed.rect_of(1), None);
+        // The tree is as it was: unzoomed, every pane has the room it had.
+        let after = root.layout_zoomed(area, 8.0, None);
+        assert_eq!(before.panes, after.panes);
+        assert_eq!(before.dividers.len(), after.dividers.len());
+    }
+
+    #[test]
+    fn what_cannot_be_zoomed_is_not() {
+        let area = Rect::new(0.0, 0.0, 808.0, 408.0);
+        let root = three();
+        // A pane that is not there has the layout there is, and so does a lone pane.
+        assert_eq!(root.layout_zoomed(area, 8.0, Some(9)).panes.len(), 3);
+        let lone = Node::Leaf(5);
+        assert!(!lone.zoomable(5));
+        assert_eq!(lone.layout_zoomed(area, 8.0, Some(5)).panes, vec![(5, area)]);
+        assert!(root.zoomable(3) && !root.zoomable(9));
+    }
+
+    #[test]
+    fn a_zoom_is_kept_while_the_pane_is_one_of_several() {
+        let root = three();
+        assert_eq!(keep_zoom(Some(2), &root), Some(2));
+        assert_eq!(keep_zoom(None, &root), None);
+        // Closed: gone from the tree, or the last one left.
+        let without = root.clone().remove(2).unwrap();
+        assert_eq!(keep_zoom(Some(2), &without), None);
+        let lone = without.remove(1).unwrap();
+        assert_eq!(keep_zoom(Some(3), &lone), None);
+    }
+
+    #[test]
+    fn a_pane_put_beside_another_takes_half_its_room_and_the_others_keep_theirs() {
+        let area = Rect::new(0.0, 0.0, 808.0, 408.0);
+        let before = three().layout(area, 8.0);
+        for (side, first) in [(Direction::Left, true), (Direction::Right, false), (Direction::Up, true), (Direction::Down, false)] {
+            let after = three().insert_leaf(3, 9, side, 0.5).layout(area, 8.0);
+            let (old, new, had) = (after.rect_of(3).unwrap(), after.rect_of(9).unwrap(), before.rect_of(3).unwrap());
+            // The two share what the pane had.
+            let (together, was) = match side {
+                Direction::Left | Direction::Right => (old.w + new.w + 8.0, had.w),
+                _ => (old.h + new.h + 8.0, had.h),
+            };
+            assert!((together - was).abs() <= 2.0, "{side:?}: {together} of {was}");
+            assert_eq!(new.x < old.x || new.y < old.y, first, "{side:?}: the new pane is first on the left and above");
+            // The others did not move.
+            assert_eq!(after.rect_of(1), before.rect_of(1), "{side:?}");
+            assert_eq!(after.rect_of(2), before.rect_of(2), "{side:?}");
+        }
+        // Not there: nothing changes.
+        assert_eq!(three().insert_leaf(99, 9, Direction::Left, 0.5).leaves(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn a_pane_moves_to_another_tab_with_its_id_and_the_tab_it_left_closes_ranks() {
+        let (from, to) = (three(), columns_of(7, 8));
+        let moved = move_pane(&from, Some(&to), 2, Place::Beside(8, Direction::Right), false).unwrap();
+        let left = moved.from.unwrap();
+        assert_eq!(left.leaves(), vec![1, 3], "its sibling took its space");
+        assert_eq!(moved.to.leaves(), vec![7, 8, 2], "after the one it went beside: the order of focus is the order of the picture");
+        // Every pane is in one place and has the id it had.
+        let mut all = left.leaves();
+        all.extend(moved.to.leaves());
+        all.sort_unstable();
+        assert_eq!(all, vec![1, 2, 3, 7, 8]);
+        // To the left of the one it goes beside, it comes before it.
+        let moved = move_pane(&from, Some(&to), 2, Place::Beside(7, Direction::Left), false).unwrap();
+        assert_eq!(moved.to.leaves(), vec![2, 7, 8]);
+    }
+
+    #[test]
+    fn the_only_pane_of_a_tab_moves_only_when_the_tab_may_end() {
+        let (from, to) = (Node::Leaf(4), two_columns());
+        let beside = Place::Beside(1, Direction::Right);
+        assert_eq!(move_pane(&from, Some(&to), 4, beside, false).unwrap_err(), Refused::EndsTab);
+        let moved = move_pane(&from, Some(&to), 4, beside, true).unwrap();
+        assert!(moved.from.is_none(), "the tab it came from ends");
+        assert_eq!(moved.to.leaves(), vec![1, 4, 2]);
+        // Taken out to a tab of its own it is there already.
+        assert_eq!(move_pane(&from, None, 4, Place::Alone, true).unwrap_err(), Refused::Nothing);
+    }
+
+    #[test]
+    fn a_pane_breaks_out_to_a_tab_of_its_own() {
+        let moved = move_pane(&three(), None, 3, Place::Alone, false).unwrap();
+        assert_eq!(moved.from.unwrap().leaves(), vec![1, 2]);
+        assert!(matches!(moved.to, Node::Leaf(3)));
+    }
+
+    #[test]
+    fn a_move_that_names_what_is_not_there_is_refused() {
+        let (from, to) = (three(), columns_of(7, 8));
+        assert_eq!(move_pane(&from, Some(&to), 9, Place::Alone, false).unwrap_err(), Refused::Missing);
+        assert_eq!(move_pane(&from, Some(&to), 2, Place::Beside(99, Direction::Left), false).unwrap_err(), Refused::Missing);
+        assert_eq!(move_pane(&from, None, 2, Place::Beside(7, Direction::Left), false).unwrap_err(), Refused::Missing);
+        // Beside itself there is nothing to do, and into the tab it is in is the job of `rearrange`.
+        assert_eq!(move_pane(&from, Some(&from), 2, Place::Beside(2, Direction::Left), false).unwrap_err(), Refused::Nothing);
+        assert_eq!(move_pane(&from, Some(&from), 2, Place::Beside(3, Direction::Left), false).unwrap_err(), Refused::Missing);
+    }
+
+    #[test]
+    fn a_pane_moves_to_another_side_within_its_tab() {
+        let root = three();
+        // 1 beside (2 over 3): 1 goes against the bottom of 3.
+        let moved = rearrange(&root, 1, 3, Direction::Down).unwrap();
+        assert_eq!(sorted(&moved), vec![1, 2, 3], "the same panes");
+        assert_eq!(moved.leaves(), vec![2, 3, 1]);
+        let layout = moved.layout(Rect::new(0.0, 0.0, 400.0, 608.0), 8.0);
+        let (two, three_, one) = (layout.rect_of(2).unwrap(), layout.rect_of(3).unwrap(), layout.rect_of(1).unwrap());
+        assert!(one.y > three_.y && three_.y > two.y, "{two:?} {three_:?} {one:?}");
+        // Against the left of the one it was beside, it changes sides.
+        assert_eq!(rearrange(&two_columns(), 2, 1, Direction::Left).unwrap().leaves(), vec![2, 1]);
+        assert_eq!(rearrange(&root, 2, 2, Direction::Left).unwrap_err(), Refused::Nothing);
+        assert_eq!(rearrange(&root, 2, 9, Direction::Left).unwrap_err(), Refused::Missing);
+    }
+
+    #[test]
+    fn the_zones_of_a_pane_do_not_overlap_and_leave_the_middle_alone() {
+        let zones = edge_zones(400.0, 300.0);
+        let over = |a: &Rect, b: &Rect| overlap(a.x, a.right(), b.x, b.right()) > 0.0 && overlap(a.y, a.bottom(), b.y, b.bottom()) > 0.0;
+        for (i, (_, a)) in zones.iter().enumerate() {
+            for (_, b) in zones.iter().skip(i + 1) {
+                assert!(!over(a, b), "{a:?} {b:?}");
+            }
+        }
+        let at = |x: f32, y: f32| zones.iter().find(|(_, r)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom()).map(|(side, _)| *side);
+        assert_eq!(at(10.0, 150.0), Some(Direction::Left));
+        assert_eq!(at(390.0, 150.0), Some(Direction::Right));
+        assert_eq!(at(200.0, 10.0), Some(Direction::Up));
+        assert_eq!(at(200.0, 290.0), Some(Direction::Down));
+        assert_eq!(at(200.0, 150.0), None);
     }
 }
