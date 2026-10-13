@@ -50,6 +50,9 @@ pub struct Options {
     pub chat: bool,
     /// A session of the agent's to go back to, by the id the agent gave it, instead of beginning one.
     pub resume: Option<String>,
+    /// A session of the agent's to make another from (`session/fork`), by the id the agent gave it, instead of beginning one: the chat
+    /// goes on in the session that the agent makes of it, with what was said in it shown again. For the agents that say they can.
+    pub fork: Option<String>,
     /// Ask the agent which sessions it has in the folder, say them as one JSON array, and end (see `list`).
     pub list: bool,
     /// How many of Cursio's tools the agent is given (`--tools`): none, unless it is asked.
@@ -91,6 +94,10 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --resume ID         go back to a session the agent had (by the id it gave
                       it), with what was said in it shown again, instead of
                       beginning one; for the agents that can (`loadSession`)
+  --fork ID           make another session from one the agent had (by the id it
+                      gave it) and go on in that, with what was said in it shown;
+                      the first stays as it was; for the agents that say they can
+                      (`session/fork`)
   --tools LEVEL       give the agent of this chat Cursio's own tools (the panes,
                       other agents, the browser), through the session itself:
                       Cursio is named as a tool server in the request that begins
@@ -127,6 +134,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         width,
         chat: false,
         resume: None,
+        fork: None,
         list: false,
         tools: ChatTools::None,
         mcp_servers: Vec::new(),
@@ -170,6 +178,13 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 }
                 options.resume = Some(id);
             }
+            "--fork" => {
+                let id = value("--fork")?;
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':')) {
+                    return Err(format!("`{id}` is not an id of a session"));
+                }
+                options.fork = Some(id);
+            }
             "--tools" => {
                 let word = value("--tools")?;
                 options.tools =
@@ -191,8 +206,11 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if options.command.is_empty() {
         return Err("which agent? it follows `--`".to_string());
     }
-    if options.list && (options.prompt.is_some() || options.once || options.resume.is_some()) {
-        return Err("--list only asks which sessions there are: it takes no --prompt, --once or --resume".to_string());
+    if options.list && (options.prompt.is_some() || options.once || options.resume.is_some() || options.fork.is_some()) {
+        return Err("--list only asks which sessions there are: it takes no --prompt, --once, --resume or --fork".to_string());
+    }
+    if options.fork.is_some() && options.resume.is_some() {
+        return Err("--fork makes a session of one, and --resume goes back to one: not both".to_string());
     }
     if options.once && options.prompt.is_none() {
         return Err("--once is for --prompt: it answers that, and ends".to_string());

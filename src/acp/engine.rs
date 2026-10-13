@@ -66,6 +66,8 @@ pub(super) struct Telling {
     usage: Option<chat::Event>,
     /// omp's todo list in its phases, as it is now (nor is this).
     todos: Option<chat::Event>,
+    /// Whether the agent says it can fork a session (nor is this part of the conversation: a window that comes later is told it too).
+    forkable: Option<chat::Event>,
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
     pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
@@ -620,6 +622,10 @@ pub struct Engine {
     not_read_said: bool,
     /// What is kept of the files of the project at the edges of the turns (see `keep`).
     keeping: keep::Keeping,
+    /// Whether the agent says it can fork a session (`sessionCapabilities.fork`).
+    can_fork: bool,
+    /// The session that `session/fork` made, from the time it was told until the chat is up in it (see `fork_made`).
+    forked: Option<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -688,6 +694,8 @@ impl Engine {
             signing: None,
             not_read_said: false,
             keeping: keep::Keeping::default(),
+            can_fork: false,
+            forked: None,
         }
     }
 
@@ -850,6 +858,7 @@ impl Engine {
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
+            chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
             chat::Event::Reset | chat::Event::Login { .. } => {}
@@ -935,6 +944,9 @@ impl Engine {
         if let Some(todos) = self.chat.todos.clone() {
             out.push(Out::Chat(todos));
         }
+        if let Some(forkable) = self.chat.forkable.clone() {
+            out.push(Out::Chat(forkable));
+        }
         if !self.chat.roster.is_empty() {
             out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));
         }
@@ -992,6 +1004,13 @@ impl Engine {
             chat::Input::Cancel => self.cancel(out),
             chat::Input::Resend => self.window_resend(out),
             chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
+            // A line that the window wants kept with the conversation (what it did with it: handed it to another agent).
+            chat::Input::Note { text } => {
+                let text = cut(text.trim(), 300);
+                if !text.is_empty() {
+                    self.window(out, chat::Event::Note { text, bad: false });
+                }
+            }
         }
     }
 

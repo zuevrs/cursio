@@ -421,6 +421,9 @@ pub enum Input {
     /// still has these words. It may have been taken up while the hand was on its way: then the first that waits with these
     /// words is taken back, and when there is none, nothing is.
     Unqueue { at: usize, text: String },
+    /// A line for the conversation to keep, which is no message of anyone's: "Handed off to Codex". The program keeps it with the rest
+    /// and tells it again to a window that comes later, as it tells what it said itself.
+    Note { text: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1633,6 +1636,7 @@ mod tests {
             Input::Set { id: "model".into(), value: "a".into() },
             Input::Cancel,
             Input::Resend,
+            Input::Note { text: "Handed off to Codex".into() },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
