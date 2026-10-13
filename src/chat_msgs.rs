@@ -803,8 +803,8 @@ mod tests {
         assert_eq!(keys[1].as_deref().map(|key| key.ends_with(".0")), Some(true));
         assert_eq!(keys[3].as_deref().map(|key| key.ends_with(".1")), Some(true));
         // One at a time gives what all at once does.
-        for at in 0..items.len() {
-            assert_eq!(pin_key(&items, at), keys[at], "item {at}");
+        for (at, key) in keys.iter().enumerate() {
+            assert_eq!(&pin_key(&items, at), key, "item {at}");
         }
         // The key is a fixed thing: it is kept on disk, and a build that made another would lose the pins of every session.
         assert_eq!(fnv(""), 0xcbf2_9ce4_8422_2325);
@@ -909,7 +909,7 @@ mod tests {
         assert_eq!(window(5000, 0, 300), 0..5000);
         assert_eq!(window(0, 0, 300), 0..0);
         // A start that is past the end (the conversation was cut) is the end.
-        assert_eq!(window(10, 50, 5), 45.min(10)..10);
+        assert_eq!(window(10, 50, 5), 10..10);
     }
 
     #[test]
