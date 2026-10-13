@@ -19,8 +19,12 @@ pub const MOST_NEW: usize = 2000;
 pub const MOST_COMMENTS: usize = 40;
 
 /// The most characters of a line that is quoted to an agent, and of a comment.
-const MOST_QUOTED: usize = 160;
+pub(crate) const MOST_QUOTED: usize = 160;
 const MOST_SAID: usize = 600;
+
+/// The most characters of a line of a hunk, or of lines picked out of one, that are handed to an agent: the line of a minified
+/// file is not put on an agent's line whole.
+pub(crate) const MOST_SENT_LINE: usize = 2000;
 
 /// How many lines of its hunk a comment keeps on each side of its line: what the line is in, and no more.
 pub const AROUND: usize = 3;
@@ -186,7 +190,7 @@ pub fn follow(comments: &mut [Comment], path: &str, diff: &Diff) {
 /// Text that is safe to hand to an agent as it is: what is not a character to
 /// be read (a control, a bell, an escape) is a mark that says so, a tab is
 /// a few spaces, and no more than `most` characters.
-fn plain(text: &str, most: usize) -> String {
+pub(crate) fn plain(text: &str, most: usize) -> String {
     let total = text.chars().count();
     let mut out = String::new();
     for (ix, ch) in text.chars().enumerate() {
@@ -228,6 +232,27 @@ fn fence_for(block: &str) -> String {
 /// A line of a block of a diff, safe to hand to an agent, with its sign and no line break.
 fn quoted(side: Side, text: &str) -> String {
     format!("{}{}", sign(side), plain(text, MOST_QUOTED))
+}
+
+/// A line of a hunk as it is handed to an agent, with its sign and its line break: what is not a character to be read is a mark
+/// (see `plain`), and not more than `MOST_SENT_LINE` characters of it. `cut` is counted up by one when the text was cut.
+pub(crate) fn sent_line(line: &Line, cut: &mut usize) -> String {
+    if line.text.chars().nth(MOST_SENT_LINE).is_some() {
+        *cut += 1;
+    }
+    format!("{}{}\n", sign(line.side), plain(&line.text, MOST_SENT_LINE))
+}
+
+/// A block of a diff as it is handed to an agent: after what is said of it (`told`, which ends in a line break), in a fence that no
+/// line of it can end (a line of a markdown file may be a fence), and when lines were cut (`cut`, see `sent_line`) the end of the
+/// block says how many, as it says when lines are missing.
+pub(crate) fn fenced(told: &str, mut block: String, cut: usize) -> String {
+    if cut > 0 {
+        let (many, are) = if cut == 1 { ("line", "is") } else { ("lines", "are") };
+        block.push_str(&format!("... {cut} {many} {are} cut at {MOST_SENT_LINE} characters\n"));
+    }
+    let fence = fence_for(&block);
+    format!("{told}{fence}diff\n{block}{fence}\n")
 }
 
 /// The comments as an agent is told of them: for each, the file and the line, the piece of the change that the
@@ -277,19 +302,18 @@ impl Hunk {
     }
 
     /// The hunk as an agent is told of it: where, and what changed, as a block
-    /// of a diff. Not more of it than an agent is given in one go.
+    /// of a diff. Not more of it than an agent is given in one go: not more than `MOST_SENT` lines, and of each not more than
+    /// `MOST_SENT_LINE` characters.
     pub fn for_agent(&self, path: &str) -> String {
-        let mut out = format!("This change in `{path}` (git diff):\n```diff\n{}\n", self.head);
+        let mut block = format!("{}\n", plain(&self.head, MOST_QUOTED));
+        let mut cut = 0;
         for line in self.lines.iter().take(MOST_SENT) {
-            out.push_str(sign(line.side));
-            out.push_str(&line.text);
-            out.push('\n');
+            block.push_str(&sent_line(line, &mut cut));
         }
         if self.lines.len() > MOST_SENT {
-            out.push_str(&format!("... and {} more lines\n", self.lines.len() - MOST_SENT));
+            block.push_str(&format!("... and {} more lines\n", self.lines.len() - MOST_SENT));
         }
-        out.push_str("```\n");
-        out
+        fenced(&format!("This change in `{}` (git diff):\n", plain(path, MOST_SENT_LINE)), block, cut)
     }
 }
 
@@ -511,6 +535,38 @@ mod tests {
         let said = long.for_agent("x");
         assert!(said.contains(&format!("+l{}\n", MOST_SENT - 1)) && !said.contains(&format!("+l{MOST_SENT}\n")), "{said}");
         assert!(said.ends_with("... and 25 more lines\n```\n"), "{said}");
+    }
+
+    #[test]
+    fn a_line_of_a_megabyte_is_not_handed_to_an_agent_whole_and_no_key_goes_with_it() {
+        let hunk = Hunk {
+            head: "@@ -1,3 +1,3 @@".to_string(),
+            lines: vec![
+                Line { side: Side::Context, text: "x".repeat(1 << 20), old: Some(1), new: Some(1) },
+                Line { side: Side::Added, text: "a\u{1b}[31m\u{3}b\tc".to_string(), old: None, new: Some(2) },
+                Line { side: Side::Removed, text: "y".repeat(5000), old: Some(2), new: None },
+            ],
+        };
+        let said = hunk.for_agent("min.js");
+        assert!(said.len() < 10_000, "{} bytes were handed over", said.len());
+        assert!(said.lines().all(|row| row.chars().count() <= 2_100), "a row is longer than a line may be");
+        assert!(!said.chars().any(|ch| ch.is_control() && ch != '\n'), "a control character went with it: {said:?}");
+        assert!(said.contains("+a\u{fffd}[31m\u{fffd}b    c\n"), "{said:?}");
+        assert!(said.contains("\u{2026}\n"), "a line that was cut ends in the mark of it");
+        assert!(said.contains("... 2 lines are cut at"), "and the end says how many were: {said:?}");
+        // Lines that are all short say nothing of the kind.
+        assert!(!parse(&modified()).hunks[0].for_agent("a").contains("cut"));
+    }
+
+    #[test]
+    fn a_line_that_is_a_fence_does_not_end_the_block_it_is_handed_in() {
+        let line = |side, text: &str, new| Line { side, text: text.to_string(), old: None, new: Some(new) };
+        let hunk = Hunk {
+            head: "@@ -1,2 +1,3 @@".to_string(),
+            lines: vec![line(Side::Context, "intro", 1), line(Side::Added, "```", 2), line(Side::Added, "text after it", 3)],
+        };
+        let said = hunk.for_agent("README.md");
+        assert!(said.contains("\n````diff\n") && said.ends_with("\n+text after it\n````\n"), "{said}");
     }
 
     #[test]
