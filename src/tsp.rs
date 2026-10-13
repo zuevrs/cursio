@@ -927,6 +927,68 @@ impl Ask {
             vec![Press::Text("\x1b[Z".to_string()); from - to]
         }
     }
+
+    /// What the rail's card shows for this dialog (`select` as a list or boxes, `confirm` and the review page as Submit / Cancel).
+    pub fn menu(&self) -> Option<crate::menu::Menu> {
+        let more = self.tabs.iter().rposition(|tab| tab.active).is_some_and(|at| at + 1 < self.tabs.len());
+        if !self.options.is_empty() {
+            let question = (!self.question.is_empty()).then(|| self.question.clone());
+            if self.multi {
+                let mut options: Vec<String> = self
+                    .options
+                    .iter()
+                    .map(|row| if row.other { row.label.clone() } else { format!("[{}] {}", if row.checked { "x" } else { " " }, row.label) })
+                    .collect();
+                options.push(if more { "Next" } else { "Send" }.to_string());
+                return Some(crate::menu::Menu { kind: crate::menu::Kind::Boxes, question, options, cursor: Some(self.cursor.unwrap_or(0)), more });
+            }
+            let options = self.options.iter().map(|row| row.label.clone()).collect();
+            return Some(crate::menu::Menu { kind: crate::menu::Kind::List, question, options, cursor: Some(self.cursor.unwrap_or(0)), more });
+        }
+        let has_act = self.actions.iter().any(|action| matches!(action.act.as_str(), "submit" | "cancel"));
+        if self.question.is_empty() && self.review.is_empty() && self.warning.is_none() && !has_act {
+            return None;
+        }
+        let head = if !self.question.is_empty() {
+            self.question.clone()
+        } else {
+            self.warning.clone().unwrap_or_else(|| "Submit answers".to_string())
+        };
+        let answers: Vec<String> = self.review.iter().map(|(k, v)| format!("{}: {v}", k.trim())).collect();
+        let question = if answers.is_empty() { head } else { format!("{head}: {}", answers.join("; ")) };
+        let label_of = |act: &str, fallback: &str| {
+            self.actions
+                .iter()
+                .find(|action| action.act == act && !action.label.is_empty())
+                .map(|action| action.label.clone())
+                .unwrap_or_else(|| fallback.to_string())
+        };
+        Some(crate::menu::Menu {
+            kind: crate::menu::Kind::Confirm,
+            question: Some(question),
+            options: vec![label_of("submit", "Submit"), label_of("cancel", "Cancel")],
+            cursor: None,
+            more: false,
+        })
+    }
+
+    /// The keys that a choice on the rail's card sends: through `pick` for a row of `select`, and through `act` for `confirm`
+    /// and the button at the foot of a list of boxes, so the card and the pane's own dialog use the same path.
+    pub fn answer(&self, option: usize) -> Vec<Press> {
+        if !self.options.is_empty() {
+            if self.multi && option == self.options.len() {
+                self.act("submit")
+            } else {
+                self.pick(option)
+            }
+        } else {
+            match option {
+                0 => self.act("submit"),
+                1 => self.act("cancel"),
+                _ => Vec::new(),
+            }
+        }
+    }
 }
 
 /// Text without what could act as a command on a screen, and without the glyphs of an icon font, which a font of the
@@ -1904,5 +1966,53 @@ mod tests {
         let told = events(&tsp.resize(Size { cols: 80, ..SIZE }));
         assert_eq!(told, vec![json!({ "ev": "resize", "sf": "s:1", "cols": 80, "cell": { "w": 8, "h": 17 } })]);
         assert!(String::from_utf8(tsp.paint()).unwrap().contains("hello"));
+    }
+
+    #[test]
+    fn the_card_menu_and_answers_for_omp_dialog_follow_the_panes_own_dialog() {
+        let mut tsp = Tsp::new(SIZE, true);
+        open_with(&mut tsp, json!(["add", "ov-ask", "layer", null, ask_overlay("0", "o:review")]));
+        let select = tsp.ask().unwrap();
+        let menu = select.menu().expect("select dialog gives a card menu");
+        assert_eq!(menu.kind, crate::menu::Kind::List);
+        assert_eq!(menu.question.as_deref(), Some("How should the work be done?"));
+        assert_eq!(menu.options, ["Review", "Ship", "Wait", "Other"]);
+        assert_eq!((menu.cursor, menu.more), (Some(0), true));
+        for at in 0..select.options.len() {
+            assert_eq!(select.answer(at), select.pick(at));
+        }
+
+        let boxes = Ask {
+            question: "Which parts?".into(),
+            multi: true,
+            cursor: Some(1),
+            options: vec![
+                AskOption { label: "Tests".into(), ..AskOption::default() },
+                AskOption { label: "Lints".into(), checked: true, ..AskOption::default() },
+                AskOption { label: "Other (type your own)".into(), other: true, ..AskOption::default() },
+            ],
+            ..Ask::default()
+        };
+        let menu = boxes.menu().expect("multi select gives boxes");
+        assert_eq!(menu.kind, crate::menu::Kind::Boxes);
+        assert_eq!(menu.options, ["[ ] Tests", "[x] Lints", "Other (type your own)", "Send"]);
+        assert_eq!(boxes.answer(0), boxes.pick(0));
+        assert_eq!(boxes.answer(3), boxes.act("submit"));
+
+        let confirm = Ask {
+            warning: Some("1 unanswered question; enter still submits.".into()),
+            review: vec![("1. Mode".into(), "Review".into()), ("2. Parts".into(), "unanswered".into())],
+            actions: vec![
+                AskAction { label: "Submit".into(), act: "submit".into(), keys: Some("enter".into()) },
+                AskAction { label: "Skip".into(), act: "cancel".into(), keys: Some("esc".into()) },
+            ],
+            ..Ask::default()
+        };
+        let menu = confirm.menu().expect("confirm dialog gives a card menu");
+        assert_eq!(menu.kind, crate::menu::Kind::Confirm);
+        assert_eq!(menu.question.as_deref(), Some("1 unanswered question; enter still submits.: 1. Mode: Review; 2. Parts: unanswered"));
+        assert_eq!(menu.options, ["Submit", "Skip"]);
+        assert_eq!(confirm.answer(0), confirm.act("submit"));
+        assert_eq!(confirm.answer(1), confirm.act("cancel"));
     }
 }

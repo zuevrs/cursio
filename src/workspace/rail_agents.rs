@@ -515,9 +515,17 @@ impl Workspace {
                 items.push(dressed(item, &agent));
             }
             if let Some(ask) = terminal.ask.as_ref() {
-                let title = if ask.question.is_empty() { "Question".to_string() } else { ask.question.clone() };
+                let menu = ask.menu();
+                let title = menu
+                    .as_ref()
+                    .and_then(|menu| menu.question.clone())
+                    .filter(|question| !question.is_empty())
+                    .unwrap_or_else(|| "Question".to_string());
                 let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
-                let labels: Vec<&str> = ask.options.iter().map(|option| option.label.as_str()).collect();
+                let labels: Vec<String> = match menu {
+                    Some(menu) => menu.options,
+                    None => ask.options.iter().map(|option| option.label.clone()).collect(),
+                };
                 item.options = waiting::choices(&labels);
                 item.free_text = ask.options.iter().any(|option| option.other);
                 items.push(dressed(item, &agent));
@@ -529,6 +537,11 @@ impl Workspace {
             }
         }
         items
+    }
+
+    /// omp's Ask dialog in a pane that speaks the Tern Surface Protocol (`terminal.ask`).
+    pub fn pane_ask(&self, pane_id: PaneId, cx: &gpui_kit::App) -> Option<crate::tsp::Ask> {
+        self.panes.get(&pane_id)?.terminal.read(cx).ask.clone()
     }
 
     /// What the queue of asks says of each pane, put here by the shell whenever the queue is put in order: the dots of the tabs follow it
