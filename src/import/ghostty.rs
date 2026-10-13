@@ -24,7 +24,11 @@ pub fn find_theme(places: &[PathBuf], name: &str) -> Option<String> {
         return None;
     }
     places.iter().find_map(|folder| {
-        let bytes = super::read_limited(&folder.join(name), 64 * 1024).ok()?;
+        let (folder, path) = (folder.canonicalize().ok()?, folder.join(name).canonicalize().ok()?);
+        if !path.starts_with(&folder) {
+            return None;
+        }
+        let bytes = super::read_limited(&path, 64 * 1024).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     })
 }
@@ -328,6 +332,10 @@ shell-integration = zsh
         let home = dir.join("home");
         let places = theme_places(&home, None, &home.join(".config/ghostty/config"));
         assert!(places[0].ends_with(".config/ghostty/themes"));
+        let outside = super::super::tests::folder("ghostty-outside");
+        std::fs::write(outside.join("out"), NORD).unwrap();
+        std::os::unix::fs::symlink(outside.join("out"), dir.join("link")).unwrap();
+        assert!(find_theme(&[dir], "link").is_none());
     }
 
     #[test]
