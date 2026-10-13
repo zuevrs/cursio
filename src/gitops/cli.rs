@@ -10,15 +10,16 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: cursio git [--root DIR] [--json] [--machine NAME] VERB ...
+usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
 
   status                      the branch and the files that changed
   stage PATH... | --all       put files in the next commit (a name that begins with a dash is written ./name)
   unstage PATH... | --all     take them out again
   stage-hunk PATH --head H    one hunk of a file, by its head line (`@@ -1,3 +1,4 @@`); unstage-hunk is the other way
   discard --yes PATH...       throw away what is not staged in files (cannot be taken back, and is not done without --yes)
-  commit -m TEXT | -F FILE [--amend]
-                              commit what is staged; hooks run and are not bypassed
+  commit -m TEXT | -F FILE [--amend] [-- PATH...]
+                              commit what is staged, or only the files named after `--` (put in now, a new file too;
+                              what else is staged waits); hooks run and are not bypassed
   push [--set-upstream] [--force-with-lease]
                               push the branch to where it follows (never forced unless asked)
   pull                        bring in what the upstream has, only if that is a fast-forward
@@ -28,10 +29,14 @@ usage: cursio git [--root DIR] [--json] [--machine NAME] VERB ...
   checks                      what the checks of the pull request say
   author                      who a commit would be by, as git knows it
   message                     the message of the last commit
-  diff [--staged] PATH        what git says of one file: what is not staged yet, or with --staged what is
+  diff [--staged] [--max BYTES] [PATH]
+                              what git says of one file, or of the whole project: what is not staged yet, or with
+                              --staged what is; with --max, cut after the last whole line that fits (a file that git
+                              does not track yet is in `status`, not in a diff)
 
 It works through git, and through gh for pull requests (signed in as you are). --root is the project's folder (the
-current one by default); --json says it as JSON.
+current one by default); --pane is a pane's (a number or a name from `cursio ps`), the folder of the project it is in;
+--json says it as JSON.
 ";
 
 /// Why a command did not go through: it was not understood, or what it asked was refused.
@@ -231,6 +236,20 @@ fn short(oid: &str) -> String {
     oid.chars().take(7).collect()
 }
 
+/// A text of at most `most` bytes, cut after the last whole line that fits (at a character where there is no line to
+/// cut at), and how long the text was in all when it had to be cut (0 when it did not).
+fn cut_at(text: String, most: usize) -> (String, usize) {
+    if text.len() <= most {
+        return (text, 0);
+    }
+    let mut end = most;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let kept = &text[..end];
+    (kept.rfind('\n').map_or(kept, |newline| &kept[..=newline]).to_string(), text.len())
+}
+
 /// What a verb that changes files says after it: the project as it stands now, so that the one who asked does not have
 /// to ask again.
 fn changed(root: &Path, text: String) -> Result<Said, Told> {
@@ -239,7 +258,14 @@ fn changed(root: &Path, text: String) -> Result<Said, Told> {
 
 fn execute(args: &[String]) -> Result<Said, Told> {
     let mut line = Line::new(args);
-    let root = PathBuf::from(line.value("--root")?.unwrap_or_else(|| ".".to_string()));
+    let (root, pane) = (line.value("--root")?, line.value("--pane")?);
+    // A pane's project is where an agent that asks about "its" project means (`cursio mcp` names the pane that it runs in).
+    let root = match (root, pane) {
+        (Some(_), Some(_)) => return Err(Told::Usage("say the project with --root or with --pane, not both".to_string())),
+        (Some(root), None) => PathBuf::from(root),
+        (None, Some(pane)) => crate::project::root_for(Some(&pane)).map_err(Told::Usage)?,
+        (None, None) => PathBuf::from("."),
+    };
     line.flag("--json");
     if line.words.first().is_none_or(|word| word.starts_with('-')) {
         return Err(Told::Usage("what is to be done? (status, stage, commit, push, pr, checks ...)".to_string()));
@@ -282,14 +308,18 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             parts.extend(line.values("--message")?);
             let file = line.value("-F")?.or(line.value("--file")?);
             let amend = line.flag("--amend");
-            line.rest()?;
+            let paths = line.rest()?;
             let message = match (parts.is_empty(), file) {
                 (false, None) => parts.join("\n\n"),
                 (true, Some(file)) => read_text(&file)?,
                 (true, None) => String::new(),
                 (false, Some(_)) => return Err(Told::Usage("commit: say the message with -m or with -F, not both".to_string())),
             };
-            let oid = commit(root, &message, amend)?;
+            let oid = match (paths.is_empty(), amend) {
+                (true, _) => commit(root, &message, amend)?,
+                (false, false) => commit_paths(root, &message, &paths)?,
+                (false, true) => return Err(Told::Usage("commit: name the files, or say --amend, not both".to_string())),
+            };
             Ok(said(format!("committed {}\n", short(&oid)), "oid", oid))
         }
         "push" => {
@@ -383,9 +413,24 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         }
         "diff" => {
             let staged = line.flag("--staged");
-            let [path]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("diff: name one file".to_string()))?;
-            let text = diff_text(root, &path, if staged { Scope::Staged } else { Scope::Unstaged })?;
-            Ok(said(text.clone(), "diff", text))
+            let most = match line.value("--max")? {
+                Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
+                None => usize::MAX,
+            };
+            let paths = line.rest()?;
+            let path = match paths.as_slice() {
+                [] => None,
+                [one] => Some(one.as_str()),
+                _ => return Err(Told::Usage("diff: name one path, or none for the whole project".to_string())),
+            };
+            let (text, whole) = cut_at(diff_all(root, path, if staged { Scope::Staged } else { Scope::Unstaged })?, most);
+            let mut said = said(text.clone(), "diff", text);
+            if whole > 0 {
+                said.json["truncated"] = Value::Bool(true);
+                said.json["bytes"] = Value::from(whole);
+                said.text.push_str(&format!("[cut here: the whole diff is {whole} bytes. Ask for one path to see the rest.]\n"));
+            }
+            Ok(said)
         }
         other => Err(Told::Usage(format!("not something to do: {other}"))),
     }

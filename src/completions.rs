@@ -89,7 +89,14 @@ pub const VERBS: &[Verb] = &[
         "git",
         "what a person does with git before the work leaves the machine",
         &["status", "stage", "unstage", "commit", "push", "pr", "checks"],
-        &["--root", "--json", "--machine", "--help"],
+        &["--root", "--pane", "--json", "--machine", "--help"],
+        More::Paths,
+    ),
+    verb(
+        "project",
+        "the folders and files of the project that a pane is in, and the text of one",
+        &["root", "files", "read"],
+        &["--pane", "--find", "--limit", "--from", "--to", "--json", "--machine", "--help"],
         More::Paths,
     ),
     verb(
@@ -120,7 +127,7 @@ pub const VERBS: &[Verb] = &[
         "worktree",
         "a git worktree of its own for a task",
         &["new", "list", "archive"],
-        &["--agent", "--base", "--branch", "--setup", "--no-setup", "--repo", "--force"],
+        &["--agent", "--base", "--branch", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force"],
         More::Nothing,
     ),
     verb(

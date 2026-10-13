@@ -1018,7 +1018,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
 
 pub const USAGE: &str = "\
-       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR]
+       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR] [--json]
                               a git worktree of its own for a task (next to the
                               project, on a branch cursio/NAME), the project's
                               .env files copied; with --setup, the setup that
@@ -1027,11 +1027,14 @@ pub const USAGE: &str = "\
                               is not run without this; --no-setup is what it does
                               anyway); with --agent, the agent started in it, as
                               a tab of the window
-       cursio worktree list [--repo DIR]
+       cursio worktree list [--repo DIR] [--json]
                               the worktrees of the project, and which ones Cursio made
-       cursio worktree archive NAME [--force] [--repo DIR]
+                              (with --json, how each stands and the panes that are in it)
+       cursio worktree archive NAME [--force] [--repo DIR] [--json]
                               take a task away when nothing would be lost; its
                               branch with it when it is merged
+       (--repo DIR is the project's folder, the current one by default; --pane PANE instead says it by
+       a pane, a number or a name from `cursio ps`: the project that pane is in)
 ";
 
 /// What the command line says when the project has a setup that it did not run.
@@ -1076,9 +1079,11 @@ pub fn command(rest: &[String]) -> i32 {
 }
 
 fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
-    match args.option(&["--repo"]) {
-        Some(dir) => Ok(PathBuf::from(crate::rigs::expand(dir, crate::procinfo::home().as_deref()))),
-        None => std::env::current_dir().map_err(|error| format!("where is this? ({error})")),
+    match (args.option(&["--repo"]), args.option(&["--pane"])) {
+        (Some(_), Some(_)) => Err("say the project with --repo or with --pane, not both".to_string()),
+        (Some(dir), None) => Ok(PathBuf::from(crate::rigs::expand(dir, crate::procinfo::home().as_deref()))),
+        (None, Some(pane)) => crate::project::root_for(Some(pane)),
+        (None, None) => std::env::current_dir().map_err(|error| format!("where is this? ({error})")),
     }
 }
 
@@ -1091,7 +1096,8 @@ fn new_task(rest: &[String]) -> Result<i32, String> {
 }
 
 fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
-    let args = crate::control::Args::read(rest, &["--setup", "--no-setup"], &["--agent", "--base", "--branch", "--repo"])?;
+    let args = crate::control::Args::read(rest, &["--setup", "--no-setup", "--json"], &["--agent", "--base", "--branch", "--repo", "--pane"])?;
+    let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
         return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
     };
@@ -1108,40 +1114,48 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     // `.cursio/worktree.toml` is a file of the repository, which may be somebody else's: what it says to run is run in the person's
     // own shell only when it is asked for, and is shown before it is run (the window shows it and asks; this has no yes but the flag).
     let run_setup = args.flag(&["--setup"]) && !args.flag(&["--no-setup"]);
+    // What is said, as lines for a person; with --json, as one object (the lines are `notes` there).
+    let mut said: Vec<String> = Vec::new();
     if let Some(command) = project.setup.as_deref().filter(|_| run_setup) {
-        println!("setup   running: {command}");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // A person sees it before the setup runs, which can take long; a program that asked for --json gets it among the notes.
+        if json {
+            said.push(format!("setup   running: {command}"));
+        } else {
+            println!("setup   running: {command}");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        }
     }
     let made = make(&plan, run_setup)?;
-    println!("task    {}", plan.name);
-    println!("folder  {}", made.path.display());
-    println!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]);
+    said.push(format!("task    {}", plan.name));
+    said.push(format!("folder  {}", made.path.display()));
+    said.push(format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]));
     if !made.carried.copied.is_empty() {
-        println!("copied  {}", made.carried.copied.join(", "));
+        said.push(format!("copied  {}", made.carried.copied.join(", ")));
     }
     for (name, why) in &made.carried.skipped {
-        println!("not copied  {name}: {why}");
+        said.push(format!("not copied  {name}: {why}"));
     }
     for note in &made.notes {
-        println!("note    {note}");
+        said.push(format!("note    {note}"));
     }
     let mut failed = false;
     match &made.setup {
         Setup::Nothing => {
             if let Some(command) = project.setup.as_deref().filter(|_| !run_setup) {
                 if args.flag(&["--no-setup"]) {
-                    println!("setup   not run ({command})");
+                    said.push(format!("setup   not run ({command})"));
                 } else {
-                    println!("{}", setup_not_run_words());
+                    said.push(setup_not_run_words().to_string());
                 }
             }
         }
-        Setup::Done { command, log } => println!("setup   {command}: done (what it said: {})", log.display()),
+        Setup::Done { command, log } => said.push(format!("setup   {command}: done (what it said: {})", log.display())),
         Setup::Failed { command, why, log } => {
             failed = true;
-            println!("setup   {command}: {why} (what it said: {})", log.display());
+            said.push(format!("setup   {command}: {why} (what it said: {})", log.display()));
         }
     }
+    let mut started = None;
     if let Some(agent) = agent {
         let mut line = crate::control::connect_to(None, true)?;
         let pane = crate::control::launch(
@@ -1152,24 +1166,76 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
                 input: Some(format!("{}\r", agent.command)),
             },
         )?;
-        println!("agent   {} in pane {pane}", agent.name);
+        said.push(format!("agent   {} in pane {pane}", agent.name));
+        started = Some((agent.name, pane));
+    }
+    if json {
+        let object = serde_json::json!({
+            "ok": true,
+            "task": plan.name,
+            "folder": made.path,
+            "branch": made.branch,
+            "base": plan.base,
+            "setup_failed": failed,
+            "agent": started.map(|(name, pane)| serde_json::json!({"name": name, "pane": pane})),
+            "notes": said,
+        });
+        println!("{object}");
+    } else {
+        said.iter().for_each(|line| println!("{line}"));
     }
     Ok(i32::from(failed))
 }
 
+/// The panes of the session server; none where no server runs (a list of tasks does not start one).
+fn all_panes() -> Vec<crate::wire::PaneInfo> {
+    let Ok(mut line) = crate::control::connect_to(None, false) else { return Vec::new() };
+    crate::control::panes_of(&mut line).unwrap_or_default()
+}
+
 fn list_tasks(rest: &[String]) -> Result<i32, String> {
-    let args = crate::control::Args::read(rest, &[], &["--repo"])?;
+    let args = crate::control::Args::read(rest, &["--json"], &["--repo", "--pane"])?;
+    let json = args.flag(&["--json"]);
     let entries = list(&repo_of(&args)?)?;
     let home = crate::procinfo::home();
     let Some(main) = entries.first() else { return Ok(0) };
-    for entry in &entries {
+    let panes = if json { all_panes() } else { Vec::new() };
+    // A pane is in the worktree whose folder is the deepest one that holds the pane's own.
+    let owner = |pane: &crate::wire::PaneInfo| {
+        let cwd = Path::new(pane.cwd.as_deref()?);
+        let deepest = entries.iter().enumerate().filter(|(_, entry)| cwd.starts_with(&entry.path));
+        deepest.max_by_key(|(_, entry)| entry.path.components().count()).map(|(at, _)| at)
+    };
+    let mut all = Vec::new();
+    for (at, entry) in entries.iter().enumerate() {
         let kind = match entry.origin {
             Origin::Main => "project",
             Origin::Task => "task",
             Origin::Rig => "rig",
             Origin::Other => "other",
         };
-        let how = if entry.origin.made() && entry.path.exists() { state_of(entry, main).words() } else { String::new() };
+        let state = (entry.origin.made() && entry.path.exists()).then(|| state_of(entry, main));
+        let how = state.as_ref().map(State::words).unwrap_or_default();
+        if json {
+            let inside: Vec<serde_json::Value> = panes
+                .iter()
+                .filter(|pane| owner(pane) == Some(at))
+                .map(|pane| {
+                    let agent = pane.status.as_ref().and_then(|status| status.agent.clone());
+                    serde_json::json!({"pane": pane.id, "name": pane.name, "agent": agent})
+                })
+                .collect();
+            all.push(serde_json::json!({
+                "kind": kind,
+                "name": entry.name,
+                "branch": entry.branch,
+                "folder": entry.path,
+                "dirty": state.as_ref().map(|state| state.changed > 0),
+                "state": state.as_ref().map(|_| how.clone()),
+                "panes": inside,
+            }));
+            continue;
+        }
         let line = format!(
             "{kind:<8}{:<20} {:<28} {}  {how}",
             entry.name,
@@ -1178,11 +1244,15 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
         );
         println!("{}", line.trim_end());
     }
+    if json {
+        println!("{}", serde_json::json!({"ok": true, "worktrees": all}));
+    }
     Ok(0)
 }
 
 fn archive_task(rest: &[String]) -> Result<i32, String> {
-    let args = crate::control::Args::read(rest, &["--force"], &["--repo"])?;
+    let args = crate::control::Args::read(rest, &["--force", "--json"], &["--repo", "--pane"])?;
+    let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
         return Err("cursio worktree archive NAME [--force]".to_string());
     };
@@ -1198,11 +1268,25 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
     let mode = if args.flag(&["--force"]) { Mode::Force } else { Mode::Remove };
     let done = archive(&repo_of(&args)?, &entry.path, mode)?;
     if let Some(why) = &done.kept {
+        if json {
+            // What a program is told does not offer --force: whoever asked has not got it to give.
+            let message = format!("{}: kept, nothing was taken away: {why}", entry.name);
+            println!("{}", serde_json::json!({"ok": false, "kept": true, "message": message}));
+            return Ok(1);
+        }
         println!("{}: kept: {why}", entry.name);
         if done.state.at_risk() {
             println!("(--force takes it away anyway; its commits stay on {})", entry.branch.as_deref().unwrap_or("its branch"));
         }
         return Ok(1);
+    }
+    if json {
+        let words = done.state.words();
+        println!(
+            "{}",
+            serde_json::json!({"ok": true, "task": entry.name, "archived": true, "state": words, "branch": entry.branch, "branch_deleted": done.branch_deleted})
+        );
+        return Ok(0);
     }
     println!("{}: archived ({})", entry.name, done.state.words());
     match (&entry.branch, done.branch_deleted) {

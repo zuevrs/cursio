@@ -57,6 +57,7 @@ mod osc;
 mod outside;
 mod plugins;
 mod procinfo;
+mod project;
 mod pty;
 mod remote;
 mod report;
@@ -274,10 +275,13 @@ usage: cursio                 open the window
                               person would, where macOS has been told to allow it
                               (cursio screen --help; `cursio screen check` says what
                               it allows)
-       cursio git [--root DIR] [--json] [--machine NAME] status|stage|unstage|commit|push|pr|checks ...
+       cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] status|stage|unstage|commit|push|pr|checks ...
                               what a person does with git before the work leaves
                               the machine, and the pull request of the branch
                               through gh (cursio git --help)
+       cursio project root|files|read [--pane PANE] [--find NAME] [--limit N] [--from N] [--to N] [--json] [--machine NAME]
+                              the folders and files of the project that a pane is
+                              in, and the text of one (cursio project --help)
        cursio --voice         whether dictation can work: the permissions it has,
                               and the language it would listen in
        cursio checkpoint save|list|diff|undo|prune [--scope S] [--json]
@@ -381,6 +385,7 @@ fn main() {
         Some("rail") => std::process::exit(railstatus::run(&rest())),
         Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
         Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
+        Some("project") => std::process::exit(on_machine("project", &rest()).unwrap_or_else(|| project::command(&rest()))),
         Some("worktree") => {
             std::process::exit(on_machine("worktree", &rest()).unwrap_or_else(|| worktree::command(&rest())))
         }

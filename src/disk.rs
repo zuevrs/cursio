@@ -396,7 +396,7 @@ const GIT_MOST: u64 = 4 * 1024 * 1024;
 /// Asks git something in a project, so that it takes no lock (a commit that an
 /// agent makes at the same time is not made to fail by it), starts no daemon,
 /// and does not wait for a password. What it wrote, when it said it in time.
-fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let program = git().ok_or("git is not here")?;
     let mut command = Command::new(program);
     command

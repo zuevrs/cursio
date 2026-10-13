@@ -688,7 +688,10 @@ mod tests {
         assert_eq!(&on[..6], words(&["mcp", "add", "cursio", "--exposure", "deferred", "--description"]));
         assert_eq!(&on[on.len() - 4..], words(&["--", "/opt/cursio/bin/cursio", "mcp", "--all"]));
         // What it is told the tools are depends on which of them there are.
-        assert_eq!(on[6], "Cursio's tools: run agents in Cursio's panes, use Cursio's browser and see and work any window");
+        assert_eq!(
+            on[6],
+            "Cursio's tools: run agents in Cursio's panes, use Cursio's browser, see and work any window, read the project's files and git state, and start and archive tasks and commit, push and open pull requests"
+        );
         let (_, on) = Agent::Pi.commands(exe, &words(&["--read-only", "--panes"])).unwrap();
         assert_eq!(on[6], "Cursio's tools: read Cursio's panes");
         // omp, OpenCode and Cursor's agent have none: their files are written.

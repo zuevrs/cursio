@@ -875,12 +875,20 @@ pub enum Scope {
 /// What git writes for one file in a scope, to be read with `diff::parse`. A hunk of it is staged or unstaged by its
 /// head (`diff::Hunk::head`).
 pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error> {
-    let spec = spec(path)?;
+    diff_all(root, Some(path), scope)
+}
+
+/// What git writes for the whole project, or with a `path` for that one, in a scope: for a person or an agent to read.
+/// A file that git does not track yet is not in a diff (`status` lists it).
+pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String, Error> {
+    let spec = path.map(spec).transpose()?;
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3"];
     if scope == Scope::Staged {
         args.push("--cached");
     }
-    args.extend(["--", &spec]);
+    if let Some(spec) = &spec {
+        args.extend(["--", spec]);
+    }
     git_ok(root, &args, QUICK, true, None).map(|ran| ran.out())
 }
 
@@ -1088,6 +1096,31 @@ pub fn commit(root: &Path, message: &str, amend: bool) -> Result<Oid, Error> {
     if amend {
         args.push("--amend");
     }
+    let ran = git(root, &args, HOOKS, false, Some(format!("{message}\n").as_bytes()))?;
+    if !ran.ok() {
+        let said = ran.said();
+        return Err(match known(&said, ran.code) {
+            Some(error) => error,
+            None if has_hook(root, &["pre-commit", "commit-msg", "prepare-commit-msg"]) => Error::Hook { output: said },
+            None => Error::Failed { code: ran.code, output: said },
+        });
+    }
+    head_oid(root)
+}
+
+/// Commits these paths as they are now and no other: they are put in the next commit first (a new file too, a deleted
+/// one), and whatever else is staged stays staged and out of this commit. The hooks run, as for `commit`, and nothing
+/// goes round them. The hash of the commit.
+pub fn commit_paths(root: &Path, message: &str, paths: &[String]) -> Result<Oid, Error> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(Error::EmptyMessage);
+    }
+    knows_who(root)?;
+    let [group]: [Vec<String>; 1] = specs(paths)?.try_into().map_err(|_| Error::BadPath { path: "(no paths, or too many)".to_string() })?;
+    stage(root, paths)?;
+    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "-F", "-", "--only", "--"];
+    args.extend(group.iter().map(String::as_str));
     let ran = git(root, &args, HOOKS, false, Some(format!("{message}\n").as_bytes()))?;
     if !ran.ok() {
         let said = ran.said();
