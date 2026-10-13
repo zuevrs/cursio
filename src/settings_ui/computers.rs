@@ -644,7 +644,7 @@ impl SettingsView {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(controls::SM))
             .when(reconnect, |row| {
                 row.child(named(
                     widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -717,13 +717,13 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(controls::HAIR))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
-                            .min_h(px(28.0))
+                            .gap(px(controls::SM))
+                            .min_h(px(controls::CONTROL))
                             .child(widgets::dot(color, 7.0))
                             .child(
                                 div()
@@ -774,7 +774,7 @@ impl SettingsView {
         let add_name = name.to_string();
         div()
             .ml(px(18.0))
-            .mt(px(2.0))
+            .mt(px(controls::HAIR))
             .flex_none()
             .flex()
             .flex_col()
@@ -790,7 +790,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(controls::SM))
                     .child(self.text_box("forward-local", &self.computers.port_here, false, window, cx).w(px(110.0)))
                     .child(div().text_color(theme.text_dim).child("\u{2192}"))
                     .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
@@ -823,7 +823,7 @@ impl SettingsView {
         let idle = !matches!(moving, Some(Moving::Preparing { .. } | Moving::Underway { .. } | Moving::Confirming { .. }));
         div()
             .ml(px(18.0))
-            .mt(px(2.0))
+            .mt(px(controls::HAIR))
             .flex_none()
             .flex()
             .flex_col()
@@ -858,7 +858,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(controls::SM))
                     .child(named(
                         widgets::button(("send-file", ix), "Send \u{2192}", Kind::Primary, theme)
                             .when(!idle || here.is_empty(), |button| button.opacity(0.5))
@@ -891,12 +891,12 @@ impl SettingsView {
             Moving::Confirming { plan, .. } => div()
                 .flex()
                 .flex_col()
-                .gap(px(4.0))
+                .gap(px(controls::XS))
                 .children(plan.confirm.iter().map(|confirm| line(confirm.words(), theme.warn)))
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.0))
+                        .gap(px(controls::SM))
                         .child(named(
                             widgets::chip(("transfer-go", ix), "Go on", true, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_moving(cx))),
                             move || format!("transfer-go-{ix}"),
@@ -910,7 +910,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(controls::XS))
                     .child(line(
                         if ending {
                             "Stopping\u{2026}".to_string()
@@ -921,11 +921,11 @@ impl SettingsView {
                     ))
                     .child(
                         div()
-                            .h(px(4.0))
+                            .h(px(controls::XS))
                             .w_full()
-                            .rounded(px(2.0))
+                            .rounded(px(controls::HAIR))
                             .bg(theme.card)
-                            .child(div().h_full().rounded(px(2.0)).bg(theme.accent).w(gpui_kit::relative(fraction))),
+                            .child(div().h_full().rounded(px(controls::HAIR)).bg(theme.accent).w(gpui_kit::relative(fraction))),
                     )
                     .child(div().flex().child(cancel("Cancel", cx)))
             }
