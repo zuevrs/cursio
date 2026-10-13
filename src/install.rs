@@ -472,6 +472,26 @@ pub fn rewrite_keeping_first(
     rewrite_with(path, edit, true)
 }
 
+/// A new, empty file for what `target` is to say next, made with the mode that `target` has from its first moment. One made with
+/// the default mode and given the old one after the writing is readable by others for as long as the writing takes, and that
+/// is a config with a token in it. What a crash left at `staging` is taken away, not written into.
+pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    let mode = std::fs::metadata(target).ok().map(|metadata| metadata.permissions().mode() & 0o7777);
+    let _ = std::fs::remove_file(staging);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    if let Some(mode) = mode {
+        options.mode(mode);
+    }
+    let file = options.open(staging)?;
+    // The mask of the process takes bits off the mode that a file is made with; the old file's own are what this one has.
+    if let Some(mode) = mode {
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    Ok(file)
+}
+
 fn rewrite_with(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
@@ -503,11 +523,14 @@ fn rewrite_with(
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(".cursio-new");
     let staging = target.with_file_name(name);
-    std::fs::write(&staging, after).map_err(io)?;
-    if let Ok(metadata) = std::fs::metadata(&target) {
-        let _ = std::fs::set_permissions(&staging, metadata.permissions());
-    }
-    if let Err(error) = std::fs::rename(&staging, &target) {
+    // The new file is on the disk before it takes the old one's place: a rename that came first and a power cut after it leave an
+    // empty file where the settings were.
+    let written = staging_file(&staging, &target).and_then(|mut file| {
+        use std::io::Write as _;
+        file.write_all(after.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(error) = written.and_then(|()| std::fs::rename(&staging, &target)) {
         let _ = std::fs::remove_file(&staging);
         return Err(io(error));
     }
@@ -1806,6 +1829,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_new_file_has_the_mode_of_the_old_one_from_its_first_moment() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = folder("staging");
+        let mode_of = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        let target = dir.join("config.toml");
+        std::fs::write(&target, "token = \"x\"\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let staging = dir.join("config.toml.cursio-new");
+        // Looked at while it is still empty: nothing is written to it yet, so this is its mode for all the time that it has text.
+        let file = staging_file(&staging, &target).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        assert_eq!(mode_of(&staging), 0o600, "the file that is to take a mode-600 one's place is readable by others at first");
+        drop(file);
+        // What a crash left, at a mode that is wider, is not written into as it is.
+        std::fs::write(&staging, "left").unwrap();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let file = staging_file(&staging, &target).unwrap();
+        assert_eq!(mode_of(&staging), 0o600);
+        assert_eq!(file.metadata().unwrap().len(), 0, "what a crash left is not kept");
+        drop(file);
+        // The mode is the old file's own and not what the mask of the process lets through: 664 stays 664.
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let file = staging_file(&staging, &target).unwrap();
+        assert_eq!(mode_of(&staging), 0o664);
+        drop(file);
+        // With no old file there is nothing to keep, and the file is made as any is.
+        let fresh = staging_file(&dir.join("new.cursio-new"), &dir.join("new")).unwrap();
+        assert_eq!(fresh.metadata().unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

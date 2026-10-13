@@ -2049,29 +2049,108 @@ impl State {
 
     /// The layout kept for a machine: this Mac, or one named in the config.
     pub fn load_for(machine: Option<&str>) -> State {
-        std::fs::read_to_string(state_path_for(machine))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        State::load_from(&state_path_for(machine))
+    }
+
+    fn load_from(path: &std::path::Path) -> State {
+        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
     /// Writes through a temporary file, so that a crash cannot leave half a
     /// file behind.
     pub fn save_for(&self, machine: Option<&str>) -> std::io::Result<()> {
-        let path = state_path_for(machine);
+        self.save_to(&state_path_for(machine))
+    }
+
+    fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Write as _;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        keep_what_cannot_be_read(path);
+        // Made with the mode of the file it replaces and on the disk before it does: see `install::staging_file`.
         let temporary = path.with_extension("json.tmp");
-        std::fs::write(&temporary, text)?;
-        std::fs::rename(temporary, path)
+        let written = crate::install::staging_file(&temporary, path).and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        });
+        written.and_then(|()| std::fs::rename(&temporary, path)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&temporary);
+        })
+    }
+}
+
+/// A layout file that cannot be read, or is not what this build reads (a newer one wrote it, or a crash cut it), would be taken
+/// away by the save that comes next, with the person's tabs in it: it is kept once as `NAME.json.bad` (a copy that is there is
+/// replaced, so there is never a pile) and that is said on standard error.
+fn keep_what_cannot_be_read(path: &std::path::Path) {
+    let unreadable = match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes).ok().and_then(|text| serde_json::from_str::<State>(&text).ok()).is_none(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    };
+    if !unreadable {
+        return;
+    }
+    let bad = path.with_extension("json.bad");
+    match std::fs::copy(path, &bad) {
+        Ok(_) => eprintln!("cursio: {} could not be read; it is kept as {}", path.display(), bad.display()),
+        Err(error) => eprintln!("cursio: {} could not be read, and could not be kept ({error})", path.display()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn state_folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-state-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_state_file_that_cannot_be_read_is_kept_before_the_next_save_replaces_it() {
+        let dir = state_folder("bad");
+        let (path, bad) = (dir.join("state.json"), dir.join("state.json.bad"));
+        // Bytes that are not text at all.
+        std::fs::write(&path, [0xff, 0xfe, b'{', 0x80]).unwrap();
+        assert_eq!(State::load_from(&path), State::default());
+        State::default().save_to(&path).unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), [0xff, 0xfe, b'{', 0x80], "the old file is not kept");
+        assert!(serde_json::from_str::<State>(&std::fs::read_to_string(&path).unwrap()).is_ok());
+        // Saved again: what is there is good, and is not copied over what was kept.
+        State::default().save_to(&path).unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), [0xff, 0xfe, b'{', 0x80]);
+        // A cut file takes the place of the kept one: one copy and not a pile.
+        std::fs::write(&path, "{ \"sessions\": tr").unwrap();
+        State::default().save_to(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{ \"sessions\": tr");
+        let mut names: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
+        names.sort();
+        assert_eq!(names, ["state.json", "state.json.bad"]);
+        // No file, no copy.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(&bad).unwrap();
+        State::default().save_to(&path).unwrap();
+        assert!(!bad.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_state_file_keeps_its_mode_when_it_is_saved() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = state_folder("mode");
+        let path = dir.join("state.json");
+        State::default().save_to(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        State::default().save_to(&path).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!dir.join("state.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_empty_config_is_all_defaults() {
