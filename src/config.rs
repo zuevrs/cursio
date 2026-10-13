@@ -1274,11 +1274,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (a startup file can tell by CURSIO_COMPLETING being set), so that `gco ` is
 # completed as `git checkout `. fish is asked without its startup files.
 # tab_menu = true
-# Whether a zsh, bash or fish that Cursio starts in a pane is made to say where its prompts are and where the output of each
-# command begins and ends (the escape sequences iTerm2, kitty and WezTerm hear: OSC 133 and OSC 7), which is what Cmd-Up and
-# Cmd-Down, and the blocks, need. It is done with a startup file of Cursio's that reads yours first: none of your files is
-# edited, and `cursio doctor` says whether it is on. A shell that already marks its prompts is left alone. Only the panes
-# started afterwards are told.
+# Whether a zsh, bash or fish that Cursio starts in a pane is made to say where its prompts are and where the
+# output of each command begins and ends (the escape sequences iTerm2, kitty and WezTerm hear: OSC 133 and OSC 7),
+# which is what Cmd-Up and Cmd-Down, and the blocks, need. It is done with a startup file of Cursio's that reads
+# yours first: none of your files is edited, and `cursio doctor` says whether it is on. A shell that already marks
+# its prompts is left alone. Only the panes started afterwards are told.
 # shell_integration = true
 # Whether a pane whose shell says where its commands are (see shell_integration) shows each as a block: a mark in the
 # margin that says whether it worked, and, over the first line of one, what to do with it (copy the command, copy or select
