@@ -167,6 +167,8 @@ pub struct Terminal {
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
+    /// The pane this one takes the place of, whose saved lines the server shows above the shell (see `scrollsave`).
+    pub revive: Option<u32>,
     /// The Ask dialog the program has open over that protocol, for the view to draw.
     pub ask: Option<crate::tsp::Ask>,
     pub palette: TermPalette,
@@ -349,6 +351,7 @@ impl Terminal {
             notify_commands: false,
             commands_heard: false,
             tsp: false,
+            revive: None,
             ask: None,
             palette,
             title: None,
@@ -775,6 +778,7 @@ impl Terminal {
             history_at_once: self.history_at_once,
             shell_integration: self.shell_integration,
             tsp: self.tsp,
+            revive: self.revive.take(),
         });
         self.link = Link::Live;
         self.sent = Some(wanted);

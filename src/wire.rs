@@ -250,6 +250,10 @@ pub struct Spawn {
     /// Whether the program in the pane is started as a terminal that speaks the Tern Surface Protocol (see `tsp`).
     #[serde(default)]
     pub tsp: bool,
+    /// The pane this one takes the place of, which ended with a server before this one: the lines it had on disk (see
+    /// `scrollsave`) are shown above the new shell, once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revive: Option<u32>,
 }
 
 fn always() -> bool {
@@ -634,6 +638,7 @@ mod tests {
             history_at_once: false,
             shell_integration: true,
             tsp: false,
+            revive: None,
         };
         let mut value = serde_json::to_value(&spawn).unwrap();
         assert_eq!(value["history_at_once"], false);
@@ -656,6 +661,7 @@ mod tests {
             history_at_once: false,
             shell_integration: true,
             tsp: false,
+            revive: Some(2),
         });
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap()

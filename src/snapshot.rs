@@ -194,6 +194,55 @@ fn is_blank(cell: &Cell) -> bool {
         && cell.hyperlink().is_none()
 }
 
+/// Draws one row, without what is blank at its end unless the line goes on in the row below. Whether it does.
+fn paint_row(painter: &mut Painter, row: &alacritty_terminal::grid::Row<Cell>, columns: usize) -> bool {
+    let wrapped = row[Column(columns - 1)].flags.contains(Flags::WRAPLINE);
+    let mut end = columns;
+    if !wrapped {
+        while end > 0 && is_blank(&row[Column(end - 1)]) {
+            end -= 1;
+        }
+    }
+    for column in 0..end {
+        let cell = &row[Column(column)];
+        if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+            continue;
+        }
+        painter.dress(cell);
+        painter.character(cell);
+    }
+    wrapped
+}
+
+/// The last `lines` rows of the history and the screen, drawn as text that draws them again with their colours and
+/// styles (a line ends in `\r\n`, and what wrapped is one line), and how many rows that is: what a pane's scrollback is
+/// kept as on disk (see `scrollsave`). The rows under the last thing printed are left out. Nothing for a program that is
+/// on the alternate screen (its screen is not a history, and what came before it is not on this grid), or when there is
+/// nothing to keep.
+pub fn scrollback<T: EventListener>(term: &Term<T>, lines: usize) -> Option<(Vec<u8>, usize)> {
+    if lines == 0 || term.mode().contains(TermMode::ALT_SCREEN) {
+        return None;
+    }
+    let grid = term.grid();
+    let columns = grid.columns();
+    let top = -(grid.history_size() as i32);
+    let mut last = grid.screen_lines() as i32 - 1;
+    while last > top && (0..columns).all(|column| is_blank(&grid[Line(last)][Column(column)])) {
+        last -= 1;
+    }
+    let first = top.max(last - lines as i32 + 1);
+    let mut painter = Painter::new();
+    for line in first..=last {
+        let wrapped = paint_row(&mut painter, &grid[Line(line)], columns);
+        if line < last && !wrapped {
+            painter.plain();
+            painter.raw(b"\r\n");
+        }
+    }
+    painter.plain();
+    Some((painter.out, (last - first + 1) as usize))
+}
+
 /// Draws the active grid: with its scrollback if asked, then the screen, then
 /// puts the cursor where it is.
 fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
@@ -209,25 +258,7 @@ fn paint<T: EventListener>(term: &Term<T>, with_history: bool) -> Vec<u8> {
     let mut painter = Painter::new();
     painter.raw(b"\x1b[0m\x1b[H");
     for line in first..rows {
-        let row = &grid[Line(line)];
-        let wrapped = row[Column(columns - 1)].flags.contains(Flags::WRAPLINE);
-        let mut end = columns;
-        if !wrapped {
-            while end > 0 && is_blank(&row[Column(end - 1)]) {
-                end -= 1;
-            }
-        }
-        for column in 0..end {
-            let cell = &row[Column(column)];
-            if cell
-                .flags
-                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-            {
-                continue;
-            }
-            painter.dress(cell);
-            painter.character(cell);
-        }
+        let wrapped = paint_row(&mut painter, &grid[Line(line)], columns);
         if line < rows - 1 && !wrapped {
             painter.plain();
             painter.raw(b"\r\n");
@@ -889,5 +920,39 @@ mod tests {
         );
         feed(&mut term, row.as_bytes());
         assert_eq!(marked_of(&term), " One   \u{1}Two\u{2}   Three\n");
+    }
+    #[test]
+    fn the_scrollback_that_is_kept_is_the_last_rows_with_their_styles_and_draws_the_same_again() {
+        let mut term = terminal(30, 8);
+        let mut text = Vec::new();
+        for n in 0..100 {
+            text.extend_from_slice(format!("\x1b[3{}mline {n}\x1b[0m\r\n", 1 + n % 6).as_bytes());
+        }
+        feed(&mut term, &text);
+        let (kept, rows) = scrollback(&term, 40).unwrap();
+        // The last forty rows: the lines 60 to 99 (the empty row the cursor is on under them is not one).
+        assert_eq!(rows, 40);
+        let shown = String::from_utf8_lossy(&kept).into_owned();
+        assert!(shown.contains("line 99") && shown.contains("line 61") && !shown.contains("line 59"), "{shown:?}");
+        assert!(shown.contains("\x1b[0;31m") || shown.contains("\x1b[0;32m"), "styles are kept: {shown:?}");
+        assert!(!shown.ends_with("\r\n"), "{shown:?}");
+        // Drawn into another terminal, the rows are what they were, with the colours.
+        let mut again = terminal(30, 60);
+        feed(&mut again, &kept);
+        let (back, back_rows) = scrollback(&again, 1000).unwrap();
+        assert_eq!(back_rows, rows);
+        assert_eq!(back, kept);
+        // Asking for more than there is gives all of it, and the rows under the cursor are not part of it.
+        let mut few = terminal(30, 8);
+        feed(&mut few, b"one\r\ntwo");
+        let (all, rows) = scrollback(&few, 5_000).unwrap();
+        assert_eq!((String::from_utf8(all).unwrap(), rows), ("one\r\ntwo".to_string(), 2));
+        // What wrapped is one line, and a program on the alternate screen has no scrollback to keep.
+        let mut wrapped = terminal(10, 5);
+        feed(&mut wrapped, b"abcdefghijklmnop");
+        assert_eq!(String::from_utf8(scrollback(&wrapped, 10).unwrap().0).unwrap(), "abcdefghijklmnop");
+        feed(&mut wrapped, b"\x1b[?1049h");
+        assert!(scrollback(&wrapped, 10).is_none());
+        assert!(scrollback(&few, 0).is_none());
     }
 }
