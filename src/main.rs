@@ -36,6 +36,7 @@ mod doctor;
 mod elicit;
 mod facts;
 mod far;
+mod firstrun;
 mod gitops;
 mod highlight;
 mod history;

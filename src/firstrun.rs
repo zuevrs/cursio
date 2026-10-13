@@ -1,0 +1,741 @@
+//! The first run: which of the coding agents are on this Mac, how each stands in a word (not found, found, needs sign-in,
+//! ready), and the one thing to do next for each (install it, sign in, set up its hooks).
+//!
+//! Whether a program is here is a few `stat` calls. What it says of itself (`--version`, and where it has a way to say it,
+//! whether it is signed in) is asked in the background, with a time limit, once for every agent in a session: a program that
+//! hangs is given up on and the window never waits for it. Nothing here reads or keeps a token: signing in is the agent's own,
+//! done in a terminal pane, and a file that says "signed in" is looked for, never opened.
+//!
+//! The logic is plain functions on plain values, tested against tables; only `probe_in_background` and `run_within` touch
+//! the machine, and their tests run stand-in programs of their own, never an agent. A scripted run says `CURSIO_PATH_ONLY`, and
+//! then only the programs on its own `PATH` count (`agents::search_dirs`): it is only ever the stand-ins that are run.
+
+use crate::agents;
+use crate::config::Config;
+use crate::welcome::{self, Agent, Standing};
+use std::collections::HashMap;
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+// ---- what is known of an agent -------------------------------------------------------------------------------------
+
+/// What asking an agent's program found out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// Not asked yet, or being asked.
+    Pending,
+    /// It answered in time: what it said its version is, and whether it is signed in where it can say (`None` where it cannot).
+    Answered { version: Option<String>, signed_in: Option<bool> },
+    /// It did not answer in time, or could not be run.
+    Silent,
+}
+
+/// How an agent stands, in one word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    NotFound,
+    /// Its program is here; whether it is signed in is not known.
+    Found,
+    NeedsSignIn,
+    Ready,
+}
+
+impl Phase {
+    pub fn word(self) -> &'static str {
+        match self {
+            Phase::NotFound => "not found",
+            Phase::Found => "found",
+            Phase::NeedsSignIn => "needs sign-in",
+            Phase::Ready => "ready",
+        }
+    }
+}
+
+/// How an agent stands from whether its program is here and what it said of itself.
+pub fn phase_of(here: bool, probe: &Probe) -> Phase {
+    if !here {
+        return Phase::NotFound;
+    }
+    match probe {
+        Probe::Answered { signed_in: Some(true), .. } => Phase::Ready,
+        Probe::Answered { signed_in: Some(false), .. } => Phase::NeedsSignIn,
+        // Not asked yet, not answered, or no way to say: found is all that is known.
+        _ => Phase::Found,
+    }
+}
+
+/// The one thing that can be done next for an agent: its button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Shows the command that installs it, and copies it. Never installs.
+    Install,
+    /// Starts its own sign-in in a terminal pane.
+    SignIn,
+    /// Shows what its hooks would change, and then sets them up.
+    Hooks,
+    /// Puts back what the hooks changed.
+    TakeOut,
+    Nothing,
+}
+
+/// What is next for an agent that stands so, whose hooks stand so, and which is known to be installed by a command (or not).
+pub fn next_of(phase: Phase, hooks: &Standing, install_known: bool) -> Next {
+    match phase {
+        Phase::NotFound if install_known => Next::Install,
+        Phase::NotFound => Next::Nothing,
+        Phase::NeedsSignIn => Next::SignIn,
+        Phase::Found | Phase::Ready => {
+            if hooks.can_set_up() {
+                Next::Hooks
+            } else if *hooks == Standing::Done {
+                Next::TakeOut
+            } else if phase == Phase::Found {
+                // Nothing is known of whether it is signed in, and nothing else is to be done: the way to is offered.
+                Next::SignIn
+            } else {
+                Next::Nothing
+            }
+        }
+    }
+}
+
+/// One agent, as the first run shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub agent: Agent,
+    /// Whether it is here: its program was found where programs are looked for, or the person's own shell finds it.
+    pub here: bool,
+    /// Where its program was found, where it was found by looking (what the person's shell finds has no path here).
+    pub program: Option<PathBuf>,
+    pub probe: Probe,
+    /// How its hooks stand.
+    pub hooks: Standing,
+    /// The file the hooks change, as it is shown.
+    pub place: String,
+}
+
+impl Row {
+    pub fn phase(&self) -> Phase {
+        phase_of(self.here, &self.probe)
+    }
+
+    pub fn next(&self) -> Next {
+        next_of(self.phase(), &self.hooks, install_line(self.agent).is_some())
+    }
+}
+
+/// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
+/// programs say of themselves is `Pending`, or what the session already knows.
+pub fn rows() -> Vec<Row> {
+    let dirs = agents::search_dirs();
+    let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
+    let mut rows: Vec<Row> = welcome::look()
+        .into_iter()
+        .map(|entry| {
+            let program = agents::find(entry.agent.word(), &dirs);
+            Row {
+                agent: entry.agent,
+                here: program.is_some(),
+                program,
+                probe: known.get(&entry.agent).cloned().unwrap_or(Probe::Pending),
+                hooks: entry.standing,
+                place: entry.place,
+            }
+        })
+        .collect();
+    // The agents that are here come first, as they are the ones to be done something about; each group keeps its order.
+    rows.sort_by_key(|row| !row.here);
+    rows
+}
+
+// ---- how to tell that an agent is signed in ------------------------------------------------------------------------
+
+/// What says that an agent is signed in, without reading anything it keeps secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Check {
+    /// Files under the home folder whose being there says so (they are not opened).
+    pub files: &'static [&'static str],
+    /// Variables of the environment whose being set says so (their values are not read).
+    pub vars: &'static [&'static str],
+    /// The agent's own command for it: exit 0 says signed in, exit 1 says not; anything else says nothing.
+    pub command: Option<&'static [&'static str]>,
+}
+
+pub fn check_of(agent: Agent) -> Check {
+    let (files, vars, command): (&[&str], &[&str], Option<&[&str]>) = match agent {
+        Agent::Claude => (&[".claude/.credentials.json"], &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], Some(&["auth", "status"])),
+        Agent::Codex => (&[".codex/auth.json"], &["OPENAI_API_KEY"], Some(&["login", "status"])),
+        Agent::Gemini => (&[".gemini/oauth_creds.json"], &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], None),
+        Agent::Cursor => (&[], &["CURSOR_API_KEY"], None),
+        Agent::Grok => (&[], &["GROK_API_KEY", "XAI_API_KEY"], None),
+        Agent::Pi => (&[".pi/agent/auth.json"], &[], None),
+        Agent::OpenCode => (&[".local/share/opencode/auth.json"], &[], None),
+        Agent::Omp | Agent::Dsh => (&[], &[], None),
+    };
+    Check { files, vars, command }
+}
+
+/// How an agent ended when it was asked something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ran {
+    Ended { code: Option<i32>, first_line: String },
+    TimedOut,
+    Failed,
+}
+
+/// Whether an agent is signed in, from what its check found: a file or a variable says yes; its command says yes or no; and
+/// nothing else says anything, for not finding a file is not finding that it is signed out (its secrets may be in the Keychain).
+pub fn signed_in_from(check: &Check, var_set: &dyn Fn(&str) -> bool, file_there: &dyn Fn(&str) -> bool, command: Option<&Ran>) -> Option<bool> {
+    if check.vars.iter().any(|name| var_set(name)) || check.files.iter().any(|file| file_there(file)) {
+        return Some(true);
+    }
+    match command {
+        Some(Ran::Ended { code: Some(0), .. }) => Some(true),
+        Some(Ran::Ended { code: Some(1), .. }) => Some(false),
+        _ => None,
+    }
+}
+
+// ---- asking a program, with a time limit ---------------------------------------------------------------------------
+
+/// How much of what a program says is kept: a version is a line.
+const ASKED_AT_MOST: u64 = 16 * 1024;
+
+/// Runs `program args` with no input and no terminal, in a group of its own, and gives up on it after `within`: the group is
+/// ended, and what is left behind by it with it. What it said first is kept.
+pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("TERM", "dumb").env("NO_COLOR", "1");
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. A program
+    // with no terminal of its own cannot disturb ours, and its group can be ended whole.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let Ok(mut child) = command.spawn() else {
+        return Ran::Failed;
+    };
+    let pid = child.id() as libc::pid_t;
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(stdout) = stdout.as_mut() {
+            let _ = stdout.take(ASKED_AT_MOST).read_to_end(&mut bytes);
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let deadline = Instant::now() + within;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => break None,
+        }
+    };
+    // Whatever the group still has is ended: a program that has gone and left one holding the pipe would keep the reader.
+    // SAFETY: a negative pid is the group that `setsid` made of the child; signalling it touches nothing else.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let said = reader.join().unwrap_or_default();
+    match status {
+        None => Ran::TimedOut,
+        Some(status) => Ran::Ended {
+            code: status.code(),
+            first_line: said
+                .lines()
+                .map(|line| line.chars().filter(|ch| !ch.is_control()).collect::<String>())
+                .map(|line| line.trim().to_string())
+                .find(|line| !line.is_empty())
+                .unwrap_or_default()
+                .chars()
+                .take(80)
+                .collect(),
+        },
+    }
+}
+
+/// How long the program is given to say its version, and to say whether it is signed in.
+const VERSION_WITHIN: Duration = Duration::from_secs(5);
+const SIGN_IN_WITHIN: Duration = Duration::from_secs(8);
+
+/// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
+/// `Silent`, and is not asked anything else.
+pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
+    let version = match run_within(program, &["--version"], VERSION_WITHIN) {
+        Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
+        Ran::TimedOut | Ran::Failed => return Probe::Silent,
+    };
+    let check = check_of(agent);
+    // A file or a variable that already says "signed in" is enough: the agent's own command is not asked.
+    let file_there = |file: &str| there(home, file);
+    let said_by_itself = signed_in_from(&check, &env_is_set, &file_there, None) == Some(true);
+    let asked = check.command.filter(|_| !said_by_itself).map(|args| run_within(program, args, SIGN_IN_WITHIN));
+    let signed_in = signed_in_from(&check, &env_is_set, &file_there, asked.as_ref());
+    Probe::Answered { version, signed_in }
+}
+
+fn env_is_set(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty())
+}
+
+fn there(home: Option<&Path>, file: &str) -> bool {
+    home.is_some_and(|home| home.join(file).exists())
+}
+
+// ---- asking them all, once a session -------------------------------------------------------------------------------
+
+/// What the background looks have found, as it is found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// What a program said of itself.
+    Probed(Agent, Probe),
+    /// Its program is not where programs are looked for, but the person's own shell finds it.
+    ByShell(Agent),
+    /// Nothing more is coming.
+    Done,
+}
+
+fn cache() -> &'static Mutex<HashMap<Agent, Probe>> {
+    static KNOWN: std::sync::OnceLock<Mutex<HashMap<Agent, Probe>>> = std::sync::OnceLock::new();
+    KNOWN.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Forgets what was found of an agent, so that it is asked again (it was signed in to, or installed, since).
+pub fn forget(agent: Agent) {
+    if let Ok(mut known) = cache().lock() {
+        known.remove(&agent);
+    }
+}
+
+/// Asks the programs that were found what they say of themselves, and the person's own shell for those that were not, all in
+/// the background and each by itself, so that one that hangs holds up nothing but its own answer. `tell` is called from the
+/// threads, as an answer comes; the last thing it is told is `Done`. What the session already knows is told at once.
+pub fn probe_in_background(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
+    let tell = std::sync::Arc::new(tell);
+    let home = crate::procinfo::home();
+    let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
+    let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    for row in rows {
+        let agent = row.agent;
+        let Some(program) = row.program.clone() else { continue };
+        if let Some(probe) = known.get(&agent).filter(|probe| **probe != Probe::Pending) {
+            tell(Found::Probed(agent, probe.clone()));
+            continue;
+        }
+        let (tell, home) = (tell.clone(), home.clone());
+        workers.push(std::thread::spawn(move || {
+            let probe = probe(agent, &program, home.as_deref());
+            if let Ok(mut known) = cache().lock() {
+                known.insert(agent, probe.clone());
+            }
+            tell(Found::Probed(agent, probe));
+        }));
+    }
+    let missing: Vec<String> = rows.iter().filter(|row| !row.here).map(|row| row.agent.word().to_string()).collect();
+    let by_shell = {
+        let tell = tell.clone();
+        std::thread::spawn(move || {
+            // The login shell's own PATH is the person's, not the scripted run's: it would find the agents of the Mac.
+            let only_path = std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty());
+            if missing.is_empty() || only_path {
+                return;
+            }
+            for word in agents::ask_login_shell(&missing) {
+                if let Some(agent) = Agent::of_program(&word) {
+                    tell(Found::ByShell(agent));
+                }
+            }
+        })
+    };
+    std::thread::spawn(move || {
+        for worker in workers {
+            let _ = worker.join();
+        }
+        let _ = by_shell.join();
+        tell(Found::Done);
+    });
+}
+
+// ---- what a button does ----------------------------------------------------------------------------------------
+
+/// The command that installs an agent, to be shown and copied: never run by Cursio. None where there is no way that is known to
+/// be right.
+pub fn install_line(agent: Agent) -> Option<&'static str> {
+    match agent {
+        Agent::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
+        Agent::Codex => Some("npm install -g @openai/codex"),
+        Agent::Gemini => Some("npm install -g @google/gemini-cli"),
+        Agent::Cursor => Some("curl https://cursor.com/install -fsS | bash"),
+        Agent::OpenCode => Some("curl -fsSL https://opencode.ai/install | bash"),
+        Agent::Pi => Some("npm install -g @mariozechner/pi-coding-agent"),
+        Agent::Omp => Some("bun install -g @oh-my-pi/pi-coding-agent"),
+        Agent::Grok | Agent::Dsh => None,
+    }
+}
+
+/// What is typed into a terminal pane to sign in: the agent's own program, and the way it has to be told. The person goes through
+/// it there; Cursio sees nothing of it.
+pub fn sign_in_line(agent: Agent) -> String {
+    match agent {
+        Agent::Claude => "claude auth login",
+        Agent::Codex => "codex login",
+        Agent::Cursor => "cursor-agent login",
+        Agent::OpenCode => "opencode auth login",
+        // These have no command for it: they ask on their first screen, or have a command inside (`/login`).
+        Agent::Gemini | Agent::Grok | Agent::Pi | Agent::Omp | Agent::Dsh => agent.word(),
+    }
+    .to_string()
+}
+
+/// What to tell the person once the sign-in is in a pane.
+pub fn sign_in_note(agent: Agent) -> &'static str {
+    match agent {
+        Agent::Pi | Agent::Omp => "Type /login in it. Then come back: Set Up Agents, in the palette, shows how it stands.",
+        Agent::Gemini | Agent::Grok | Agent::Dsh => "It asks how to sign in on its first screen. Then come back: Set Up Agents, in the palette, shows how it stands.",
+        _ => "Go through it there. Then come back: Set Up Agents, in the palette, shows how it stands.",
+    }
+}
+
+/// What is typed into a new tab to start an agent: the command the palette would start it with, which is the agent's own screen,
+/// or its chat where it has no screen (dsh).
+pub fn start_line(agent: Agent, config: &Config) -> String {
+    agents::candidates(config)
+        .into_iter()
+        .find(|candidate| candidate.needs() == Some(agent.word()))
+        .map_or_else(|| agent.word().to_string(), |candidate| candidate.command)
+}
+
+// ---- the first tab -------------------------------------------------------------------------------------------------
+
+/// A folder to start in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub label: &'static str,
+    pub path: PathBuf,
+}
+
+/// The folders offered for the first tab, the first being the one that is chosen: the last project worked in, where Cursio was
+/// opened from (when it is a place and not the root, which is where the Dock starts it), and the home folder. One that is not a
+/// folder is left out, and each place is there once.
+pub fn folder_choices(home: &Path, launched: Option<&Path>, last: Option<&Path>, is_dir: &dyn Fn(&Path) -> bool) -> Vec<Folder> {
+    let mut folders: Vec<Folder> = Vec::new();
+    let mut offer = |label: &'static str, path: &Path| {
+        if is_dir(path) && path != Path::new("/") && !folders.iter().any(|folder| folder.path == path) {
+            folders.push(Folder { label, path: path.to_path_buf() });
+        }
+    };
+    if let Some(last) = last {
+        offer("Last project", last);
+    }
+    if let Some(launched) = launched {
+        offer("Where you opened Cursio", launched);
+    }
+    offer("Home", home);
+    folders
+}
+
+/// The folder worked in last, from the layout that Cursio saved (its list of projects, newest first).
+pub fn last_folder(state: &str) -> Option<PathBuf> {
+    let value: serde_json::Value = serde_json::from_str(state).ok()?;
+    value.get("projects")?.as_array()?.iter().find_map(|path| path.as_str().map(PathBuf::from))
+}
+
+/// The folders offered now, from this Mac.
+pub fn folders_now() -> Vec<Folder> {
+    let Some(home) = crate::procinfo::home() else { return Vec::new() };
+    let last = std::fs::read_to_string(crate::config::state_path()).ok().and_then(|state| last_folder(&state));
+    let launched = std::env::current_dir().ok();
+    folder_choices(&home, launched.as_deref(), last.as_deref(), &|path| path.is_dir())
+}
+
+/// Which agent is chosen for the first tab when nothing was said: one that is ready, else one that is found, else none (a shell).
+pub fn default_agent(rows: &[Row]) -> Option<Agent> {
+    let by = |phase: Phase| rows.iter().find(|row| row.phase() == phase).map(|row| row.agent);
+    by(Phase::Ready).or_else(|| by(Phase::Found)).or_else(|| by(Phase::NeedsSignIn))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-firstrun-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A program of this test's own: a shell script, never an agent.
+    fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn answered(signed_in: Option<bool>) -> Probe {
+        Probe::Answered { version: Some("1.0".into()), signed_in }
+    }
+
+    #[test]
+    fn an_agent_stands_in_one_of_four_words_from_whether_it_is_here_and_what_it_said() {
+        let table = [
+            (false, Probe::Pending, Phase::NotFound),
+            (false, answered(Some(true)), Phase::NotFound),
+            (true, Probe::Pending, Phase::Found),
+            (true, Probe::Silent, Phase::Found),
+            (true, answered(None), Phase::Found),
+            (true, answered(Some(false)), Phase::NeedsSignIn),
+            (true, answered(Some(true)), Phase::Ready),
+        ];
+        for (here, probe, phase) in table {
+            assert_eq!(phase_of(here, &probe), phase, "here {here}, {probe:?}");
+        }
+        assert_eq!(
+            [Phase::NotFound, Phase::Found, Phase::NeedsSignIn, Phase::Ready].map(Phase::word),
+            ["not found", "found", "needs sign-in", "ready"]
+        );
+    }
+
+    #[test]
+    fn the_one_button_is_install_then_sign_in_then_hooks_and_then_taking_them_out() {
+        let open = Standing::Open;
+        let table = [
+            (Phase::NotFound, &open, true, Next::Install),
+            (Phase::NotFound, &open, false, Next::Nothing),
+            (Phase::NeedsSignIn, &open, true, Next::SignIn),
+            // Signing in comes before the hooks.
+            (Phase::NeedsSignIn, &Standing::Done, true, Next::SignIn),
+            (Phase::Ready, &open, true, Next::Hooks),
+            (Phase::Ready, &Standing::Some(2, 7), true, Next::Hooks),
+            (Phase::Ready, &Standing::Untrusted, true, Next::Hooks),
+            (Phase::Found, &Standing::Old, true, Next::Hooks),
+            (Phase::Ready, &Standing::Done, true, Next::TakeOut),
+            (Phase::Found, &Standing::Done, true, Next::TakeOut),
+            (Phase::Ready, &Standing::Itself, true, Next::Nothing),
+            // Found, and nothing else to do: the way to sign in, for it is not known that they are.
+            (Phase::Found, &Standing::Itself, true, Next::SignIn),
+            (Phase::Found, &Standing::Trouble("x".into()), true, Next::SignIn),
+        ];
+        for (phase, hooks, known, next) in table {
+            assert_eq!(next_of(phase, hooks, known), next, "{phase:?} {hooks:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_or_a_variable_says_signed_in_and_only_the_agents_own_command_says_not() {
+        let check = Check { files: &["a/auth.json"], vars: &["AGENT_KEY"], command: Some(&["status"]) };
+        let (none_set, none_there) = (|_: &str| false, |_: &str| false);
+        let ended = |code: Option<i32>| Ran::Ended { code, first_line: String::new() };
+        assert_eq!(signed_in_from(&check, &|name| name == "AGENT_KEY", &none_there, None), Some(true));
+        assert_eq!(signed_in_from(&check, &none_set, &|file| file == "a/auth.json", None), Some(true));
+        // They win over a command that says no (an API key is a way to be signed in, whatever `status` says).
+        assert_eq!(signed_in_from(&check, &|_| true, &none_there, Some(&ended(Some(1)))), Some(true));
+        assert_eq!(signed_in_from(&check, &none_set, &none_there, Some(&ended(Some(0)))), Some(true));
+        assert_eq!(signed_in_from(&check, &none_set, &none_there, Some(&ended(Some(1)))), Some(false));
+        // Not finding a file says nothing, and neither does a command that failed, was not understood or hung.
+        assert_eq!(signed_in_from(&check, &none_set, &none_there, None), None);
+        for said in [ended(Some(2)), ended(Some(127)), ended(None), Ran::TimedOut, Ran::Failed] {
+            assert_eq!(signed_in_from(&check, &none_set, &none_there, Some(&said)), None, "{said:?}");
+        }
+        let nothing = Check { files: &[], vars: &[], command: None };
+        assert_eq!(signed_in_from(&nothing, &|_| true, &|_| true, Some(&ended(Some(0)))), Some(true));
+    }
+
+    #[test]
+    fn every_agent_has_a_check_a_sign_in_that_starts_with_its_program_and_an_install_that_is_only_shown() {
+        for agent in Agent::ALL {
+            let check = check_of(agent);
+            // Nothing that is looked for is a path out of the home folder, and no file is a folder of the agent's secrets.
+            assert!(check.files.iter().all(|file| !file.starts_with('/') && !file.contains("..")), "{agent:?}");
+            assert!(sign_in_line(agent).starts_with(agent.word()), "{agent:?}: {}", sign_in_line(agent));
+            assert!(!sign_in_note(agent).is_empty());
+            if let Some(line) = install_line(agent) {
+                assert!(line.starts_with("curl ") || line.starts_with("npm ") || line.starts_with("bun "), "{line}");
+            }
+        }
+        // Where there is a command for the state of the sign-in it is only a question.
+        assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
+        assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
+        assert!(Agent::ALL.iter().filter(|agent| install_line(**agent).is_none()).count() <= 2);
+    }
+
+    #[test]
+    fn what_a_program_says_is_its_first_line_and_how_it_ended() {
+        let dir = temp("run");
+        let says = stand_in(&dir, "says", "printf '\\n  agent 1.2.3 (build 9)  \\nsecond line\\n'");
+        assert_eq!(run_within(&says, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "agent 1.2.3 (build 9)".into() });
+        let no = stand_in(&dir, "no", "echo not logged in; exit 1");
+        assert_eq!(run_within(&no, &[], Duration::from_secs(5)), Ran::Ended { code: Some(1), first_line: "not logged in".into() });
+        let args = stand_in(&dir, "args", "echo \"$1 $2\"");
+        assert_eq!(run_within(&args, &["auth", "status"], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "auth status".into() });
+        assert_eq!(run_within(&dir.join("not-there"), &[], Duration::from_secs(1)), Ran::Failed);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_given_up_on_with_what_it_left_behind() {
+        let dir = temp("hang");
+        let started = Instant::now();
+        let hangs = stand_in(&dir, "hangs", "sleep 30");
+        assert_eq!(run_within(&hangs, &[], Duration::from_millis(300)), Ran::TimedOut);
+        // One that leaves a child holding its output open is not waited for either, when it is gone.
+        let leaves = stand_in(&dir, "leaves", "sleep 30 &\necho hello");
+        assert_eq!(run_within(&leaves, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "hello".into() });
+        // One that says nothing and waits for input is given none.
+        let reads = stand_in(&dir, "reads", "read line; echo got-$line");
+        assert_eq!(run_within(&reads, &[], Duration::from_secs(5)), Ran::Ended { code: Some(0), first_line: "got-".into() });
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_probe_asks_the_version_and_for_the_agents_that_can_say_it_whether_they_are_signed_in() {
+        let dir = temp("probe");
+        let home = temp("probe-home");
+        // Stands in for Codex: `login status` says no, with exit 1.
+        let codex = stand_in(&dir, "codex", "case \"$1\" in --version) echo 'codex-cli 9.9.9';; login) echo 'Not logged in'; exit 1;; esac");
+        // A person who has OPENAI_API_KEY in the environment is signed in whatever the command says.
+        let signed_in = Some(env_is_set("OPENAI_API_KEY"));
+        assert_eq!(probe(Agent::Codex, &codex, Some(&home)), Probe::Answered { version: Some("codex-cli 9.9.9".into()), signed_in });
+        // Its auth file is there: signed in, and the command is not even asked.
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        let asked_file = dir.join("asked");
+        let logs = stand_in(&dir, "codex2", &format!("echo \"$1\" >> {}; echo v1", asked_file.display()));
+        assert_eq!(probe(Agent::Codex, &logs, Some(&home)), Probe::Answered { version: Some("v1".into()), signed_in: Some(true) });
+        assert_eq!(std::fs::read_to_string(&asked_file).unwrap().trim(), "--version", "only the version was asked");
+        // An agent with no way to say it is found, and its version known.
+        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        assert_eq!(probe(Agent::Pi, &pi, Some(&home)), Probe::Answered { version: Some("pi 0.5".into()), signed_in: None });
+        // One that hangs is silent, and nothing more is asked of it; one that cannot be run is too.
+        let hangs = stand_in(&dir, "hung", "sleep 30");
+        assert_eq!(probe_with_limit(Agent::Pi, &hangs, Duration::from_millis(300)), Probe::Silent);
+        assert_eq!(probe(Agent::Pi, &dir.join("not-there"), None), Probe::Silent);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// `probe`, with a shorter time to say the version, for a test that does not want to wait for the real one.
+    fn probe_with_limit(agent: Agent, program: &Path, within: Duration) -> Probe {
+        match run_within(program, &["--version"], within) {
+            Ran::TimedOut | Ran::Failed => Probe::Silent,
+            Ran::Ended { .. } => probe(agent, program, None),
+        }
+    }
+
+    #[test]
+    fn the_rows_say_what_is_here_first_and_what_the_session_knows() {
+        let rows = rows();
+        assert_eq!(rows.len(), Agent::ALL.len());
+        // The ones that are here come first.
+        let flags: Vec<bool> = rows.iter().map(|row| row.here).collect();
+        assert!(flags.windows(2).all(|pair| pair[0] || !pair[1]), "{flags:?}");
+        forget(Agent::Pi);
+        assert!(cache().lock().unwrap().get(&Agent::Pi).is_none());
+    }
+
+    #[test]
+    fn what_is_asked_in_the_background_is_told_as_it_comes_and_ends_with_done() {
+        let dir = temp("background");
+        let pi = stand_in(&dir, "pi", "echo 'pi 0.5'");
+        let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
+        forget(Agent::Pi);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sender = Mutex::new(tx);
+        probe_in_background(&[row.clone()], move |found| {
+            let _ = sender.lock().unwrap().send(found);
+        });
+        let mut told = Vec::new();
+        loop {
+            let found = rx.recv_timeout(Duration::from_secs(60)).expect("the last thing told is Done");
+            if found == Found::Done {
+                break;
+            }
+            told.push(found);
+        }
+        assert!(told.contains(&Found::Probed(Agent::Pi, Probe::Answered { version: Some("pi 0.5".into()), signed_in: None })), "{told:?}");
+        // The session knows it now: a second look tells it at once.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sender = Mutex::new(tx);
+        probe_in_background(&[row], move |found| {
+            let _ = sender.lock().unwrap().send(found);
+        });
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(60)).unwrap(), Found::Probed(Agent::Pi, _)));
+        forget(Agent::Pi);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_first_tab_is_offered_the_last_project_where_cursio_was_opened_and_home() {
+        let home = PathBuf::from("/Users/me");
+        let all = |_: &Path| true;
+        let got = folder_choices(&home, Some(Path::new("/Users/me/work/x")), Some(Path::new("/Users/me/work/y")), &all);
+        assert_eq!(
+            got.iter().map(|folder| (folder.label, folder.path.to_str().unwrap())).collect::<Vec<_>>(),
+            [("Last project", "/Users/me/work/y"), ("Where you opened Cursio", "/Users/me/work/x"), ("Home", "/Users/me")]
+        );
+        // Each place once, and the first label is the one that stays; the root is where the Dock starts a program, not a place.
+        let same = folder_choices(&home, Some(Path::new("/Users/me")), Some(Path::new("/Users/me/work/y")), &all);
+        assert_eq!(same.iter().map(|folder| folder.label).collect::<Vec<_>>(), ["Last project", "Where you opened Cursio"]);
+        let dock = folder_choices(&home, Some(Path::new("/")), None, &all);
+        assert_eq!(dock, [Folder { label: "Home", path: home.clone() }]);
+        // What is not a folder (any more) is left out.
+        let only_home = |path: &Path| path == Path::new("/Users/me");
+        assert_eq!(folder_choices(&home, Some(Path::new("/gone")), Some(Path::new("/gone")), &only_home).len(), 1);
+    }
+
+    #[test]
+    fn the_last_folder_is_the_newest_project_of_the_saved_layout() {
+        assert_eq!(last_folder(r#"{"tabs": [], "projects": ["/a/b", "/c"]}"#), Some(PathBuf::from("/a/b")));
+        assert_eq!(last_folder(r#"{"projects": [3, "/c"]}"#), Some(PathBuf::from("/c")));
+        assert_eq!(last_folder(r#"{"projects": []}"#), None);
+        assert_eq!(last_folder(r#"{"tabs": []}"#), None);
+        assert_eq!(last_folder("not json"), None);
+    }
+
+    #[test]
+    fn the_agent_for_the_first_tab_is_one_that_is_ready_then_one_that_is_found() {
+        let row = |agent: Agent, here: bool, probe: Probe| Row {
+            agent,
+            here,
+            program: here.then(|| PathBuf::from("/x")),
+            probe,
+            hooks: Standing::Open,
+            place: String::new(),
+        };
+        let rows = vec![
+            row(Agent::Gemini, false, Probe::Pending),
+            row(Agent::Codex, true, answered(Some(false))),
+            row(Agent::Pi, true, Probe::Pending),
+            row(Agent::Claude, true, answered(Some(true))),
+        ];
+        assert_eq!(default_agent(&rows), Some(Agent::Claude));
+        assert_eq!(default_agent(&rows[..3]), Some(Agent::Pi));
+        assert_eq!(default_agent(&rows[..2]), Some(Agent::Codex));
+        assert_eq!(default_agent(&rows[..1]), None);
+        assert_eq!(default_agent(&[]), None);
+    }
+
+    #[test]
+    fn an_agent_is_started_as_the_palette_would_start_it() {
+        let config = Config::default();
+        assert_eq!(start_line(Agent::Claude, &config), "claude");
+        assert_eq!(start_line(Agent::Cursor, &config), "cursor-agent");
+        // One with no screen of its own is a chat.
+        assert!(start_line(Agent::Dsh, &config).contains("acp"), "{}", start_line(Agent::Dsh, &config));
+    }
+}

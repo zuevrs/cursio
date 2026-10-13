@@ -264,7 +264,7 @@ impl Command {
             Command::FindFile => "Find a File",
             Command::Projects => "Go to a Project",
             Command::OpenSettings => "Open Settings",
-            Command::OpenWelcome => "Welcome and Setup",
+            Command::OpenWelcome => "Set Up Agents",
             Command::AddComputer => "Add Another Computer",
             Command::ToolsForAgents => "Tools for Agents",
             Command::Quit => "Quit Cursio",
@@ -426,7 +426,7 @@ impl Command {
             Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
             Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
             Command::OpenSettings => "config preferences configuration toml agents font",
-            Command::OpenWelcome => "welcome first run setup set up hooks install agents onboarding intro",
+            Command::OpenWelcome => "set up agents welcome first run setup hooks install sign in login onboarding intro",
             Command::AddComputer => "machine remote ssh server host connect mac mini linux another other new",
             Command::ToolsForAgents => {
                 "mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode"

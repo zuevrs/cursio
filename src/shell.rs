@@ -801,6 +801,18 @@ impl Shell {
                 self.open_settings(window, cx);
             }
             WelcomeEvent::AllowVoice => self.allow_voice(window, cx),
+            WelcomeEvent::SignIn(agent) => {
+                self.close_welcome(window, cx);
+                // The agent's own sign-in, in a tab of its own on this Mac: the person goes through it there.
+                let (home, line) = (crate::procinfo::home(), crate::firstrun::sign_in_line(*agent));
+                self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
+                self.notifier.announce("Cursio", crate::firstrun::sign_in_note(*agent), cx);
+            }
+            WelcomeEvent::Start { folder, command } => {
+                self.close_welcome(window, cx);
+                let (folder, command) = (folder.clone(), command.clone());
+                self.local().update(cx, |workspace, cx| workspace.open_tab_running(folder, command, window, cx));
+            }
         }
     }
 

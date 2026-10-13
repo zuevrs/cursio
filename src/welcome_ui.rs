@@ -1,25 +1,28 @@
-//! The welcome: shown once, when Cursio is first opened, and again from the
-//! palette. It says what Cursio does, sets up the agents that are on this Mac
-//! with a click each (what is changed is said, and kept as it was), and says
-//! which keys work from anywhere, and what dictation will ask for.
+//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Three steps, each of which
+//! can be skipped: the agents on this Mac and how each one stands, with one button each (install it, sign in, set up its hooks);
+//! a first tab, in a folder, with an agent; and the keys that work from anywhere and what dictation will ask for.
 //!
-//! Nothing is changed before a click: opening the welcome only looks.
+//! Nothing is changed before a click, and a click on "Set up hooks" shows what would change before it asks to go on. What the
+//! agents' programs say of themselves is asked in the background: the window never waits for one.
 
 use crate::assets;
 use crate::config::Config;
+use crate::firstrun::{self, Found, Next, Phase, Probe, Row};
 use crate::probe::{self, named};
 use crate::settings_ui::describe_key;
 use crate::speech::{self, Access};
 use crate::theme::Theme;
-use crate::welcome::{self, Agent, Entry, Standing};
+use crate::welcome::{self, Agent, Standing};
 use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
+use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    ClickEvent, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
+use std::path::PathBuf;
 
 /// What the welcome asks of the window.
 pub enum WelcomeEvent {
@@ -29,37 +32,158 @@ pub enum WelcomeEvent {
     Settings,
     /// macOS is to be asked now for the microphone and speech recognition.
     AllowVoice,
+    /// An agent's own sign-in is to be started in a terminal tab (the welcome goes away for it, as it covers the window).
+    SignIn(Agent),
+    /// The first tab is to be opened, in this folder, with this line typed into it (none: a shell and nothing else).
+    Start { folder: Option<PathBuf>, command: Option<String> },
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
 
+/// The three steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Agents,
+    FirstTab,
+    Hints,
+}
+
+impl Step {
+    fn number(self) -> usize {
+        match self {
+            Step::Agents => 1,
+            Step::FirstTab => 2,
+            Step::Hints => 3,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Step::Agents => "Your agents",
+            Step::FirstTab => "Your first tab",
+            Step::Hints => "From anywhere",
+        }
+    }
+
+    fn line(self) -> &'static str {
+        match self {
+            Step::Agents => {
+                "The coding agents that are on this Mac, and how each one stands. Each has one button, and what it does is said first."
+            }
+            Step::FirstTab => "A folder, and an agent to start in it. Nothing is installed or changed by this.",
+            Step::Hints => "Keys that work whatever you are doing, and what dictation will ask for.",
+        }
+    }
+
+    fn after(self) -> Option<Step> {
+        match self {
+            Step::Agents => Some(Step::FirstTab),
+            Step::FirstTab => Some(Step::Hints),
+            Step::Hints => None,
+        }
+    }
+
+    fn before(self) -> Option<Step> {
+        match self {
+            Step::Agents => None,
+            Step::FirstTab => Some(Step::Agents),
+            Step::Hints => Some(Step::FirstTab),
+        }
+    }
+}
+
 pub struct WelcomeView {
     focus: FocusHandle,
     theme: Theme,
     config: Config,
-    entries: Vec<Entry>,
-    /// What was said of what a click did to an agent, and whether it went wrong.
+    step: Step,
+    /// The agents, as they stand: where each is, what it said of itself, how its hooks stand.
+    rows: Vec<Row>,
+    /// What was said of what a click did to an agent's hooks, and whether it went wrong.
     said: Vec<(Agent, Vec<String>, bool)>,
+    /// The agents whose hooks were shown (what they would change) and wait for a second click to be set up.
+    shown: Vec<(Agent, Vec<String>)>,
+    /// The agents whose install command is shown, and was copied.
+    installing: Vec<Agent>,
+    /// The folders for the first tab, and which of them is chosen.
+    folders: Vec<firstrun::Folder>,
+    folder: usize,
+    /// The agent for the first tab (none: a shell), and whether the person chose it (else it follows what is found).
+    agent: Option<Agent>,
+    agent_chosen: bool,
+    /// Whether the programs are still being asked.
+    asking: bool,
     /// Whether macOS lets Cursio listen.
     access: Access,
     scroll: ScrollHandle,
+    _asking: Option<Task<()>>,
 }
 
 impl WelcomeView {
     pub fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let view = WelcomeView {
+        let rows = firstrun::rows();
+        let agent = firstrun::default_agent(&rows);
+        let mut view = WelcomeView {
             focus: cx.focus_handle(),
             theme,
             config: config.clone(),
-            entries: welcome::look(),
+            step: Step::Agents,
+            rows,
             said: Vec::new(),
+            shown: Vec::new(),
+            installing: Vec::new(),
+            folders: firstrun::folders_now(),
+            folder: 0,
+            agent,
+            agent_chosen: false,
+            asking: false,
             access: speech::access(),
             scroll: ScrollHandle::new(),
+            _asking: None,
         };
         window.focus(&view.focus, cx);
+        view.ask(cx);
         view
+    }
+
+    /// Asks the programs what they say of themselves, in the background: what comes is taken in as it comes.
+    fn ask(&mut self, cx: &mut Context<Self>) {
+        let (tell, mut told) = futures::channel::mpsc::unbounded();
+        firstrun::probe_in_background(&self.rows, move |found| {
+            let _ = tell.unbounded_send(found);
+        });
+        self.asking = true;
+        self._asking = Some(cx.spawn(async move |this, cx| {
+            while let Some(found) = told.next().await {
+                let last = found == Found::Done;
+                if this.update(cx, |this, cx| this.heard(found, cx)).is_err() || last {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// What a program said of itself. The rows stay where they are: one that moved under the pointer would be clicked by mistake.
+    fn heard(&mut self, found: Found, cx: &mut Context<Self>) {
+        match found {
+            Found::Probed(agent, probe) => {
+                if let Some(row) = self.rows.iter_mut().find(|row| row.agent == agent) {
+                    row.probe = probe;
+                }
+            }
+            Found::ByShell(agent) => {
+                if let Some(row) = self.rows.iter_mut().find(|row| row.agent == agent) {
+                    row.here = true;
+                }
+            }
+            Found::Done => self.asking = false,
+        }
+        if !self.agent_chosen {
+            self.agent = firstrun::default_agent(&self.rows);
+        }
+        cx.notify();
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -91,24 +215,73 @@ impl WelcomeView {
     /// What the welcome says, for tests.
     pub fn describe(&self) -> String {
         let mut out = String::from("welcome: open\n");
-        for entry in &self.entries {
-            let standing = match &entry.standing {
+        out.push_str(&format!("  step: {} of 3 ({})\n", self.step.number(), self.step.title()));
+        match self.step {
+            Step::Agents => self.describe_agents(&mut out),
+            Step::FirstTab => self.describe_first_tab(&mut out),
+            Step::Hints => self.describe_hints(&mut out),
+        }
+        out
+    }
+
+    fn describe_agents(&self, out: &mut String) {
+        for row in &self.rows {
+            let hooks = match &row.hooks {
                 Standing::Absent => "not on this Mac".to_string(),
                 Standing::Open => "can be set up".to_string(),
                 Standing::Some(have, all) => format!("partly set up ({have} of {all})"),
                 Standing::Untrusted => "set up, not trusted yet".to_string(),
                 Standing::Old => "an older extension".to_string(),
-                Standing::Done => format!("set up in {}", entry.place),
+                Standing::Done => format!("set up in {}", row.place),
                 Standing::Itself => "needs nothing".to_string(),
                 Standing::Trouble(problem) => format!("trouble: {problem}"),
             };
-            out.push_str(&format!("  {}: {standing}\n", entry.agent.title()));
-            if let Some((_, lines, bad)) = self.said.iter().find(|(agent, ..)| *agent == entry.agent) {
+            let shown = self.shown.iter().any(|(agent, _)| *agent == row.agent);
+            let button = match row.next() {
+                Next::Install => "Install",
+                Next::SignIn => "Sign in",
+                Next::Hooks if shown => "Apply",
+                Next::Hooks => "Set up hooks",
+                Next::TakeOut => "Take out",
+                Next::Nothing => "",
+            };
+            let button = if button.is_empty() { String::new() } else { format!(" [{button}]") };
+            out.push_str(&format!("  {}: {}, {hooks}{button}\n", row.agent.title(), row.phase().word()));
+            if let Probe::Answered { version: Some(version), .. } = &row.probe {
+                out.push_str(&format!("    version: {version}\n"));
+            }
+            if self.installing.contains(&row.agent) {
+                out.push_str(&format!("    install: {}\n", firstrun::install_line(row.agent).unwrap_or("")));
+            }
+            if let Some((_, lines)) = self.shown.iter().find(|(agent, _)| *agent == row.agent) {
+                for line in lines {
+                    out.push_str(&format!("    would: {line}\n"));
+                }
+            }
+            if let Some((_, lines, bad)) = self.said.iter().find(|(agent, ..)| *agent == row.agent) {
                 for line in lines {
                     out.push_str(&format!("    {}: {line}\n", if *bad { "trouble" } else { "said" }));
                 }
             }
         }
+        if self.asking {
+            out.push_str("  still asking the programs\n");
+        }
+    }
+
+    fn describe_first_tab(&self, out: &mut String) {
+        for (ix, folder) in self.folders.iter().enumerate() {
+            let chosen = if ix == self.folder { " [chosen]" } else { "" };
+            out.push_str(&format!("  folder: {} ({}){chosen}\n", folder.label, crate::install::shown(&folder.path)));
+        }
+        for row in self.rows.iter().filter(|row| row.here) {
+            let chosen = if self.agent == Some(row.agent) { " [chosen]" } else { "" };
+            out.push_str(&format!("  agent: {}{chosen}\n", row.agent.title()));
+        }
+        out.push_str(&format!("  agent: a shell{}\n", if self.agent.is_none() { " [chosen]" } else { "" }));
+    }
+
+    fn describe_hints(&self, out: &mut String) {
         let config = &self.config;
         if config.voice.enabled {
             out.push_str(&format!(
@@ -127,25 +300,83 @@ impl WelcomeView {
             describe_key(config.voice.enabled, &config.voice.key),
             describe_key(config.region.enabled, &config.region.key),
         ));
-        out
     }
 
-    /// A click on an agent's button: it is set up, or what was set up is taken
-    /// out again.
-    fn act(&mut self, agent: Agent, take_out: bool, cx: &mut Context<Self>) {
-        self.change(agent, take_out);
-        self.entries = welcome::look();
+    // ---- what a click does ---------------------------------------------------
+
+    fn go(&mut self, step: Step, cx: &mut Context<Self>) {
+        self.step = step;
+        // Each step is read from its top.
+        self.scroll = ScrollHandle::new();
         cx.notify();
     }
 
-    /// A click on the button for all: every agent that can be set up is.
-    fn set_up_all(&mut self, cx: &mut Context<Self>) {
-        let todo: Vec<Agent> =
-            self.entries.iter().filter(|entry| entry.standing.can_set_up()).map(|entry| entry.agent).collect();
-        for agent in todo {
-            self.change(agent, false);
+    /// The button of the step that says "go on": the next step, or the first tab, or the end.
+    fn primary(&mut self, cx: &mut Context<Self>) {
+        match self.step {
+            Step::Agents => self.go(Step::FirstTab, cx),
+            Step::FirstTab => self.start(cx),
+            Step::Hints => cx.emit(WelcomeEvent::Done),
         }
-        self.entries = welcome::look();
+    }
+
+    /// Opens the first tab: in the folder that is chosen, with the agent that is chosen started in it.
+    fn start(&mut self, cx: &mut Context<Self>) {
+        let folder = self.folders.get(self.folder).map(|folder| folder.path.clone());
+        let command = self.agent.map(|agent| firstrun::start_line(agent, &self.config));
+        cx.emit(WelcomeEvent::Start { folder, command });
+    }
+
+    /// A click on Install: the command is shown and copied. It is never run from here.
+    fn install(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        if let Some(line) = firstrun::install_line(agent) {
+            cx.write_to_clipboard(ClipboardItem::new_string(line.to_string()));
+            if !self.installing.contains(&agent) {
+                self.installing.push(agent);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A click on Sign in: the agent's own sign-in goes to a terminal tab, and what was known of it is forgotten, so that
+    /// the next look at the agents asks again.
+    fn sign_in(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        firstrun::forget(agent);
+        cx.emit(WelcomeEvent::SignIn(agent));
+    }
+
+    /// A click on the hooks button: the first shows what would change, the second does it.
+    fn hooks(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        if let Some(at) = self.shown.iter().position(|(shown, _)| *shown == agent) {
+            self.shown.remove(at);
+            self.change(agent, false);
+            self.look_again();
+        } else {
+            let (mut lines, problem) = welcome::would_set_up(agent);
+            self.said.retain(|(said_of, ..)| *said_of != agent);
+            match problem {
+                // What cannot be read is told, and nothing is offered to be done to it.
+                Some(problem) => {
+                    lines.push(problem);
+                    self.said.push((agent, lines, true));
+                }
+                None => self.shown.push((agent, lines)),
+            }
+        }
+        cx.notify();
+    }
+
+    /// A click on Cancel, under what would change.
+    fn cancel(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        self.shown.retain(|(shown, _)| *shown != agent);
+        cx.notify();
+    }
+
+    /// A click on Take out: what was set up is put back.
+    fn take_out(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        self.shown.retain(|(shown, _)| *shown != agent);
+        self.change(agent, true);
+        self.look_again();
         cx.notify();
     }
 
@@ -163,10 +394,27 @@ impl WelcomeView {
         }
     }
 
+    /// How the hooks stand now, after a change.
+    fn look_again(&mut self) {
+        for entry in welcome::look() {
+            if let Some(row) = self.rows.iter_mut().find(|row| row.agent == entry.agent) {
+                row.hooks = entry.standing;
+                row.place = entry.place;
+            }
+        }
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if matches!(event.keystroke.key.as_str(), "escape" | "enter") {
-            cx.emit(WelcomeEvent::Done);
-            cx.stop_propagation();
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.emit(WelcomeEvent::Done);
+                cx.stop_propagation();
+            }
+            "enter" => {
+                self.primary(cx);
+                cx.stop_propagation();
+            }
+            _ => {}
         }
     }
 
@@ -191,40 +439,123 @@ impl WelcomeView {
         div().flex_none().h(px(1.0)).bg(self.theme.card_border)
     }
 
-    /// One agent: what it is, how it stands, and a button when there is
-    /// something to be done.
-    fn agent_row(&self, ix: usize, entry: &Entry, cx: &mut Context<Self>) -> Div {
+    /// The container of a step's body: it scrolls when the step is longer than the card.
+    fn body(&self) -> Stateful<Div> {
+        div()
+            .id("welcome-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(28.0))
+            .pb(px(12.0))
+            .flex()
+            .flex_col()
+    }
+
+    /// The button of an agent's row: the one thing to be done next, or two when what would change is shown and is to be agreed to.
+    fn button(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let agent = entry.agent;
-        let (detail, color) = match &entry.standing {
-            Standing::Absent => ("Not found on this Mac".to_string(), theme.text_dim),
-            Standing::Open | Standing::Itself => (agent.gives().to_string(), theme.text_dim),
-            Standing::Some(have, all) => (format!("{have} of {all} hooks are in; Set up adds the rest"), theme.text_dim),
-            Standing::Untrusted => (
-                "The hooks are in, but Codex does not trust them yet; Set up tells it to".to_string(),
+        let agent = row.agent;
+        let slug = probe::slug(agent.title(), String::new);
+        let one = |button: gpui_kit::AnyElement| Some(div().pt(px(1.0)).child(button).into_any_element());
+        match row.next() {
+            Next::Nothing => None,
+            Next::Install => one(
+                named(
+                    widgets::button(("install", ix), "Install", Kind::Secondary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install(agent, cx))),
+                    move || format!("install-{slug}"),
+                )
+                .into_any_element(),
+            ),
+            Next::SignIn => one(
+                named(
+                    widgets::button(("sign-in", ix), "Sign in", Kind::Primary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.sign_in(agent, cx))),
+                    move || format!("sign-in-{slug}"),
+                )
+                .into_any_element(),
+            ),
+            Next::TakeOut => one(
+                named(
+                    widgets::button(("take-out", ix), "Take out", Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.take_out(agent, cx))),
+                    move || format!("take-out-{slug}"),
+                )
+                .into_any_element(),
+            ),
+            Next::Hooks if self.shown.iter().any(|(shown, _)| *shown == agent) => {
+                let cancel = named(
+                    widgets::button(("cancel", ix), "Cancel", Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.cancel(agent, cx))),
+                    {
+                        let slug = slug.clone();
+                        move || format!("cancel-{slug}")
+                    },
+                );
+                let apply = named(
+                    widgets::button(("apply", ix), "Apply", Kind::Primary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.hooks(agent, cx))),
+                    move || format!("apply-{slug}"),
+                );
+                one(div().flex().items_center().gap(px(6.0)).child(cancel).child(apply).into_any_element())
+            }
+            Next::Hooks => one(
+                named(
+                    widgets::button(("set-up", ix), "Set up hooks", Kind::Primary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.hooks(agent, cx))),
+                    move || format!("set-up-{slug}"),
+                )
+                .into_any_element(),
+            ),
+        }
+    }
+
+    /// One agent: what it is, how it stands in a word, what is known of its hooks, and the button.
+    fn agent_row(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let agent = row.agent;
+        let phase = row.phase();
+        let (state_color, dim) = match phase {
+            Phase::Ready => (theme.ok, false),
+            Phase::Found => (theme.text, false),
+            Phase::NeedsSignIn => (theme.warn, false),
+            Phase::NotFound => (theme.text_faint, true),
+        };
+        let (detail, color) = match (phase, &row.hooks) {
+            (Phase::NotFound, _) if firstrun::install_line(agent).is_some() => {
+                ("Not found on this Mac. Install shows the command, and copies it.".to_string(), theme.text_dim)
+            }
+            (Phase::NotFound, _) => ("Not found on this Mac".to_string(), theme.text_dim),
+            (Phase::NeedsSignIn, _) => (
+                "Signed out. Sign in opens its own sign-in in a terminal tab: Cursio does not see what you type there.".to_string(),
                 theme.text_dim,
             ),
-            Standing::Old => ("An older Cursio's extension is there; Set up replaces it".to_string(), theme.text_dim),
-            Standing::Done => (format!("Set up in {}", entry.place), theme.accent),
-            Standing::Trouble(problem) => (problem.clone(), theme.danger),
+            (_, Standing::Trouble(problem)) => (problem.clone(), theme.danger),
+            (_, Standing::Done) => (format!("Hooks are set up in {}", row.place), theme.accent),
+            (_, Standing::Some(have, all)) => {
+                (format!("{have} of {all} hooks are in; Set up hooks adds the rest"), theme.text_dim)
+            }
+            (_, Standing::Untrusted) => (
+                "The hooks are in, but Codex does not trust them yet; Set up hooks tells it to".to_string(),
+                theme.text_dim,
+            ),
+            (_, Standing::Old) => {
+                ("An older Cursio's extension is there; Set up hooks replaces it".to_string(), theme.text_dim)
+            }
+            (_, Standing::Open | Standing::Itself | Standing::Absent) => (agent.gives().to_string(), theme.text_dim),
+        };
+        let version = match &row.probe {
+            Probe::Answered { version: Some(version), .. } => {
+                Some(version.chars().take(36).collect::<String>())
+            }
+            _ => None,
         };
         let said = self.said.iter().find(|(said_of, ..)| *said_of == agent);
-        let button = if entry.standing.can_set_up() {
-            Some(named(
-                widgets::button(("set-up", ix), "Set up", Kind::Primary, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(agent, false, cx))),
-                move || format!("set-up-{}", probe::slug(agent.title(), String::new)),
-            ))
-        } else if entry.standing == Standing::Done {
-            Some(named(
-                widgets::button(("take-out", ix), "Take out", Kind::Quiet, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(agent, true, cx))),
-                move || format!("take-out-{}", probe::slug(agent.title(), String::new)),
-            ))
-        } else {
-            None
-        };
-        let dim = matches!(entry.standing, Standing::Absent);
+        let would = self.shown.iter().find(|(shown, _)| *shown == agent);
+        let install = self.installing.contains(&agent).then(|| firstrun::install_line(agent)).flatten();
+        let button = self.button(ix, row, cx);
         // Which program it is, by its logo.
         let face = match crate::mark::auto_logo(agent.title()) {
             Some(path) => widgets::Face::Logo(path),
@@ -252,12 +583,68 @@ impl WelcomeView {
                     .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(if dim { theme.text_faint } else { theme.text })
-                            .child(agent.title()),
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(if dim { theme.text_faint } else { theme.text })
+                                    .child(agent.title()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    .text_color(state_color)
+                                    .child(phase.word()),
+                            )
+                            .when_some(version, |line, version| {
+                                line.child(
+                                    div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(version)),
+                                )
+                            }),
                     )
                     .child(div().text_size(px(12.0)).text_color(color).child(SharedString::from(detail)))
+                    .when_some(install, |column, line| {
+                        column
+                            .child(
+                                div()
+                                    .mt(px(4.0))
+                                    .px(px(8.0))
+                                    .py(px(5.0))
+                                    .rounded(px(widgets::RADIUS))
+                                    .bg(theme.chip)
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text)
+                                    .child(SharedString::from(line)),
+                            )
+                            .child(
+                                div()
+                                    .pt(px(2.0))
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text_dim)
+                                    .child("Copied. Cursio does not run it: paste it in a terminal, then open this again."),
+                            )
+                    })
+                    .when_some(would, |column, (_, lines)| {
+                        column
+                            .children(lines.iter().map(|line| {
+                                div()
+                                    .pt(px(2.0))
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text_dim)
+                                    .child(SharedString::from(line.clone()))
+                            }))
+                            .child(
+                                div()
+                                    .pt(px(2.0))
+                                    .text_size(px(11.0))
+                                    .text_color(theme.text)
+                                    .child("Nothing was written. Apply does this, and keeps the file as it was beside it."),
+                            )
+                    })
                     .when_some(said, |column, (_, lines, bad)| {
                         column.children(lines.iter().map(|line| {
                             div()
@@ -268,7 +655,7 @@ impl WelcomeView {
                         }))
                     }),
             )
-            .when_some(button, |row, button| row.child(div().pt(px(1.0)).child(button)))
+            .when_some(button, |row, button| row.child(button))
     }
 
     /// A key that works from anywhere, and what it does; a button, if there is
@@ -324,50 +711,87 @@ impl WelcomeView {
                     .child(SharedString::from(if on { describe_key(true, spec) } else { "Off".to_string() })),
             )
     }
-}
 
-impl Focusable for WelcomeView {
-    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
+    // ---- the steps -----------------------------------------------------------
 
-impl Render for WelcomeView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        probe::forget();
-        let theme = self.theme;
-        let viewport = window.viewport_size();
-        let height = (f32::from(viewport.height) * 0.9).min(720.0);
-        let config = self.config.clone();
-
-        // The agents that are here are rows; the others are told in one line.
-        let entries = self.entries.clone();
+    /// Step 1: every agent, the ones that are here first.
+    fn agents_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let rows = self.rows.clone();
         let mut agent_rows = Vec::new();
-        let mut missing = Vec::new();
-        for (ix, entry) in entries.iter().enumerate() {
-            if entry.standing == Standing::Absent {
-                missing.push(entry.agent.title());
-                continue;
-            }
+        for (ix, row) in rows.iter().enumerate() {
             if !agent_rows.is_empty() {
                 agent_rows.push(self.rule());
             }
-            agent_rows.push(self.agent_row(ix, entry, cx));
+            agent_rows.push(self.agent_row(ix, row, cx));
         }
-        let none_here = agent_rows.is_empty();
-        // One click for all, when there is more than one to be done.
-        let to_do = entries.iter().filter(|entry| entry.standing.can_set_up()).count();
-        let missing_line = match (none_here, missing.is_empty()) {
-            (true, _) => Some(
-                "No coding agent was found on this Mac. Once one is installed, open this again from the palette."
-                    .to_string(),
-            ),
-            (false, false) => Some(format!("Not found on this Mac: {}", missing.join(", "))),
-            (false, true) => None,
-        };
+        let none_here = rows.iter().all(|row| !row.here);
+        self.body()
+            .child(self.note(
+                "What is added goes into an agent's own settings: what would change is shown first, the file as it was is \
+                 kept beside it, and Take out puts things back. Nothing is installed by Cursio.",
+            ))
+            .when(none_here, |body| {
+                body.child(self.note("No coding agent was found on this Mac yet. Install shows how to get one."))
+            })
+            .children(agent_rows)
+    }
 
-        // Dictation says what macOS says of the microphone, and asks for it
-        // when a click says so: nothing is asked before.
+    /// Step 2: a folder, and an agent to start in it.
+    fn first_tab_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let folders = self.folders.iter().enumerate().map(|(ix, folder)| {
+            named(
+                widgets::chip(
+                    ("folder", ix),
+                    format!("{}   {}", folder.label, crate::install::shown(&folder.path)),
+                    ix == self.folder,
+                    theme,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.folder = ix;
+                    cx.notify();
+                })),
+                move || format!("folder-{ix}"),
+            )
+        });
+        let mut choices: Vec<(Option<Agent>, &'static str)> =
+            self.rows.iter().filter(|row| row.here).map(|row| (Some(row.agent), row.agent.title())).collect();
+        choices.push((None, "Just a shell"));
+        let agents = choices.into_iter().enumerate().map(|(ix, (agent, title))| {
+            named(
+                widgets::chip(("first-agent", ix), title, self.agent == agent, theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.agent = agent;
+                        this.agent_chosen = true;
+                        cx.notify();
+                    },
+                )),
+                move || match agent {
+                    Some(agent) => format!("first-agent-{}", probe::slug(agent.title(), String::new)),
+                    None => "first-agent-shell".to_string(),
+                },
+            )
+        });
+        let signed_out = self
+            .agent
+            .and_then(|agent| self.rows.iter().find(|row| row.agent == agent))
+            .is_some_and(|row| row.phase() == Phase::NeedsSignIn);
+        self.body()
+            .child(self.section("Folder"))
+            .child(div().flex().flex_col().items_start().gap(px(6.0)).py(px(4.0)).children(folders))
+            .child(self.section("Agent"))
+            .child(div().flex().flex_wrap().items_start().gap(px(6.0)).py(px(4.0)).children(agents))
+            .when(signed_out, |body| {
+                body.child(self.note("It says it is signed out: go back to sign in first, or sign in inside it."))
+            })
+            .child(self.note("Start opens the tab and runs the agent in it, as the palette would. You can change it all there later."))
+    }
+
+    /// Step 3: the keys that work from anywhere, and dictation.
+    fn hints_body(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let config = self.config.clone();
+        // Dictation says what macOS says of the microphone, and asks for it when a click says so: nothing is asked before.
         let asking = config.voice.enabled && self.access == Access::Undecided;
         let (dictation_detail, dictation_color) = match (&self.access, config.voice.enabled) {
             (Access::Refused(why), true) => (why.clone(), theme.danger),
@@ -388,27 +812,8 @@ impl Render for WelcomeView {
                 .into_any_element()
             }),
         );
-        let voice_note =
-            asking.then_some("Allow asks macOS for the microphone and speech recognition now.");
-
-        let body = div()
-            .id("welcome-body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .px(px(28.0))
-            .pb(px(12.0))
-            .flex()
-            .flex_col()
-            .child(self.section("Your agents"))
-            .child(self.note(
-                "Each one is a click. What is added goes into the agent's own settings, the file as it was is \
-                 kept beside it, and Take out puts things back.",
-            ))
-            .children(agent_rows)
-            .when_some(missing_line, |body, line| body.child(self.note(line)))
-            .child(self.section("From anywhere"))
+        let voice_note = asking.then_some("Allow asks macOS for the microphone and speech recognition now.");
+        self.body()
             .child(self.key_row(
                 "Show Cursio",
                 "Brings the window up, and sends it away again",
@@ -437,7 +842,33 @@ impl Render for WelcomeView {
                 config.region.enabled,
                 &config.region.key,
                 None,
-            ));
+            ))
+    }
+}
+
+impl Focusable for WelcomeView {
+    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for WelcomeView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        probe::forget();
+        let theme = self.theme;
+        let viewport = window.viewport_size();
+        let height = (f32::from(viewport.height) * 0.9).min(720.0);
+        let step = self.step;
+        let body = match step {
+            Step::Agents => self.agents_body(cx),
+            Step::FirstTab => self.first_tab_body(cx),
+            Step::Hints => self.hints_body(cx),
+        };
+        let (primary_label, primary_name) = match step {
+            Step::Agents => ("Next", "welcome-next"),
+            Step::FirstTab => ("Start", "welcome-start"),
+            Step::Hints => ("Done", "welcome-done"),
+        };
 
         div()
             .id("welcome")
@@ -484,17 +915,22 @@ impl Render for WelcomeView {
                                     .gap(px(6.0))
                                     .child(
                                         div()
+                                            .text_size(px(11.5))
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .text_color(theme.text_dim)
+                                            .child(SharedString::from(format!(
+                                                "WELCOME TO CURSIO \u{b7} STEP {} OF 3",
+                                                step.number()
+                                            ))),
+                                    )
+                                    .child(
+                                        div()
                                             .text_size(px(21.0))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text)
-                                            .child("Welcome to Cursio"),
+                                            .child(step.title()),
                                     )
-                                    .child(
-                                        div().text_size(px(12.5)).text_color(theme.text_dim).child(
-                                            "A terminal that stays at hand. It follows your coding agents, and tells \
-                                             you when one is waiting for you.",
-                                        ),
-                                    ),
+                                    .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(step.line())),
                             )
                             .child(named(
                                 round_button("welcome-close", assets::CLOSE, theme, 28.0)
@@ -519,30 +955,34 @@ impl Render for WelcomeView {
                                     .min_w_0()
                                     .text_size(px(11.5))
                                     .text_color(theme.text_dim)
-                                    .child("Later: palette, Welcome and Setup"),
+                                    .child("Later: palette, Set Up Agents"),
                             )
-                            .child(named(
-                                widgets::button("welcome-settings", "Settings", Kind::Quiet, theme)
-                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Settings))),
-                                || "welcome-settings".to_string(),
-                            ))
-                            .child(named(
-                                widgets::button(
-                                    "welcome-done",
-                                    "Done",
-                                    if to_do < 2 { Kind::Primary } else { Kind::Secondary },
-                                    theme,
-                                )
-                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Done))),
-                                || "welcome-done".to_string(),
-                            ))
-                            .when(to_do >= 2, |footer| {
+                            .when(step == Step::Hints, |footer| {
                                 footer.child(named(
-                                    widgets::button("welcome-all", "Set up all", Kind::Primary, theme)
-                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_up_all(cx))),
-                                    || "welcome-all".to_string(),
+                                    widgets::button("welcome-settings", "Settings", Kind::Quiet, theme)
+                                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WelcomeEvent::Settings))),
+                                    || "welcome-settings".to_string(),
                                 ))
-                            }),
+                            })
+                            .when_some(step.before(), |footer, before| {
+                                footer.child(named(
+                                    widgets::button("welcome-back", "Back", Kind::Quiet, theme)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(before, cx))),
+                                    || "welcome-back".to_string(),
+                                ))
+                            })
+                            .when_some(step.after(), |footer, after| {
+                                footer.child(named(
+                                    widgets::button("welcome-skip", "Skip", Kind::Quiet, theme)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(after, cx))),
+                                    || "welcome-skip".to_string(),
+                                ))
+                            })
+                            .child(named(
+                                widgets::button(primary_name, primary_label, Kind::Primary, theme)
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.primary(cx))),
+                                move || primary_name.to_string(),
+                            )),
                     ),
             )
     }
