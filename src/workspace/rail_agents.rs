@@ -460,4 +460,63 @@ impl Workspace {
         self.report_attention(cx);
         cx.notify();
     }
+
+    // ---- the queue ---------------------------------------------------------
+
+    /// What every agent here waits for the user for, as the queue takes it (`waiting::Queue`): what the chat of the pane asks, what
+    /// omp's own dialog asks, and what the agent said of itself. Each is told as it is; the queue makes one ask of what is the same.
+    pub fn waiting_items(&self, cx: &gpui_kit::App) -> Vec<crate::waiting::Item> {
+        use crate::waiting::{self, Item, Kind, Route, Source};
+        fn dressed(mut item: Item, agent: &rail::Agent) -> Item {
+            item.agent = agent.name.clone();
+            item.place = agent.place.clone();
+            item.waited = Duration::from_secs(agent.for_secs);
+            item
+        }
+        let mut items = Vec::new();
+        for agent in self.agents(cx) {
+            let Some(pane) = self.panes.get(&agent.key.1) else {
+                continue;
+            };
+            let terminal = pane.terminal.read(cx);
+            let key = agent.key.clone();
+            if let Some(ask) = terminal.chat().and_then(|chat| chat.asked()) {
+                let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
+                let title = paragraphs.next().unwrap_or_default().to_string();
+                let mut item = Item::new(
+                    key.clone(),
+                    Source::Acp,
+                    Kind::of_chat(ask.what, &title),
+                    title,
+                    Route::Acp { pane: key.clone(), ask: ask.id },
+                );
+                item.ident = ask.id.to_string();
+                item.body = paragraphs.map(str::to_string).collect();
+                item.options = waiting::choices(&ask.offers);
+                item.free_text = ask.shape.free.is_some();
+                items.push(dressed(item, &agent));
+            }
+            if let Some(ask) = terminal.ask.as_ref() {
+                let title = if ask.question.is_empty() { "Question".to_string() } else { ask.question.clone() };
+                let mut item = Item::new(key.clone(), Source::Tsp, Kind::Question, title, Route::Tsp { pane: key.clone() });
+                let labels: Vec<&str> = ask.options.iter().map(|option| option.label.as_str()).collect();
+                item.options = waiting::choices(&labels);
+                item.free_text = ask.options.iter().any(|option| option.other);
+                items.push(dressed(item, &agent));
+            }
+            if agent.look == rail::Look::Waiting {
+                let words = agent.message.clone().unwrap_or_else(|| "Waiting for you".to_string());
+                let item = Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() });
+                items.push(dressed(item, &agent));
+            }
+        }
+        items
+    }
+
+    /// An ask of the chat of a pane was answered on the rail: the chat says so where its buttons were.
+    pub fn note_answered_from(&mut self, id: PaneId, ask: u64, from: &str, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get(&id) {
+            pane.terminal.update(cx, |terminal, cx| terminal.note_answered_from(ask, from, cx));
+        }
+    }
 }

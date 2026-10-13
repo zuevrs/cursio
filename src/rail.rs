@@ -425,6 +425,64 @@ pub struct Card {
     /// The runs of the schedules that are news, for the entry that stands for them (`runs_inbox::ENTRY`): its card lists
     /// them. Empty for an agent.
     pub runs: Vec<crate::runs_inbox::Row>,
+    /// The other asks that wait for the user, in the order of the queue (`waiting::Queue`).
+    pub stack: Stack,
+}
+
+/// One ask of the queue, as the card lists it under the one that is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Queued {
+    /// The agent that asks: a click on the row opens its card.
+    pub key: Key,
+    pub kind: crate::waiting::Kind,
+    /// Who asks and where: the agent, its tab, and the computer when it is not this one.
+    pub who: String,
+    pub title: String,
+}
+
+/// What the card says of the queue: the asks other than its own, and where its own stands among all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stack {
+    pub others: Vec<Queued>,
+    /// The place of the card's own ask in the queue, and how many ask in all: `(2, 3)` is "2 of 3". None when it does not ask.
+    pub place: Option<(usize, usize)>,
+}
+
+/// How many of the other asks the card lists, and how tall a line of them is.
+pub const STACK_SHOWN: usize = 4;
+pub const STACK_ROW: f64 = 26.0;
+
+/// What the card says of the queue, for the agent it is of.
+pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
+    let all = queue.ordered();
+    let place = all.iter().position(|waiting| &waiting.key == own).map(|at| (at + 1, all.len()));
+    let others = all
+        .iter()
+        .filter(|waiting| &waiting.key != own)
+        .map(|waiting| {
+            let who = [waiting.machine().map(str::to_string), Some(waiting.agent.clone()).filter(|name| !name.is_empty()), waiting.place.clone()];
+            let who: Vec<String> = who.into_iter().flatten().collect();
+            Queued { key: waiting.key.clone(), kind: waiting.kind, who: who.join(" \u{b7} "), title: waiting.title.clone() }
+        })
+        .collect();
+    Stack { others, place }
+}
+
+/// How tall what the card says of the queue is: a title, and a line for each ask it lists and for the ones it does not.
+pub fn stack_height(stack: &Stack) -> f64 {
+    if stack.others.is_empty() {
+        return 0.0;
+    }
+    let shown = stack.others.len().min(STACK_SHOWN);
+    LABEL + 4.0 + STACK_ROW * (shown + usize::from(stack.others.len() > shown)) as f64
+}
+
+/// The ask that a step of `by` from the one of `from` comes to, in the order of the queue; none past the ends, where the rail's own
+/// order goes on.
+pub fn step_queue(order: &[Key], from: &Key, by: i32) -> Option<Key> {
+    let at = order.iter().position(|key| key == from)? as i64;
+    let to = usize::try_from(at + i64::from(by)).ok()?;
+    order.get(to).cloned()
 }
 
 /// An answer picked on the card, held back for a moment so that the user
@@ -818,6 +876,9 @@ pub fn card_height_with(card: &Card, limits: bool) -> f64 {
         None if !card.tail.is_empty() => blocks.push(TAIL_PAD + TAIL_LINE * card.tail.len() as f64),
         None => {}
     }
+    if !card.stack.others.is_empty() {
+        blocks.push(stack_height(&card.stack));
+    }
     // A few points over what was counted: the layout rounds, and what is cut
     // off at the bottom of the body would show.
     let slack = if blocks.is_empty() { 0.0 } else { 4.0 };
@@ -1135,7 +1196,7 @@ mod tests {
     fn a_card_with_helpers_is_taller_by_what_it_says_of_them() {
         let mut asked = agent(1, Look::Working);
         asked.task = Some("fix the build".to_string());
-        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         let mut with = bare.clone();
         with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
         let more = card_height(&with) - card_height(&bare);
@@ -1163,7 +1224,7 @@ mod tests {
 
     #[test]
     fn a_card_that_says_why_the_agent_is_silent_is_taller_by_that_note() {
-        let bare = Card { agent: agent(1, Look::Working), menu: None, tail: vec!["a line".to_string()], pending: None, runs: Vec::new() };
+        let bare = Card { agent: agent(1, Look::Working), menu: None, tail: vec!["a line".to_string()], pending: None, runs: Vec::new(), stack: Stack::default() };
         let mut with = bare.clone();
         with.agent.silence = Some(Silence::SetUp(crate::welcome::Agent::Claude));
         let more = card_height(&with) - card_height(&bare);
@@ -1619,7 +1680,7 @@ mod tests {
 
     #[test]
     fn what_the_card_has_to_say_makes_it_taller() {
-        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let plain = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         let mut busy = plain.clone();
         busy.agent.task = Some("fix the build".into());
         busy.agent.activity = Some("Ran cargo test".into());
@@ -1647,13 +1708,13 @@ mod tests {
 
     #[test]
     fn a_line_of_limits_is_a_block_of_the_body_and_the_card_is_taller_for_it() {
-        let mut asked = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let mut asked = Card { agent: agent(1, Look::Working), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         asked.agent.task = Some("fix the build".into());
         // Another block in the body: it is what the block is, and the gap that goes with it.
         let (bare, with) = (card_height_with(&asked, false), card_height_with(&asked, true));
         assert_eq!(with - bare, LIMITS + BLOCK);
         // Alone in the body, it is the block (and the few points over what is counted).
-        let idle = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let idle = Card { agent: agent(1, Look::Idle), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         assert!(card_height_with(&idle, true) >= card_height_with(&idle, false));
         // Nothing has been told in this test, so the card has no such line.
         assert_eq!(card_height(&asked), bare);
@@ -1736,7 +1797,7 @@ mod tests {
 
     #[test]
     fn a_longer_message_makes_the_card_taller() {
-        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let mut short = Card { agent: agent(1, Look::Done), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         short.agent.message = Some("All green.".into());
         let mut long = short.clone();
         long.agent.message = Some("x".repeat(120));
@@ -1836,7 +1897,7 @@ mod tests {
         assert_eq!(entry.word(), "Unreachable");
         assert_eq!(agent(1, Look::Idle).word(), "Idle");
         // And its card has no field for a reply: it is as tall as a card of an agent that has no pane.
-        let card = |agent: Agent| Card { agent, menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let card = |agent: Agent| Card { agent, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
         assert_eq!(card_height(&card(entry)), card_height(&card(Agent { outside: Some(Outside { host: "ssh".into(), cwd: None, resume: None, quiet_secs: None }), ..agent(0, Look::Idle) })));
     }
 
@@ -2070,5 +2131,53 @@ mod tests {
         assert_eq!(jump_words(&jump(1, 1), &done), "1 of 1 waiting: Claude Code in cursio (finished)");
         let failed = Agent { place: None, seat: Some("builder".to_string()), ..waited(1, Look::Error, 5) };
         assert_eq!(jump_words(&jump(3, 4), &failed), "3 of 4 waiting: builder (failed)");
+    }
+
+    fn asks(pane: u32, kind: crate::waiting::Kind, title: &str, waited: u64) -> crate::waiting::Item {
+        use crate::waiting::{Item, Route, Source};
+        let key: Key = (None, pane);
+        let mut item = Item::new(key.clone(), Source::Status, kind, title, Route::Keys { pane: key });
+        item.agent = "Claude".to_string();
+        item.place = Some(format!("tab {pane}"));
+        item.waited = std::time::Duration::from_secs(waited);
+        item
+    }
+
+    #[test]
+    fn the_card_lists_the_other_asks_in_the_order_of_the_queue_and_steps_along_it() {
+        use crate::waiting::{Kind, Queue};
+        let now = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        let mut queue = Queue::default();
+        queue.sync(vec![asks(1, Kind::Plan, "Tidy", 5), asks(2, Kind::Permission, "Run ls", 9), asks(3, Kind::Question, "Which?", 20)], now);
+        // The permission and the question come before the plan, and the one that has waited longer comes first of them.
+        let stack = stack_of(&queue, &(None, 2));
+        assert_eq!(stack.place, Some((2, 3)));
+        let rows: Vec<(&str, &str)> = stack.others.iter().map(|row| (row.title.as_str(), row.who.as_str())).collect();
+        assert_eq!(rows, [("Which?", "Claude \u{b7} tab 3"), ("Tidy", "Claude \u{b7} tab 1")]);
+        // The card of an agent that does not ask lists all of them, and is not in the queue.
+        let outside = stack_of(&queue, &(None, 9));
+        assert_eq!((outside.place, outside.others.len()), (None, 3));
+        // A step goes along the queue, and stops at its ends, where the rail's own order goes on.
+        let order: Vec<Key> = queue.ordered().iter().map(|waiting| waiting.key.clone()).collect();
+        assert_eq!(step_queue(&order, &(None, 3), 1), Some((None, 2)));
+        assert_eq!(step_queue(&order, &(None, 2), -1), Some((None, 3)));
+        assert_eq!(step_queue(&order, &(None, 1), 1), None);
+        assert_eq!(step_queue(&order, &(None, 3), -1), None);
+        assert_eq!(step_queue(&order, &(None, 9), 1), None);
+    }
+
+    #[test]
+    fn the_card_grows_with_the_asks_it_lists_and_says_how_many_more_there_are() {
+        let plain = Card { agent: agent(1, Look::Waiting), menu: None, tail: Vec::new(), pending: None, stack: Stack::default() };
+        let row = |n: u32| Queued { key: (None, n), kind: crate::waiting::Kind::Question, who: "Codex".into(), title: "Which?".into() };
+        let mut listing = plain.clone();
+        listing.stack.others = vec![row(2), row(3)];
+        assert_eq!(stack_height(&Stack::default()), 0.0);
+        assert_eq!(stack_height(&listing.stack), LABEL + 4.0 + STACK_ROW * 2.0);
+        assert!(card_height_with(&listing, false) > card_height_with(&plain, false));
+        // Past the ones it lists, a line says how many more.
+        let mut many = plain.clone();
+        many.stack.others = (2..12).map(row).collect();
+        assert_eq!(stack_height(&many.stack), LABEL + 4.0 + STACK_ROW * (STACK_SHOWN + 1) as f64);
     }
 }

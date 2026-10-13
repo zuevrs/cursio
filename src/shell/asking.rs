@@ -1,0 +1,193 @@
+//! The shell's side of the queue of what waits for the user (`waiting::Queue`): it is fed from the panes, and from the computers that
+//! are watched and not open; the rail's card, the notifications and the counts read it; and an answer from the rail goes through it.
+
+use super::*;
+use crate::waiting::{self, Change, Place, Route};
+
+impl Shell {
+    /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the
+    /// agent said of itself) and what a computer that is watched and not open says.
+    fn waiting_items(&self, cx: &App) -> Vec<waiting::Item> {
+        let mut items = Vec::new();
+        for machine in &self.list {
+            // As the rail has it: what a computer says over its own session is what it has, unless it is watched, and then it is what it was asked.
+            if machine.spec.is_some() && self.is_polled(&machine.name, cx) {
+                continue;
+            }
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                items.extend(workspace.read(cx).waiting_items(cx));
+            }
+        }
+        let (asked, _) = self.far_agents(cx);
+        for agent in asked.into_iter().filter(|agent| agent.look == Look::Waiting) {
+            let Some(machine) = agent.key.0.clone() else {
+                continue;
+            };
+            let words = agent.message.clone().unwrap_or_else(|| "Waiting for you".to_string());
+            let route = Route::Remote { machine, pane: agent.key.1 };
+            let mut item = waiting::Item::new(agent.key.clone(), waiting::Source::Remote, waiting::Kind::of_words(&words), words, route);
+            item.agent = agent.name.clone();
+            item.place = agent.place.clone();
+            item.waited = Duration::from_secs(agent.for_secs);
+            if let Some(menu) = self.far_menu_of(&agent.key) {
+                item.options = waiting::choices(&menu.options);
+            }
+            items.push(item);
+        }
+        items
+    }
+
+    /// Puts the queue in order with what is said now, and does what follows from it: the banners, and the counts.
+    pub(super) fn sync_asks(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let mut items = self.waiting_items(cx);
+        // A computer that cannot be reached keeps the asks it had: all that is known of them is that nobody answered them here, so
+        // no banner of them is taken away, and none is said again when the computer is back.
+        let (_, gone) = self.far_agents(cx);
+        let away: Vec<&str> = gone.iter().filter_map(|agent| agent.key.0.as_deref()).collect();
+        let kept: Vec<waiting::Item> =
+            self.asks_kept.iter().filter(|item| item.key.0.as_deref().is_some_and(|name| away.contains(&name))).cloned().collect();
+        self.asks_kept =
+            items.iter().filter(|item| item.source == waiting::Source::Remote).cloned().chain(kept.iter().cloned()).collect();
+        items.extend(kept);
+        let changes = self.asks.sync(items, Instant::now());
+        self.told_asks(&changes, window, cx);
+        if self.asks.count() != self.asks_counted {
+            self.asks_counted = self.asks.count();
+            self.refresh_attention(window, cx);
+        }
+    }
+
+    /// The system is told of each new ask once (a banner, and its sound), and of a change of the same ask quietly; what is no longer asked is
+    /// taken away from the notification center. Only while the window is away, as every notification is.
+    fn told_asks(&mut self, changes: &[Change], window: &Window, cx: &mut Context<Self>) {
+        let away = self.config.notifications.enabled && !notify::window_active(window);
+        for change in changes {
+            match change {
+                Change::Raised(id) | Change::Changed(id) if away => {
+                    let fresh = matches!(change, Change::Raised(_));
+                    if let Some(note) = self.asks.get(id).map(ask_note) {
+                        self.notifier.ask(id.as_str(), note, fresh, cx);
+                    }
+                }
+                Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
+                _ => {}
+            }
+        }
+    }
+
+    /// The ask that an agent is waiting with now, as it is known to every place.
+    pub(super) fn ask_of(&self, key: &rail::Key) -> Option<waiting::Id> {
+        self.asks.of_pane(key).map(|waiting| waiting.id.clone())
+    }
+
+    /// An answer from the rail goes through the queue just before it is sent: the ask is gone from every place at once, a second answer to
+    /// it is refused, and the chat that asked says where the answer came from. The ask is the one the answer was picked for, when that
+    /// was known then (a "yes" held for a moment goes to the permission it was meant for, or to none). False when nothing is to be sent:
+    /// it was answered a moment ago, or it is not asked any more.
+    pub(super) fn take_ask(&mut self, key: &rail::Key, option: usize, cx: &mut Context<Self>) -> bool {
+        // What was picked for is used up with this answer, whichever way it goes.
+        let picked_for = self.rail_asked.take().filter(|(asked, _)| asked == key).map(|(_, id)| id);
+        let Some(id) = picked_for.or_else(|| self.ask_of(key)) else {
+            // An agent that the queue does not know of (nothing of it is told): it is answered as it always was.
+            return true;
+        };
+        match self.asks.answer(&id, Place::Rail, waiting::Pick::Option(option), Instant::now()) {
+            Ok(taken) => {
+                if let Change::Removed { id, .. } = &taken.change {
+                    self.notifier.withdraw_ask(id.as_str(), cx);
+                }
+                if let Route::Acp { pane, ask } = &taken.carry.route
+                    && let Some(workspace) = self.workspace_of(&pane.0)
+                {
+                    workspace.update(cx, |workspace, cx| workspace.note_answered_from(pane.1, *ask, Place::Rail.words(), cx));
+                }
+                self.asks_answered += 1;
+                true
+            }
+            Err(refused) => {
+                self.voice.notice(refused.words(), Instant::now());
+                self.asks_refused = Some(refused);
+                false
+            }
+        }
+    }
+
+    /// The card of an agent: what else waits for the user, in the order of the queue.
+    pub(super) fn stack_of(&self, key: &rail::Key) -> rail::Stack {
+        rail::stack_of(&self.asks, key)
+    }
+
+    /// The agent after the one of the card, or before it, in the order of the queue: where j and k go while the card is of an agent
+    /// that asks. None at the ends, and for an agent that is not in the queue, where the rail's own order goes on.
+    pub(super) fn step_asking(&self, by: i32) -> Option<rail::Key> {
+        let from = self.rail_card.as_ref()?;
+        let order: Vec<rail::Key> = self.asks.ordered().iter().map(|waiting| waiting.key.clone()).collect();
+        rail::step_queue(&order, from, by)
+    }
+
+    /// The agent that asks first in the queue, other than `not`: where the inbox goes on to once an agent is answered.
+    pub(super) fn first_asking(&self, not: &rail::Key) -> Option<rail::Key> {
+        self.asks.ordered().iter().map(|waiting| &waiting.key).find(|key| *key != not).cloned()
+    }
+
+    /// What the queue holds, for a script to read: how many, and a line for each in order; and how it answered what it was given.
+    pub(super) fn asks_report(&self) -> String {
+        let mut out = format!("queue: {}\n", self.asks.count());
+        for line in self.asks.lines() {
+            out.push_str(&format!("ask {line}\n"));
+        }
+        out.push_str(&format!("answered: {}\n", self.asks_answered));
+        if let Some(refused) = &self.asks_refused {
+            out.push_str(&format!("refused: {}\n", refused.words()));
+        }
+        out
+    }
+}
+
+/// What the system is told of an ask: the agent, where it is and on which computer in the title, and what it asks in the body.
+fn ask_note(waiting: &waiting::Waiting) -> notify::Note {
+    let parts = [waiting.machine().map(str::to_string), Some(waiting.agent.clone()), waiting.place.clone()];
+    let title: Vec<String> = parts.into_iter().flatten().filter(|part| !part.is_empty()).collect();
+    let word = waiting.kind.word();
+    let body = if waiting.title.to_lowercase().starts_with(&word.to_lowercase()) {
+        waiting.title.clone()
+    } else {
+        format!("{word}: {}", waiting.title)
+    };
+    notify::Note {
+        machine: waiting.machine().map(str::to_string),
+        pane: waiting.pane(),
+        kind: notify::Kind::Waiting,
+        title: if title.is_empty() { "Cursio".to_string() } else { title.join(" \u{b7} ") },
+        body,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waiting::{Item, Kind, Queue, Source};
+
+    #[test]
+    fn what_the_system_is_told_names_the_agent_the_pane_and_the_computer_and_says_what_is_asked() {
+        let key = (Some("devbox".to_string()), 4);
+        let mut item = Item::new(key.clone(), Source::Status, Kind::Permission, "Run cargo test", Route::Keys { pane: key.clone() });
+        item.agent = "Claude".into();
+        item.place = Some("api".into());
+        let mut queue = Queue::default();
+        queue.sync(vec![item], Instant::now());
+        let note = ask_note(queue.of_pane(&key).unwrap());
+        assert_eq!((note.machine.as_deref(), note.pane, note.kind), (Some("devbox"), 4, notify::Kind::Waiting));
+        assert_eq!(note.title, "devbox \u{b7} Claude \u{b7} api");
+        assert_eq!(note.body, "Permission: Run cargo test");
+        // The agent's own words that already begin with what it is are not said twice.
+        let key = (None, 1);
+        let item = Item::new(key.clone(), Source::Status, Kind::Question, "Question: Which mode?", Route::Keys { pane: key.clone() });
+        let mut queue = Queue::default();
+        queue.sync(vec![item], Instant::now());
+        let note = ask_note(queue.of_pane(&key).unwrap());
+        assert_eq!((note.title.as_str(), note.body.as_str()), ("Cursio", "Question: Which mode?"));
+        // The tag of the notification is the pane's, and its name is the ask's: a click finds the pane from either.
+        assert_eq!(notify::untag(&format!("cursio:{}", queue.of_pane(&key).unwrap().id)), Some((None, 1)));
+    }
+}

@@ -50,6 +50,9 @@ pub enum TerminalEvent {
     Chat,
     /// A command that ran long is over, and the person asked to be told: what to say, and whether it ended badly.
     CommandDone { failed: bool, text: String },
+    /// The Ask dialog that the program describes (Tern Surface Protocol) opened, changed or closed: the queue of what waits for
+    /// the user (`waiting::Queue`) is looked at again, and the rail with it.
+    Asked,
 }
 
 /// How long a command has to run to be news when it is over.
@@ -428,7 +431,10 @@ impl Terminal {
                 // there; answering here too would answer twice.
                 Incoming::Pty(_) => {}
                 Incoming::Info { process, cwd, status, ports } => self.apply_info(process, cwd, status, ports, cx),
-                Incoming::Ask(ask) => self.ask = ask,
+                Incoming::Ask(ask) => {
+                    self.ask = ask;
+                    cx.emit(TerminalEvent::Asked);
+                }
                 Incoming::Exited(code) => {
                     self.exited = Some(code);
                     self.ask = None;
@@ -500,6 +506,14 @@ impl Terminal {
     /// The conversation, when a program in the pane tells it.
     pub fn chat(&self) -> Option<&ChatLog> {
         self.chat.as_ref()
+    }
+
+    /// An ask of the conversation is being answered from somewhere else than the chat (see `ChatLog::answered_elsewhere`).
+    pub fn note_answered_from(&mut self, ask: u64, from: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = self.chat.as_mut() {
+            chat.answered_elsewhere(ask, from);
+            cx.notify();
+        }
     }
 
     /// The session of the agent in the pane, as the agent knows it by: told by its hooks (the agent in the pane's

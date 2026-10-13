@@ -1294,6 +1294,79 @@ impl Render for CardView {
             }
             None => {}
         }
+        // The other asks that wait for the user, in the order of the queue: a line each, and a click opens its card.
+        if !card.stack.others.is_empty() {
+            let shown = card.stack.others.len().min(rail::STACK_SHOWN);
+            let left = card.stack.others.len() - shown;
+            let title = match card.stack.place {
+                Some((nth, of)) => format!("WAITING FOR YOU \u{b7} {nth} of {of}"),
+                None => format!("WAITING FOR YOU \u{b7} {}", card.stack.others.len()),
+            };
+            let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
+            for (ix, row) in card.stack.others.iter().take(shown).enumerate() {
+                use crate::waiting::Kind as Asks;
+                let dot = match row.kind {
+                    Asks::Permission => theme.warn,
+                    Asks::Question | Asks::Plan => theme.accent,
+                    Asks::SignIn => theme.text_faint,
+                };
+                let (pill, to) = (pill.clone(), row.key.clone());
+                block = block.child(
+                    div()
+                        .id(("queued", ix))
+                        .h(px(rail::STACK_ROW as f32))
+                        .flex_none()
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .rounded(px(8.0))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+                        .child(div().size(px(7.0)).flex_none().rounded_full().bg(dot))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(row.kind.word()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(px(120.0))
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_dim)
+                                .child(SharedString::from(row.who.clone())),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(theme.text_faint)
+                                .child(SharedString::from(row.title.clone())),
+                        ),
+                );
+            }
+            if left > 0 {
+                block = block.child(
+                    div()
+                        .h(px(rail::STACK_ROW as f32))
+                        .pl(px(23.0))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.5))
+                        .text_color(theme.text_faint)
+                        .child(SharedString::from(format!("+{left} more"))),
+                );
+            }
+            body = body.child(block);
+        }
 
         let reply = div()
             .h(px(REPLY as f32))
@@ -2155,7 +2228,7 @@ mod tests {
     #[test]
     fn a_card_is_level_with_its_circle_in_the_pill_that_has_no_button_above_it() {
         let agents = [agent(1, Look::Working), agent(2, Look::Waiting)];
-        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new() };
+        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
         let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, Some(&asked), false);
         let card = card.expect("the card of an agent that is in the pill");
         let centre = pill.frame.y + pill.frame.h - (PAD + PILL_PAD + DOT + DOT_GAP + DOT / 2.0);

@@ -1241,6 +1241,11 @@ impl ChatView {
         self.picks.get(&ask).cloned().unwrap_or_default()
     }
 
+    /// Where an ask was answered from, when it was not here (the rail): its line says so.
+    fn answered_from(&self, ask: u64, cx: &App) -> Option<String> {
+        self.terminal.read(cx).chat().and_then(|log| log.answered_from_of(ask)).map(str::to_string)
+    }
+
     /// An offer of a question in which any may be chosen is chosen, or is not any more.
     fn toggle_pick(&mut self, ask: u64, offer: usize, row: usize, cx: &mut Context<Self>) {
         let picks = self.picks.entry(ask).or_default();
@@ -4535,6 +4540,11 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
         (false, None) => (assets::CLOSE, dim),
     };
     let said = answer.label.clone().unwrap_or_else(|| "Left unanswered".to_string());
+    // An ask that was answered on the rail says so where its buttons were.
+    let said = match view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten() {
+        Some(from) => format!("{said} \u{b7} answered from {from}"),
+        None => said,
+    };
     // What a change was is what is looked for, as it is with the tools: it stays open.
     let key = format!("ask-{}", ask.id);
     let edits = ask.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
