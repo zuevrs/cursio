@@ -339,7 +339,7 @@ fn a_file_is_given_as_it_is_up_to_its_own_bound_and_a_diff_up_to_its_own() {
     let diff = format!("{}\n[cut here: the whole diff is 99999 bytes. Ask for one path to see the rest.]\n", "z".repeat(DIFF_BYTES - 1));
     let whole = text_of(&call_tool(&server(&all(), &Fake::saying(&diff)), "git_diff", json!({})));
     assert_eq!(whole, diff);
-    assert!(DIFF_SHOWN > DIFF_BYTES && DIFF_SHOWN < MOST_TEXT + 10_000);
+    const { assert!(DIFF_SHOWN > DIFF_BYTES && DIFF_SHOWN < MOST_TEXT + 10_000) };
     // What is not read as it is keeps the usual bound.
     let long = "w".repeat(MOST_TEXT + 5);
     let cut = text_of(&call_tool(&server(&all(), &Fake::saying(&long)), "git_status", json!({})));

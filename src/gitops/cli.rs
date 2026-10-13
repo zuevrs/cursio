@@ -592,6 +592,79 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_of_named_files_takes_those_and_no_other_and_never_a_path_that_is_not_one() {
+        let Some(place) = Place::new("clipaths") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "a.txt", "one\n");
+        place.write(&repo, "b.txt", "two\n");
+        place.save(&repo, "base");
+        place.write(&repo, "a.txt", "one\nmore\n");
+        place.write(&repo, "b.txt", "two\nmore\n");
+        place.write(&repo, "c.txt", "new\n");
+        // What somebody else staged stays staged, and out of this commit.
+        place.git(&repo, &["add", "b.txt"]);
+        let before = place.git(&repo, &["rev-list", "--count", "HEAD"]);
+        for (words, why) in [
+            (&["commit", "-m", "x", "--", "../out.txt"][..], "a path out of the project"),
+            (&["commit", "-m", "x", "--", "--no-verify"], "a flag as a path"),
+            (&["commit", "-m", "x", "--", "/etc/passwd"], "an absolute path"),
+            (&["commit", "-m", "", "--", "a.txt"], "no message"),
+            (&["commit", "-m", "x", "--amend", "--", "a.txt"], "files and --amend together"),
+        ] {
+            let (code, out, _) = git_in(&repo, words);
+            assert_ne!(code, 0, "{why}: {out}");
+        }
+        assert_eq!(place.git(&repo, &["rev-list", "--count", "HEAD"]), before, "none of them made a commit");
+        let (code, said) = json_in(&repo, &["commit", "-m", "Only a and c", "--", "a.txt", "c.txt"]);
+        assert_eq!((code, said["ok"].clone()), (0, Value::Bool(true)), "{said}");
+        assert_eq!(place.git(&repo, &["show", "--name-only", "--format=", "HEAD"]), "a.txt\nc.txt");
+        assert_eq!(place.git(&repo, &["diff", "--cached", "--name-only"]), "b.txt", "the other one is still staged, and not committed");
+        assert_eq!(place.git(&repo, &["log", "-1", "--format=%s"]), "Only a and c");
+    }
+
+    #[test]
+    fn a_diff_is_cut_at_a_whole_line_and_says_so_and_a_path_narrows_it() {
+        let Some(place) = Place::new("clidiffcut") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "long.txt", "x\n");
+        place.write(&repo, "short.txt", "y\n");
+        place.save(&repo, "base");
+        let long: String = (1..=200).map(|n| format!("line number {n}\n")).collect();
+        place.write(&repo, "long.txt", &long);
+        place.write(&repo, "short.txt", "y\nmore\n");
+        let (code, whole) = json_in(&repo, &["diff"]);
+        assert_eq!(code, 0);
+        assert!(whole.get("truncated").is_none(), "a diff that fits is not marked: {whole}");
+        let whole_len = whole["diff"].as_str().unwrap().len();
+        let (_, cut) = json_in(&repo, &["diff", "--max", "600"]);
+        assert_eq!((cut["truncated"].clone(), cut["bytes"].clone()), (Value::Bool(true), Value::from(whole_len)));
+        let kept = cut["diff"].as_str().unwrap();
+        assert!(kept.len() <= 600 && kept.ends_with('\n'), "it ends at the end of a line: {kept:?}");
+        let (code, text, _) = git_in(&repo, &["diff", "--max", "600"]);
+        assert_eq!(code, 0);
+        assert!(text.contains(&format!("[cut here: the whole diff is {whole_len} bytes. Ask for one path to see the rest.]")), "{text}");
+        // One path is a diff of its own, and it fits.
+        let (_, one) = json_in(&repo, &["diff", "--max", "600", "short.txt"]);
+        assert!(one.get("truncated").is_none() && one["diff"].as_str().unwrap().contains("+more"), "{one}");
+        let (code, _, err) = git_in(&repo, &["diff", "--max", "many"]);
+        assert_eq!((code, err.contains("--max is a number of bytes")), (2, true), "{err}");
+        let (code, _, _) = git_in(&repo, &["diff", "a.txt", "b.txt"]);
+        assert_eq!(code, 2, "two paths are not one");
+    }
+
+    #[test]
+    fn a_text_is_cut_after_the_last_whole_line_that_fits_and_never_inside_a_character() {
+        assert_eq!(cut_at("a\nb\nc\n".to_string(), 100), ("a\nb\nc\n".to_string(), 0));
+        assert_eq!(cut_at("a\nb\nc\n".to_string(), 6), ("a\nb\nc\n".to_string(), 0));
+        assert_eq!(cut_at("a\nb\nc\n".to_string(), 5), ("a\nb\n".to_string(), 6));
+        assert_eq!(cut_at("a\nb\nc\n".to_string(), 0), (String::new(), 6));
+        // A line that is longer than all of it is cut where it can be, and a character is not split.
+        assert_eq!(cut_at("abcdef\n".to_string(), 3), ("abc".to_string(), 7));
+        assert_eq!(cut_at("\u{e9}\u{fc}\n".to_string(), 3), ("\u{e9}".to_string(), 5));
+        assert_eq!(cut_at("\u{e9}\u{fc}\n".to_string(), 1), (String::new(), 5));
+    }
+
+    #[test]
     fn a_hunk_is_staged_by_its_head_and_what_cannot_be_taken_back_is_not_thrown_away_without_a_yes() {
         let Some(place) = Place::new("clihunk") else { return };
         let repo = place.repo("p");
