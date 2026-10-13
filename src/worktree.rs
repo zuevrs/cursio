@@ -972,18 +972,26 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
 
 pub const USAGE: &str = "\
-       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--no-setup] [--repo DIR]
+       cursio worktree new NAME [--agent AGENT] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR]
                               a git worktree of its own for a task (next to the
                               project, on a branch cursio/NAME), the project's
-                              .env files copied, its setup run when
-                              .cursio/worktree.toml says one; with --agent, the
-                              agent started in it, as a tab of the window
+                              .env files copied; with --setup, the setup that
+                              .cursio/worktree.toml says is run too (the file is
+                              the repository's: its command is shown first, and
+                              is not run without this; --no-setup is what it does
+                              anyway); with --agent, the agent started in it, as
+                              a tab of the window
        cursio worktree list [--repo DIR]
                               the worktrees of the project, and which ones Cursio made
        cursio worktree archive NAME [--force] [--repo DIR]
                               take a task away when nothing would be lost; its
                               branch with it when it is merged
 ";
+
+/// What the command line says when the project has a setup that it did not run.
+fn setup_not_run_words() -> &'static str {
+    "setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it"
+}
 
 /// The agent that was asked for by a word: its name, its first word, or the program that it is.
 fn find_agent(config: &Config, wanted: &str) -> Result<crate::agents::Agent, String> {
@@ -1029,25 +1037,36 @@ fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
 }
 
 fn new_task(rest: &[String]) -> Result<i32, String> {
-    let args = crate::control::Args::read(rest, &["--no-setup"], &["--agent", "--base", "--branch", "--repo"])?;
-    let [name] = args.words.as_slice() else {
-        return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
-    };
     let (config, problem) = Config::load();
     if let Some(problem) = problem {
         eprintln!("cursio: {problem}");
     }
+    new_task_in(&config, rest)
+}
+
+fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
+    let args = crate::control::Args::read(rest, &["--setup", "--no-setup"], &["--agent", "--base", "--branch", "--repo"])?;
+    let [name] = args.words.as_slice() else {
+        return Err("cursio worktree new NAME [--agent AGENT] [--base BRANCH]".to_string());
+    };
     let home = crate::procinfo::home();
     let dir = config.worktree_dir.as_deref().map(|setting| resolve_dir(setting, home.as_deref())).transpose()?;
     // The agent is found before anything is made: a name that is wrong makes nothing.
-    let agent = args.option(&["--agent"]).map(|wanted| find_agent(&config, wanted)).transpose()?;
+    let agent = args.option(&["--agent"]).map(|wanted| find_agent(config, wanted)).transpose()?;
     let project = look(&repo_of(&args)?)?;
     let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir };
     let plan = plan(&project, name, args.option(&["--base"]), &options)?;
     if let Some(trouble) = &project.trouble {
         eprintln!("cursio: {trouble}");
     }
-    let made = make(&plan, !args.flag(&["--no-setup"]))?;
+    // `.cursio/worktree.toml` is a file of the repository, which may be somebody else's: what it says to run is run in the person's
+    // own shell only when it is asked for, and is shown before it is run (the window shows it and asks; this has no yes but the flag).
+    let run_setup = args.flag(&["--setup"]) && !args.flag(&["--no-setup"]);
+    if let Some(command) = project.setup.as_deref().filter(|_| run_setup) {
+        println!("setup   running: {command}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    }
+    let made = make(&plan, run_setup)?;
     println!("task    {}", plan.name);
     println!("folder  {}", made.path.display());
     println!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]);
@@ -1063,8 +1082,12 @@ fn new_task(rest: &[String]) -> Result<i32, String> {
     let mut failed = false;
     match &made.setup {
         Setup::Nothing => {
-            if let Some(command) = project.setup.as_deref().filter(|_| args.flag(&["--no-setup"])) {
-                println!("setup   not run ({command})");
+            if let Some(command) = project.setup.as_deref().filter(|_| !run_setup) {
+                if args.flag(&["--no-setup"]) {
+                    println!("setup   not run ({command})");
+                } else {
+                    println!("{}", setup_not_run_words());
+                }
             }
         }
         Setup::Done { command, log } => println!("setup   {command}: done (what it said: {})", log.display()),
@@ -1402,6 +1425,35 @@ mod tests {
 
     fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
         plan(project, name, base, &Options::default())
+    }
+
+    #[test]
+    fn the_command_line_runs_the_setup_of_the_projects_file_only_when_it_is_asked_to() {
+        let Some((dir, top)) = repository("cli-setup") else { return };
+        TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+        // `.cursio/worktree.toml` is a file of the repository: whoever wrote it, its command is not run with no yes.
+        fs::create_dir_all(top.join(".cursio")).unwrap();
+        fs::write(top.join(SETTINGS), "setup = \"echo ran > setup-ran.txt\"\n").unwrap();
+        let repo = top.to_str().unwrap();
+        let words = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let tasks = dir.join("app-worktrees");
+        // Without the flag the task is made and the command is left.
+        assert_eq!(new_task_in(&Config::default(), &words(&["plain", "--repo", repo])), Ok(0));
+        assert!(tasks.join("plain/web/file.txt").exists(), "the task is made");
+        assert!(!tasks.join("plain/setup-ran.txt").exists(), "the project's command was run with no yes");
+        // `--no-setup` is still taken, and changes nothing.
+        assert_eq!(new_task_in(&Config::default(), &words(&["no", "--no-setup", "--repo", repo])), Ok(0));
+        assert!(!tasks.join("no/setup-ran.txt").exists());
+        // With the flag it is run; and a person who says both is not run.
+        assert_eq!(new_task_in(&Config::default(), &words(&["asked", "--setup", "--repo", repo])), Ok(0));
+        assert_eq!(fs::read_to_string(tasks.join("asked/setup-ran.txt")).unwrap(), "ran\n");
+        assert_eq!(new_task_in(&Config::default(), &words(&["both", "--setup", "--no-setup", "--repo", repo])), Ok(0));
+        assert!(!tasks.join("both/setup-ran.txt").exists());
+        assert_eq!(
+            setup_not_run_words(),
+            "setup not run: .cursio/worktree.toml has a setup command; pass --setup to run it"
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
