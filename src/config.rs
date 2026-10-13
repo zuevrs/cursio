@@ -2556,4 +2556,13 @@ mod tests {
         assert_eq!(told.history_file, "~/h");
         assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
     }
+
+    #[test]
+    fn a_shell_says_where_its_commands_are_and_they_are_shown_as_blocks_but_not_told_of_unless_asked() {
+        let none = Config::parse("").unwrap().terminal;
+        assert!(none.shell_integration && none.command_blocks && !none.notify_commands);
+        let told = Config::parse("[terminal]\nshell_integration = false\ncommand_blocks = false\nnotify_commands = true").unwrap().terminal;
+        assert!(!told.shell_integration && !told.command_blocks && told.notify_commands);
+        assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
+    }
 }
