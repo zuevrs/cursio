@@ -123,6 +123,14 @@ fn glass_tint(tint: [f32; 4]) -> Retained<NSColor> {
     )
 }
 
+/// The view as the glass of macOS 26, when it is one. That class is not in the system before 26: the panels then have a blur, and
+/// asking whether a view is of the class by its type would panic in objc2 (inside a callback of AppKit, which aborts the app),
+/// so the system is asked for the class first.
+fn glass_view(view: &NSView) -> Option<&NSGlassEffectView> {
+    AnyClass::get(c"NSGlassEffectView")?;
+    view.downcast_ref::<NSGlassEffectView>()
+}
+
 fn apply_appearance(window: &NSWindow, appearance: Appearance) {
     // SAFETY: constants AppKit initialises before any window exists.
     let name = unsafe {
@@ -197,7 +205,7 @@ pub fn set_appearance(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     apply_appearance(&ns_window, appearance);
     GLASS.with(|glasses| {
         if let Some(glass) = glasses.borrow().get(&ns_window.windowNumber())
-            && let Some(liquid) = glass.downcast_ref::<NSGlassEffectView>() {
+            && let Some(liquid) = glass_view(glass) {
                 liquid.setTintColor(Some(&glass_tint(tint)));
             }
     });
@@ -465,7 +473,7 @@ fn shape_frame(shape: &Shape, content_height: f64) -> NSRect {
 }
 
 fn set_radius(view: &NSView, radius: f64) {
-    if let Some(liquid) = view.downcast_ref::<NSGlassEffectView>() {
+    if let Some(liquid) = glass_view(view) {
         liquid.setCornerRadius(radius);
         return;
     }
@@ -620,7 +628,7 @@ pub fn retint_panel(native: &NSWindow, appearance: Appearance) {
     PANELS.with(|panels| {
         if let Some(views) = panels.borrow().get(&native.windowNumber()) {
             for view in views {
-                if let Some(liquid) = view.downcast_ref::<NSGlassEffectView>() {
+                if let Some(liquid) = glass_view(view) {
                     liquid.setTintColor(Some(&glass_tint(family_tint(appearance))));
                 }
             }
