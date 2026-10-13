@@ -615,7 +615,7 @@ impl Workspace {
                         .active(|style| style.bg(theme.pill_active))
                         .on_click(move |_: &ClickEvent, _, cx| machines.update(cx, |machines, cx| machines.select(ix, cx)))
                 })
-                .child(glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, 15.0, theme.text_dim))
+                .child(glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim))
                 .child(
                     div()
                         .flex_1()
