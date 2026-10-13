@@ -164,7 +164,8 @@ impl Parser {
         Parser::default()
     }
 
-    /// How many bytes are held for a line that has not ended.
+    /// How many bytes are held for a line that has not ended (the tests look at it to see that a long line is cut).
+    #[cfg(test)]
     pub fn buffered(&self) -> usize {
         self.line.len() + self.block.as_ref().map_or(0, |block| block.bytes)
     }
@@ -394,6 +395,7 @@ impl<T> Pending<T> {
         self.queue.push_back(tag);
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.queue.len()
     }
@@ -549,6 +551,7 @@ pub fn parse_cells(body: &str) -> Result<Cell, LayoutError> {
     Ok(cell)
 }
 
+#[cfg(test)]
 fn write_cells(cell: &Cell, out: &mut String) {
     use std::fmt::Write as _;
     match cell {
@@ -569,7 +572,8 @@ fn write_cells(cell: &Cell, out: &mut String) {
     }
 }
 
-/// The layout as `select-layout` takes it, checksum in front.
+/// The layout as `select-layout` takes it, checksum in front (what the tests write to see that the parser reads it back).
+#[cfg(test)]
 pub fn format_layout(cell: &Cell) -> String {
     let mut body = String::new();
     write_cells(cell, &mut body);
