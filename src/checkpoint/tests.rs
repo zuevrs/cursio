@@ -1,7 +1,6 @@
 //! Tests of checkpoints, against real temporary repositories: what a person's own git says is what they are checked by.
 
 use super::*;
-use std::os::unix::fs::PermissionsExt as _;
 
 /// A repository in a folder of its own, taken away when the test is done. The test is skipped where there is no git.
 struct Project {
@@ -22,6 +21,9 @@ impl Project {
         let base = base.canonicalize().unwrap();
         let project = Project { dir: base.join("work"), base };
         project.run(&["init", "-q"]);
+        // What the code under test asks git is not given `-c core.autocrlf=false` as the fixture's own commands are: a test
+        // does not read the settings of whoever runs it.
+        project.run(&["config", "core.autocrlf", "false"]);
         Some(project)
     }
 
@@ -513,6 +515,159 @@ fn undo_handles_a_rename_a_link_a_file_that_became_a_link_and_the_executable_bit
     assert_eq!(p.read("a.txt"), "a\n");
     assert!(p.is_exec("tool.sh"));
     assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
+}
+
+/// The start and the end of a turn in which the agent writes `after` to `file`.
+fn a_turn_that_writes(p: &Project, file: &str, after: &[u8]) -> (Checkpoint, Checkpoint) {
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write_bytes(file, after);
+    (start, on_turn_end("s", &p.dir).unwrap().unwrap())
+}
+
+fn bytes_of(p: &Project, rel: &str) -> Vec<u8> {
+    std::fs::read(p.path(rel)).unwrap()
+}
+
+fn mode_on_disk(p: &Project, rel: &str) -> u32 {
+    std::fs::metadata(p.path(rel)).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn undo_puts_a_file_back_with_the_line_ends_that_the_attributes_ask_for() {
+    let Some(p) = Project::new("eol-attributes") else { return };
+    p.write(".gitattributes", "* text eol=crlf\n");
+    p.write_bytes("a.txt", b"one\r\ntwo\r\n");
+    p.commit_all("base");
+    let (start, end) = a_turn_that_writes(&p, "a.txt", b"three\r\nfour\r\n");
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!((report.restored.as_slice(), report.skipped.len()), (["a.txt".to_string()].as_slice(), 0), "{:?}", report.skipped);
+    assert_eq!(bytes_of(&p, "a.txt"), b"one\r\ntwo\r\n", "the blob has LF and the work tree is CRLF, as a checkout writes it");
+    assert!(p.run(&["status", "--porcelain"]).is_empty(), "git sees no change either: {}", p.run(&["status", "--porcelain"]));
+}
+
+#[test]
+fn undo_puts_a_file_back_with_the_line_ends_that_core_autocrlf_asks_for() {
+    let Some(p) = Project::new("autocrlf") else { return };
+    p.run(&["config", "core.autocrlf", "true"]);
+    // Not committed: the checkpoint is what keeps it, and it is added as `core.autocrlf` adds, with LF in the blob.
+    p.write_bytes("a.txt", b"one\r\ntwo\r\n");
+    let (start, end) = a_turn_that_writes(&p, "a.txt", b"three\r\nfour\r\n");
+    assert_eq!(p.show(&format!("{}:a.txt", start.commit)), b"one\ntwo\n", "the blob has LF");
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["a.txt"]);
+    assert_eq!(bytes_of(&p, "a.txt"), b"one\r\ntwo\r\n");
+    // `input` converts when it adds and writes the blob as it is: what git does, and so what an undo does.
+    p.run(&["config", "core.autocrlf", "input"]);
+    let (start, end) = a_turn_that_writes(&p, "a.txt", b"five\r\n");
+    undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(bytes_of(&p, "a.txt"), b"one\ntwo\n", "`input` does not change what it writes");
+}
+
+#[test]
+fn undo_puts_a_file_back_with_its_ident_as_a_checkout_writes_it() {
+    let Some(p) = Project::new("ident") else { return };
+    p.write(".gitattributes", "*.txt ident\n");
+    p.write("id.txt", "head $Id$ tail\n");
+    p.commit_all("base");
+    let (start, end) = a_turn_that_writes(&p, "id.txt", b"changed\n");
+    let blob = p.run(&["rev-parse", &format!("{}:id.txt", start.commit)]);
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["id.txt"]);
+    assert_eq!(p.read("id.txt"), format!("head $Id: {blob} $ tail\n"), "$Id$ is expanded with the blob's name, as git does");
+}
+
+#[test]
+fn undo_puts_a_file_back_in_the_encoding_that_the_attributes_ask_for() {
+    let Some(p) = Project::new("encoding") else { return };
+    p.write(".gitattributes", "*.txt working-tree-encoding=UTF-16\n");
+    let utf16: Vec<u8> = [0xfe, 0xff].into_iter().chain("one\n".encode_utf16().flat_map(u16::to_be_bytes)).collect();
+    p.write_bytes("u.txt", &utf16);
+    let (start, end) = a_turn_that_writes(&p, "u.txt", &[0xfe, 0xff, 0, b'x', 0, b'\n']);
+    if p.show(&format!("{}:u.txt", start.commit)) != b"one\n" {
+        println!("SKIPPED: this git does not re-encode a UTF-16 file");
+        return;
+    }
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["u.txt"]);
+    let back = bytes_of(&p, "u.txt");
+    let little = back.starts_with(&[0xff, 0xfe]);
+    assert!(little || back.starts_with(&[0xfe, 0xff]), "it begins with a byte order mark: {back:?}");
+    let units: Vec<u16> = back[2..]
+        .chunks(2)
+        .map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+        .collect();
+    assert_eq!(String::from_utf16(&units).unwrap(), "one\n", "UTF-16, and not the UTF-8 that git keeps");
+}
+
+#[test]
+fn a_file_that_has_a_filter_is_still_left_to_git_and_is_not_converted() {
+    let Some(p) = Project::new("filter") else { return };
+    p.run(&["config", "filter.up.clean", "cat"]);
+    p.run(&["config", "filter.up.smudge", "cat"]);
+    p.write(".gitattributes", "*.txt filter=up\n");
+    p.write("f.txt", "before\n");
+    p.write("plain.md", "plain before\n");
+    p.commit_all("base");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write("f.txt", "after\n");
+    p.write("plain.md", "plain after\n");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["plain.md"]);
+    assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
+    assert_eq!((report.skipped[0].path.as_str(), &report.skipped[0].why), ("f.txt", &Why::Filtered));
+    assert_eq!(p.read("f.txt"), "after\n", "git puts that one back, and an undo does not run its program");
+    assert_eq!(p.read("plain.md"), "plain before\n");
+}
+
+#[test]
+fn a_project_with_no_attributes_gets_its_files_back_as_they_were_with_the_modes_it_had() {
+    let Some(p) = Project::new("no-attributes") else { return };
+    let odd: &[u8] = b"a\r\nb\nc\r\x00\xff\n";
+    p.write_bytes("odd.bin", odd);
+    p.write("tool.sh", "#!/bin/sh\n");
+    p.set_exec("tool.sh", true);
+    p.write("plain.txt", "plain\n");
+    p.commit_all("base");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    p.write_bytes("odd.bin", b"changed");
+    p.write("tool.sh", "#!/bin/sh\necho changed\n");
+    p.remove("plain.txt");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(report.restored, ["odd.bin", "plain.txt", "tool.sh"]);
+    assert_eq!(bytes_of(&p, "odd.bin"), odd, "the same bytes: git converts nothing here");
+    assert!(p.is_exec("tool.sh") && !p.is_exec("plain.txt") && !p.is_exec("odd.bin"));
+    assert_eq!(mode_on_disk(&p, "plain.txt") & 0o600, 0o600, "a new file is readable and writable by its owner");
+    assert_eq!(tree_now(&p.dir).unwrap(), start.tree);
+}
+
+#[test]
+fn undo_keeps_the_permissions_of_a_file_it_replaces_and_gives_a_file_it_makes_what_git_recorded() {
+    let Some(p) = Project::new("modes") else { return };
+    let chmod = |rel: &str, mode: u32| std::fs::set_permissions(p.path(rel), std::fs::Permissions::from_mode(mode)).unwrap();
+    for (rel, mode) in [("secrets.json", 0o600), ("owner.sh", 0o700), ("shared.txt", 0o664), ("run.sh", 0o750), ("gone.sh", 0o755), ("gone.txt", 0o644)] {
+        p.write(rel, if rel.ends_with(".sh") { "#!/bin/sh\n" } else { "{}\n" });
+        chmod(rel, mode);
+    }
+    p.commit_all("base");
+    let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+    for rel in ["secrets.json", "owner.sh", "shared.txt"] {
+        p.write(rel, "changed by the agent\n");
+    }
+    // The agent takes the executable bit off a script (git records it) and takes two files away.
+    chmod("run.sh", 0o640);
+    p.remove("gone.sh");
+    p.remove("gone.txt");
+    let end = on_turn_end("s", &p.dir).unwrap().unwrap();
+    let report = undo(&p.dir, &start, &end, &[]).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(mode_on_disk(&p, "secrets.json"), 0o600, "a file that was private is not made readable by an undo");
+    assert_eq!(mode_on_disk(&p, "owner.sh"), 0o700, "an executable bit that only its owner has is as it was");
+    assert_eq!(mode_on_disk(&p, "shared.txt"), 0o664, "what its group could do is as it was");
+    assert_eq!(mode_on_disk(&p, "run.sh"), 0o750, "git records the script as executable, and that goes back where it can be read");
+    assert!(p.is_exec("gone.sh") && !p.is_exec("gone.txt"), "a file that is made new has what git recorded for it");
+    assert_eq!(p.read("secrets.json"), "{}\n");
 }
 
 #[test]
