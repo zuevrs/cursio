@@ -4,10 +4,7 @@
 use super::*;
 use crate::runs::{self, Run};
 use crate::runs_inbox::{self, ENTRY, Row};
-
-fn unix_now() -> i64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
-}
+use crate::schedule_words::unix_now;
 
 impl Shell {
     /// The runs that are news on each computer that is open, as the computers last said: the name of the computer

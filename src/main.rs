@@ -171,6 +171,8 @@ mod region_ui;
 #[cfg(feature = "gui")]
 mod runs_inbox;
 #[cfg(feature = "gui")]
+mod schedule_words;
+#[cfg(feature = "gui")]
 mod scale;
 #[cfg(feature = "gui")]
 mod search;

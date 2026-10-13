@@ -184,6 +184,8 @@ pub enum Pick {
     ForwardOn(String, bool),
     /// Whether the session server keeps the last lines of each pane on disk, to show them in the pane that takes its place.
     ScrollbackSaved(bool),
+    /// The schedule of that name started by itself, or not (`enabled` in its `[[schedule]]`); what `cursio schedule enable` does.
+    ScheduleEnabled(String, bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -335,6 +337,9 @@ impl Pick {
             Pick::ForgetForward(name) => vec![Change::RemoveEntry { array: "forward", key: "name", value: name.clone() }],
             Pick::ForwardOn(name, on) => {
                 vec![Change::SetInEntry { array: "forward", name: name.clone(), key: "on", value: Setting::Bool(*on) }]
+            }
+            Pick::ScheduleEnabled(name, on) => {
+                vec![Change::SetInEntry { array: "schedule", name: name.clone(), key: "enabled", value: Setting::Bool(*on) }]
             }
             Pick::WatchMachine(name, on) => vec![Change::SetInEntry {
                 array: "machine",
@@ -1346,5 +1351,14 @@ mod tests {
         assert!(after.starts_with("# mine\n"));
         let error = apply(text, &[off("nope", false)]).unwrap_err();
         assert!(error.contains("no [[schedule]] in the config is called nope"), "{error}");
+    }
+
+    #[test]
+    fn the_switch_of_a_schedule_in_the_settings_is_the_change_the_command_line_makes() {
+        let text = "[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n";
+        let by_the_command = Change::SetInEntry { array: "schedule", name: "tests".into(), key: "enabled", value: Setting::Bool(false) };
+        assert_eq!(apply(text, &Pick::ScheduleEnabled("tests".into(), false).changes()).unwrap(), apply(text, &[by_the_command]).unwrap());
+        let on = apply(text, &Pick::ScheduleEnabled("tests".into(), true).changes()).unwrap();
+        assert!(Config::parse(&on).unwrap().schedules.list[0].enabled);
     }
 }
