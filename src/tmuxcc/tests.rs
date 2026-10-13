@@ -677,3 +677,24 @@ fn the_numbers_of_tmux_panes_in_cursio_are_far_from_all_the_others_and_come_back
     assert_eq!(tmux_pane((1 << 20) + 4), None);
     assert_ne!(cursio_pane(1, 3), cursio_pane(2, 3));
 }
+
+#[test]
+fn a_name_that_tmux_wrote_through_strvis_is_read_back_as_it_was_given() {
+    assert_eq!(unvis("plain"), "plain");
+    assert_eq!(unvis(r"a\\b"), r"a\b");
+    assert_eq!(unvis(r"tab\there\nnew\rline"), "tab\there\nnew\rline");
+    assert_eq!(unvis(r"bell\007x"), "bell\u{7}x");
+    assert_eq!(unvis(r"caf\303\251"), "caf\u{e9}");
+    // What is no escape is left as it is, and a byte that is no text is no panic.
+    assert_eq!(unvis(r"a\qb\"), r"a\qb\");
+    assert_eq!(unvis(r"\4"), r"\4");
+    assert_eq!(unvis(r"\777"), r"\777");
+    assert_eq!(unvis(r"\377"), "\u{fffd}");
+    // What the names of a model are.
+    let mut model = Model::default();
+    model.apply(&Event::WindowAdd { window: 1 });
+    model.apply(&Event::WindowRenamed { window: 1, name: unvis(r"a\\b") });
+    assert_eq!(model.windows[0].name, r"a\b");
+    let rows = read_sessions("$3\t2\t1\tmy\\\\work\n");
+    assert_eq!(rows[0].name, r"my\work");
+}

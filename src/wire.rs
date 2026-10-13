@@ -421,6 +421,17 @@ pub enum Request {
     Runs { news: bool },
     /// The person has read these runs: they are news no more. Answered with `Ok`.
     ReadRuns { ids: Vec<u64> },
+    /// Attaches the server to a tmux session in control mode, on the computer the server is on. Answered with
+    /// `TmuxAttached` when tmux has said what the session is, or `Error`; the panes and their arrangement are told in
+    /// `Tmux`.
+    Tmux(crate::tmuxcc::Attach),
+    /// Something done to an attached session. Answered with `Ok` or `Error`.
+    TmuxDo { link: u32, op: crate::tmuxcc::Op },
+    /// The sessions of the tmux server at `tmux -L socket` (none: the default one), answered with `TmuxSessions`.
+    TmuxSessions { socket: Option<String> },
+    /// A window that wants to hear of the attached sessions: it is told each now, and each change after. A window that
+    /// never asks is told none, so that one of an older build never meets news it does not know.
+    TmuxSync,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -488,6 +499,12 @@ pub enum Reply {
     Elsewhere(Vec<Elsewhere>),
     /// The answer to `Runs`: the runs, oldest first.
     Runs(Vec<crate::runs::Run>),
+    /// An attached tmux session, whole: told to the windows that sent `TmuxSync` or any other tmux request.
+    Tmux(crate::tmuxcc::State),
+    /// The answer to `Tmux`: the number the attachment has.
+    TmuxAttached { link: u32 },
+    /// The answer to `TmuxSessions`.
+    TmuxSessions(Vec<crate::tmuxcc::SessionRow>),
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -894,6 +911,18 @@ mod tests {
             Request::Runs { news: true },
             Request::Runs { news: false },
             Request::ReadRuns { ids: vec![3, 9] },
+            Request::Tmux(crate::tmuxcc::Attach {
+                target: Some("work".into()),
+                socket: None,
+                cols: 100,
+                rows: 30,
+                cell_w: 8,
+                cell_h: 17,
+                scrollback: 10_000,
+            }),
+            Request::TmuxDo { link: 1, op: crate::tmuxcc::Op::Split { pane: 3, side_by_side: true, cwd: None } },
+            Request::TmuxSessions { socket: Some("side".into()) },
+            Request::TmuxSync,
         ];
         for request in requests {
             let bytes = control(&request);
@@ -937,6 +966,15 @@ mod tests {
                 read: false,
             }]),
             Reply::Runs(Vec::new()),
+            Reply::Tmux(crate::tmuxcc::State {
+                link: 1,
+                session: "work".into(),
+                active: Some(0),
+                windows: Vec::new(),
+                ended: None,
+            }),
+            Reply::TmuxAttached { link: 1 },
+            Reply::TmuxSessions(vec![crate::tmuxcc::SessionRow { id: 0, name: "work".into(), windows: 2, attached: 0 }]),
         ];
         for reply in replies {
             let bytes = control(&reply);

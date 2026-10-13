@@ -291,7 +291,7 @@ impl Parser {
             "%window-add" => id_of('@', first).map(|window| Event::WindowAdd { window }),
             "%window-close" | "%unlinked-window-close" => id_of('@', first).map(|window| Event::WindowClose { window }),
             "%window-renamed" | "%unlinked-window-renamed" => {
-                id_of('@', first).map(|window| Event::WindowRenamed { window, name: after(1) })
+                id_of('@', first).map(|window| Event::WindowRenamed { window, name: unvis(&after(1)) })
             }
             "%layout-change" => id_of('@', first).filter(|_| !second.is_empty()).map(|window| Event::LayoutChange {
                 window,
@@ -303,8 +303,8 @@ impl Parser {
                 (Some(window), Some(pane)) => Some(Event::WindowPaneChanged { window, pane }),
                 _ => None,
             },
-            "%session-changed" => id_of('$', first).map(|session| Event::SessionChanged { session, name: after(1) }),
-            "%session-renamed" => id_of('$', first).map(|session| Event::SessionRenamed { session, name: after(1) }),
+            "%session-changed" => id_of('$', first).map(|session| Event::SessionChanged { session, name: unvis(&after(1)) }),
+            "%session-renamed" => id_of('$', first).map(|session| Event::SessionRenamed { session, name: unvis(&after(1)) }),
             "%session-window-changed" => match (id_of('$', first), id_of('@', second)) {
                 (Some(session), Some(window)) => Some(Event::SessionWindowChanged { session, window }),
                 _ => None,
@@ -576,6 +576,43 @@ pub fn format_layout(cell: &Cell) -> String {
     format!("{:04x},{body}", checksum(&body))
 }
 
+/// A name as a person gave it. tmux writes the name of a window or a session through `strvis`: no control character is
+/// left in it and a backslash is two (`a\b` is kept as `a\\b`, a tab as `\t`, a byte it cannot show as `\ooo`). Here that is
+/// undone, so that a name that goes out and comes back is the same.
+pub fn unvis(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'\\' {
+            let octal = bytes
+                .get(at + 1..at + 4)
+                .filter(|digits| digits[0] <= b'3' && digits.iter().all(|digit| (b'0'..=b'7').contains(digit)))
+                .map(|digits| digits.iter().fold(0_u8, |sum, digit| sum.wrapping_mul(8).wrapping_add(digit - b'0')));
+            let plain = match bytes.get(at + 1) {
+                Some(b'\\') => Some(b'\\'),
+                Some(b'n') => Some(b'\n'),
+                Some(b'r') => Some(b'\r'),
+                Some(b't') => Some(b'\t'),
+                _ => None,
+            };
+            if let Some(byte) = octal {
+                out.push(byte);
+                at += 4;
+                continue;
+            }
+            if let Some(byte) = plain {
+                out.push(byte);
+                at += 2;
+                continue;
+            }
+        }
+        out.push(bytes[at]);
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 // ---- what the commands say ---------------------------------------------------------------------------------------------
 
 /// What is sent to tmux. Every argument that a person or tmux named is put through `quote` (tmux's own parser reads the
@@ -629,7 +666,7 @@ pub mod cmd {
     pub fn pane_state(pane: u32) -> String {
         format!(
             "display-message -p -t %{pane} '#{{history_size}}\t#{{cursor_x}}\t#{{cursor_y}}\t#{{cursor_flag}}\t\
-             #{{keypad_cursor_flag}}\t#{{mouse_any_flag}}\t#{{mouse_button_flag}}\t#{{mouse_sgr_flag}}\t#{{alternate_on}}'"
+             #{{keypad_cursor_flag}}\t#{{mouse_standard_flag}}\t#{{mouse_button_flag}}\t#{{mouse_any_flag}}\t#{{mouse_sgr_flag}}'"
         )
     }
 
@@ -829,7 +866,7 @@ pub fn read_sessions(text: &str) -> Vec<SessionRow> {
                 id,
                 windows: fields.next()?.parse().ok()?,
                 attached: fields.next()?.parse().ok()?,
-                name: fields.next()?.to_string(),
+                name: unvis(fields.next()?),
             })
         })
         .collect()
@@ -976,7 +1013,7 @@ impl Model {
                 zoomed: false,
             });
             window.index = index.parse().ok();
-            window.name = name.to_string();
+            window.name = unvis(name);
             if let Ok(cell) = parse_layout(layout) {
                 // A zoomed window shows one pane: its full layout is not what this says, and `%layout-change` tells it.
                 if !window.zoomed {
