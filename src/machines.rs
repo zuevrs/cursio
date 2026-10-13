@@ -543,7 +543,7 @@ fn dot(color: Hsla) -> gpui_kit::Div {
 /// pills in the header of a pane say what is wrong. What it does is the caller's (`on_click`).
 pub fn again_button(
     id: impl Into<gpui_kit::ElementId>,
-    label: &'static str,
+    label: impl Into<gpui_kit::SharedString>,
     color: Hsla,
     height: f32,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -562,7 +562,7 @@ pub fn again_button(
         .cursor_pointer()
         .hover(move |style| style.bg(color.opacity(0.3)))
         .active(move |style| style.bg(color.opacity(0.42)))
-        .child(label)
+        .child(label.into())
 }
 
 /// The machines as chips. With only this Mac there is one, which says whose

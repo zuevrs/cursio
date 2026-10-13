@@ -288,7 +288,12 @@ impl Workspace {
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
     fn command_entry(&self, command: Command) -> Entry {
         let entry = Entry::command(command);
+        let there = self.machine.as_deref().unwrap_or("this computer");
         match command {
+            Command::UpdateThere => Entry { title: format!("Update Cursio on {there}"), ..entry },
+            Command::SendFile => Entry { title: format!("Send File to {there}..."), ..entry },
+            Command::FetchFile => Entry { title: format!("Fetch File from {there}..."), ..entry },
+            Command::ForwardPort => Entry { title: "Forward a Port...".to_string(), detail: Some(format!("from {there}")), ..entry },
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
@@ -377,6 +382,7 @@ impl Workspace {
                     Command::LetGoOfProject => front.is_some_and(|tab| tab.kept_with.is_some()),
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
+                    Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

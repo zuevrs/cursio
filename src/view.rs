@@ -142,6 +142,9 @@ pub enum TerminalViewEvent {
     /// takes the mouse gets it itself, unless Shift is held): the menu of the
     /// pane is wanted there, at this place in the window.
     Menu(Point<Pixels>),
+    /// Files were dropped on a pane of another computer: their paths mean nothing in its shell, so they are not typed,
+    /// and the window decides what to do with the files.
+    Dropped(Vec<PathBuf>),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -1261,8 +1264,13 @@ impl TerminalView {
     }
 
     /// Files dropped on the terminal arrive as their paths, quoted for the
-    /// shell, as if pasted.
+    /// shell, as if pasted. On another computer the files themselves are what
+    /// is wanted there, and the window is told of them.
     fn drop_paths(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        if self.far.is_some() && !paths.paths().is_empty() {
+            cx.emit(TerminalViewEvent::Dropped(paths.paths().to_vec()));
+            return;
+        }
         let mut text = paths
             .paths()
             .iter()

@@ -13,6 +13,7 @@
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200
 //! scroll 400 300 -5   wheel at a point; positive is up
+//! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
 //! ctl theme-1         click the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are)
 //! ctld tab-1          the same pressed twice, as a double click is
@@ -730,6 +731,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (host, text) = (which == "host", unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_machine(host, &text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingsfield" => {
+                    // `settingsfield port-here 3000`: what is typed in a field under a computer (port-here, port-there,
+                    // port-label, path-here, path-there), instead of what was in it.
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let (which, text) = (which.to_string(), unescape(text));
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_field(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

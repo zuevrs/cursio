@@ -525,7 +525,52 @@ impl Shell {
                     .update(cx, |machines, cx| machines.set_status(name, Status::Failed, cx));
             }
         }
+        // The ports that it was asked to forward are made while it is open.
+        if matches!(self.list[ix].slot, Slot::Ready { .. }) {
+            crate::forward::retry_machine(name);
+        }
+        self.sync_forwards();
         cx.notify();
+    }
+
+    /// The forwards of each computer that is open are made, and those of the others are not.
+    fn sync_forwards(&self) {
+        for machine in self.list.iter().filter(|machine| machine.spec.is_some()) {
+            let open = matches!(machine.slot, Slot::Ready { .. });
+            match self.config.machines.iter().find(|spec| spec.name == machine.name) {
+                Some(spec) if open => crate::forward::sync(spec, &self.config.forwards),
+                _ => crate::forward::stop_machine(&machine.name),
+            }
+        }
+    }
+
+    /// The connection to a computer that is open is made again, to use what was just put there. What runs there is not
+    /// ended: the window lets go of it and takes it up again.
+    fn reconnect_machine(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.list.iter().position(|machine| machine.name == name) else { return };
+        let was_front = self.active == ix;
+        self.close_machine(ix, window, cx);
+        self.open_machine(name, was_front, window, cx);
+    }
+
+    /// Files dropped on a tab of another computer are sent to the folder the tab is in, one after the other, and what
+    /// became of them is told once. A file that is there already or is large is not sent from here: a drop is not a yes,
+    /// and the settings ask.
+    fn upload_dropped(&mut self, machine: &str, files: &[PathBuf], folder: &str, cx: &mut Context<Self>) {
+        let Some(spec) = self.config.machines.iter().find(|spec| spec.name == machine).cloned() else { return };
+        let (files, folder) = (files.to_vec(), folder.to_string());
+        self.notifier.announce("Cursio", &format!("Sending to {machine}..."), cx);
+        cx.spawn(async move |this, cx| {
+            let said = cx
+                .background_executor()
+                .spawn(async move {
+                    let never = std::sync::atomic::AtomicBool::new(false);
+                    crate::transfer::upload_dropped(&crate::remote::over(&spec), &spec.host, &files, &folder, &never)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.notifier.announce("Cursio", &said, cx));
+        })
+        .detach();
     }
 
     fn retry(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -554,6 +599,7 @@ impl Shell {
             return;
         }
         let machine = self.list.remove(ix);
+        crate::forward::stop_machine(&machine.name);
         if let Slot::Ready { workspace, .. } = &machine.slot {
             workspace.update(cx, |workspace, cx| workspace.disconnect(cx));
         }
@@ -707,6 +753,13 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_tools(window, cx));
                 }
             }
+            WorkspaceEvent::ComputerDo(machine, what) => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_computer(machine, *what, window, cx));
+                }
+            }
+            WorkspaceEvent::Upload(machine, files, folder) => self.upload_dropped(machine, files, folder, cx),
             // A machine changed the file (it was told to follow a program):
             // they all read it again.
             WorkspaceEvent::ConfigChanged => {
@@ -894,6 +947,7 @@ impl Shell {
                 self.close_settings(window, cx);
                 self.open_machine(name, true, window, cx);
             }
+            SettingsEvent::ReconnectMachine(name) => self.reconnect_machine(name, window, cx),
         }
     }
 
@@ -1000,6 +1054,7 @@ impl Shell {
         }
         self.reset_shortcuts(&old, cx);
         self.publish_extras(cx);
+        self.sync_forwards();
         if let Some(settings) = &self.settings {
             let (theme, choice) = {
                 let workspace = self.local().read(cx);
@@ -1157,12 +1212,14 @@ impl Shell {
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
         // Whoever quits is there to see what was said.
         self.notifier.retract(cx);
+        crate::forward::stop_all();
         cx.quit();
     }
 
     fn quit_and_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_window(window, cx);
         self.notifier.retract(cx);
+        crate::forward::stop_all();
         self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx));
     }
 

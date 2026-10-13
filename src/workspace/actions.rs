@@ -150,6 +150,17 @@ impl Workspace {
                 }
             }
             Command::ReportProblem => self.report_problem(cx),
+            Command::ForwardPort => self.computer_do(crate::settings_ui::Computing::Forward, cx),
+            Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),
+            Command::SendFile => self.computer_do(crate::settings_ui::Computing::Send, cx),
+            Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
+        }
+    }
+
+    /// What is done to the computer that this tab is on is done where the computers are: in the settings.
+    pub(super) fn computer_do(&mut self, what: crate::settings_ui::Computing, cx: &mut Context<Self>) {
+        if let Some(machine) = self.machine.clone() {
+            cx.emit(WorkspaceEvent::ComputerDo(machine, what));
         }
     }
 

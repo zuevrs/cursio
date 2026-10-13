@@ -380,6 +380,7 @@ impl Workspace {
                     }
                     TerminalViewEvent::Copied(chars) => this.note_copy(id, *chars, cx),
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
+                    TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
                 }
             }),
         ];
@@ -466,6 +467,21 @@ impl Workspace {
             .cwd
             .clone()
             .or_else(start_directory)
+    }
+
+    /// Files dropped from the Finder on a pane of another computer go to the folder that pane is in. The window sends
+    /// them (and says what became of them); here it is only known where they are for.
+    fn upload_dropped(&mut self, id: PaneId, files: &[PathBuf], cx: &mut Context<Self>) {
+        let folder = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone());
+        match (self.machine.clone(), folder) {
+            (Some(machine), Some(folder)) => {
+                cx.emit(WorkspaceEvent::Upload(machine, files.to_vec(), folder.to_string_lossy().into_owned()))
+            }
+            _ => cx.emit(WorkspaceEvent::Tell(
+                "This tab does not say which folder it is in, so the files were not sent: Send file, in the computer's row of the settings, asks for one."
+                    .to_string(),
+            )),
+        }
     }
 
     /// Types words that were dictated into the pane the keyboard is in. They
