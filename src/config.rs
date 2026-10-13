@@ -1121,6 +1121,28 @@ impl DiffView {
     }
 }
 
+/// Whether the browser panel (the page that an agent drives with `cursio browser`) comes up by itself.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserPanel {
+    /// The panel at the right shows the browser when an agent opens a page in it, if there is room and the panel is not
+    /// showing something else the person asked for. The keyboard stays where it was.
+    #[default]
+    Auto,
+    /// The panel shows the browser only when it is asked to (its button in the panel's head, or the palette).
+    Manual,
+}
+
+impl BrowserPanel {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            BrowserPanel::Auto => "auto",
+            BrowserPanel::Manual => "manual",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -1224,6 +1246,9 @@ pub struct Config {
     /// A prototype, off unless asked for: the change over the panes is drawn by the kit's `Diff` (virtual list, split view,
     /// selection and copy) and not by Cursio's own rows. See `.par/runs/diffkit/kit-vs-ours.md` for why it is not the default.
     pub diff_kit: bool,
+    /// `auto` (the default) or `manual`: whether the browser panel comes up by itself when an agent opens a page with
+    /// `cursio browser open`. `auto` never takes the keyboard, and needs the room; `manual` shows it only when asked.
+    pub browser_panel: BrowserPanel,
 }
 
 impl Config {
@@ -1634,6 +1659,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # diff_view = "unified"
 # Whether that change is drawn by the kit's viewer: a prototype, off (false) unless asked for.
 # diff_kit = false
+
+# Whether the browser panel (the page an agent drives with `cursio browser`, shown live at
+# the right of the panes, where you can click and type in it too) comes up by itself when
+# an agent opens a page: "auto" (the default; it never takes the keyboard, and needs the
+# room) or "manual" (only when you ask: the Browser button in the panel's head, or
+# "Show the Browser" in the palette).
+# browser_panel = "auto"
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence
 # OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
@@ -2735,6 +2767,15 @@ mod tests {
         assert_eq!(Config::parse("tabs = \"vertical\"").unwrap().tabs, TabsLayout::Vertical);
         assert_eq!(Config::parse("tabs = \"horizontal\"").unwrap().tabs, TabsLayout::Horizontal);
         assert!(Config::parse("tabs = \"diagonal\"").is_err());
+    }
+
+    #[test]
+    fn the_browser_panel_comes_up_by_itself_unless_the_config_says_manual() {
+        assert_eq!(Config::parse("").unwrap().browser_panel, BrowserPanel::Auto);
+        assert_eq!(Config::parse("browser_panel = \"manual\"").unwrap().browser_panel, BrowserPanel::Manual);
+        assert_eq!(Config::parse("browser_panel = \"auto\"").unwrap().browser_panel, BrowserPanel::Auto);
+        assert!(Config::parse("browser_panel = \"sometimes\"").is_err());
+        assert_eq!((BrowserPanel::Auto.word(), BrowserPanel::Manual.word()), ("auto", "manual"));
     }
 
     #[test]

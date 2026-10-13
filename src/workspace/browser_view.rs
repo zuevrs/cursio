@@ -1,0 +1,1347 @@
+//! The browser panel: the page that an agent drives with `cursio browser`, shown live in the panel at the right (a third view
+//! beside the files and the changes), and driven by the person's own mouse and keyboard too. It is one browser: what the person
+//! does goes to the page the agent works on, through the host's view stream (`browser::stream`): the page comes in as pictures
+//! (Chromium's screencast), the mouse and the keys go back as the browser's own input events, scaled from the panel to the page.
+//! There is no web view in the window, and nothing of a page runs in Cursio's process.
+
+use super::*;
+use crate::browser::stream::{self, Header, Link, Ring, Strike, TabInfo, Typing};
+use crate::browser::{self, Cmd};
+use crate::config::BrowserPanel;
+use crate::controls::{Phase, Room, state_block};
+use futures::StreamExt as _;
+use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, StyledImage as _, img};
+use std::sync::mpsc;
+use std::time::SystemTime;
+
+/// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
+const QUALITY: u8 = 70;
+const NAV_HEIGHT: f32 = 34.0;
+const TABS_HEIGHT: f32 = 26.0;
+const STATUS_HEIGHT: f32 = 24.0;
+/// How often a pointer that moves over the page, with no button down, is told to it.
+const MOVE_EVERY: Duration = Duration::from_millis(16);
+/// How long the size of the panel rests before the page's window is made that size.
+const RESIZE_AFTER: Duration = Duration::from_millis(250);
+/// How often the panel looks whether an agent has opened a page.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How long what the browser refused is said in the foot of the panel.
+const SAID_FOR: Duration = Duration::from_secs(6);
+/// How long after its last action an agent is taken to be driving.
+const DRIVING_FOR: Duration = Duration::from_secs(4);
+/// How long the ring where the agent clicked takes to fade, and how long it stays where nothing fades.
+const RING_FADES: Duration = Duration::from_millis(2600);
+const RING_STAYS: Duration = Duration::from_secs(10);
+/// A line of what the agent did fades to this much, over `LINE_FADES`.
+const LINE_LEAST: f32 = 0.35;
+const LINE_FADES: Duration = Duration::from_secs(30);
+/// What a line of a mouse wheel is worth in the page's pixels.
+const WHEEL_LINE: f32 = 40.0;
+
+/// How the panel stands with the browser.
+enum Conn {
+    /// Nothing is shown: the panel is shut, or shows another view.
+    Off,
+    /// The browser is being looked for, started or reached (`Browser::starting` is the task that does it).
+    Starting,
+    /// It is not running: a page can be opened from the panel (which starts it), and so can an agent.
+    Idle,
+    /// There is none to run on this computer.
+    NoBrowser,
+    Live(Live),
+    /// It could not be reached, or what it said was not understood.
+    Failed(String),
+}
+
+/// A view that is open: the browser's pictures come in, what the person does goes out.
+struct Live {
+    link: Arc<Link>,
+    /// What is to be sent, in order, by a thread of its own: the window never waits on a socket.
+    out: mpsc::Sender<Cmd>,
+    _reading: Task<()>,
+}
+
+impl Live {
+    fn send(&self, cmd: Cmd) {
+        let _ = self.out.send(cmd);
+    }
+}
+
+impl Drop for Live {
+    /// Letting go ends the view at the browser, which stops its pictures; it does not wait for a socket that is stuck.
+    fn drop(&mut self) {
+        let link = self.link.clone();
+        std::thread::spawn(move || link.close());
+    }
+}
+
+/// A picture of the page, decoded, and what it is a picture of.
+struct Picture {
+    image: Arc<RenderImage>,
+    seq: u64,
+    /// Its size in pixels.
+    w: u32,
+    h: u32,
+    /// The size of the page's window in CSS pixels, which the picture shows whole: what a point of the picture is mapped to.
+    vw: u32,
+    vh: u32,
+}
+
+/// What comes from the thread that reads the browser.
+enum Event {
+    Frame { picture: Picture, tab: usize, url: String, title: String, loading: bool },
+    Header(Header),
+    Gone(String),
+}
+
+/// Where the page is and what it is called.
+#[derive(Default)]
+struct At {
+    tab: usize,
+    url: String,
+    title: String,
+    loading: bool,
+}
+
+/// What the agent is doing, as the browser last said, and when it was said.
+#[derive(Default)]
+struct AgentSeen {
+    busy: bool,
+    lines: Vec<(String, Instant)>,
+    ring: Option<(Ring, Instant)>,
+}
+
+/// What the browser panel keeps.
+pub(super) struct Browser {
+    /// Where the keyboard is while the page has it.
+    pub(super) focus: FocusHandle,
+    /// The place an address is typed in, made the first time it is wanted.
+    field: Option<Entity<Field>>,
+    conn: Conn,
+    starting: Option<Task<()>>,
+    picture: Option<Picture>,
+    tabs: Vec<TabInfo>,
+    at: At,
+    agent: AgentSeen,
+    /// What the browser refused or could not do, for a few seconds.
+    said: Option<(String, Instant)>,
+    /// Where the picture's place was drawn in the last frame: left, top, width, height, in the window's points.
+    area: Rc<Cell<(f32, f32, f32, f32)>>,
+    /// Whether the page had the keyboard in the last frame (for the scripted runs).
+    keys: Cell<bool>,
+    /// The mouse buttons the page was given as pressed (the browser's bits: left 1, right 2, middle 4); a drag that leaves the
+    /// panel goes on, and is let go of where the pointer comes back or the button is seen to be up.
+    held: i64,
+    last_point: (f64, f64),
+    moved_at: Option<Instant>,
+    /// The size of the page's window that the browser was last asked for, and the one the panel's size comes to.
+    asked: (u32, u32),
+    wanted: (u32, u32),
+    resizing: Option<Task<()>>,
+    /// An address that was typed while the browser was not running: it is opened as soon as it is.
+    pending: Option<String>,
+    /// When an agent last opened a page, as the last look saw it.
+    seen_open: Option<SystemTime>,
+    watch: Option<Task<()>>,
+    /// Redraws for what changes with time alone: the fade of what the agent did, the end of its driving, what was said.
+    clock: Option<Task<()>>,
+}
+
+impl Browser {
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Browser {
+        Browser {
+            focus: cx.focus_handle(),
+            field: None,
+            conn: Conn::Off,
+            starting: None,
+            picture: None,
+            tabs: Vec::new(),
+            at: At::default(),
+            agent: AgentSeen::default(),
+            said: None,
+            area: Rc::default(),
+            keys: Cell::new(false),
+            held: 0,
+            last_point: (0.0, 0.0),
+            moved_at: None,
+            asked: (0, 0),
+            wanted: (0, 0),
+            resizing: None,
+            pending: None,
+            seen_open: None,
+            watch: None,
+            clock: None,
+        }
+    }
+}
+
+/// An address as the bar of the panel shows it at rest: without its scheme, and nothing for a page that is blank.
+fn shown_address(url: &str) -> String {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return String::new();
+    }
+    let bare = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
+    bare.trim_end_matches('/').to_string()
+}
+
+/// What a chip of a tab says: the page's title, or where it is when it has none.
+fn tab_label(tab: &TabInfo) -> String {
+    let title = tab.title.trim();
+    if !title.is_empty() {
+        return title.to_string();
+    }
+    let place = shown_address(&tab.url);
+    if place.is_empty() { "New tab".to_string() } else { place }
+}
+
+/// How plain what the agent did is drawn when it was `age` ago: fully at first, then fading to `LINE_LEAST`.
+fn line_opacity(age: Duration) -> f32 {
+    (1.0 - age.as_secs_f32() / LINE_FADES.as_secs_f32()).clamp(LINE_LEAST, 1.0)
+}
+
+/// The browser's bit of a mouse button, and its name.
+fn button_of(button: MouseButton) -> Option<(i64, &'static str)> {
+    match button {
+        MouseButton::Left => Some((1, "left")),
+        MouseButton::Right => Some((2, "right")),
+        MouseButton::Middle => Some((4, "middle")),
+        _ => None,
+    }
+}
+
+/// How the panel got to the browser, found out away from the window.
+enum Reached {
+    Live(Link, std::os::unix::net::UnixStream),
+    Idle,
+    NoBrowser,
+    Failed(String),
+}
+
+/// Finds the browser of the agents and opens a view of it. A browser that is not running is started only when `start` says so
+/// (a page was asked for from the panel): looking at the panel does not start one.
+fn reach(start: bool, viewport: (u32, u32)) -> Reached {
+    let profile = browser::DEFAULT_PROFILE;
+    if !browser::running(profile) {
+        if browser::find_browser().is_none() {
+            return Reached::NoBrowser;
+        }
+        if !start {
+            return Reached::Idle;
+        }
+        if let Err(error) = browser::start(profile) {
+            return Reached::Failed(error);
+        }
+    }
+    match stream::connect(profile, None, viewport, QUALITY) {
+        Ok((_, link, stream)) => Reached::Live(link, stream),
+        Err(error) => Reached::Failed(error),
+    }
+}
+
+impl Workspace {
+    // ---- keeping the view -------------------------------------------------
+
+    /// Whether the panel is where the browser is shown now: it is open, on this view, and the browser is on this computer.
+    fn browser_wanted(&self) -> bool {
+        self.files.open && self.files.card.view == card::View::Browser && self.machine.is_none()
+    }
+
+    /// Opens a view of the browser while the panel shows it, and lets go of it when it does not: a browser nobody watches is
+    /// not sent a picture. Called with every frame; it does something only when something is different.
+    pub(super) fn browser_follow(&mut self, cx: &mut Context<Self>) {
+        if self.browser_wanted() {
+            if matches!(self.browser.conn, Conn::Off) {
+                self.browser_begin(false, cx);
+            }
+            self.browser_size(cx);
+        } else if !matches!(self.browser.conn, Conn::Off) {
+            self.browser_end(cx);
+        }
+    }
+
+    /// Lets go of the browser and of what was seen of it.
+    fn browser_end(&mut self, cx: &mut Context<Self>) {
+        let browser = &mut self.browser;
+        browser.conn = Conn::Off;
+        browser.starting = None;
+        if let Some(old) = browser.picture.take() {
+            cx.drop_image(old.image, None);
+        }
+        browser.tabs.clear();
+        browser.at = At::default();
+        browser.agent = AgentSeen::default();
+        browser.said = None;
+        browser.held = 0;
+        browser.resizing = None;
+        browser.pending = None;
+        browser.clock = None;
+    }
+
+    /// The panel looks for the browser, opens a view of it (starting it when `start` says so), and shows what it finds.
+    fn browser_begin(&mut self, start: bool, cx: &mut Context<Self>) {
+        let (_, _, width, height) = self.browser.area.get();
+        let viewport = if width < 50.0 || height < 50.0 { (900, 640) } else { stream::viewport_for((width, height)) };
+        self.browser.asked = viewport;
+        self.browser.wanted = viewport;
+        self.browser.conn = Conn::Starting;
+        self.browser.starting = Some(cx.spawn(async move |this, cx| {
+            let reached = cx.background_executor().spawn(async move { reach(start, viewport) }).await;
+            let _ = this.update(cx, |this, cx| this.browser_reached(reached, cx));
+        }));
+        cx.notify();
+    }
+
+    /// What the looking came to.
+    fn browser_reached(&mut self, reached: Reached, cx: &mut Context<Self>) {
+        if !matches!(self.browser.conn, Conn::Starting) {
+            return;
+        }
+        self.browser.starting = None;
+        match reached {
+            Reached::Idle => self.browser.conn = Conn::Idle,
+            Reached::NoBrowser => self.browser.conn = Conn::NoBrowser,
+            Reached::Failed(error) => self.browser.conn = Conn::Failed(error),
+            Reached::Live(link, stream) => self.browser_live(link, stream, cx),
+        }
+        cx.notify();
+    }
+
+    /// A view is open: a thread reads what the browser sends (and hands each picture over decoded and acknowledged), another
+    /// writes what the person does, and a task of the window takes the news.
+    fn browser_live(&mut self, link: Link, stream: std::os::unix::net::UnixStream, cx: &mut Context<Self>) {
+        let link = Arc::new(link);
+        let (news, mut heard) = futures::channel::mpsc::unbounded::<Event>();
+        let (out, queue) = mpsc::channel::<Cmd>();
+        let svg = cx.svg_renderer();
+        {
+            let (link, news) = (link.clone(), news.clone());
+            std::thread::spawn(move || {
+                let ended = stream::read_messages(stream, |message| match message.header {
+                    Header::Frame { tab, seq, w, h, vw, vh, url, title, loading } => {
+                        let decoded = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Jpeg, message.body).to_image_data(svg.clone());
+                        // The browser sends the next one when this one is acknowledged: after it is decoded, not before.
+                        let _ = link.send(&Cmd::ViewFrameAck { seq });
+                        match decoded {
+                            Ok(image) => news
+                                .unbounded_send(Event::Frame { picture: Picture { image, seq, w, h, vw, vh }, tab, url, title, loading })
+                                .is_ok(),
+                            // A picture that does not decode is skipped; the next one may.
+                            Err(_) => true,
+                        }
+                    }
+                    header => news.unbounded_send(Event::Header(header)).is_ok(),
+                });
+                let _ = news.unbounded_send(Event::Gone(ended.unwrap_or_default()));
+            });
+        }
+        {
+            let link = link.clone();
+            std::thread::spawn(move || {
+                for cmd in queue {
+                    if link.send(&cmd).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let reading = cx.spawn(async move |this, cx| {
+            while let Some(event) = heard.next().await {
+                if this.update(cx, |this, cx| this.browser_event(event, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        let live = Live { link, out, _reading: reading };
+        if let Some(url) = self.browser.pending.take() {
+            live.send(Cmd::Navigate { url });
+        }
+        self.browser.conn = Conn::Live(live);
+    }
+
+    /// Something came from the browser.
+    fn browser_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        if !matches!(self.browser.conn, Conn::Live(_)) {
+            return;
+        }
+        match event {
+            Event::Frame { picture, tab, url, title, loading } => {
+                if let Some(old) = self.browser.picture.replace(picture) {
+                    cx.drop_image(old.image, None);
+                }
+                self.browser.at = At { tab, url, title, loading };
+            }
+            Event::Header(header) => match header {
+                Header::Tabs { tabs } => self.browser.tabs = tabs,
+                Header::State { tab, url, title, loading } => self.browser.at = At { tab, url, title, loading },
+                Header::Agent { busy, lines, ring } => self.browser_agent_said(busy, lines, ring, cx),
+                Header::Said { ok, text } => {
+                    if !ok {
+                        self.browser_say(text, cx);
+                    }
+                }
+                Header::Copied { text } => {
+                    if !text.is_empty() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    }
+                }
+                Header::Bye { .. } | Header::Frame { .. } => {}
+            },
+            Event::Gone(why) => {
+                // The browser went away (stopped, or ended by itself when it had been idle): a page can be opened to start
+                // it again. What is not that is a trouble, and is said.
+                self.browser.conn = if why.is_empty() || why == "the browser ended" { Conn::Idle } else { Conn::Failed(why) };
+                if let Some(old) = self.browser.picture.take() {
+                    cx.drop_image(old.image, None);
+                }
+                self.browser.tabs.clear();
+                self.browser.held = 0;
+            }
+        }
+        cx.notify();
+    }
+
+    /// What the agent has done, as the browser says it: kept with the time it was said, so that it can fade.
+    fn browser_agent_said(&mut self, busy: bool, lines: Vec<stream::AgentLine>, ring: Option<Ring>, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let agent = &mut self.browser.agent;
+        agent.busy = busy;
+        agent.lines = lines
+            .into_iter()
+            .map(|line| (line.text, now.checked_sub(Duration::from_millis(line.age_ms)).unwrap_or(now)))
+            .collect();
+        if let Some(ring) = ring
+            && agent.ring.is_none_or(|(known, _)| known.n != ring.n)
+        {
+            agent.ring = Some((ring, now));
+        }
+        self.browser_tick(cx);
+    }
+
+    /// Has the panel drawn again now and then for a while, for what changes with time and nothing else. Where motion is not
+    /// wanted nothing fades, so nothing is drawn for it.
+    fn browser_tick(&mut self, cx: &mut Context<Self>) {
+        if !widgets::moves() {
+            return;
+        }
+        self.browser.clock = Some(cx.spawn(async move |this, cx| {
+            for _ in 0..40 {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Says something in the foot of the panel, for a few seconds.
+    fn browser_say(&mut self, text: String, cx: &mut Context<Self>) {
+        self.browser.said = Some((text, Instant::now()));
+        self.browser.clock = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAID_FOR + Duration::from_millis(100)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+        cx.notify();
+    }
+
+    /// Sends what the person did to the browser, when there is one.
+    fn browser_send(&self, cmd: Cmd) {
+        if let Conn::Live(live) = &self.browser.conn {
+            live.send(cmd);
+        }
+    }
+
+    /// The page's window is made the size of the panel's place for it, once the panel has rested at that size.
+    fn browser_size(&mut self, cx: &mut Context<Self>) {
+        let (_, _, width, height) = self.browser.area.get();
+        if width < 50.0 || height < 50.0 || !matches!(self.browser.conn, Conn::Live(_)) {
+            return;
+        }
+        let want = stream::viewport_for((width, height));
+        if want != self.browser.wanted {
+            self.browser.wanted = want;
+            self.browser.resizing = None;
+        }
+        if want != self.browser.asked && self.browser.resizing.is_none() {
+            self.browser.resizing = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RESIZE_AFTER).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.browser.resizing = None;
+                    if this.browser.wanted != this.browser.asked {
+                        let (width, height) = this.browser.wanted;
+                        this.browser.asked = this.browser.wanted;
+                        this.browser_send(Cmd::ViewResize { width, height });
+                    }
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    // ---- showing the panel by itself ---------------------------------------
+
+    /// Looks, now and then, whether an agent has opened a page, and shows the browser when it has (`browser_panel = auto`).
+    /// Called once, when the window is made.
+    pub(super) fn browser_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A page that was opened before the window was is not news.
+        self.browser.seen_open = browser::opened_at(browser::DEFAULT_PROFILE);
+        self.browser.watch = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                if this.update_in(cx, |this, window, cx| this.browser_look(window, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// One look: a page opened since the last one brings the panel up, if it is shut and there is room for it. It does not move
+    /// the keyboard, and it does not take a view that the person is on (the files, the changes) away.
+    fn browser_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = browser::opened_at(browser::DEFAULT_PROFILE);
+        let fresh = seen.is_some() && seen != self.browser.seen_open;
+        self.browser.seen_open = seen;
+        if !fresh || self.machine.is_some() {
+            return;
+        }
+        if self.browser_wanted() {
+            // The panel is there, and waited for a page.
+            if matches!(self.browser.conn, Conn::Idle | Conn::Failed(_)) {
+                self.browser_begin(false, cx);
+            }
+            return;
+        }
+        if self.config.browser_panel != BrowserPanel::Auto || self.files.open || !self.browser_has_room(window) {
+            return;
+        }
+        self.card_open(card::View::Browser, window, cx);
+    }
+
+    /// Whether the panel at the right would be drawn if it were opened now.
+    fn browser_has_room(&mut self, window: &Window) -> bool {
+        let was = std::mem::replace(&mut self.files.open, true);
+        let room = self.dock_drawn(files_panel::Side::Right, window);
+        self.files.open = was;
+        room
+    }
+
+    /// Whether the page has the keyboard (the view is on and the focus is in it).
+    pub(super) fn browser_has_keyboard(&self, window: &Window) -> bool {
+        self.browser.focus.is_focused(window)
+    }
+
+    /// Whether the address bar has it.
+    pub(super) fn browser_address_has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
+    }
+
+    // ---- the address --------------------------------------------------------
+
+    /// The place an address is typed in, made the first time it is wanted.
+    fn browser_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Field> {
+        if let Some(field) = &self.browser.field {
+            return field.clone();
+        }
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new("Type an address", theme, 12.5, window, cx));
+        self.browser.field = Some(field.clone());
+        field
+    }
+
+    /// The keyboard goes to the address bar, with the page's address in it, all of it chosen.
+    fn browser_edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let field = self.browser_field(window, cx);
+        if field.read(cx).focus.is_focused(window) {
+            return;
+        }
+        let url = if self.browser.at.url == "about:blank" { String::new() } else { self.browser.at.url.clone() };
+        field.update(cx, |field, cx| field.preset(&url, window, cx));
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        field.update(cx, |field, cx| field.select_all(window, cx));
+        cx.notify();
+    }
+
+    /// A key in the address bar that is not for the text: Enter opens the page, Esc gives the keyboard back.
+    fn browser_address_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "enter" => {
+                let typed = self.browser.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
+                self.browser_go(&typed, window, cx);
+            }
+            "escape" => {
+                let focus = self.browser.focus.clone();
+                window.focus(&focus, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said.
+    fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match stream::typed_address(typed) {
+            Err(why) => self.browser_say(why, cx),
+            Ok(url) => {
+                match &self.browser.conn {
+                    Conn::Live(live) => live.send(Cmd::Navigate { url }),
+                    Conn::Idle | Conn::Failed(_) => {
+                        self.browser.pending = Some(url);
+                        self.browser_begin(true, cx);
+                    }
+                    _ => return,
+                }
+                // The page it opens is what the person looks at, and types in.
+                let focus = self.browser.focus.clone();
+                window.focus(&focus, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    // ---- the mouse ------------------------------------------------------------
+
+    /// The point of the page that is under a point of the window.
+    fn browser_point(&self, position: gpui_kit::Point<gpui_kit::Pixels>, clamp: bool) -> Option<(f64, f64)> {
+        let picture = self.browser.picture.as_ref()?;
+        let (left, top, width, height) = self.browser.area.get();
+        stream::to_page((f32::from(position.x) - left, f32::from(position.y) - top), (width, height), (picture.vw, picture.vh), clamp)
+    }
+
+    fn browser_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A click gives the page the keyboard, wherever in its place it is.
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.stop_propagation();
+        let Some((bit, name)) = button_of(event.button) else { return };
+        let Some((x, y)) = self.browser_point(event.position, false) else { return };
+        self.browser.held |= bit;
+        self.browser.last_point = (x, y);
+        self.browser_send(Cmd::InputMouse {
+            kind: "pressed".into(),
+            x,
+            y,
+            button: name.into(),
+            buttons: self.browser.held,
+            clicks: event.click_count.clamp(1, 3) as i64,
+            modifiers: browser_modifiers(&event.modifiers),
+        });
+        cx.notify();
+    }
+
+    fn browser_mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        let Some((bit, name)) = button_of(event.button) else { return };
+        if self.browser.held & bit == 0 {
+            return;
+        }
+        let (x, y) = self.browser_point(event.position, true).unwrap_or(self.browser.last_point);
+        self.browser.held &= !bit;
+        self.browser.last_point = (x, y);
+        self.browser_send(Cmd::InputMouse {
+            kind: "released".into(),
+            x,
+            y,
+            button: name.into(),
+            buttons: self.browser.held,
+            clicks: event.click_count.clamp(1, 3) as i64,
+            modifiers: browser_modifiers(&event.modifiers),
+        });
+        cx.stop_propagation();
+    }
+
+    /// The pointer moves over the page with no button down: the page is told, now and then.
+    fn browser_hover(&mut self, event: &MouseMoveEvent) {
+        if self.browser.held != 0 || !matches!(self.browser.conn, Conn::Live(_)) {
+            return;
+        }
+        if self.browser.moved_at.is_some_and(|at| at.elapsed() < MOVE_EVERY) {
+            return;
+        }
+        let Some((x, y)) = self.browser_point(event.position, false) else { return };
+        self.browser.moved_at = Some(Instant::now());
+        self.browser.last_point = (x, y);
+        self.browser_send(Cmd::InputMouse {
+            kind: "moved".into(),
+            x,
+            y,
+            button: "none".into(),
+            buttons: 0,
+            clicks: 0,
+            modifiers: browser_modifiers(&event.modifiers),
+        });
+    }
+
+    /// The pointer moves anywhere in the window while the page has a button down: the drag goes on, as far as the edge of the page
+    /// when the pointer is outside it. A button that is seen to be up is let go of.
+    pub(super) fn browser_drag(&mut self, event: &MouseMoveEvent) {
+        if self.browser.held == 0 || !matches!(self.browser.conn, Conn::Live(_)) {
+            return;
+        }
+        let (x, y) = self.browser_point(event.position, true).unwrap_or(self.browser.last_point);
+        self.browser.last_point = (x, y);
+        let modifiers = browser_modifiers(&event.modifiers);
+        if event.pressed_button.is_none() {
+            for (bit, name) in [(1, "left"), (2, "right"), (4, "middle")] {
+                if self.browser.held & bit != 0 {
+                    self.browser.held &= !bit;
+                    self.browser_send(Cmd::InputMouse {
+                        kind: "released".into(),
+                        x,
+                        y,
+                        button: name.into(),
+                        buttons: self.browser.held,
+                        clicks: 1,
+                        modifiers,
+                    });
+                }
+            }
+            return;
+        }
+        if self.browser.moved_at.is_some_and(|at| at.elapsed() < MOVE_EVERY / 2) {
+            return;
+        }
+        self.browser.moved_at = Some(Instant::now());
+        let name = if self.browser.held & 1 != 0 {
+            "left"
+        } else if self.browser.held & 2 != 0 {
+            "right"
+        } else {
+            "middle"
+        };
+        self.browser_send(Cmd::InputMouse { kind: "moved".into(), x, y, button: name.into(), buttons: self.browser.held, clicks: 0, modifiers });
+    }
+
+    fn browser_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        let Some((x, y)) = self.browser_point(event.position, false) else { return };
+        // The window says how far the content is to move; the page is told how far to scroll, which is the other way.
+        let (dx, dy) = match event.delta {
+            ScrollDelta::Pixels(pixels) => (-f32::from(pixels.x), -f32::from(pixels.y)),
+            ScrollDelta::Lines(lines) => (-lines.x * WHEEL_LINE, -lines.y * WHEEL_LINE),
+        };
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        self.browser_send(Cmd::InputWheel { x, y, dx: f64::from(dx), dy: f64::from(dy), modifiers: browser_modifiers(&event.modifiers) });
+        cx.stop_propagation();
+    }
+
+    // ---- the keyboard ---------------------------------------------------------
+
+    /// A key while the page has the keyboard. What the window owns (⌘T, ⌘W, ⌘P, the tabs) is left to the window; ⌘. gives the
+    /// keyboard back to the terminal; ⌘L goes to the address; ⌘C, ⌘X and ⌘V go through the clipboard of the window; Escape and
+    /// everything else is the page's.
+    pub(super) fn browser_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let key = keystroke.key.as_str();
+        let modifiers = keystroke.modifiers;
+        if modifiers.platform {
+            match key {
+                "." => self.focus_current(window, cx),
+                "l" => self.browser_edit_address(window, cx),
+                "v" => match cx.read_from_clipboard().and_then(|item| item.text()) {
+                    Some(text) if !text.is_empty() => self.browser_send(Cmd::InputText { text }),
+                    _ => {}
+                },
+                "c" | "x" => self.browser_send(Cmd::InputCopy { cut: key == "x" }),
+                // What a text field has, and a page with one.
+                "a" | "z" | "left" | "right" | "backspace" => {
+                    self.browser_strike(&Strike {
+                        key,
+                        text: None,
+                        ctrl: modifiers.control,
+                        alt: modifiers.alt,
+                        shift: modifiers.shift,
+                        cmd: true,
+                        repeat: event.is_held,
+                    });
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
+        // Tab and Shift-Tab are the page's; Control-Tab moves between the window's tabs.
+        if modifiers.control && key == "tab" {
+            return;
+        }
+        let strike = Strike {
+            key,
+            text: keystroke.key_char.as_deref(),
+            ctrl: modifiers.control,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            cmd: false,
+            repeat: event.is_held,
+        };
+        if self.browser_strike(&strike) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// What a key is to the page, sent. It is false when there is no page to send it to.
+    fn browser_strike(&self, strike: &Strike) -> bool {
+        let Conn::Live(live) = &self.browser.conn else { return false };
+        match stream::typing(strike) {
+            Typing::Keys(keys) => {
+                for key in keys {
+                    live.send(Cmd::InputKey {
+                        kind: key.kind.to_string(),
+                        key: key.key,
+                        code: key.code,
+                        vk: key.vk,
+                        text: key.text,
+                        modifiers: key.modifiers,
+                        commands: key.commands.into_iter().map(str::to_string).collect(),
+                        repeat: key.repeat,
+                    });
+                }
+            }
+            Typing::Insert(text) => live.send(Cmd::InputText { text }),
+            Typing::Nothing => {}
+        }
+        true
+    }
+
+    /// Text as an input method would type it (the scripted runs' `type`): into the address bar when the keyboard is there, or
+    /// into the page. It is false when the keyboard is in neither.
+    pub(super) fn browser_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(field) = self.browser.field.clone()
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return true;
+        }
+        if !self.browser.focus.is_focused(window) {
+            return false;
+        }
+        for ch in text.chars() {
+            let one = ch.to_string();
+            let named = match ch {
+                '\n' | '\r' => Some("enter"),
+                '\t' => Some("tab"),
+                ' ' => Some("space"),
+                _ => None,
+            };
+            let lower = ch.to_lowercase().to_string();
+            self.browser_strike(&Strike {
+                key: named.unwrap_or(&lower),
+                text: Some(&one),
+                shift: ch.is_uppercase(),
+                ..Strike::default()
+            });
+        }
+        true
+    }
+
+    // ---- drawing --------------------------------------------------------------
+
+    /// The panel, as the body of the card of the panel at the right: the address bar and the tabs of the browser, its page,
+    /// what the agent is doing, and a line of how things stand. Without a browser to show, a block says why, and what to do.
+    pub(super) fn render_browser(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
+        self.browser.keys.set(self.browser.focus.is_focused(window));
+        let body = match (&self.machine, &self.browser.conn) {
+            (Some(machine), _) => block(Phase::Empty, format!("The browser of {machine} is not shown yet"))
+                .icon(assets::GLOBE)
+                .hint("It runs on that computer, where its agent is. This panel shows the browser of the computer Cursio is on.")
+                .into_any_element(),
+            (None, Conn::NoBrowser) => block(Phase::Failed, "No browser to show".to_string())
+                .hint("Install Google Chrome, Chromium, Brave or Edge, or name one with CURSIO_BROWSER=/path/to/it.")
+                .reason("no Chromium-based browser was found on this computer", mono)
+                .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(false, cx)))
+                .into_any_element(),
+            (None, Conn::Failed(why)) => block(Phase::Failed, "The browser could not be shown".to_string())
+                .hint("Try again, or open a page from here to start it afresh.")
+                .reason(why, mono)
+                .retry("browser-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_begin(true, cx)))
+                .into_any_element(),
+            (None, Conn::Off | Conn::Starting) => {
+                block(Phase::Loading, "Looking for the browser\u{2026}".to_string()).into_any_element()
+            }
+            (None, Conn::Idle) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(self.browser_address(false, window, cx))
+                .child(
+                    div().flex_1().min_h_0().child(
+                        block(Phase::Empty, "Open a page".to_string())
+                            .icon(assets::GLOBE)
+                            .hint("Type an address above, or let an agent open one: cursio browser open example.com")
+                            .into_any_element(),
+                    ),
+                )
+                .into_any_element(),
+            (None, Conn::Live(_)) => self.browser_live_body(width, window, cx).into_any_element(),
+        };
+        div().flex_1().min_h_0().flex().flex_col().child(body)
+    }
+
+    /// The browser is open: its bar, its tabs, its page, what the agent is doing and the line of how things stand.
+    fn browser_live_body(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let driving = self.browser.agent.busy
+            || self.browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.browser_address(true, window, cx))
+            .child(self.browser_tabs(cx))
+            .child(self.browser_page(driving, window, cx))
+            .children(self.browser_agent(driving))
+            .child(self.browser_status(width, window, cx))
+            .text_color(theme.text)
+    }
+
+    /// The bar: back, forward, reload (or stop), and the address.
+    fn browser_address(&self, live: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let loading = live && self.browser.at.loading;
+        let editing = self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
+        let address = shown_address(&self.browser.at.url);
+        let reload = if loading {
+            probe::named(
+                round_button("browser-reload", assets::CLOSE, theme, 24.0)
+                    .tooltip(widgets::tip("Stop loading", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::InputStop))),
+                || "browser-reload".to_string(),
+            )
+        } else {
+            probe::named(
+                round_button("browser-reload", assets::RELOAD, theme, 24.0)
+                    .tooltip(widgets::tip("Reload", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Reload))),
+                || "browser-reload".to_string(),
+            )
+        };
+        div()
+            .flex_none()
+            .h(px(NAV_HEIGHT))
+            .px(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(probe::named(
+                round_button("browser-back", assets::ARROW_LEFT, theme, 24.0)
+                    .tooltip(widgets::tip("Back", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Back))),
+                || "browser-back".to_string(),
+            ))
+            .child(probe::named(
+                round_button("browser-forward", assets::ARROW_RIGHT, theme, 24.0)
+                    .tooltip(widgets::tip("Forward", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Forward))),
+                || "browser-forward".to_string(),
+            ))
+            .child(reload)
+            .child(div().w(px(4.0)))
+            .child(probe::named(
+                div()
+                    .id("browser-url")
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(26.0))
+                    .px(px(9.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .rounded(px(widgets::RADIUS))
+                    .bg(theme.chip)
+                    .border_1()
+                    .border_color(if editing { theme.accent } else { gpui_kit::transparent_black() })
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                            // A click in a bar that is being typed in is the text's, to put the caret.
+                            if !this.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+                                this.browser_edit_address(window, cx);
+                                cx.stop_propagation();
+                            }
+                        }),
+                    )
+                    .child(glyph(assets::GLOBE, controls::ICON, theme.text_dim))
+                    .child(match (&self.browser.field, editing) {
+                        (Some(field), true) => div()
+                            .flex_1()
+                            .min_w_0()
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_address_key(event, window, cx)))
+                            .child(field.clone())
+                            .into_any_element(),
+                        _ => div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
+                            .child(SharedString::from(if address.is_empty() { "Type an address".to_string() } else { address }))
+                            .into_any_element(),
+                    }),
+                || "browser-url".to_string(),
+            ))
+    }
+
+    /// The tabs of the browser as small chips: one is shown, a click on another shows it, its cross closes it, and the plus opens a
+    /// new one.
+    fn browser_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .h(px(TABS_HEIGHT))
+            .px(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .overflow_hidden()
+            .children(self.browser.tabs.iter().map(|tab| {
+                let n = tab.n;
+                let current = tab.current;
+                probe::named(
+                    div()
+                        .id(("browser-tab", n))
+                        .flex_none()
+                        .h(px(22.0))
+                        .min_w(px(48.0))
+                        .max_w(px(140.0))
+                        .pl(px(9.0))
+                        .pr(px(3.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .rounded(px(widgets::RADIUS))
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .bg(if current { theme.chip } else { gpui_kit::transparent_black() })
+                        .text_color(if current { theme.text } else { theme.text_dim })
+                        .hover(|style| style.bg(theme.pill_hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.browser_send(Cmd::Tab { index: n })))
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(tab_label(tab))))
+                        .child(probe::named(
+                            round_button(("browser-tab-close", n), assets::CLOSE, theme, 16.0).on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| {
+                                    this.browser_send(Cmd::CloseTab { index: Some(n) });
+                                    cx.stop_propagation();
+                                },
+                            )),
+                            move || format!("browser-tab-close-{n}"),
+                        )),
+                    move || format!("browser-tab-{n}"),
+                )
+            }))
+            .child(probe::named(
+                round_button("browser-newtab", assets::PLUS, theme, 20.0)
+                    .tooltip(widgets::tip("New tab", None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.browser_send(Cmd::NewTab { url: None });
+                        this.browser_edit_address(window, cx);
+                    })),
+                || "browser-newtab".to_string(),
+            ))
+    }
+
+    /// The page: its latest picture, kept whole in the place and the middle of it, with the ring where the agent clicked and a
+    /// line round it when the agent is driving or the page has the keyboard. Everything the mouse and the keyboard do here goes to
+    /// the page.
+    fn browser_page(&self, driving: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let focused = self.browser.focus.is_focused(window);
+        let area = self.browser.area.clone();
+        let (viewport, shot) = match &self.browser.picture {
+            Some(picture) => (Some((picture.vw, picture.vh)), Some(picture.image.clone())),
+            None => (None, None),
+        };
+        let ring = self.browser.agent.ring.as_ref().and_then(|(ring, at)| {
+            let (_, _, width, height) = area.get();
+            let (x, y) = stream::to_panel((ring.x, ring.y), (width, height), viewport?)?;
+            let age = at.elapsed();
+            let moves = widgets::moves();
+            if (moves && age >= RING_FADES) || (!moves && age >= RING_STAYS) {
+                return None;
+            }
+            // Where it is drawn is in the window's own points, as the place for the picture was measured.
+            let disc = div()
+                .absolute()
+                .left(gpui_kit::px(x - 14.0))
+                .top(gpui_kit::px(y - 14.0))
+                .size(gpui_kit::px(28.0))
+                .rounded_full()
+                .border_2()
+                .border_color(theme.accent)
+                .bg(theme.accent.opacity(0.18));
+            Some(widgets::eased(moves, probe::named(disc, || "browser-ring".to_string()), ("browser-ring", ring.n as usize), RING_FADES, |disc: gpui_kit::Div, done| {
+                disc.opacity(1.0 - widgets::settle(done))
+            }))
+        });
+        let line = if focused {
+            Some(theme.accent)
+        } else if driving {
+            Some(theme.accent.opacity(0.5))
+        } else {
+            None
+        };
+        probe::named(
+            div()
+                .id("browser-page")
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .overflow_hidden()
+                .bg(theme.card)
+                .track_focus(&self.browser.focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_key(event, window, cx)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.browser_mouse_down(event, window, cx)))
+                .on_mouse_down(MouseButton::Right, cx.listener(|this, event: &MouseDownEvent, window, cx| this.browser_mouse_down(event, window, cx)))
+                .on_mouse_down(MouseButton::Middle, cx.listener(|this, event: &MouseDownEvent, window, cx| this.browser_mouse_down(event, window, cx)))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
+                .on_mouse_up(MouseButton::Right, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
+                .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.browser_hover(event)))
+                .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| this.browser_wheel(event, cx)))
+                .child(
+                    canvas(move |bounds, _, _| {
+                        area.set((
+                            f32::from(bounds.origin.x),
+                            f32::from(bounds.origin.y),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                        ))
+                    }, |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+                )
+                .children(shot.map(|image| {
+                    img(ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Contain)
+                }))
+                .when(self.browser.picture.is_none(), |page| {
+                    page.child(state_block(Phase::Loading, Room::Panel, "Loading the page\u{2026}", &theme))
+                })
+                .children(ring)
+                .children(line.map(|color| {
+                    div().absolute().top_0().left_0().size_full().border_2().border_color(color)
+                })),
+            || "browser-page".to_string(),
+        )
+    }
+
+    /// What the agent did last (up to three things, the newest at the bottom, fading as they age) and a pulse while it is driving.
+    fn browser_agent(&self, driving: bool) -> Option<impl IntoElement> {
+        let theme = self.theme;
+        let lines = &self.browser.agent.lines;
+        if lines.is_empty() && !driving {
+            return None;
+        }
+        let shown = lines.len().saturating_sub(3);
+        let moves = widgets::moves();
+        Some(probe::named(
+            div()
+                .id("browser-agent")
+                .flex_none()
+                .px(px(10.0))
+                .py(px(5.0))
+                .border_t_1()
+                .border_color(theme.card_border)
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(11.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(if driving { theme.accent } else { theme.text_faint })
+                        .child(if driving {
+                            widgets::breathing(widgets::dot(theme.accent, 6.0), "browser-driving")
+                        } else {
+                            widgets::dot(theme.text_faint, 6.0).into_any_element()
+                        })
+                        .child(if driving { "The agent is driving" } else { "The agent" }),
+                )
+                .children(lines.iter().skip(shown).map(|(text, at)| {
+                    div()
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_dim)
+                        .opacity(if moves { line_opacity(at.elapsed()) } else { 1.0 })
+                        .child(SharedString::from(text.clone()))
+                })),
+            || "browser-agent".to_string(),
+        ))
+    }
+
+    /// The line at the foot: how the page stands (or what the browser refused), and the way back to the terminal.
+    fn browser_status(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let said = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
+        let at = &self.browser.at;
+        let title = at.title.trim();
+        let standing = match (&said, at.loading) {
+            (Some(text), _) => text.clone(),
+            (None, true) if title.is_empty() => "Loading\u{2026}".to_string(),
+            (None, true) => format!("Loading\u{2026} {title}"),
+            (None, false) if title.is_empty() => shown_address(&at.url),
+            (None, false) => title.to_string(),
+        };
+        let kept = self.browser.focus.is_focused(window);
+        div()
+            .flex_none()
+            .h(px(STATUS_HEIGHT))
+            .px(px(10.0))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .text_size(px(11.0))
+            .child(probe::named(
+                div()
+                    .id("browser-status")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(if said.is_some() { theme.danger } else { theme.text_faint })
+                    .child(SharedString::from(standing)),
+                || "browser-status".to_string(),
+            ))
+            .child(probe::named(
+                div()
+                    .id("browser-terminal")
+                    .flex_none()
+                    .h(px(18.0))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(widgets::RADIUS))
+                    .cursor_pointer()
+                    .text_color(if kept { theme.text_dim } else { theme.text_faint })
+                    .hover(|style| style.bg(theme.pill_hover))
+                    .tooltip(widgets::tip("Back to the terminal", Some("The keyboard goes back to the pane you were in"), Some("\u{2318}.".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.focus_current(window, cx);
+                        cx.notify();
+                    }))
+                    .child(SharedString::from(if width >= 300.0 {
+                        "Return to the terminal  \u{2318}."
+                    } else {
+                        "Terminal  \u{2318}."
+                    })),
+                || "browser-terminal".to_string(),
+            ))
+    }
+
+    // ---- for the scripted runs ---------------------------------------------
+
+    /// What the panel shows, in words, for the harness.
+    pub(super) fn browser_describe(&self, out: &mut String) {
+        let browser = &self.browser;
+        let state = match (&self.machine, &browser.conn) {
+            (Some(machine), _) => format!("the browser of {machine} is not shown yet"),
+            (None, Conn::Off) => "off".to_string(),
+            (None, Conn::Starting) => "starting".to_string(),
+            (None, Conn::Idle) => "not running".to_string(),
+            (None, Conn::NoBrowser) => "no browser found".to_string(),
+            (None, Conn::Live(_)) => "live".to_string(),
+            (None, Conn::Failed(why)) => format!("failed: {}", controls::reason_line(why)),
+        };
+        out.push_str(&format!("browser: {state} (panel {})\n", self.config.browser_panel.word()));
+        let (left, top, width, height) = browser.area.get();
+        out.push_str(&format!("browser area: {left:.1},{top:.1} {width:.1}x{height:.1}\n"));
+        if let Some(picture) = &browser.picture {
+            out.push_str(&format!(
+                "browser frame: {}x{} of a page {}x{} (frame {}), asked {}x{}\n",
+                picture.w, picture.h, picture.vw, picture.vh, picture.seq, browser.asked.0, browser.asked.1
+            ));
+        }
+        if matches!(browser.conn, Conn::Live(_)) {
+            out.push_str(&format!(
+                "browser page: \"{}\" {} (tab {}{})\n",
+                browser.at.title,
+                browser.at.url,
+                browser.at.tab,
+                if browser.at.loading { ", loading" } else { "" }
+            ));
+            let tabs: Vec<String> = browser
+                .tabs
+                .iter()
+                .map(|tab| format!("{} \"{}\"{}", tab.n, tab.title, if tab.current { " *" } else { "" }))
+                .collect();
+            out.push_str(&format!("browser tabs: {}: {}\n", tabs.len(), tabs.join(", ")));
+            let driving = browser.agent.busy || browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
+            let lines: Vec<&str> = browser.agent.lines.iter().map(|(text, _)| text.as_str()).collect();
+            out.push_str(&format!(
+                "browser agent: {}, {} lines: {}\n",
+                if driving { "driving" } else { "quiet" },
+                lines.len(),
+                lines.join(" | ")
+            ));
+            if let Some((ring, _)) = &browser.agent.ring {
+                out.push_str(&format!("browser ring: {:.0},{:.0} (click {})\n", ring.x, ring.y, ring.n));
+            }
+            out.push_str(&format!("browser keyboard: {}\n", if browser.keys.get() { "page" } else { "elsewhere" }));
+        }
+        if let Some((text, at)) = &browser.said
+            && at.elapsed() < SAID_FOR
+        {
+            out.push_str(&format!("browser said: {text}\n"));
+        }
+    }
+}
+
+/// The browser's bits of the modifiers a mouse event had: Alt 1, Ctrl 2, Meta 4, Shift 8.
+fn browser_modifiers(modifiers: &gpui_kit::Modifiers) -> i64 {
+    i64::from(modifiers.alt) | i64::from(modifiers.control) << 1 | i64::from(modifiers.platform) << 2 | i64::from(modifiers.shift) << 3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_shown_without_its_scheme_and_a_blank_page_has_none() {
+        assert_eq!(shown_address("https://example.com/"), "example.com");
+        assert_eq!(shown_address("http://localhost:3000/a/b?c=1"), "localhost:3000/a/b?c=1");
+        assert_eq!(shown_address("about:blank"), "");
+        assert_eq!(shown_address("  "), "");
+        assert_eq!(shown_address("chrome://version"), "chrome://version");
+    }
+
+    #[test]
+    fn a_tab_is_called_by_its_title_and_else_by_its_place() {
+        let tab = |title: &str, url: &str| TabInfo { n: 1, title: title.into(), url: url.into(), current: false };
+        assert_eq!(tab_label(&tab("Docs", "https://example.com")), "Docs");
+        assert_eq!(tab_label(&tab(" ", "https://example.com/x")), "example.com/x");
+        assert_eq!(tab_label(&tab("", "about:blank")), "New tab");
+    }
+
+    #[test]
+    fn what_the_agent_did_fades_to_a_floor_and_not_below() {
+        assert_eq!(line_opacity(Duration::ZERO), 1.0);
+        assert!(line_opacity(Duration::from_secs(10)) < 1.0);
+        assert_eq!(line_opacity(Duration::from_secs(300)), LINE_LEAST);
+    }
+
+    #[test]
+    fn the_modifiers_are_the_browsers_bits() {
+        let held = |alt, control, platform, shift| gpui_kit::Modifiers { alt, control, platform, shift, function: false };
+        assert_eq!(browser_modifiers(&held(false, false, false, false)), 0);
+        assert_eq!(browser_modifiers(&held(true, false, false, false)), 1);
+        assert_eq!(browser_modifiers(&held(false, true, false, false)), 2);
+        assert_eq!(browser_modifiers(&held(false, false, true, false)), 4);
+        assert_eq!(browser_modifiers(&held(false, false, false, true)), 8);
+        assert_eq!(browser_modifiers(&held(true, true, true, true)), 15);
+    }
+
+    #[test]
+    fn the_buttons_of_the_mouse_are_the_browsers() {
+        assert_eq!(button_of(MouseButton::Left), Some((1, "left")));
+        assert_eq!(button_of(MouseButton::Right), Some((2, "right")));
+        assert_eq!(button_of(MouseButton::Middle), Some((4, "middle")));
+    }
+}

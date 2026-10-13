@@ -89,6 +89,10 @@ pub const STEER: &str = "cursio/steer.svg";
 /// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
 pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
 pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
+/// Back, forward and reload: the head of the browser panel (the kit's own).
+pub const ARROW_LEFT: &str = "icons/arrow-left.svg";
+pub const ARROW_RIGHT: &str = "icons/arrow-right.svg";
+pub const RELOAD: &str = "icons/rotate-cw.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!("square", r#"<rect width="12" height="12" x="6" y="6" rx="2.5" fill="currentColor"/>"#),
@@ -385,6 +389,13 @@ mod tests {
     #[test]
     fn the_icons_that_say_what_a_tool_is_are_there() {
         for path in [GLOBE, THINK, WRENCH, PROMPT, FILE, PENCIL, SEARCH, PLAY, GIT_BRANCH, FILE_CODE, FILE_TEXT, FILE_IMAGE, FILE_CONFIG, FILE_LOCK, CHEVRONS_UP, CHEVRONS_DOWN] {
+            assert!(Assets.load(path).unwrap().is_some(), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_icons_of_the_browser_panels_head_are_the_kits() {
+        for path in [ARROW_LEFT, ARROW_RIGHT, RELOAD] {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
     }

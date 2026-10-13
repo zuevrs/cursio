@@ -133,10 +133,12 @@ impl Workspace {
             _news: None,
             elsewhere: elsewhere::Elsewhere::default(),
             remote_history: None,
+            browser: browser_view::Browser::new(cx),
             _subscriptions: subscriptions,
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
+        workspace.browser_watch(window, cx);
         workspace
     }
 

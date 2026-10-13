@@ -197,6 +197,9 @@ impl Workspace {
             if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
                 self.focus_current(window, cx);
             }
+            if self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx) {
+                self.focus_current(window, cx);
+            }
             self.docks_closed();
         }
         self.touch(cx);
@@ -235,6 +238,7 @@ impl Workspace {
         self.follow_files_tree(cx);
         self.follow_live(cx);
         self.sync_files_list(cx);
+        self.browser_follow(cx);
         if self.card_shown() {
             self.card_follow(cx);
         }
