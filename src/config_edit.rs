@@ -77,6 +77,8 @@ pub enum Shortcut {
     Agents,
     /// A frame round something on the screen, whose picture goes to the pane.
     Region,
+    /// Goes to the agent that has waited for the user longest.
+    NextWaiting,
 }
 
 /// What the settings window changes, one thing at a time, and what that is in
@@ -249,6 +251,7 @@ impl Pick {
                         set("region", "key", Setting::Text(key.clone())),
                     ],
                     (Shortcut::Region, None) => vec![set("region", "enabled", Setting::Bool(false))],
+                    (Shortcut::NextWaiting, key) => vec![set("", "next_waiting", Setting::Text(key.clone().unwrap_or_default()))],
                 }
             }
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
@@ -1079,6 +1082,13 @@ mod tests {
         let voice = apply("", &Pick::Shortcut(Shortcut::Dictation, Some("ctrl-alt-d".into())).changes()).unwrap();
         let config = Config::parse(&voice).unwrap();
         assert!(config.voice.enabled && config.voice.key == "ctrl-alt-d", "{voice}");
+
+        // The key for the agent that waits longest is a key at the top of the file, and none is an empty one.
+        let waiting = apply("[font]\nsize = 14\n", &Pick::Shortcut(Shortcut::NextWaiting, Some("ctrl-alt-n".into())).changes()).unwrap();
+        assert_eq!(Config::parse(&waiting).unwrap().next_waiting, "ctrl-alt-n", "{waiting}");
+        assert_eq!(Config::parse(&waiting).unwrap().font.size, 14.0, "{waiting}");
+        let gone = apply(&waiting, &Pick::Shortcut(Shortcut::NextWaiting, None).changes()).unwrap();
+        assert_eq!(Config::parse(&gone).unwrap().next_waiting, "", "{gone}");
     }
 
     #[test]

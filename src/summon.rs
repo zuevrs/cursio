@@ -33,6 +33,9 @@ pub enum Command {
     /// Draw a frame round something on the screen, for the agent in the pane
     /// to be shown it.
     PointAtScreen,
+    /// Go to the pane of the agent that has waited for the user longest; again,
+    /// to the next one.
+    NextWaiting,
 }
 
 impl Command {
@@ -52,6 +55,7 @@ impl Command {
             Command::ToggleRail => 11,
             Command::Inbox => 12,
             Command::PointAtScreen => 13,
+            Command::NextWaiting => 14,
         }
     }
 
@@ -70,6 +74,7 @@ impl Command {
             11 => Command::ToggleRail,
             12 => Command::Inbox,
             13 => Command::PointAtScreen,
+            14 => Command::NextWaiting,
             _ => return None,
         })
     }
@@ -112,6 +117,13 @@ pub fn inbox_key(down: bool) {
 pub fn region_key(down: bool) {
     if down {
         send(Command::PointAtScreen);
+    }
+}
+
+/// The shortcut for going to the agent that has waited longest went down, or came up.
+pub fn next_waiting_key(down: bool) {
+    if down {
+        send(Command::NextWaiting);
     }
 }
 
@@ -321,9 +333,11 @@ mod tests {
             Command::ToggleRail,
             Command::Inbox,
             Command::PointAtScreen,
+            Command::NextWaiting,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
+        assert_eq!(Command::from_tag(15), None);
     }
 }

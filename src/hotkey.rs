@@ -299,6 +299,8 @@ pub enum Slot {
     Rail = 3,
     /// A frame drawn round something on the screen.
     Region = 4,
+    /// The agent that has waited for the user longest.
+    NextWaiting = 5,
 }
 
 /// The system's own way to listen for a key everywhere. It needs no
@@ -371,7 +373,7 @@ mod carbon {
     type Callback = fn(bool);
     /// What to call for each slot: with `true` when its key goes down, and
     /// with `false` when it comes up.
-    static CALLBACKS: Mutex<[Option<Callback>; 5]> = Mutex::new([None; 5]);
+    static CALLBACKS: Mutex<[Option<Callback>; 6]> = Mutex::new([None; 6]);
 
     extern "C" fn pressed(_next: *mut c_void, event: *mut c_void, _user: *mut c_void) -> i32 {
         let mut id = EventHotKeyId { signature: 0, id: 0 };
@@ -566,6 +568,16 @@ mod tests {
         assert_eq!(parse("ctrl-alt-w").unwrap().menu_key(), Some('w'));
         assert_eq!(parse("ctrl-space").unwrap().menu_key(), None);
         assert_eq!(parse("ctrl-backslash").unwrap().menu_key(), None);
+    }
+
+    #[test]
+    fn the_key_that_goes_to_the_agent_that_waits_longest_is_one_of_the_keys_and_has_a_place_of_its_own() {
+        // The example the config file gives for it.
+        assert_eq!(parse("ctrl-alt-n"), Ok(Hotkey { code: 0x2D, modifiers: CTRL | ALT }));
+        // The system tells the keys apart by these numbers: none is used twice, and the callbacks have room for all.
+        let slots = [Slot::Window, Slot::Voice, Slot::Rail, Slot::Region, Slot::NextWaiting];
+        let numbers: Vec<usize> = slots.iter().map(|slot| *slot as usize).collect();
+        assert_eq!(numbers, [1, 2, 3, 4, 5]);
     }
 }
 

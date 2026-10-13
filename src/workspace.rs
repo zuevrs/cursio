@@ -365,6 +365,8 @@ pub enum WorkspaceEvent {
     Tools,
     /// A choice about the look of the window was made here, to be written in the file: every machine follows.
     Setting(Pick),
+    /// The agent that has waited for the user longest is to be gone to, as its key asks for it.
+    NextWaiting,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

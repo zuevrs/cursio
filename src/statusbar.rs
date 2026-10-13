@@ -183,6 +183,7 @@ fn plan(dictation: bool, region: bool) -> Vec<Row> {
         Row::Item { title: "Show Cursio", command: Command::Toggle },
         Row::Item { title: "New Tab", command: Command::NewTab },
         Row::Item { title: "Answer Agents", command: Command::Inbox },
+        Row::Item { title: "Go to the Next Agent That Waits for You", command: Command::NextWaiting },
         Row::Separator,
         Row::Submenu { title: "More", rows: more },
         Row::Item { title: "Settings\u{2026}", command: Command::Settings },
@@ -239,12 +240,14 @@ impl StatusItem {
     /// that could not be had. `dictation` is whether to offer dictation, with
     /// its shortcut when it has one; `inbox` is the shortcut that brings the
     /// card of the agent that wants the user most; `region`, whether to offer
-    /// drawing a frame round something on the screen, with its shortcut.
+    /// drawing a frame round something on the screen, with its shortcut;
+    /// `waiting`, the shortcut that goes to the agent that has waited longest.
     pub fn new(
         hotkey: Option<Hotkey>,
         dictation: Option<Option<Hotkey>>,
         inbox: Option<Hotkey>,
         region: Option<Option<Hotkey>>,
+        waiting: Option<Hotkey>,
         problems: &[String],
         mtm: MainThreadMarker,
     ) -> StatusItem {
@@ -274,6 +277,7 @@ impl StatusItem {
                 Command::Dictate => (dictation.flatten(), true),
                 Command::Inbox => (inbox, true),
                 Command::PointAtScreen => (region.flatten(), true),
+                Command::NextWaiting => (waiting, true),
                 Command::Quit => (None, false),
                 _ => (None, true),
             }
@@ -431,7 +435,18 @@ mod tests {
     #[test]
     fn the_list_has_what_is_wanted_every_day_and_the_rest_is_behind_more() {
         let all = plan(true, true);
-        assert_eq!(titles(&all), ["Show Cursio", "New Tab", "Answer Agents", "More", "Settings\u{2026}", "Quit Cursio"]);
+        assert_eq!(
+            titles(&all),
+            [
+                "Show Cursio",
+                "New Tab",
+                "Answer Agents",
+                "Go to the Next Agent That Waits for You",
+                "More",
+                "Settings\u{2026}",
+                "Quit Cursio"
+            ]
+        );
         let Some(Row::Submenu { rows, .. }) = all.iter().find(|row| matches!(row, Row::Submenu { .. })) else {
             panic!("no More");
         };

@@ -96,6 +96,7 @@ impl Workspace {
                 self.card_open(card::View::Changes, window, cx);
                 self.ship_stage_all(window, cx);
             }
+            Command::NextWaiting => cx.emit(WorkspaceEvent::NextWaiting),
         }
     }
 
