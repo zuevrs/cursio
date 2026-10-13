@@ -76,6 +76,22 @@ pub fn untag(tag: &str) -> Option<(Option<String>, u32)> {
     Some((machine, pane.parse().ok()?))
 }
 
+/// The number on the Dock icon for this many asks: nothing for none, the number itself up to 99, and `99+` past that (a badge has no room
+/// for more, and nobody counts that far).
+pub fn badge_text(asks: usize) -> String {
+    match asks {
+        0 => String::new(),
+        1..=99 => asks.to_string(),
+        _ => "99+".to_string(),
+    }
+}
+
+/// What the Dock icon carries: the number of asks while the window is away, when the person wants one. Nothing when they do not (at once,
+/// asks or none: turning the setting off takes the number away), nor when the window is in front, nor when nothing asks.
+pub fn dock_label(wanted: bool, asks: usize, window_active: bool) -> Option<String> {
+    (wanted && !window_active && asks > 0).then(|| badge_text(asks))
+}
+
 /// `8 s`, `2 min 14 s`, `1 h 05 min`.
 pub fn how_long(took: Duration) -> String {
     let secs = took.as_secs();
@@ -415,6 +431,28 @@ mod tests {
 
     fn shell(name: &str) -> bool {
         matches!(name, "zsh" | "bash" | "fish")
+    }
+
+    #[test]
+    fn the_number_on_the_dock_is_empty_for_none_exact_to_ninety_nine_and_then_ninety_nine_plus() {
+        assert_eq!(badge_text(0), "");
+        assert_eq!(badge_text(1), "1");
+        assert_eq!(badge_text(42), "42");
+        assert_eq!(badge_text(99), "99");
+        assert_eq!(badge_text(100), "99+");
+        assert_eq!(badge_text(100_000), "99+");
+    }
+
+    #[test]
+    fn the_dock_carries_the_number_only_while_the_window_is_away_and_the_person_wants_it() {
+        assert_eq!(dock_label(true, 3, false), Some("3".to_string()));
+        assert_eq!(dock_label(true, 250, false), Some("99+".to_string()));
+        // Nothing asks, or the window is in front: no number.
+        assert_eq!(dock_label(true, 0, false), None);
+        assert_eq!(dock_label(true, 3, true), None);
+        // Switched off: the number is taken away at once, with asks waiting and the window away.
+        assert_eq!(dock_label(false, 3, false), None);
+        assert_eq!(dock_label(false, 250, false), None);
     }
 
     #[test]
