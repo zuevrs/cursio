@@ -112,9 +112,10 @@ fn focus_report(mode: TermMode, focused: bool) -> Option<&'static [u8]> {
     Some(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] })
 }
 
-/// What goes on the clipboard when a program writes to it (OSC 52), if the setting lets it.
-fn clipboard_write(setting: ClipboardOsc52, text: String) -> Option<ClipboardItem> {
-    (setting == ClipboardOsc52::Write).then(|| ClipboardItem::new_string(text))
+/// What goes on the clipboard when a program writes to it (OSC 52), if the setting lets it and the pane is the one the person is in: a
+/// program in a pane behind that one (a build left running, an agent at work) would replace what was copied whenever it liked.
+fn clipboard_write(setting: ClipboardOsc52, focused: bool, text: String) -> Option<ClipboardItem> {
+    (setting == ClipboardOsc52::Write && focused).then(|| ClipboardItem::new_string(text))
 }
 
 /// What `clipboard_osc52` says now. The config is read again when it was read more than a few seconds ago: seldom enough
@@ -417,7 +418,8 @@ impl Terminal {
                 Incoming::Chat(json) => self.hear_chat(&json, cx),
                 Incoming::CommandDone(done) => self.command_done(done, cx),
                 Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
-                    if let Some(item) = clipboard_write(clipboard_setting(), text) {
+                    let focused = self.term.lock().is_focused;
+                    if let Some(item) = clipboard_write(clipboard_setting(), focused, text) {
                         cx.write_to_clipboard(item);
                     }
                 }
@@ -1190,10 +1192,13 @@ mod tests {
     }
 
     #[test]
-    fn a_program_writes_to_the_clipboard_only_where_the_setting_lets_it() {
-        let item = clipboard_write(ClipboardOsc52::Write, "copied".to_string()).expect("allowed");
+    fn a_program_writes_to_the_clipboard_only_where_the_setting_lets_it_and_only_from_the_pane_the_person_is_in() {
+        let item = clipboard_write(ClipboardOsc52::Write, true, "copied".to_string()).expect("allowed");
         assert_eq!(item.text().as_deref(), Some("copied"));
-        assert!(clipboard_write(ClipboardOsc52::Off, "copied".to_string()).is_none());
+        assert!(clipboard_write(ClipboardOsc52::Off, true, "copied".to_string()).is_none());
+        // A pane that is behind does not take the clipboard from whoever is copying something else.
+        assert!(clipboard_write(ClipboardOsc52::Write, false, "copied".to_string()).is_none());
+        assert!(clipboard_write(ClipboardOsc52::Off, false, "copied".to_string()).is_none());
     }
 
     fn at(line: i32, column: usize) -> Point {

@@ -1219,8 +1219,8 @@ pub struct Config {
     /// Groups of agents started together, one `[[rig]]` each.
     #[serde(rename = "rig")]
     pub rigs: Vec<RigConfig>,
-    /// Whether a program in a pane may put text on the clipboard with OSC 52: `write` (the default) or `off`. Reading
-    /// the clipboard that way is never allowed.
+    /// Whether a program in a pane may put text on the clipboard with OSC 52: `write` (the default) or `off`, and only
+    /// while that pane is the one the person is in. Reading the clipboard that way is never allowed.
     pub clipboard_osc52: ClipboardOsc52,
     /// Where a task (a git worktree with an agent in it: New Task, in the palette, or `cursio worktree new`) is made:
     /// `<this>/<project>/<task>`, `~` being the home folder. Left out, a task goes next to its project, in
@@ -1669,8 +1669,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence
 # OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
-# "write" (the default) lets it; "off" lets it do nothing. A program can never read
-# the clipboard that way: if it asks, it is told the clipboard is empty.
+# "write" (the default) lets it, but only while you are in the pane it runs in: a
+# program in a pane behind that one cannot replace what you copied. "off" lets it do
+# nothing. A program can never read the clipboard that way: if it asks, it is told the
+# clipboard is empty.
 # clipboard_osc52 = "write"
 
 # Whether the files of the project an agent works in, in a pane, are kept at the
