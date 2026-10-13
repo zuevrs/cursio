@@ -400,6 +400,8 @@ impl Workspace {
             return None;
         };
         let stuck = button == "Try again";
+        // The server there was made by another build: a new Cursio put there is the way out (it is used by the next connection).
+        let build_differs = matches!(self.session.condition(), crate::session::Condition::Stuck { short, .. } if short == crate::remote::Needs::Build.short());
         let color = if stuck { theme.danger } else { theme.warn };
         let veil = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS)).bg(theme.card.opacity(0.55));
         let banner = div()
@@ -433,6 +435,17 @@ impl Workspace {
                     )
                     .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(rest))),
             )
+            .when(build_differs, |banner| {
+                banner.child(probe::named(
+                    crate::machines::again_button(("pane-update", id), format!("Update Cursio on {machine}"), color, 22.0).on_click(cx.listener(
+                        |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.computer_do(crate::settings_ui::Computing::Update, cx);
+                        },
+                    )),
+                    move || format!("pane-update-{id}"),
+                ))
+            })
             .child(probe::named(
                 crate::machines::again_button(("pane-reconnect", id), button, color, 22.0).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| {

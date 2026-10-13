@@ -168,6 +168,14 @@ pub enum Command {
     ReopenClosedTabs,
     /// The tabs of the project the tab in front is in are closed (the pinned ones left), after one ask.
     CloseProjectTabs,
+    /// A port of the computer that the tab in front is on, made a port of this Mac (shown only in such a tab).
+    ForwardPort,
+    /// This build of Cursio put on the computer that the tab in front is on, to be used by the next connection.
+    UpdateThere,
+    /// A file of this Mac sent to the computer that the tab in front is on.
+    SendFile,
+    /// A file of the computer that the tab in front is on fetched here.
+    FetchFile,
 }
 
 impl Command {
@@ -245,6 +253,10 @@ impl Command {
         Command::CopyLastOutput,
         Command::SelectBlockOutput,
         Command::ReportProblem,
+        Command::ForwardPort,
+        Command::UpdateThere,
+        Command::SendFile,
+        Command::FetchFile,
     ];
 
     pub fn title(self) -> &'static str {
@@ -322,6 +334,10 @@ impl Command {
             Command::CopyLastOutput => "Copy the Output of the Last Command",
             Command::SelectBlockOutput => "Select the Output of the Command Under the Pointer",
             Command::ReportProblem => "Report a Problem...",
+            Command::ForwardPort => "Forward a Port...",
+            Command::UpdateThere => "Update Cursio There",
+            Command::SendFile => "Send a File There...",
+            Command::FetchFile => "Fetch a File from There...",
         }
     }
 
@@ -400,6 +416,10 @@ impl Command {
             | Command::NextWaiting
             | Command::RailOverFullScreen
             | Command::ReportProblem
+            | Command::ForwardPort
+            | Command::UpdateThere
+            | Command::SendFile
+            | Command::FetchFile
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -510,6 +530,10 @@ impl Command {
             Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
             Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
             Command::ReportProblem => "report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash",
+            Command::ForwardPort => "port forward tunnel ssh localhost dev server web remote computer machine open browser preview",
+            Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",
+            Command::SendFile => "upload send copy transfer file remote computer machine scp drop put push",
+            Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
         }
     }
 }

@@ -1,0 +1,935 @@
+//! What the settings do with a computer besides listing it: put this build of Cursio on it (and go back to the one before),
+//! make its ports ports of this Mac, send it a file and fetch one from it. The row of a computer is in the parent module;
+//! what is under it, and what the buttons do, is here.
+
+use super::*;
+use crate::far::{Far, Question};
+use crate::{forward, remote_update, transfer};
+use futures::StreamExt as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// What is to be done to a computer when something outside the settings asks for it (the palette, a banner).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Computing {
+    /// This build of Cursio put on it.
+    Update,
+    /// A port of it made a port of this Mac: the form for it is shown.
+    Forward,
+    /// A file sent to it: the form is shown.
+    Send,
+    /// A file fetched from it: the form is shown.
+    Fetch,
+}
+
+/// The part of a computer's row that is open under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Block {
+    Ports,
+    Files,
+}
+
+/// How an update of Cursio on a computer, or the going back, stands.
+#[derive(Clone, Debug, PartialEq)]
+enum Updating {
+    Busy(String),
+    /// It is done; `reconnect` is whether what is open there still runs the build before.
+    Done { words: String, reconnect: bool },
+    Failed(String),
+}
+
+/// What the thread that does an update says on the way.
+enum Progress {
+    Step(remote_update::Step),
+    Done(Result<remote_update::Outcome, String>),
+}
+
+/// The one file that is being sent or fetched, or was just.
+enum Moving {
+    /// The far end is asked what is at the place.
+    Preparing { machine: String },
+    /// There is something to say yes to first.
+    Confirming { machine: String, plan: transfer::Plan },
+    Underway { machine: String, plan: transfer::Plan, done: u64, cancel: Arc<AtomicBool> },
+    Finished { machine: String, words: String, failed: bool },
+}
+
+impl Moving {
+    fn machine(&self) -> &str {
+        match self {
+            Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. } | Moving::Finished { machine, .. } => machine,
+        }
+    }
+}
+
+/// What a folder on the far disk holds, as asked for the path that is typed.
+struct Listing {
+    machine: String,
+    /// The folder part of what was typed.
+    folder: String,
+    items: Vec<(String, bool)>,
+}
+
+/// What the settings keep for the computers' rows.
+pub(super) struct Extras {
+    updates: HashMap<String, Updating>,
+    /// The build that going back would run, for each computer that has one.
+    previous: HashMap<String, String>,
+    open: Option<(String, Block)>,
+    port_here: Entity<Field>,
+    port_there: Entity<Field>,
+    port_label: Entity<Field>,
+    port_note: Option<String>,
+    path_here: Entity<Field>,
+    path_there: Entity<Field>,
+    moving: Option<Moving>,
+    far: Option<(String, Arc<Far>)>,
+    home: HashMap<String, String>,
+    listing: Option<Listing>,
+    /// Redraws now and then while a block is open: the states of forwards change by themselves.
+    watching: Option<Task<()>>,
+    _changes: Vec<Subscription>,
+}
+
+impl Extras {
+    pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Extras {
+        let field = |hint: &str, window: &mut Window, cx: &mut Context<SettingsView>| cx.new(|cx| Field::new(hint.to_string(), theme, 13.0, window, cx));
+        let port_here = field("Port here", window, cx);
+        let port_there = field("Port there (the same)", window, cx);
+        let port_label = field("A label (optional)", window, cx);
+        let path_here = field("On this Mac: a file to send, or the folder to fetch into (Downloads)", window, cx);
+        let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
+        let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
+        Extras {
+            updates: HashMap::new(),
+            previous: HashMap::new(),
+            open: None,
+            port_here,
+            port_there,
+            port_label,
+            port_note: None,
+            path_here,
+            path_there,
+            moving: None,
+            far: None,
+            home: HashMap::new(),
+            listing: None,
+            watching: None,
+            _changes: changes,
+        }
+    }
+
+    fn fields(&self, block: Block) -> Vec<&Entity<Field>> {
+        match block {
+            Block::Ports => vec![&self.port_here, &self.port_there, &self.port_label],
+            Block::Files => vec![&self.path_here, &self.path_there],
+        }
+    }
+
+    /// Whether the keyboard is in one of the fields of a block.
+    pub(super) fn is_typing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
+    }
+
+    /// What was learned about the builds of a computer when it answered.
+    pub(super) fn learned(&mut self, name: &str, there: Option<&remote_update::There>) {
+        match there.and_then(remote_update::There::previous_build) {
+            Some(build) => self.previous.insert(name.to_string(), build.to_string()),
+            None => self.previous.remove(name),
+        };
+    }
+
+    /// What it was doing to a computer that is no longer listed is forgotten.
+    pub(super) fn forget(&mut self, name: &str) {
+        self.updates.remove(name);
+        self.previous.remove(name);
+        if self.open.as_ref().is_some_and(|(open, _)| open == name) {
+            self.open = None;
+        }
+    }
+}
+
+/// What the other side of a path that was typed here is: `~` is this Mac's home.
+fn local_path(typed: &str) -> std::path::PathBuf {
+    let typed = typed.trim();
+    match (typed.strip_prefix("~/"), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        (None, Some(home)) if typed == "~" => home,
+        _ => std::path::PathBuf::from(typed),
+    }
+}
+
+impl SettingsView {
+    // ---- put this Cursio there, or go back ---------------------------------------------------------------------
+
+    /// Update there (and Roll back): the build that is run there is changed to this one (or to the one before), and the
+    /// next connection uses it. What runs there now is not ended: the settings say so, and offer to reconnect.
+    pub(super) fn update_machine(&mut self, name: &str, back: bool, cx: &mut Context<Self>) {
+        if matches!(self.computers.updates.get(name), Some(Updating::Busy(_))) || self.asking(name) {
+            return;
+        }
+        let Some(machine) = self.machine_named(name) else { return };
+        let name = name.to_string();
+        if let Some(command) = machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
+            let said = format!(
+                "{name} runs Cursio from {command}, as its entry in the file says: a build put in ~/.cursio/bin would never be \
+                 used there. Take `command` out of the entry, or bring that program up to date yourself."
+            );
+            self.computers.updates.insert(name, Updating::Failed(said));
+            cx.notify();
+            return;
+        }
+        let first = if back { "Going back\u{2026}".to_string() } else { remote_update::Step::Asking.words() };
+        self.computers.updates.insert(name.clone(), Updating::Busy(first));
+        cx.notify();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Progress>();
+        cx.background_executor()
+            .spawn(async move {
+                let ssh = remote::over(&machine);
+                let job = remote_update::Job { ssh: &ssh, host: &machine.host, dir: remote_update::HOME_DIR };
+                let steps = tx.clone();
+                let mut tell = move |step| {
+                    let _ = steps.unbounded_send(Progress::Step(step));
+                };
+                let done = if back {
+                    remote_update::roll_back(&job, &mut tell)
+                } else {
+                    match std::env::current_exe() {
+                        Ok(exe) => {
+                            let helpers = remote::helper_dirs(&exe);
+                            remote_update::update(&job, &remote_update::Platform::own(), &exe, &helpers, crate::BUILD, &mut tell)
+                        }
+                        Err(error) => Err(format!("cannot tell where this program is: {error}")),
+                    }
+                };
+                let _ = tx.unbounded_send(Progress::Done(done));
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            while let Some(progress) = rx.next().await {
+                let last = matches!(progress, Progress::Done(_));
+                if this.update(cx, |this, cx| this.updated(&name, progress, cx)).is_err() || last {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn updated(&mut self, name: &str, progress: Progress, cx: &mut Context<Self>) {
+        match progress {
+            Progress::Step(step) => {
+                self.computers.updates.insert(name.to_string(), Updating::Busy(step.words()));
+            }
+            Progress::Done(Ok(outcome)) => {
+                match &outcome.previous {
+                    Some(build) => self.computers.previous.insert(name.to_string(), build.clone()),
+                    None => self.computers.previous.remove(name),
+                };
+                let words = outcome.words(name);
+                self.computers.updates.insert(name.to_string(), Updating::Done { words, reconnect: !outcome.nothing });
+                // Which build is there now is asked again, and the line that says it is as it should be.
+                if let Some(machine) = self.machine_named(name) {
+                    self.reach(machine, None, cx);
+                }
+            }
+            Progress::Done(Err(why)) => {
+                self.computers.updates.insert(name.to_string(), Updating::Failed(why));
+            }
+        }
+        cx.notify();
+    }
+
+    // ---- the ports ---------------------------------------------------------------------------------------------
+
+    /// Forward: the ports that were typed are checked, and written in the file as a forward of the computer.
+    fn add_forward(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (local, remote_text, label) = (
+            self.computers.port_here.read(cx).text().trim().to_string(),
+            self.computers.port_there.read(cx).text().trim().to_string(),
+            self.computers.port_label.read(cx).text().trim().to_string(),
+        );
+        let typed = if remote_text.is_empty() { local.clone() } else { format!("{local}:{remote_text}") };
+        let outcome = forward::parse_ports(&typed).and_then(|(local, remote)| {
+            if let Some(other) = self.config.forwards.iter().find(|one| one.local == local) {
+                return Err(format!("Port {local} here is forwarded already, for {}.", other.machine));
+            }
+            forward::local_free(local)?;
+            Ok((local, remote))
+        });
+        match outcome {
+            Ok((local, remote)) => {
+                self.computers.port_note = None;
+                let label = (!label.is_empty()).then(|| label.chars().take(60).collect::<String>());
+                for field in [&self.computers.port_here, &self.computers.port_there, &self.computers.port_label] {
+                    field.update(cx, |field, cx| field.clear(window, cx));
+                }
+                self.pick(Pick::AddForward { machine: name.to_string(), local, remote, label }, cx);
+            }
+            Err(why) => self.computers.port_note = Some(why),
+        }
+        cx.notify();
+    }
+
+    // ---- the files ---------------------------------------------------------------------------------------------
+
+    /// Send or Fetch: the far end is asked what is at the place, then whatever needs a yes is asked, then it moves.
+    fn start_moving(&mut self, name: &str, direction: transfer::Direction, cx: &mut Context<Self>) {
+        if matches!(self.computers.moving, Some(Moving::Preparing { .. } | Moving::Underway { .. })) {
+            return;
+        }
+        let Some(machine) = self.machine_named(name) else { return };
+        let name = name.to_string();
+        let here = self.computers.path_here.read(cx).text().trim().to_string();
+        let there = self.computers.path_there.read(cx).text().trim().to_string();
+        self.computers.moving = Some(Moving::Preparing { machine: name.clone() });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let planned = cx
+                .background_executor()
+                .spawn(async move {
+                    let ssh = remote::over(&machine);
+                    match direction {
+                        transfer::Direction::Send => {
+                            if here.is_empty() {
+                                return Err("Say which file of this Mac to send.".to_string());
+                            }
+                            transfer::prepare_send(&ssh, &machine.host, &local_path(&here), &there)
+                        }
+                        transfer::Direction::Fetch => {
+                            let folder = if here.is_empty() {
+                                crate::procinfo::home().map(|home| home.join("Downloads")).unwrap_or_default()
+                            } else {
+                                local_path(&here)
+                            };
+                            transfer::prepare_fetch(&ssh, &machine.host, &there, &folder)
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match planned {
+                Ok(plan) if plan.confirm.is_empty() => this.begin_moving(&name, plan, cx),
+                Ok(plan) => {
+                    this.computers.moving = Some(Moving::Confirming { machine: name, plan });
+                    cx.notify();
+                }
+                Err(why) => {
+                    this.computers.moving = Some(Moving::Finished { machine: name, words: why, failed: true });
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The file moves, with the count of what has gone shown, and a way to end it.
+    fn begin_moving(&mut self, name: &str, plan: transfer::Plan, cx: &mut Context<Self>) {
+        let Some(machine) = self.machine_named(name) else { return };
+        let name = name.to_string();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.computers.moving = Some(Moving::Underway { machine: name.clone(), plan: plan.clone(), done: 0, cancel: cancel.clone() });
+        cx.notify();
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<u64, Result<(), transfer::Failure>>>();
+        let job = plan.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let ssh = remote::over(&machine);
+                let counted = tx.clone();
+                let mut tell = move |bytes| {
+                    let _ = counted.unbounded_send(Ok(bytes));
+                };
+                let done = match job.direction {
+                    transfer::Direction::Send => transfer::send(&ssh, &machine.host, &job, &cancel, &mut tell),
+                    transfer::Direction::Fetch => transfer::fetch(&ssh, &machine.host, &job, &cancel, &mut tell),
+                };
+                let _ = tx.unbounded_send(Err(done));
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            while let Some(news) = rx.next().await {
+                let last = news.is_err();
+                if this.update(cx, |this, cx| this.moved(&name, &plan, news, cx)).is_err() || last {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn moved(&mut self, name: &str, plan: &transfer::Plan, news: Result<u64, Result<(), transfer::Failure>>, cx: &mut Context<Self>) {
+        match news {
+            Ok(bytes) => {
+                if let Some(Moving::Underway { done, .. }) = &mut self.computers.moving {
+                    *done = bytes;
+                }
+            }
+            Err(outcome) => {
+                let (words, failed) = match outcome {
+                    Ok(()) => {
+                        let (what, to) = match plan.direction {
+                            transfer::Direction::Send => ("Sent", format!("{name}:{}", plan.to)),
+                            transfer::Direction::Fetch => ("Fetched", plan.to.clone()),
+                        };
+                        (format!("{what} {} ({}) to {to}.", base_name(&plan.from), transfer::megabytes(plan.size)), false)
+                    }
+                    Err(failure) => (failure.words(), failure != transfer::Failure::Cancelled),
+                };
+                self.computers.moving = Some(Moving::Finished { machine: name.to_string(), words, failed });
+            }
+        }
+        cx.notify();
+    }
+
+    /// The yes to what was asked before it moves.
+    fn confirm_moving(&mut self, cx: &mut Context<Self>) {
+        if let Some(Moving::Confirming { machine, plan }) = self.computers.moving.take() {
+            self.begin_moving(&machine, plan, cx);
+        }
+    }
+
+    /// Cancel: what moves stops and leaves nothing; what waits for a yes, or has ended, is put away.
+    fn cancel_moving(&mut self, cx: &mut Context<Self>) {
+        let underway = match &self.computers.moving {
+            Some(Moving::Underway { cancel, .. }) => Some(cancel.clone()),
+            _ => None,
+        };
+        match underway {
+            Some(cancel) => cancel.store(true, Ordering::SeqCst),
+            None if matches!(self.computers.moving, Some(Moving::Confirming { .. } | Moving::Finished { .. })) => self.computers.moving = None,
+            None => {}
+        }
+        cx.notify();
+    }
+
+    /// What the far disk has in the folder that is being typed, asked when the folder changes.
+    fn look_far(&mut self, cx: &mut Context<Self>) {
+        let Some((machine, Block::Files)) = self.computers.open.clone() else { return };
+        let typed = self.computers.path_there.read(cx).text().to_string();
+        let folder = transfer::split_typed(&typed).0.to_string();
+        if self.computers.listing.as_ref().is_some_and(|listing| listing.machine == machine && listing.folder == folder) {
+            return;
+        }
+        let Some(spec) = self.machine_named(&machine) else { return };
+        let far = match &self.computers.far {
+            Some((name, far)) if *name == machine => far.clone(),
+            _ => {
+                let far = Far::new(&spec);
+                self.computers.far = Some((machine.clone(), far.clone()));
+                far
+            }
+        };
+        self.computers.listing = Some(Listing { machine: machine.clone(), folder: folder.clone(), items: Vec::new() });
+        let home = self.computers.home.get(&machine).cloned();
+        cx.spawn(async move |this, cx| {
+            let ask = (machine.clone(), folder.clone());
+            let (home, told) = cx
+                .background_executor()
+                .spawn(async move {
+                    let home = home.or_else(|| far.ask(Question::Home).ok().and_then(|told| told.home));
+                    let told = transfer::folder_to_list(&folder, home.as_deref())
+                        .map(|dir| far.ask(Question::List { dir }))
+                        .unwrap_or_else(|| Err("home is not known".to_string()));
+                    (home, told)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(home) = home {
+                    this.computers.home.insert(ask.0.clone(), home);
+                }
+                if let (Some(listing), Ok(told)) = (&mut this.computers.listing, told)
+                    && listing.machine == ask.0
+                    && listing.folder == ask.1
+                {
+                    listing.items = told.items.iter().map(|item| (item.name.clone(), item.dir)).collect();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Types into a field under a computer, as a script does: `port-here`, `port-there`, `port-label`, `path-here`,
+    /// `path-there`. What was in it is replaced.
+    pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let field = match which {
+            "port-here" => &self.computers.port_here,
+            "port-there" => &self.computers.port_there,
+            "port-label" => &self.computers.port_label,
+            "path-here" => &self.computers.path_here,
+            "path-there" => &self.computers.path_there,
+            _ => return,
+        }
+        .clone();
+        field.update(cx, |field, cx| {
+            field.clear(window, cx);
+            field.type_text(text, window, cx);
+        });
+    }
+
+    // ---- showing it ---------------------------------------------------------------------------------------------
+
+    /// Opens or closes a block under a computer's row.
+    fn toggle_block(&mut self, name: &str, block: Block, window: &mut Window, cx: &mut Context<Self>) {
+        if self.computers.open.as_ref().is_some_and(|(open, shown)| open == name && *shown == block) {
+            self.computers.open = None;
+            cx.notify();
+            return;
+        }
+        self.open_block(name, block, window, cx);
+    }
+
+    fn open_block(&mut self, name: &str, block: Block, window: &mut Window, cx: &mut Context<Self>) {
+        self.computers.open = Some((name.to_string(), block));
+        self.computers.port_note = None;
+        if block == Block::Files {
+            let hint = format!("On {name}: where it goes, or the file to fetch");
+            self.computers.path_there.update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+            self.look_far(cx);
+        }
+        // The state of a forward changes by itself: what is open is redrawn now and then.
+        if self.computers.watching.is_none() {
+            self.computers.watching = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        cx.notify();
+    }
+
+    /// The palette (or a banner) asked for something to be done to a computer.
+    pub fn show_computer(&mut self, name: &str, what: Computing, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_machines(window, cx);
+        if self.machine_named(name).is_none() {
+            return;
+        }
+        match what {
+            Computing::Update => self.update_machine(name, false, cx),
+            Computing::Forward => {
+                self.open_block(name, Block::Ports, window, cx);
+                let focus = self.computers.port_here.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
+            Computing::Send | Computing::Fetch => {
+                self.open_block(name, Block::Files, window, cx);
+                let field = if what == Computing::Send { &self.computers.path_here } else { &self.computers.path_there };
+                let focus = field.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
+        }
+    }
+
+    /// Keys of the fields under a computer: Return does what the form is for, Tab goes to the next field, Escape empties
+    /// the field before it closes anything. False when the key is not one of those, or the keyboard is elsewhere.
+    pub(super) fn computers_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((name, block)) = self.computers.open.clone() else { return false };
+        let fields: Vec<Entity<Field>> = self.computers.fields(block).into_iter().cloned().collect();
+        let Some(at) = fields.iter().position(|field| field.read(cx).focus.is_focused(window)) else { return false };
+        match event.keystroke.key.as_str() {
+            "escape" if !fields[at].read(cx).text().is_empty() => {
+                self.computers.port_note = None;
+                fields[at].update(cx, |field, cx| field.clear(window, cx));
+                true
+            }
+            "enter" if block == Block::Ports => {
+                self.add_forward(&name, window, cx);
+                true
+            }
+            "enter" => {
+                // From where it is on this Mac to where it goes there, and from there it is done: a file that is
+                // here is sent, and anything else is a folder to fetch into.
+                if at == 0 && self.computers.path_there.read(cx).text().trim().is_empty() {
+                    let focus = fields[1].read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                } else {
+                    let here = local_path(self.computers.path_here.read(cx).text());
+                    let direction = if here.is_file() { transfer::Direction::Send } else { transfer::Direction::Fetch };
+                    self.start_moving(&name, direction, cx);
+                }
+                true
+            }
+            "tab" => {
+                let next = if event.keystroke.modifiers.shift { (at + fields.len() - 1) % fields.len() } else { (at + 1) % fields.len() };
+                let focus = fields[next].read(cx).focus.clone();
+                window.focus(&focus, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // ---- what is drawn -----------------------------------------------------------------------------------------
+
+    /// What goes under a computer's row besides what it says of itself: the line with its buttons, and the block that is open.
+    pub(super) fn computers_under(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.tools_row(name, ix, cx))
+            .when(shown == Some(Block::Ports), |column| column.child(self.ports_block(name, ix, window, cx)))
+            .when(shown == Some(Block::Files), |column| column.child(self.files_block(name, ix, window, cx)))
+    }
+
+    /// The line under a computer: how the update stands, the way back, and the buttons that open its ports and files.
+    fn tools_row(&self, name: &str, ix: usize, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
+        let (words, color, reconnect) = match self.computers.updates.get(name) {
+            Some(Updating::Busy(words)) => (Some(words.clone()), theme.text_dim, false),
+            Some(Updating::Done { words, reconnect }) => (Some(words.clone()), theme.text_dim, *reconnect),
+            Some(Updating::Failed(why)) => (Some(why.clone()), theme.danger, false),
+            None => (None, theme.text_dim, false),
+        };
+        let forwards = self.config.forwards_of(name).len();
+        let ports_label = if forwards == 0 { "Ports".to_string() } else { format!("Ports ({forwards})") };
+        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
+        let (reconnect_name, back_name, ports_name, files_name) = (name.to_string(), name.to_string(), name.to_string(), name.to_string());
+        div()
+            .pl(px(18.0))
+            .flex()
+            .items_start()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .text_size(px(12.0))
+                    .line_height(px(17.0))
+                    .text_color(color)
+                    .children(words.into_iter().flat_map(|words| words.lines().map(|line| div().child(SharedString::from(line.to_string()))).collect::<Vec<_>>())),
+            )
+            .when(reconnect, |row| {
+                row.child(named(
+                    widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(SettingsEvent::ReconnectMachine(reconnect_name.clone()))
+                    })),
+                    move || format!("reconnect-machine-{ix}"),
+                ))
+            })
+            .when_some(self.computers.previous.get(name).cloned(), |row, build| {
+                row.child(named(
+                    widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
+                        .when(busy, |button| button.opacity(0.5))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&back_name, true, cx))),
+                    move || format!("rollback-machine-{ix}"),
+                ))
+            })
+            .child(named(
+                widgets::chip(("ports-machine", ix), SharedString::from(ports_label), shown == Some(Block::Ports), theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| this.toggle_block(&ports_name, Block::Ports, window, cx),
+                )),
+                move || format!("ports-machine-{ix}"),
+            ))
+            .child(named(
+                widgets::chip(("files-machine", ix), "Files", shown == Some(Block::Files), theme).on_click(cx.listener(
+                    move |this, _: &ClickEvent, window, cx| this.toggle_block(&files_name, Block::Files, window, cx),
+                )),
+                move || format!("files-machine-{ix}"),
+            ))
+    }
+
+    /// The ports of a computer: each forward with how it stands, and a form for another.
+    fn ports_block(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let rows: Vec<Div> = self
+            .config
+            .forwards_of(name)
+            .into_iter()
+            .map(|one| {
+                let (local, remote_port, on) = (one.local, one.remote, one.on);
+                let state = if on { forward::state(name, local) } else { None };
+                let (word, color, why) = match (&state, on) {
+                    (_, false) => ("off".to_string(), theme.text_faint, None),
+                    (None, true) => ("starts when the computer is open".to_string(), theme.text_dim, None),
+                    (Some(forward::State::Listening), _) => ("listening".to_string(), theme.accent, None),
+                    (Some(forward::State::Starting), _) => ("starting\u{2026}".to_string(), theme.text_dim, None),
+                    (Some(forward::State::Lost(why)), _) => ("lost, trying again".to_string(), theme.warn, Some(why.clone())),
+                    (Some(state), _) => (state.word().to_string(), theme.danger, state.why().map(str::to_string)),
+                };
+                let label = one.label.clone().filter(|label| !label.is_empty());
+                let (forget_name, on_name, retry_name, open_name) = (one.name.clone(), one.name.clone(), name.to_string(), forward::link(local));
+                let failed = matches!(state, Some(forward::State::Failed(_)));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .min_h(px(28.0))
+                            .child(widgets::dot(color, 7.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .font_family(mono.clone())
+                                    .text_size(px(12.0))
+                                    .text_color(theme.text)
+                                    .child(SharedString::from(format!(
+                                        "localhost:{local} \u{2192} {name}:{remote_port}{}",
+                                        label.as_ref().map(|label| format!("  {label}")).unwrap_or_default()
+                                    ))),
+                            )
+                            .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(word)))
+                            .when(failed, |row| {
+                                row.child(named(
+                                    widgets::chip(("forward-retry", local as usize), "Try again", false, theme).on_click(cx.listener(
+                                        move |_, _: &ClickEvent, _, cx| {
+                                            forward::retry(&retry_name, local);
+                                            cx.notify();
+                                        },
+                                    )),
+                                    move || format!("forward-retry-{local}"),
+                                ))
+                            })
+                            .child(named(
+                                widgets::chip(("forward-open", local as usize), "Open", false, theme)
+                                    .when(!on, |button| button.opacity(0.5))
+                                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&open_name))),
+                                move || format!("forward-open-{local}"),
+                            ))
+                            .child(self.switch_for(("forward-on", local as usize), format!("forward-on-{local}"), on, move |on| Pick::ForwardOn(on_name.clone(), on), cx))
+                            .child(named(
+                                controls::icon_button(("forward-forget", local as usize), assets::CLOSE, theme).on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _, cx| this.pick(Pick::ForgetForward(forget_name.clone()), cx),
+                                )),
+                                move || format!("forward-forget-{local}"),
+                            )),
+                    )
+                    .when_some(why, |column, why| {
+                        column.child(div().pl(px(15.0)).text_size(px(11.5)).line_height(px(16.0)).text_color(theme.text_dim).child(SharedString::from(why)))
+                    })
+            })
+            .collect();
+        let add_name = name.to_string();
+        div()
+            .ml(px(18.0))
+            .mt(px(2.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .p(px(10.0))
+            .rounded(px(controls::RADIUS))
+            .bg(theme.chip)
+            .child(div().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(format!(
+                "Ports of {name} on this Mac. They are made while {name} is open, and let go with it."
+            ))))
+            .children(rows)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(self.text_box("forward-local", &self.computers.port_here, false, window, cx).w(px(110.0)))
+                    .child(div().text_color(theme.text_dim).child("\u{2192}"))
+                    .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
+                    .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1())
+                    .child(named(
+                        widgets::button(("add-forward", ix), "Forward", Kind::Primary, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_forward(&add_name, window, cx))),
+                        move || format!("add-forward-{ix}"),
+                    )),
+            )
+            .child(self.note_under_field(self.computers.port_note.clone().map(SharedString::from)))
+    }
+
+    /// Sending a file to a computer and fetching one from it.
+    fn files_block(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let typed = self.computers.path_there.read(cx).text().to_string();
+        let offers: Vec<String> = match &self.computers.listing {
+            Some(listing) if listing.machine == name && listing.folder == transfer::split_typed(&typed).0 => transfer::offered(&typed, &listing.items, 8),
+            _ => Vec::new(),
+        };
+        let here = self.computers.path_here.read(cx).text().trim().to_string();
+        let moving = self.computers.moving.as_ref().filter(|moving| moving.machine() == name);
+        let (send_name, fetch_name) = (name.to_string(), name.to_string());
+        let idle = !matches!(moving, Some(Moving::Preparing { .. } | Moving::Underway { .. } | Moving::Confirming { .. }));
+        div()
+            .ml(px(18.0))
+            .mt(px(2.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .p(px(10.0))
+            .rounded(px(controls::RADIUS))
+            .bg(theme.chip)
+            .child(div().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(format!(
+                "Send a file to {name}, or fetch one from it. Nothing is written over without asking, and no folder is made."
+            ))))
+            .child(self.text_box("files-here", &self.computers.path_here, false, window, cx))
+            .child(self.text_box("files-there", &self.computers.path_there, false, window, cx))
+            .when(!offers.is_empty(), |column| {
+                column.child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(offers.into_iter().enumerate().map(|(n, offer)| {
+                    let shown = offer.rsplit('/').find(|part| !part.is_empty()).unwrap_or(&offer).to_string() + if offer.ends_with('/') { "/" } else { "" };
+                    named(
+                        widgets::chip(("far-offer", n), SharedString::from(shown), false, theme).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                let text = offer.clone();
+                                this.computers.path_there.update(cx, |field, cx| field.preset(&text, window, cx));
+                                this.look_far(cx);
+                                let focus = this.computers.path_there.read(cx).focus.clone();
+                                window.focus(&focus, cx);
+                                cx.notify();
+                            },
+                        )),
+                        move || format!("far-offer-{n}"),
+                    )
+                })))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(named(
+                        widgets::button(("send-file", ix), "Send \u{2192}", Kind::Primary, theme)
+                            .when(!idle || here.is_empty(), |button| button.opacity(0.5))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&send_name, transfer::Direction::Send, cx))),
+                        move || format!("send-file-{ix}"),
+                    ))
+                    .child(named(
+                        widgets::button(("fetch-file", ix), "\u{2190} Fetch", Kind::Secondary, theme)
+                            .when(!idle, |button| button.opacity(0.5))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&fetch_name, transfer::Direction::Fetch, cx))),
+                        move || format!("fetch-file-{ix}"),
+                    ))
+                    .child(div().flex_1()),
+            )
+            .when_some(moving, |column, moving| column.child(self.moving_row(moving, ix, cx)))
+    }
+
+    /// How the file that is moving stands: the question, the count, the way to end it, or what came of it.
+    fn moving_row(&self, moving: &Moving, ix: usize, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let cancel = |label: &'static str, cx: &mut Context<Self>| {
+            named(
+                widgets::chip(("transfer-cancel", ix), label, false, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_moving(cx))),
+                move || format!("transfer-cancel-{ix}"),
+            )
+        };
+        let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
+        match moving {
+            Moving::Preparing { machine } => div().flex().flex_col().child(line(format!("Asking {machine}\u{2026}"), theme.text_dim)),
+            Moving::Confirming { plan, .. } => div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .children(plan.confirm.iter().map(|confirm| line(confirm.words(), theme.warn)))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(named(
+                            widgets::chip(("transfer-go", ix), "Go on", true, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_moving(cx))),
+                            move || format!("transfer-go-{ix}"),
+                        ))
+                        .child(cancel("Cancel", cx)),
+                ),
+            Moving::Underway { plan, done, cancel: flag, .. } => {
+                let fraction = if plan.size == 0 { 1.0 } else { (*done as f32 / plan.size as f32).clamp(0.0, 1.0) };
+                let verb = if plan.direction == transfer::Direction::Send { "Sending" } else { "Fetching" };
+                let ending = flag.load(Ordering::SeqCst);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(line(
+                        if ending {
+                            "Stopping\u{2026}".to_string()
+                        } else {
+                            format!("{verb} {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
+                        },
+                        theme.text_dim,
+                    ))
+                    .child(
+                        div()
+                            .h(px(4.0))
+                            .w_full()
+                            .rounded(px(2.0))
+                            .bg(theme.card)
+                            .child(div().h_full().rounded(px(2.0)).bg(theme.accent).w(gpui_kit::relative(fraction))),
+                    )
+                    .child(div().flex().child(cancel("Cancel", cx)))
+            }
+            Moving::Finished { words, failed, .. } => {
+                div().flex().flex_col().children(words.lines().map(|text| line(text.to_string(), if *failed { theme.danger } else { theme.text_dim })))
+            }
+        }
+    }
+
+    /// What the computers' rows keep, for tests: one line for each thing that is going on or was done.
+    pub(super) fn describe_computers(&self) -> String {
+        let mut out = String::new();
+        for machine in &self.config.machines {
+            let name = machine.name.trim();
+            match self.computers.updates.get(name) {
+                Some(Updating::Busy(words)) => out.push_str(&format!("  update {name}: busy: {words}\n")),
+                Some(Updating::Done { words, reconnect }) => out.push_str(&format!("  update {name}: done{}: {words}\n", if *reconnect { ", reconnect offered" } else { "" })),
+                Some(Updating::Failed(why)) => out.push_str(&format!("  update {name}: failed: {}\n", why.replace('\n', " / "))),
+                None => {}
+            }
+            if let Some(build) = self.computers.previous.get(name) {
+                out.push_str(&format!("  roll back {name}: to {build}\n"));
+            }
+            for one in self.config.forwards_of(name) {
+                let state = if one.on { forward::state(name, one.local).map(|state| format!("{}{}", state.word(), state.why().map(|why| format!(" ({why})")).unwrap_or_default())) } else { None };
+                out.push_str(&format!(
+                    "  forward {}: {} -> {}{}, {}\n",
+                    one.name,
+                    one.local,
+                    one.remote,
+                    one.label.as_ref().map(|label| format!(" ({label})")).unwrap_or_default(),
+                    if !one.on { "off".to_string() } else { state.unwrap_or_else(|| "waits for the computer".to_string()) }
+                ));
+            }
+        }
+        if let Some((name, block)) = &self.computers.open {
+            out.push_str(&format!("  computer block open: {name} {block:?}\n"));
+        }
+        if let Some(note) = &self.computers.port_note {
+            out.push_str(&format!("  forward note: {note}\n"));
+        }
+        match &self.computers.moving {
+            Some(Moving::Preparing { machine }) => out.push_str(&format!("  transfer: asking {machine}\n")),
+            Some(Moving::Confirming { machine, plan }) => {
+                out.push_str(&format!("  transfer: waits for a yes on {machine}: {}\n", plan.confirm.iter().map(transfer::Confirm::words).collect::<Vec<_>>().join(" ")))
+            }
+            Some(Moving::Underway { machine, plan, done, .. }) => out.push_str(&format!(
+                "  transfer: {} {} with {machine}: {} of {}\n",
+                if plan.direction == transfer::Direction::Send { "sending" } else { "fetching" },
+                base_name(&plan.from),
+                transfer::megabytes(*done),
+                transfer::megabytes(plan.size)
+            )),
+            Some(Moving::Finished { machine, words, failed }) => {
+                out.push_str(&format!("  transfer: {} with {machine}: {}\n", if *failed { "failed" } else { "done" }, words.replace('\n', " / ")))
+            }
+            None => {}
+        }
+        if let Some(listing) = &self.computers.listing {
+            out.push_str(&format!("  far listing: {} {:?}: {} items\n", listing.machine, listing.folder, listing.items.len()));
+        }
+        out
+    }
+}
+
+/// The name of the last part of a path.
+fn base_name(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}

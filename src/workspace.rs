@@ -376,6 +376,10 @@ pub enum WorkspaceEvent {
     NextWaiting,
     /// Cursio is to be shown over full-screen apps, or not any more (the palette's way to the menu bar's switch).
     RailOverFullScreen,
+    /// Something is to be done to a computer (the one that this tab is on), where they are looked after: the settings.
+    ComputerDo(String, crate::settings_ui::Computing),
+    /// Files were dropped on a tab of another computer: the computer, the files, and the folder (there) the tab is in.
+    Upload(String, Vec<PathBuf>, String),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

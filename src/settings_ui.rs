@@ -35,6 +35,9 @@ use gpui_kit::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod computers;
+pub use computers::Computing;
+
 /// What the settings ask of the window.
 pub enum SettingsEvent {
     /// A setting was changed: it is to be written, and put into effect.
@@ -59,6 +62,8 @@ pub enum SettingsEvent {
     Close,
     /// The picker of the looks of the window is asked for, and the settings put away to let it be seen.
     PickTheme,
+    /// The computer of this name, which is open, is let go of and taken up again, to use the Cursio that was just put on it.
+    ReconnectMachine(String),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -361,6 +366,8 @@ pub struct SettingsView {
     /// What another computer is called, and where ssh goes to reach it.
     machine_name: Entity<Field>,
     machine_host: Entity<Field>,
+    /// What is done to the computers besides listing them: updating Cursio there, ports, files.
+    computers: computers::Extras,
     /// Why what was typed for a computer was not taken.
     machine_note: Option<String>,
     /// How the computers that were asked stand, by name.
@@ -447,6 +454,7 @@ impl SettingsView {
             this.cursor = 0;
             cx.notify();
         });
+        let computers = computers::Extras::new(theme, window, cx);
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -468,6 +476,7 @@ impl SettingsView {
             agent_note: None,
             machine_name,
             machine_host,
+            computers,
             machine_note: None,
             standing: HashMap::new(),
             builds: HashMap::new(),
@@ -704,6 +713,7 @@ impl SettingsView {
         ) + &self.machine_note.as_ref().map(|note| format!("  machine note: {note}\n")).unwrap_or_default()
             + &self.describe_form(cx)
             + &self.describe_font()
+            + &self.describe_computers()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -1008,6 +1018,7 @@ impl SettingsView {
         self.builds.remove(name.trim());
         self.there.remove(name.trim());
         self.there_said.remove(name.trim());
+        self.computers.forget(name.trim());
         if self.agents_there.as_deref() == Some(name.trim()) {
             self.agents_there = None;
         }
@@ -1043,13 +1054,14 @@ impl SettingsView {
         self.standing.insert(name.clone(), Standing::Trying);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let (answer, build) = cx
+            let (answer, build, kept) = cx
                 .background_executor()
                 .spawn(async move {
                     let answer = remote::reach(&machine);
-                    // Which build is there is asked of a computer that answered.
+                    // Which build is there is asked of a computer that answered, and which ones it keeps.
                     let build = if answer.is_ok() { remote::build_there(&machine) } else { None };
-                    (answer, build)
+                    let kept = if answer.is_ok() { crate::remote_update::look(&crate::remote_update::Job { ssh: &remote::over(&machine), host: &machine.host, dir: crate::remote_update::HOME_DIR }).ok() } else { None };
+                    (answer, build, kept)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1063,6 +1075,7 @@ impl SettingsView {
                         Some(build) => this.builds.insert(name.clone(), build),
                         None => this.builds.remove(&name),
                     };
+                    this.computers.learned(&name, kept.as_ref());
                     this.standing.insert(name, standing);
                     cx.notify();
                 }
@@ -1273,7 +1286,12 @@ impl SettingsView {
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback;
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
+            || self.computers.is_typing(window, cx);
+        if self.computers_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let held = &event.keystroke.modifiers;
         let bare = !held.control && !held.alt && !held.shift && !held.platform;
         match event.keystroke.key.as_str() {
@@ -2080,7 +2098,7 @@ impl SettingsView {
     }
 
     /// The other computers, which Cursio reaches over ssh: the ones that are added.
-    fn machine_list(&self, cx: &mut Context<Self>) -> Div {
+    fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let rows: Vec<Div> = self
@@ -2193,7 +2211,7 @@ impl SettingsView {
                                     )
                                         .when(asking, |button| button.opacity(0.5))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                            this.install_machine(&update_name, cx)
+                                            this.update_machine(&update_name, false, cx)
                                         })),
                                     move || format!("update-machine-{ix}"),
                                 ))
@@ -2257,6 +2275,7 @@ impl SettingsView {
                                 })),
                         )
                     })
+                    .child(self.computers_under(&name, ix, window, cx))
                     .when(agents_open, |column| column.child(self.agents_block(&name, cx)))
             })
             .collect();
@@ -2783,7 +2802,7 @@ impl SettingsView {
                 let words = "computers machines ssh remote server host install connect add mac mini";
                 let mut items = Vec::new();
                 if !self.config.machines.is_empty() {
-                    items.push(Item::Block { label: "Your computers", words, body: self.machine_list(cx).into_any_element() });
+                    items.push(Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() });
                 }
                 items.push(Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() });
                 items
