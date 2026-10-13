@@ -513,7 +513,10 @@ pub fn save(dir: &Path, from: &str, to: &str, markdown: &str, now: u64) -> std::
             Err(error) => return Err(error),
         }
     };
-    file.write_all(markdown.as_bytes())?;
+    if let Err(error) = file.write_all(markdown.as_bytes()) {
+        let _ = std::fs::remove_file(&path);
+        return Err(error);
+    }
     prune(dir, MOST_KEPT);
     Ok(path)
 }

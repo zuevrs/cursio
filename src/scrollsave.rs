@@ -187,15 +187,16 @@ pub fn write(state: &Path, pane: u32, saved: &Saved) -> std::io::Result<()> {
 }
 
 fn write_capped(state: &Path, pane: u32, saved: &Saved, file_cap: u64, total_cap: u64) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let folder = folder(state);
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
     let bytes = encode(saved, file_cap);
     let target = path(state, pane);
-    let mut name = target.clone().into_os_string();
-    name.push(".part");
-    let part = PathBuf::from(name);
+    let part = folder.join(format!("{pane}.scroll.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = fs::remove_file(&part);
     let written = (|| -> std::io::Result<()> {
-        let mut file: File = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?;
+        let mut file: File = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
         file.write_all(&bytes)?;
         fs::rename(&part, &target)
     })();
@@ -401,6 +402,14 @@ mod tests {
         let names: Vec<String> = fs::read_dir(folder(&state)).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, vec!["7.scroll".to_string()]);
         assert_eq!(read(&state, 7).unwrap().lines, 50);
+        // Two writes at once for the same pane do not share a staging file.
+        std::thread::scope(|scope| {
+            for count in [20, 40] {
+                let state = &state;
+                scope.spawn(move || write(state, 7, &saved(lines(0, count))).unwrap());
+            }
+        });
+        assert!(matches!(read(&state, 7).unwrap().lines, 20 | 40));
         let _ = fs::remove_dir_all(&state);
     }
 
