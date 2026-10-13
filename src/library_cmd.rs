@@ -1,0 +1,796 @@
+//! `cursio library`: the library of prompts, skills and MCP servers, from the command line.
+//!
+//! What a person does in Settings -> Library is done here too, with the same functions, so that a script or an agent
+//! can: `list`, `show`, `add`, `remove`, `install` and `uninstall` (give skills and servers to the agents, or take
+//! them back), and `import` (take in what an agent already has). `--dry-run` says exactly what would be made, written
+//! or taken away and does none of it; `--json` is the same for a program to read. A secret (the value of an `env` or
+//! a `header`) is never printed: `show` and `list` mask it, and a value given with `--env NAME` (no `=`) is read from
+//! this command's own environment, so that it does not sit in a command line that others can list.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use crate::library::{Agent, Folders, Kind, Library, Line, MASK, Prompt, Server, State};
+use crate::{library_import, library_mcp, library_skills};
+
+pub const HELP: &str = "\
+usage: cursio library list [prompts|skills|servers] [--agent NAME] [--json]
+       cursio library show prompt|skill|server NAME [--json]
+       cursio library add prompt NAME (--text TEXT | --file FILE) [--description TEXT] [--replace]
+       cursio library add skill NAME (--text INSTRUCTIONS | --from FOLDER) [--description TEXT] [--replace]
+       cursio library add server NAME [--env NAME[=VALUE]]... [--header NAME[=VALUE]]... [--off] [--replace]
+                                      (--url ADDRESS | --command PROGRAM [--arg WORD]... | -- PROGRAM WORD...)
+       cursio library remove prompt|skill|server NAME
+       cursio library install|uninstall skill|server [NAME...] [--agent NAME]... [--dry-run] [--json]
+       cursio library import [--agent NAME] [--dry-run] [--json]
+
+One library of prompts, skills and MCP servers, kept in Cursio's state folder, for every agent to use.
+  prompts   text with {{variable}} places, inserted into a chat or a terminal from the palette (Insert Prompt...)
+  skills    folders with a SKILL.md: install makes a link in the agent's skills folder to the library's copy
+  servers   MCP servers: install puts an entry in the agent's own list, in the shape that agent reads
+install and uninstall touch only what Cursio made: a skill folder or a server of the same name that the agent
+had is left alone and said to be in the way. The first change to an agent's file keeps it beside itself
+(.cursio-backup); uninstalling the last of Cursio's servers puts a file that has not been touched since back
+as it was. With no --agent, every agent that is here is asked. --dry-run lists the files it would write.
+Without NAME, all of that kind. A secret is never printed: --env NAME with no value takes it from this
+command's environment.
+";
+
+/// What a run said: standard output, standard error, and whether it went wrong.
+#[derive(Default)]
+pub struct Said {
+    pub out: String,
+    pub err: String,
+}
+
+impl Said {
+    fn line(&mut self, text: impl AsRef<str>) {
+        self.out.push_str(text.as_ref());
+        self.out.push('\n');
+    }
+
+    fn problem(&mut self, text: impl AsRef<str>) {
+        self.err.push_str("cursio library: ");
+        self.err.push_str(text.as_ref());
+        self.err.push('\n');
+    }
+}
+
+/// The command line, taken apart.
+#[derive(Default)]
+struct Opts {
+    words: Vec<String>,
+    /// What came after a `--`.
+    rest: Vec<String>,
+    values: BTreeMap<String, Vec<String>>,
+    on: BTreeSet<String>,
+}
+
+impl Opts {
+    fn value(&self, flag: &str) -> Option<&str> {
+        self.values.get(flag).and_then(|all| all.last()).map(String::as_str)
+    }
+
+    fn all(&self, flag: &str) -> &[String] {
+        self.values.get(flag).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn has(&self, flag: &str) -> bool {
+        self.on.contains(flag)
+    }
+}
+
+const WITH_VALUE: [&str; 10] = ["--agent", "--description", "--text", "--file", "--from", "--command", "--arg", "--url", "--env", "--header"];
+const SWITCHES: [&str; 5] = ["--dry-run", "--json", "--replace", "--off", "--help"];
+
+fn parse(args: &[String]) -> Result<Opts, String> {
+    let mut opts = Opts::default();
+    let mut tokens = args.iter();
+    while let Some(token) = tokens.next() {
+        if token == "--" {
+            opts.rest = tokens.by_ref().cloned().collect();
+            break;
+        }
+        if !token.starts_with("--") {
+            opts.words.push(token.clone());
+            continue;
+        }
+        let (flag, inline) = match token.split_once('=') {
+            Some((flag, value)) => (flag, Some(value.to_string())),
+            None => (token.as_str(), None),
+        };
+        if SWITCHES.contains(&flag) && inline.is_none() {
+            opts.on.insert(flag.to_string());
+        } else if WITH_VALUE.contains(&flag) {
+            let value = match inline {
+                Some(value) => value,
+                None => tokens.next().cloned().ok_or_else(|| format!("{flag} wants a value"))?,
+            };
+            opts.values.entry(flag.to_string()).or_default().push(value);
+        } else {
+            return Err(format!("unknown option {flag}"));
+        }
+    }
+    Ok(opts)
+}
+
+/// The entry point: runs against this person's library and agents.
+pub fn command(args: &[String]) -> i32 {
+    let mut said = Said::default();
+    let code = run_with(&Library::current(), &Folders::current(), args, &mut said);
+    print!("{}", said.out);
+    eprint!("{}", said.err);
+    code
+}
+
+/// The same against any library and any home: what a test is given.
+pub fn run_with(library: &Library, folders: &Folders, args: &[String], said: &mut Said) -> i32 {
+    let opts = match parse(args) {
+        Ok(opts) => opts,
+        Err(why) => {
+            said.problem(format!("{why} (cursio library --help)"));
+            return 2;
+        }
+    };
+    if opts.has("--help") || opts.words.is_empty() {
+        said.out.push_str(HELP);
+        return if opts.has("--help") { 0 } else { 2 };
+    }
+    let verb = opts.words[0].as_str();
+    let result = match verb {
+        "list" => list(library, folders, &opts, said),
+        "show" => show(library, folders, &opts, said),
+        "add" => add(library, &opts, said),
+        "remove" => remove(library, folders, &opts, said),
+        "install" => give(library, folders, &opts, false, said),
+        "uninstall" => give(library, folders, &opts, true, said),
+        "import" => import(library, folders, &opts, said),
+        other => Err((2, format!("unknown verb `{other}` (cursio library --help)"))),
+    };
+    match result {
+        Ok(code) => code,
+        Err((code, why)) => {
+            said.problem(why);
+            code
+        }
+    }
+}
+
+type Done = Result<i32, (i32, String)>;
+
+fn usage<T>(why: impl Into<String>) -> Result<T, (i32, String)> {
+    Err((2, why.into()))
+}
+
+fn failed<T>(why: impl Into<String>) -> Result<T, (i32, String)> {
+    Err((1, why.into()))
+}
+
+/// A problem with what was asked for, as it comes from the library: the command goes on with exit code 1.
+fn bad(why: String) -> (i32, String) {
+    (1, why)
+}
+
+fn kind_of(opts: &Opts, at: usize) -> Result<Kind, (i32, String)> {
+    let word = opts.words.get(at).map(String::as_str).unwrap_or_default();
+    Kind::parse(word).map_or_else(|| usage(format!("say prompt, skill or server, not `{word}`")), Ok)
+}
+
+fn name_of(opts: &Opts, at: usize, what: &str) -> Result<String, (i32, String)> {
+    opts.words.get(at).cloned().map_or_else(|| usage(format!("which {what}? give its name")), Ok)
+}
+
+/// The agents asked for with `--agent`, or all that there are.
+fn agents_of(opts: &Opts) -> Result<Vec<Agent>, (i32, String)> {
+    let named = opts.all("--agent");
+    if named.is_empty() {
+        return Ok(Agent::ALL.to_vec());
+    }
+    let mut out = Vec::new();
+    for word in named.iter().flat_map(|word| word.split(',')) {
+        let agent = Agent::parse(word.trim()).map_or_else(
+            || usage(format!("`{word}` is not an agent the library knows: {}", Agent::ALL.map(|agent| agent.word()).join(", "))),
+            Ok,
+        )?;
+        if !out.contains(&agent) {
+            out.push(agent);
+        }
+    }
+    Ok(out)
+}
+
+fn state_json(state: &State) -> Value {
+    match state {
+        State::Different(why) => json!({ "state": state.word(), "why": why }),
+        other => json!({ "state": other.word() }),
+    }
+}
+
+fn server_json(server: &Server) -> Value {
+    let server = server.masked();
+    json!({
+        "name": server.name, "command": server.command, "args": server.args, "env": server.env, "url": server.url,
+        "headers": server.headers, "enabled": server.enabled,
+    })
+}
+
+fn chips_text(chips: &[(Agent, State)]) -> String {
+    chips.iter().map(|(agent, state)| format!("{} {}", agent.word(), state.word())).collect::<Vec<_>>().join(" · ")
+}
+
+/// Why skills do not go to some agents, in a line.
+fn skill_agents_line() -> String {
+    let yes: Vec<&str> = Agent::ALL.into_iter().filter(|agent| agent.has_skills()).map(|agent| agent.title()).collect();
+    let no: Vec<String> = Agent::ALL
+        .into_iter()
+        .filter_map(|agent| agent.no_skills_because().map(|why| format!("{} ({why})", agent.title())))
+        .collect();
+    format!("Skills go to {}. Not to {}.", yes.join(", "), no.join("; "))
+}
+
+// ---- list ---------------------------------------------------------------------------------
+
+fn list(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
+    let kinds: Vec<Kind> = match opts.words.get(1) {
+        Some(_) => vec![kind_of(opts, 1)?],
+        None => vec![Kind::Prompt, Kind::Skill, Kind::Server],
+    };
+    let agents: Vec<Agent> = agents_of(opts)?.into_iter().filter(|agent| folders.here(*agent)).collect();
+    let json = opts.has("--json");
+    let mut out = serde_json::Map::new();
+    let mut problems: Vec<String> = Vec::new();
+    for kind in kinds {
+        match kind {
+            Kind::Prompt => {
+                let listing = library.prompts();
+                problems.extend(listing.problems.clone());
+                if json {
+                    let items: Vec<Value> = listing
+                        .items
+                        .iter()
+                        .map(|prompt| json!({ "name": prompt.name, "description": prompt.description, "variables": prompt.asks() }))
+                        .collect();
+                    out.insert("prompts".into(), Value::Array(items));
+                } else {
+                    said.line(format!("prompts ({})", listing.items.len()));
+                    for prompt in &listing.items {
+                        let asks = prompt.asks();
+                        let vars = if asks.is_empty() { String::new() } else { format!("  {{{{{}}}}}", asks.join("}} {{")) };
+                        said.line(format!("  {:<22} {}{vars}", prompt.name, prompt.description));
+                    }
+                }
+            }
+            Kind::Skill => {
+                let listing = library.skills();
+                problems.extend(listing.problems.clone());
+                let rows: Vec<(&crate::library::Skill, Vec<(Agent, State)>)> = listing
+                    .items
+                    .iter()
+                    .map(|skill| {
+                        let chips = library_skills::chips(library, folders, &skill.name).into_iter().filter(|(agent, _)| agents.contains(agent)).collect();
+                        (skill, chips)
+                    })
+                    .collect();
+                if json {
+                    let items: Vec<Value> = rows
+                        .iter()
+                        .map(|(skill, chips)| {
+                            let agents: serde_json::Map<String, Value> =
+                                chips.iter().map(|(agent, state)| (agent.word().to_string(), state_json(state))).collect();
+                            json!({ "name": skill.name, "description": skill.description, "files": skill.files, "bytes": skill.bytes, "agents": agents })
+                        })
+                        .collect();
+                    out.insert("skills".into(), Value::Array(items));
+                } else {
+                    said.line(format!("skills ({})", rows.len()));
+                    for (skill, chips) in &rows {
+                        said.line(format!("  {:<22} {}   {}", skill.name, skill.description, chips_text(chips)));
+                    }
+                    said.line(format!("  {}", skill_agents_line()));
+                }
+            }
+            Kind::Server => {
+                let servers = library.servers().map_err(bad)?;
+                let mut states: BTreeMap<Agent, Vec<(String, State)>> = BTreeMap::new();
+                for agent in &agents {
+                    states.insert(*agent, library_mcp::states(library, folders, *agent).map_err(bad)?);
+                }
+                let chips_of = |name: &str| -> Vec<(Agent, State)> {
+                    states
+                        .iter()
+                        .filter_map(|(agent, all)| all.iter().find(|(found, _)| found == name).map(|(_, state)| (*agent, state.clone())))
+                        .collect()
+                };
+                if json {
+                    let items: Vec<Value> = servers
+                        .iter()
+                        .map(|server| {
+                            let agents: serde_json::Map<String, Value> =
+                                chips_of(&server.name).iter().map(|(agent, state)| (agent.word().to_string(), state_json(state))).collect();
+                            let mut item = server_json(server);
+                            item["agents"] = Value::Object(agents);
+                            item
+                        })
+                        .collect();
+                    out.insert("servers".into(), Value::Array(items));
+                } else {
+                    said.line(format!("servers ({})", servers.len()));
+                    for server in &servers {
+                        said.line(format!("  {:<22} {}   {}", server.name, server.summary(), chips_text(&chips_of(&server.name))));
+                    }
+                }
+            }
+        }
+    }
+    if json {
+        out.insert("problems".into(), json!(problems));
+        said.line(serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default());
+    } else {
+        for problem in &problems {
+            said.line(format!("  (not read: {problem})"));
+        }
+    }
+    Ok(0)
+}
+
+// ---- show ---------------------------------------------------------------------------------
+
+fn show(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
+    let kind = kind_of(opts, 1)?;
+    let name = name_of(opts, 2, kind.word())?;
+    let json = opts.has("--json");
+    match kind {
+        Kind::Prompt => {
+            let prompt = library.prompt(&name).map_err(bad)?;
+            if json {
+                said.line(json!({ "name": prompt.name, "description": prompt.description, "variables": prompt.asks(), "body": prompt.body }).to_string());
+            } else {
+                said.line(format!("prompt {}: {}", prompt.name, prompt.description));
+                if !prompt.asks().is_empty() {
+                    said.line(format!("variables: {}", prompt.asks().join(", ")));
+                }
+                said.line("");
+                said.line(&prompt.body);
+            }
+        }
+        Kind::Skill => {
+            let skill = library.skill(&name).map_err(bad)?;
+            let chips = library_skills::chips(library, folders, &name);
+            if json {
+                let agents: serde_json::Map<String, Value> = chips.iter().map(|(agent, state)| (agent.word().to_string(), state_json(state))).collect();
+                said.line(json!({ "name": skill.name, "description": skill.description, "files": skill.files, "bytes": skill.bytes, "agents": agents, "folder": library.skill_dir(&name) }).to_string());
+            } else {
+                said.line(format!("skill {}: {}", skill.name, skill.description));
+                said.line(format!("{} files, {} bytes, in {}", skill.files, skill.bytes, library.skill_dir(&name).display()));
+                said.line(chips_text(&chips));
+            }
+        }
+        Kind::Server => {
+            let server = library.server(&name).map_err(bad)?;
+            let mut chips = Vec::new();
+            for agent in Agent::ALL.into_iter().filter(|agent| folders.here(*agent)) {
+                if let Some((_, state)) = library_mcp::states(library, folders, agent).map_err(bad)?.into_iter().find(|(found, _)| *found == name) {
+                    chips.push((agent, state));
+                }
+            }
+            if json {
+                let agents: serde_json::Map<String, Value> = chips.iter().map(|(agent, state)| (agent.word().to_string(), state_json(state))).collect();
+                let mut item = server_json(&server);
+                item["agents"] = Value::Object(agents);
+                said.line(item.to_string());
+            } else {
+                said.line(format!("server {}: {}", server.name, server.summary()));
+                said.line(format!("(values of env and headers are not shown: {MASK})"));
+                said.line(chips_text(&chips));
+            }
+        }
+    }
+    Ok(0)
+}
+
+// ---- add and remove ---------------------------------------------------------------------
+
+/// `NAME=VALUE`, or `NAME` alone, whose value is taken from the environment of this command.
+fn pairs(given: &[String], what: &str) -> Result<BTreeMap<String, String>, (i32, String)> {
+    let mut out = BTreeMap::new();
+    for item in given {
+        match item.split_once('=') {
+            Some((name, value)) => out.insert(name.to_string(), value.to_string()),
+            None => match std::env::var(item) {
+                Ok(value) => out.insert(item.clone(), value),
+                Err(_) => return usage(format!("{what} `{item}` has no value: write {item}=VALUE, or have {item} in the environment")),
+            },
+        };
+    }
+    Ok(out)
+}
+
+fn add(library: &Library, opts: &Opts, said: &mut Said) -> Done {
+    let kind = kind_of(opts, 1)?;
+    let name = name_of(opts, 2, kind.word())?;
+    let replace = opts.has("--replace");
+    match kind {
+        Kind::Prompt => {
+            let body = match (opts.value("--text"), opts.value("--file")) {
+                (Some(text), None) => text.to_string(),
+                (None, Some(file)) => read_text(file)?,
+                _ => return usage("give the text of the prompt with --text TEXT, or --file FILE (- is standard input)"),
+            };
+            let mut prompt = Prompt::new(&name, opts.value("--description").unwrap_or_default(), &body);
+            if prompt.description.is_empty() {
+                prompt.description = crate::library::first_line(&prompt.body);
+            }
+            library.add_prompt(&prompt, replace).map_err(bad)?;
+            said.line(format!("added the prompt {name}"));
+        }
+        Kind::Skill => {
+            let description = opts.value("--description").unwrap_or_default();
+            match (opts.value("--text"), opts.value("--from")) {
+                (Some(text), None) => {
+                    library.add_skill(&name, description, text, replace).map_err(bad)?;
+                    said.line(format!("added the skill {name}"));
+                }
+                (None, Some(folder)) => {
+                    let (made, skipped) = library.adopt_skill(std::path::Path::new(folder), Some(&name), replace).map_err(bad)?;
+                    said.line(format!("added the skill {made} from {folder}"));
+                    for link in skipped {
+                        said.line(format!("  left out the link {} (a link is not copied)", link.display()));
+                    }
+                }
+                _ => return usage("give the skill with --text INSTRUCTIONS, or --from FOLDER (a folder with a SKILL.md)"),
+            }
+        }
+        Kind::Server => {
+            let env = pairs(opts.all("--env"), "the env")?;
+            let headers = pairs(opts.all("--header"), "the header")?;
+            let mut server = match (opts.value("--url"), opts.value("--command"), opts.rest.split_first()) {
+                (Some(url), None, None) => Server::remote(&name, url),
+                (None, Some(command), None) => Server::stdio(&name, command, &[]),
+                (None, None, Some((command, args))) => Server::stdio(&name, command, &args.iter().map(String::as_str).collect::<Vec<_>>()),
+                _ => return usage("give the server with --url ADDRESS, or --command PROGRAM, or -- PROGRAM WORD..."),
+            };
+            server.args.extend(opts.all("--arg").iter().cloned());
+            server.env = env;
+            server.headers = headers;
+            server.enabled = !opts.has("--off");
+            library.add_server(server, replace).map_err(bad)?;
+            said.line(format!("added the server {name}"));
+        }
+    }
+    Ok(0)
+}
+
+fn read_text(file: &str) -> Result<String, (i32, String)> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    if file == "-" {
+        // At most as much as a prompt may be, and a little over so that too much is seen.
+        std::io::stdin()
+            .take(crate::library::MAX_PROMPT as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|error| bad(format!("cannot read standard input: {error}")))?;
+        return Ok(text);
+    }
+    std::fs::read_to_string(file).map_err(|error| bad(format!("cannot read {file}: {error}")))
+}
+
+fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
+    let kind = kind_of(opts, 1)?;
+    let name = name_of(opts, 2, kind.word())?;
+    match kind {
+        Kind::Prompt => library.remove_prompt(&name).map_err(bad)?,
+        Kind::Skill => {
+            library.skill(&name).map_err(bad)?;
+            for line in library_skills::forget(library, folders, &name) {
+                said.line(line.text);
+            }
+            library.remove_skill(&name).map_err(bad)?;
+        }
+        Kind::Server => {
+            library.server(&name).map_err(bad)?;
+            for line in library_mcp::forget(library, folders, &name) {
+                said.line(line.text);
+            }
+            library.remove_server(&name).map_err(bad)?;
+        }
+    }
+    said.line(format!("removed the {} {name}", kind.word()));
+    Ok(0)
+}
+
+// ---- install and uninstall --------------------------------------------------------------------
+
+/// What each agent is told to do, as lines and the files they would touch.
+struct Told {
+    agent: Agent,
+    lines: Vec<Line>,
+    files: Vec<std::path::PathBuf>,
+}
+
+fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &mut Said) -> Done {
+    let kind = kind_of(opts, 1)?;
+    if kind == Kind::Prompt {
+        return usage("a prompt is not installed in an agent: insert it from the palette (Insert Prompt...)");
+    }
+    let dry = opts.has("--dry-run");
+    let explicit = !opts.all("--agent").is_empty();
+    let mut names: Vec<String> = opts.words.iter().skip(2).cloned().collect();
+    if names.is_empty() {
+        names = match kind {
+            Kind::Skill => library.skills().items.into_iter().map(|skill| skill.name).collect(),
+            _ if remove => library.servers().map_err(bad)?.into_iter().map(|server| server.name).collect(),
+            _ => library.servers().map_err(bad)?.into_iter().filter(|server| server.enabled).map(|server| server.name).collect(),
+        };
+        if names.is_empty() {
+            return failed(format!("there is no {} in the library", kind.word()));
+        }
+    }
+    let mut told: Vec<Told> = Vec::new();
+    for agent in agents_of(opts)? {
+        match kind {
+            Kind::Skill => {
+                let plan = library_skills::skills_plan(library, agent, folders, &names, remove);
+                let files = plan.touches();
+                let lines = if dry { plan.text() } else { library_skills::apply(&plan) };
+                told.push(Told { agent, lines, files });
+            }
+            _ => match library_mcp::servers_plan(library, folders, agent, &names, remove) {
+                Err(why) => return failed(why),
+                Ok(plan) => {
+                    let files = plan.touches();
+                    let lines = if dry { plan.text(false) } else { library_mcp::apply(library, &plan) };
+                    told.push(Told { agent, lines, files });
+                }
+            },
+        }
+    }
+    // Without an agent named, an agent that is not here is not worth a line, unless it is one that is never offered.
+    if !explicit {
+        told.retain(|item| folders.here(item.agent) || (kind == Kind::Skill && !item.agent.has_skills()));
+    }
+    let bad = told.iter().any(|item| item.lines.iter().any(|line| line.bad));
+    if opts.has("--json") {
+        let agents: Vec<Value> = told
+            .iter()
+            .map(|item| {
+                let lines: Vec<Value> = item.lines.iter().map(|line| json!({ "text": line.text, "bad": line.bad })).collect();
+                json!({ "agent": item.agent.word(), "lines": lines, "files": item.files })
+            })
+            .collect();
+        said.line(json!({ "dry_run": dry, "kind": kind.word(), "uninstall": remove, "agents": agents, "ok": !bad }).to_string());
+    } else {
+        if dry {
+            said.line("dry run: nothing is written");
+        }
+        for item in &told {
+            for line in &item.lines {
+                said.line(format!("{}{}", if line.bad { "! " } else { "" }, line.text));
+            }
+        }
+        if dry {
+            let mut files: Vec<String> = Vec::new();
+            for item in &told {
+                for file in &item.files {
+                    let shown = crate::install::shown(file);
+                    if !files.contains(&shown) {
+                        files.push(shown);
+                    }
+                }
+            }
+            if files.is_empty() {
+                said.line("nothing would be written");
+            } else {
+                said.line(format!("files it would write, make or take away ({}):", files.len()));
+                for file in files {
+                    said.line(format!("  {file}"));
+                }
+            }
+        }
+        if kind == Kind::Skill && !explicit {
+            said.line(skill_agents_line());
+        }
+    }
+    Ok(i32::from(bad))
+}
+
+// ---- import -----------------------------------------------------------------------------------
+
+fn import(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
+    let dry = opts.has("--dry-run");
+    let explicit = !opts.all("--agent").is_empty();
+    let mut report: Vec<Value> = Vec::new();
+    let mut bad = false;
+    for agent in agents_of(opts)? {
+        if !explicit && !folders.here(agent) {
+            continue;
+        }
+        let offer = library_import::scan(agent, folders, library);
+        let lines = if dry { Vec::new() } else { library_import::adopt(library, &offer, &offer.everything()) };
+        bad |= lines.iter().any(|line| line.bad);
+        let mut names: Vec<String> = Vec::new();
+        names.extend(offer.prompts.iter().map(|found| format!("prompt {}", found.prompt.name)));
+        names.extend(offer.skills.iter().filter(|found| !found.ours).map(|found| format!("skill {}", found.name)));
+        names.extend(offer.servers.iter().map(|found| format!("server {}", found.server.name)));
+        if opts.has("--json") {
+            let lines: Vec<Value> = lines.iter().map(|line| json!({ "text": line.text, "bad": line.bad })).collect();
+            report.push(json!({ "agent": agent.word(), "found": names, "notes": offer.notes, "lines": lines }));
+            continue;
+        }
+        said.line(format!("{}: {} found", agent.title(), names.len()));
+        for name in &names {
+            said.line(format!("  {}{name}", if dry { "would take " } else { "" }));
+        }
+        for note in &offer.notes {
+            said.line(format!("  ({note})"));
+        }
+        for line in &lines {
+            said.line(format!("  {}{}", if line.bad { "! " } else { "" }, line.text));
+        }
+    }
+    if opts.has("--json") {
+        said.line(json!({ "dry_run": dry, "agents": report, "ok": !bad }).to_string());
+    } else if dry {
+        said.line("dry run: nothing was taken in, and nothing of the agents' was touched");
+    }
+    Ok(i32::from(bad))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn home(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("cursio-library-cmd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path.canonicalize().unwrap()
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        crate::library::split_words(line).unwrap()
+    }
+
+    fn run(library: &Library, folders: &Folders, line: &str) -> (i32, String, String) {
+        let mut said = Said::default();
+        let code = run_with(library, folders, &words(line), &mut said);
+        (code, said.out, said.err)
+    }
+
+    fn fixture(name: &str) -> (PathBuf, Folders, Library) {
+        let home = home(name);
+        for folder in [".claude", ".codex", ".cursor"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        (home.clone(), Folders::under(&home), Library::at(home.join("lib")))
+    }
+
+    #[test]
+    fn the_command_line_is_taken_apart_with_values_that_start_with_a_dash_and_a_rest() {
+        let opts = parse(&words("add server docs --arg -y --env=K=V --off -- npx -y x")).unwrap();
+        assert_eq!(opts.words, ["add", "server", "docs"]);
+        assert_eq!(opts.all("--arg"), ["-y"]);
+        assert_eq!(opts.all("--env"), ["K=V"]);
+        assert!(opts.has("--off") && !opts.has("--json"));
+        assert_eq!(opts.rest, ["npx", "-y", "x"]);
+        assert!(parse(&words("list --nope")).err().unwrap_or_default().contains("unknown option"));
+        assert!(parse(&words("add prompt x --text")).err().unwrap_or_default().contains("wants a value"));
+    }
+
+    #[test]
+    fn prompts_skills_and_servers_are_added_listed_shown_and_removed_and_no_secret_is_printed() {
+        let (home, folders, library) = fixture("crud");
+        let secret = "sk-secret-value-123";
+        for line in [
+            "add prompt review --text 'Review {{focus}} in the diff' --description 'Review the diff'",
+            "add skill pdf --text 'Make a PDF' --description 'Make a PDF'",
+        ] {
+            let (code, out, err) = run(&library, &folders, line);
+            assert_eq!((code, err.as_str()), (0, ""), "{line}: {out}");
+        }
+        let (code, out, err) = run(&library, &folders, &format!("add server docs --env TOKEN={secret} --header X-Key=zzz-header --off -- npx -y docs"));
+        assert_eq!(code, 1, "a program that is started has no headers: {out} {err}");
+        let (code, _, err) = run(&library, &folders, &format!("add server docs --env TOKEN={secret} -- npx -y docs"));
+        assert_eq!(code, 0, "{err}");
+        let (code, _, err) = run(&library, &folders, &format!("add server wiki --url https://wiki.example.com/mcp --header Authorization=Bearer-{secret}"));
+        assert_eq!(code, 0, "{err}");
+        // A name that is taken is not replaced unless it is asked for.
+        let (code, _, err) = run(&library, &folders, "add prompt review --text again");
+        assert_eq!(code, 1, "{err}");
+        assert!(run(&library, &folders, "add prompt review --text again --replace").0 == 0);
+        let (_, out, _) = run(&library, &folders, "list");
+        assert!(out.contains("prompts (1)") && out.contains("skills (1)") && out.contains("servers (2)"), "{out}");
+        assert!(out.contains("Skills go to Claude Code") && out.contains("Gemini CLI") && out.contains("experimental"), "{out}");
+        for line in ["list --json", "show server docs", "show server docs --json", "show server wiki --json", "list servers"] {
+            let (code, out, err) = run(&library, &folders, line);
+            assert_eq!(code, 0, "{line}: {err}");
+            assert!(!out.contains(secret) && !err.contains(secret), "{line} printed a secret: {out}");
+        }
+        let (_, out, _) = run(&library, &folders, "show server docs --json");
+        let item: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(item["env"]["TOKEN"], MASK);
+        assert_eq!(item["args"], json!(["-y", "docs"]));
+        let (_, out, _) = run(&library, &folders, "show prompt review");
+        assert!(out.contains("prompt review") && out.contains("again"), "{out}");
+        let (code, _, _) = run(&library, &folders, "show skill nope");
+        assert_eq!(code, 1);
+        for line in ["remove prompt review", "remove skill pdf", "remove server docs", "remove server wiki"] {
+            assert_eq!(run(&library, &folders, line).0, 0, "{line}");
+        }
+        let (_, out, _) = run(&library, &folders, "list --json");
+        let all: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!((all["prompts"].as_array().unwrap().len(), all["skills"].as_array().unwrap().len(), all["servers"].as_array().unwrap().len()), (0, 0, 0));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_value_with_no_equals_is_taken_from_the_environment_and_a_missing_one_is_said() {
+        let (home, folders, library) = fixture("env");
+        let (code, _, err) = run(&library, &folders, "add server docs --env CURSIO_LIBRARY_TEST_NO_SUCH_VARIABLE -- npx x");
+        assert_eq!(code, 2);
+        assert!(err.contains("has no value") && err.contains("CURSIO_LIBRARY_TEST_NO_SUCH_VARIABLE"), "{err}");
+        assert!(library.servers().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn install_says_what_it_would_do_does_it_and_takes_it_back() {
+        let (home, folders, library) = fixture("give");
+        run(&library, &folders, "add skill pdf --text Steps --description 'Make a PDF'");
+        run(&library, &folders, "add server docs --env TOKEN=abc -- npx -y docs");
+        // The dry run lists the files and writes none.
+        let (code, out, err) = run(&library, &folders, "install skill pdf --agent claude --dry-run");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.contains("dry run") && out.contains("would link") && out.contains("files it would write"), "{out}");
+        assert!(!folders.claude.join("skills").exists());
+        let (code, out, _) = run(&library, &folders, "install server docs --agent cursor --dry-run");
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("would put \"docs\"") && !out.contains("abc") && out.contains("installed.toml"), "{out}");
+        assert!(!folders.cursor.join("mcp.json").exists() && !library.ledger_file().exists());
+        // For real, to the agents that are here: and the others are said not to be.
+        let (code, out, err) = run(&library, &folders, "install skill");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(folders.claude.join("skills/pdf/SKILL.md").is_file() && folders.codex.join("skills/pdf/SKILL.md").is_file());
+        assert!(out.contains("Not to Gemini CLI"), "{out}");
+        let (code, out, _) = run(&library, &folders, "install server --json");
+        assert_eq!(code, 0, "{out}");
+        let told: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(told["ok"], true);
+        assert!(folders.cursor.join("mcp.json").is_file() && folders.codex.join("config.toml").is_file());
+        assert!(!out.contains("abc"), "no secret in what is told");
+        let (_, out, _) = run(&library, &folders, "list --json");
+        let all: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(all["servers"][0]["agents"]["cursor"]["state"], "installed");
+        assert_eq!(all["skills"][0]["agents"]["codex"]["state"], "installed");
+        // Back.
+        assert_eq!(run(&library, &folders, "uninstall server").0, 0);
+        assert_eq!(run(&library, &folders, "uninstall skill").0, 0);
+        assert!(!folders.cursor.join("mcp.json").exists() && !folders.codex.join("config.toml").exists());
+        assert!(!folders.claude.join("skills/pdf").exists());
+        // A prompt is not installed in an agent.
+        assert_eq!(run(&library, &folders, "install prompt x").0, 2);
+        // An agent that is not an agent.
+        assert_eq!(run(&library, &folders, "install skill --agent nobody").0, 2);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_an_agent_has_is_listed_and_then_taken_in_and_nothing_of_the_agent_is_changed() {
+        let (home, folders, library) = fixture("import");
+        std::fs::create_dir_all(folders.claude.join("commands")).unwrap();
+        std::fs::write(folders.claude.join("commands/fix.md"), "Fix {{bug}} please").unwrap();
+        std::fs::write(folders.cursor.join("mcp.json"), "{\"mcpServers\":{\"files\":{\"command\":\"fs\",\"env\":{\"K\":\"shh-secret\"}}}}").unwrap();
+        let (code, out, _) = run(&library, &folders, "import --dry-run");
+        assert_eq!(code, 0);
+        assert!(out.contains("would take prompt fix") && out.contains("would take server files") && !out.contains("shh-secret"), "{out}");
+        assert!(library.prompts().items.is_empty(), "a dry run takes in nothing");
+        let (code, out, _) = run(&library, &folders, "import --agent claude --agent cursor");
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(library.prompts().items.len(), 1);
+        assert_eq!(library.servers().unwrap()[0].env["K"], "shh-secret");
+        assert!(!out.contains("shh-secret"));
+        assert!(Path::new(&folders.claude.join("commands/fix.md")).is_file(), "the agent's own file stays");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+}

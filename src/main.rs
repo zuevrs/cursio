@@ -44,6 +44,7 @@ mod history;
 mod hooks;
 mod install;
 mod library;
+mod library_cmd;
 mod library_import;
 mod library_mcp;
 mod library_skills;
@@ -283,6 +284,18 @@ usage: cursio                 open the window
                               runs that start by themselves, on a time or an event,
                               kept by the session server (`[[schedule]]` in the
                               config; cursio schedule --help)
+       cursio library list|show|remove prompt|skill|server [NAME] [--agent NAME] [--json]
+       cursio library add prompt|skill|server NAME [--text TEXT] [--file FILE] [--from DIR]
+                    [--url ADDRESS] [--command PROGRAM] [--arg WORD] [--env NAME[=VALUE]]
+                    [--header NAME[=VALUE]] [--description TEXT] [--off] [--replace]
+       cursio library install|uninstall skill|server [NAME...] [--agent NAME] [--dry-run] [--json]
+       cursio library import [--agent NAME] [--dry-run] [--json]
+                              one library of prompts, skills and MCP servers for every
+                              agent: install gives a skill (a link in the agent's skills
+                              folder) or a server (an entry in the agent's own list) to
+                              the agents, and takes back only what it gave; import takes
+                              in what an agent already has; --dry-run says which files it
+                              would write and writes none (cursio library --help)
        cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
                               the sessions that agents had before, a project's or all
                               of Codex's, newest first (cursio sessions --help)
@@ -370,6 +383,7 @@ fn main() {
         Some("schedule") => {
             std::process::exit(on_machine("schedule", &rest()).unwrap_or_else(|| schedule_cmd::command(&rest())))
         }
+        Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("sessions") => {
             std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
         }
