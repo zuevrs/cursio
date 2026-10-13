@@ -24,6 +24,116 @@ const LINE: f32 = 20.0;
 const NOT_HERE: &str = "The pane in front does not keep pasted text in one piece: the lines would run there as commands. \
                         Bring an agent in front, and send it again.";
 
+/// How tall the head of the overlay is: the same as the heads of the docks beside it (`files_view::DOCK_HEAD`), so that the
+/// lines under them meet.
+const HEAD: f32 = 36.0;
+/// How tall the bar of the review under the head is: a row of a list.
+const BAR: f32 = 32.0;
+/// The two sizes of words over the change: the title (the file), and all the rest. Only a path, a number or code is mono.
+const TITLE: f32 = 12.5;
+const SECOND: f32 = 11.5;
+/// How wide the overlay has to be for the line that says a line can be clicked, and for the buttons to say their whole
+/// words: below that the line goes first, and then the buttons say one word.
+const HINT_FROM: f32 = 680.0;
+const WORDS_FROM: f32 = 480.0;
+
+/// What the head of the overlay has room for, by how wide the overlay is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Room {
+    /// The quiet line that says a line of the change can be clicked to comment on it.
+    hint: bool,
+    /// The names of the send buttons in full ("Send to Claude Code"), and not one word.
+    words: bool,
+}
+
+fn head_room(width: f32) -> Room {
+    Room { hint: width >= HINT_FROM, words: width >= WORDS_FROM }
+}
+
+/// What a send button says in the room it has. A pane that does not take the piece has a button that says what it would do
+/// (the reason is in its tooltip), not what the pane is.
+fn send_words(target: Target, label: &str, room: Room) -> String {
+    match target {
+        Target::Nowhere => "Send".to_string(),
+        Target::Line => label.to_string(),
+        Target::Agent if room.words => label.to_string(),
+        Target::Agent => "Send".to_string(),
+    }
+}
+
+/// How many letters of mono the path in the head can have, by how wide the overlay is and what else the head holds: what is
+/// taken is the mark, the counts, the words that come and go, and the way to close.
+fn path_room(width: f32, counts: Option<&diff::Count>, updated: bool, hint: bool) -> usize {
+    let digits = |count: usize| count.max(1).ilog10() as f32 + 1.0;
+    let counts = counts.map_or(0.0, |count| 48.0 + 7.0 * (digits(count.added) + digits(count.removed)));
+    let taken = controls::MD
+        + 16.0
+        + controls::SM
+        + controls::SM
+        + counts
+        + controls::SM
+        + if updated { controls::SM + 50.0 } else { 0.0 }
+        + if hint { controls::SM + 150.0 } else { 0.0 }
+        + 22.0
+        + controls::SM;
+    (((width - taken) / (TITLE * 0.6)).floor().max(0.0) as usize).max(6)
+}
+
+/// A file name cut to at most `most` letters from its middle, so that its start and its extension stay.
+fn cut_name(name: &str, most: usize) -> String {
+    let most = most.max(2);
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= most {
+        return name.to_string();
+    }
+    let ext = name
+        .rfind('.')
+        .map(|at| name[at..].chars().count())
+        .filter(|ext| *ext + 2 < most && *ext < chars.len())
+        .unwrap_or(0);
+    let start = (most - 1 - ext).max(1);
+    format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - ext..].iter().collect::<String>())
+}
+
+/// A path as the head says it: the folders it is in and the name of the file, in at most `most` letters. The name is what tells
+/// which file it is, and stays as long as it can; the folders give way from their start, so that the one the file is in stays
+/// (`\u{2026}/workspace/`, not `src/work\u{2026}`), and go altogether when not even that fits.
+fn fit_path(path: &str, most: usize) -> (String, String) {
+    let slash = if path.ends_with('/') { "/" } else { "" };
+    let plain = path.trim_end_matches('/');
+    let (folders, name) = match plain.rsplit_once('/') {
+        Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
+        None => (String::new(), format!("{plain}{slash}")),
+    };
+    let name_letters = name.chars().count();
+    // One letter of air between the name and the folders.
+    if name_letters + 1 >= most {
+        return (String::new(), cut_name(&name, most));
+    }
+    let room = most - name_letters - 1;
+    if folders.chars().count() <= room {
+        return (folders, name);
+    }
+    let parts: Vec<&str> = folders.split_inclusive('/').collect();
+    for keep in (1..parts.len()).rev() {
+        let text = format!("\u{2026}/{}", parts[parts.len() - keep..].concat());
+        if text.chars().count() <= room {
+            return (text, name);
+        }
+    }
+    (String::new(), name)
+}
+
+/// The colour a mark is told in, in the list and over the change.
+fn mark_tint(mark: files::Mark, theme: Theme) -> gpui_kit::Hsla {
+    match mark {
+        files::Mark::Modified => theme.warn,
+        files::Mark::Added | files::Mark::Untracked => theme.ok,
+        files::Mark::Deleted | files::Mark::Conflict => theme.danger,
+        files::Mark::Renamed => theme.accent,
+    }
+}
+
 /// What was written about the lines of the changes of a project.
 pub(super) struct Review {
     pub(super) root: PathBuf,
@@ -606,18 +716,7 @@ impl Workspace {
         };
         let mono = SharedString::from(self.config.font.family.clone());
         let size = (self.font_size - 1.0).clamp(10.5, 14.0);
-        let tint = match peek.mark {
-            files::Mark::Modified => theme.warn,
-            files::Mark::Added | files::Mark::Untracked => theme.ok,
-            files::Mark::Deleted | files::Mark::Conflict => theme.danger,
-            files::Mark::Renamed => theme.accent,
-        };
-        let plain = peek.path.trim_end_matches('/');
-        let (folders, name) = match plain.rsplit_once('/') {
-            Some((folders, name)) => (format!("{folders}/"), name.to_string()),
-            None => (String::new(), plain.to_string()),
-        };
-        let totals = match &peek.state {
+        let counts = match &peek.state {
             Looked::Shown(shown) => Some(shown.counts()),
             _ => None,
         };
@@ -630,73 +729,12 @@ impl Workspace {
             ),
             None => (Vec::new(), 0),
         };
+        let room = head_room(area.w);
+        let words = send_words(target, &label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
-        let readable = matches!(peek.state, Looked::Shown(_));
-        let header = div()
-            .flex_none()
-            .h(px(40.0))
-            .px(px(14.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .border_b_1()
-            .border_color(theme.overlay_border)
-            .child(
-                div()
-                    .size(px(18.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .bg(tint.opacity(0.16))
-                    .text_size(px(10.5))
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .text_color(tint)
-                    .child(peek.mark.letter()),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.text)
-                            .child(SharedString::from(name)),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.0))
-                            .text_color(theme.text_faint)
-                            .child(SharedString::from(folders)),
-                    ),
-            )
-            .children(totals.and_then(|(added, removed)| {
-                counts_text(Some(&diff::Count { added, removed, binary: false }), theme)
-            }))
-            .child(div().flex_1())
-            .when(updated, |header| {
-                header.child(div().flex_none().text_size(px(11.5)).text_color(theme.accent).child("Updated"))
-            })
-            .when(readable && review_total == 0, |header| {
-                header.child(
-                    div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Click a line to comment"),
-                )
-            })
-            .when(review_total > 0, |header| header.child(self.review_controls(review_total, target, &label, cx)))
-            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("Esc closes"))
-            .child(probe::named(
-                round_button("peek-close", assets::CLOSE, theme, 24.0)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
-                || "peek-close".to_string(),
-            ));
+        let hint = matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
+        let header = self.peek_head(peek, area.w, counts, (updated, hint), &mono, cx);
+        let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let body: gpui_kit::AnyElement = match &peek.state {
             Looked::Reading => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
             Looked::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
@@ -710,7 +748,7 @@ impl Workspace {
                         column = column.child(said("The rest of the change is not drawn.", theme));
                         break;
                     }
-                    column = column.child(self.hunk_head(hunk_ix, hunk, (&mono, size), (target, &label), cx));
+                    column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), cx));
                     for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
                         column = column.child(self.diff_line((hunk_ix, line_ix, flat), line, &mono, size, cx));
                         flat += 1;
@@ -752,6 +790,7 @@ impl Workspace {
                 widgets::card(theme)
                     .size_full()
                     .child(header)
+                    .children(bar)
                     .child(widgets::scrolling(
                         probe::named(
                             div()
@@ -772,52 +811,139 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The line over a piece of a change, with the button that hands it to the agent.
+    /// The head of the change: its mark, its path, what it put in and took out, and the way to put it away. One size for the
+    /// title (the name of the file) and one for all the rest; mono for the path and the numbers only. What there is not room for
+    /// goes in the order the width asks (see `head_room`), and the path gives way before the close does.
+    fn peek_head(
+        &self,
+        peek: &Peek,
+        width: f32,
+        counts: Option<(usize, usize)>,
+        (updated, hint): (bool, bool),
+        mono: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let theme = self.theme;
+        let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
+        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), updated, hint));
+        let tint = mark_tint(peek.mark, theme);
+        div()
+            .flex_none()
+            .h(px(HEAD))
+            .pl(px(controls::MD))
+            .pr(px(controls::SM))
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .border_b_1()
+            .border_color(theme.overlay_border)
+            .child(
+                div()
+                    .id("peek-mark")
+                    .size(px(16.0))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.0))
+                    .bg(tint.opacity(0.16))
+                    .text_size(px(10.0))
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .text_color(tint)
+                    .tooltip(widgets::tip(peek.mark.title(), None, None, theme))
+                    .child(peek.mark.letter()),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(6.0))
+                    .font_family(mono.clone())
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(TITLE))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(SharedString::from(name)),
+                    )
+                    .when(!folders.is_empty(), |line| {
+                        line.child(div().text_size(px(SECOND)).text_color(theme.text_faint).child(SharedString::from(folders)))
+                    }),
+            )
+            .children(
+                counts
+                    .and_then(|count| counts_text(Some(&count), theme))
+                    .map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
+            )
+            .child(div().flex_1())
+            .when(updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.accent).child("Updated")))
+            .when(hint, |head| {
+                head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child("Click a line to comment"))
+            })
+            .child(probe::named(
+                round_button("peek-close", assets::CLOSE, theme, 22.0)
+                    .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
+                || "peek-close".to_string(),
+            ))
+    }
+
+    /// The button that hands something to the agent in front: one look wherever it is. It is lit when the pane takes what it
+    /// hands, and quiet when it does not, still clickable, for a click says why.
+    fn send_pill(&self, id: impl Into<ElementId>, words: &str, target: Target, help: (&'static str, &'static str)) -> widgets::Pill {
+        let theme = self.theme;
+        let colours = if target == Target::Nowhere {
+            widgets::Colours { fill: theme.chip, text: theme.text_faint, hover: theme.pill_hover, press: theme.pill_active }
+        } else {
+            widgets::Colours {
+                fill: theme.accent.opacity(0.14),
+                text: theme.accent,
+                hover: theme.accent.opacity(0.26),
+                press: theme.accent.opacity(0.4),
+            }
+        };
+        widgets::pill(id, 22.0, colours)
+            .px(px(9.0))
+            .text_size(px(SECOND))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .child(glyph(assets::SEND, controls::ICON, colours.text))
+            .child(SharedString::from(words.to_string()))
+            .tooltip(widgets::tip(help.0, Some(help.1), None, theme))
+    }
+
+    /// The line over a piece of a change: where it is in the file, what it put in and took out, and the button that hands it
+    /// to the agent.
     fn hunk_head(
         &self,
         ix: usize,
         hunk: &diff::Hunk,
-        (mono, size): (&SharedString, f32),
-        (target, label): (Target, &str),
+        mono: &SharedString,
+        (target, words): (Target, &str),
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (added, removed) = hunk.counts();
-        let (help, more) = match target {
+        let help = match target {
             Target::Agent => ("Hand this piece to the agent in front", "It is put on the line of that pane, for you to add to and send"),
             Target::Line => ("Put this piece on the line in front", "It is not run: it waits there for you"),
             Target::Nowhere => ("The pane in front does not take it", "Bring an agent in front: it would run there as lines that are typed"),
         };
-        let button = div()
-            .id(("peek-send", ix))
-            .h(px(22.0))
-            .px(px(9.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.0))
-            .rounded_full()
-            .cursor_pointer()
-            .bg(theme.accent.opacity(0.14))
-            .hover(|style| style.bg(theme.accent.opacity(0.26)))
-            .active(|style| style.bg(theme.accent.opacity(0.4)))
-            .text_size(px(11.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(theme.accent)
-            .child(glyph(assets::SEND, controls::ICON, theme.accent))
-            .when(target == Target::Nowhere, |button| button.opacity(0.5))
-            .child(SharedString::from(label.to_string()))
-            .tooltip(widgets::tip(help, Some(more), None, theme))
+        let button = self
+            .send_pill(("peek-send", ix), words, target, help)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_hunk(ix, window, cx)));
         div()
             .flex_none()
             .w_full()
             .h(px(30.0))
             .mt(px(if ix == 0 { 0.0 } else { 10.0 }))
-            .px(px(14.0))
+            .px(px(controls::MD))
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(controls::SM))
             .bg(theme.chip)
             .child(
                 div()
@@ -825,11 +951,11 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .font_family(mono.clone())
-                    .text_size(px(size - 0.5))
+                    .text_size(px(SECOND))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(hunk.head.clone())),
             )
-            .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme))
+            .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))))
             .children(self.ship_hunk_button(ix, cx))
             .child(probe::named(button, move || format!("peek-send-{ix}")))
             .into_any_element()
@@ -1015,51 +1141,47 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// In the header of the change: how many comments there are, the button that hands them to the agent in
-    /// front (as the pane takes them), and the one that takes them all back.
-    fn review_controls(&self, count: usize, target: Target, label: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// Under the head, while there are comments: how many, and the buttons that hand them to the agent in front (as the pane takes
+    /// them) or take them all back. It is a row of its own so that nothing in the head has to give way for it.
+    fn review_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         div()
             .flex_none()
+            .h(px(BAR))
+            .pl(px(controls::MD))
+            .pr(px(controls::SM))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(controls::SM))
+            .border_b_1()
+            .border_color(theme.overlay_border)
+            .bg(theme.accent.opacity(0.06))
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(SECOND))
                     .text_color(theme.text_dim)
                     .child(format!("{count} comment{}", if count == 1 { "" } else { "s" })),
             )
-            .child(probe::named(
-                self.review_send_button("peek-review-send", target, label, cx),
-                || "peek-review-send".to_string(),
-            ))
+            .child(div().flex_1())
             .child(probe::named(
                 small_button("peek-review-discard", "Discard", false, theme)
                     .tooltip(widgets::tip("Take all the comments back", None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
                 || "peek-review-discard".to_string(),
             ))
+            .child(probe::named(self.review_send_button("peek-review-send", target, words, cx), || "peek-review-send".to_string()))
     }
 
     /// The button that hands the comments to the agent in front, or says that it cannot.
-    fn review_send_button(
-        &self,
-        id: &'static str,
-        target: Target,
-        label: &str,
-        cx: &mut Context<Self>,
-    ) -> Stateful<gpui_kit::Div> {
-        let theme = self.theme;
-        let (help, more) = match target {
+    fn review_send_button(&self, id: &'static str, target: Target, label: &str, cx: &mut Context<Self>) -> widgets::Pill {
+        let help = match target {
             Target::Agent => ("Hand the comments to the agent in front", "They are put on the line of that pane as one message, for you to add to and send"),
             Target::Line => ("Put the comments on the line in front", "They are not run: they wait there for you"),
             Target::Nowhere => ("The pane in front does not take them", "Bring an agent in front: it would run there as lines that are typed"),
         };
-        small_button(id, label.to_string(), true, theme)
-            .when(target == Target::Nowhere, |button| button.opacity(0.5))
-            .tooltip(widgets::tip(help, Some(more), None, theme))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
+        self.send_pill(id, label, target, help).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
     }
 
     /// At the top of the changes: what was written, and the buttons that hand it over or take it back.
@@ -1072,7 +1194,7 @@ impl Workspace {
         files.sort_unstable();
         files.dedup();
         let target = self.hunk_target(cx);
-        let label = self.send_label(target, cx);
+        let label = send_words(target, &self.send_label(target, cx), Room { hint: false, words: true });
         let said = format!(
             "{count} comment{} in {} file{}",
             if count == 1 { "" } else { "s" },
@@ -1161,6 +1283,76 @@ mod tests {
         assert_eq!(Target::Agent.label(), "Send to agent");
         assert_eq!(Target::Line.label(), "Put on the line");
         assert_eq!(Target::Nowhere.label(), "Not here");
+    }
+
+    #[test]
+    fn a_path_that_does_not_fit_loses_its_folders_from_the_start_and_keeps_the_file_name() {
+        let fit = |path: &str, most| fit_path(path, most);
+        // What fits is as it is, folders and name apart.
+        assert_eq!(fit("src/workspace/card.rs", 40), ("src/workspace/".to_string(), "card.rs".to_string()));
+        assert_eq!(fit("card.rs", 3), (String::new(), "ca\u{2026}".to_string()), "a name alone is cut, and not the room it is in");
+        // The folders give way from their start, so that the one the file is in stays.
+        assert_eq!(fit("src/workspace/card.rs", 20), ("\u{2026}/workspace/".to_string(), "card.rs".to_string()));
+        assert_eq!(fit("src/ui/panels/deep/card.rs", 24), ("\u{2026}/panels/deep/".to_string(), "card.rs".to_string()));
+        assert_eq!(fit("src/ui/panels/deep/card.rs", 20), ("\u{2026}/deep/".to_string(), "card.rs".to_string()));
+        // When not even the last folder fits with its mark, the name is all there is.
+        assert_eq!(fit("src/workspace/card.rs", 12), (String::new(), "card.rs".to_string()));
+        // A name too long for the room is cut from its middle and keeps its extension.
+        assert_eq!(fit("a_very_long_file_name_indeed.rs", 12), (String::new(), "a_very_l\u{2026}.rs".to_string()));
+        // A folder that is all new is a path that ends with a slash, and keeps it.
+        assert_eq!(fit("src/fresh/", 30), ("src/".to_string(), "fresh/".to_string()));
+        assert_eq!(fit("fresh/", 30), (String::new(), "fresh/".to_string()));
+        // Letters that are more than a byte are cut as letters, whatever the room.
+        let russian = "\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}/\u{43c}\u{43e}\u{434}\u{443}\u{43b}\u{44c}/\u{444}\u{430}\u{439}\u{43b}.rs";
+        for most in 0..40 {
+            let (folders, name) = fit(russian, most);
+            assert!(folders.chars().count() + name.chars().count() <= most.max(2) + 1, "{most}: {folders:?} {name:?}");
+        }
+        // Never more letters than asked for (a few at the least), and the name is never empty.
+        for most in 0..60 {
+            let (folders, name) = fit("src/workspace/rail/panels/card.rs", most);
+            assert!(!name.is_empty());
+            assert!(folders.chars().count() + name.chars().count() <= most.max(2) + 1, "{most}: {folders:?} {name:?}");
+        }
+    }
+
+    #[test]
+    fn the_head_has_room_for_the_path_by_how_wide_the_overlay_is_and_what_else_it_holds() {
+        let counts = diff::Count { added: 3, removed: 2, binary: false };
+        let wide = path_room(1100.0, Some(&counts), false, true);
+        let narrow = path_room(320.0, Some(&counts), true, false);
+        assert!(wide > narrow, "{wide} {narrow}");
+        // What else is in the head takes from the path: the words that come and go, and the counts.
+        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&counts), true, false));
+        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&counts), false, true));
+        assert!(path_room(600.0, None, false, false) > path_room(600.0, Some(&counts), false, false));
+        let long = diff::Count { added: 12_345, removed: 6_789, binary: false };
+        assert!(path_room(600.0, Some(&counts), false, false) > path_room(600.0, Some(&long), false, false));
+        // The narrowest overlay (320 pt) still has the name of a file; and no width, not even none, has less than that.
+        assert!(narrow >= 6);
+        assert_eq!(path_room(0.0, None, true, true), 6);
+        // More width never takes room from the path.
+        let mut last = 0;
+        for width in (0..1600).step_by(40) {
+            let room = path_room(width as f32, Some(&counts), false, false);
+            assert!(room >= last, "{width}");
+            last = room;
+        }
+    }
+
+    #[test]
+    fn the_quiet_words_go_first_and_then_the_buttons_say_one_word() {
+        assert_eq!(head_room(320.0), Room { hint: false, words: false });
+        assert_eq!(head_room(479.0), Room { hint: false, words: false });
+        assert_eq!(head_room(480.0), Room { hint: false, words: true });
+        assert_eq!(head_room(679.0), Room { hint: false, words: true });
+        assert_eq!(head_room(680.0), Room { hint: true, words: true });
+        let (wide, narrow) = (head_room(900.0), head_room(320.0));
+        assert_eq!(send_words(Target::Agent, "Send to Claude Code", wide), "Send to Claude Code");
+        assert_eq!(send_words(Target::Agent, "Send to Claude Code", narrow), "Send");
+        // A pane that takes a piece as a line says what that is; one that takes nothing still says what the button would do.
+        assert_eq!(send_words(Target::Line, "Put on the line", narrow), "Put on the line");
+        assert_eq!(send_words(Target::Nowhere, "Not here", wide), "Send");
     }
 
     #[test]
