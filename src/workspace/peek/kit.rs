@@ -176,7 +176,8 @@ pub(super) fn selection_for_agent(path: &str, shown: &diff::Diff, lines: &[(usiz
 }
 
 /// The piece that `n` (forward) or `p` goes to from the one it stopped at: the first one when it had not stopped, and the
-/// last one past the first or the last, where it stays.
+/// last one past the first or the last, where it stays. The change may have been read again with fewer pieces since it
+/// stopped: what it stopped at is then past the last piece, and both go to a piece that is there.
 pub(super) fn hop(hunks: usize, at: Option<usize>, forward: bool) -> Option<usize> {
     if hunks == 0 {
         return None;
@@ -185,7 +186,7 @@ pub(super) fn hop(hunks: usize, at: Option<usize>, forward: bool) -> Option<usiz
         (None, true) => 0,
         (None, false) => hunks - 1,
         (Some(at), true) => (at + 1).min(hunks - 1),
-        (Some(at), false) => at.saturating_sub(1),
+        (Some(at), false) => at.saturating_sub(1).min(hunks - 1),
     })
 }
 
@@ -381,7 +382,10 @@ impl Workspace {
         let Some(kit) = peek.kit.as_mut() else { return };
         match DiffFile::parse(&patch_of(&peek.path, peek.mark, shown)) {
             Ok(files) => {
+                // The pieces of the change that was read before are not these ones: neither what was picked out nor where
+                // `n` and `p` stopped belongs to them.
                 kit.keep.clear();
+                kit.at = None;
                 kit.state.update(cx, |state, cx| state.set_files(files, cx));
             }
             Err(why) => {
@@ -736,6 +740,22 @@ mod tests {
         assert_eq!(hop(3, Some(2), true), Some(2), "the last stays the last");
         assert_eq!(hop(3, Some(2), false), Some(1));
         assert_eq!(hop(3, Some(0), false), Some(0), "the first stays the first");
+    }
+
+    #[test]
+    fn n_and_p_stay_among_the_pieces_when_the_change_has_shrunk_since_they_stopped() {
+        // The change was read again with three pieces after they had stopped at the sixth (an agent took part of its edit back).
+        assert_eq!(hop(3, Some(5), false), Some(2), "p goes to the last piece there is");
+        assert_eq!(hop(3, Some(5), true), Some(2), "and n stays at it");
+        assert_eq!(hop(1, Some(40), false), Some(0));
+        for hunks in 1..6 {
+            for at in 0..12 {
+                for forward in [false, true] {
+                    let to = hop(hunks, Some(at), forward).expect("there are pieces to go to");
+                    assert!(to < hunks, "hop({hunks}, Some({at}), {forward}) is {to}, past the last piece");
+                }
+            }
+        }
     }
 
     #[test]
