@@ -262,6 +262,12 @@ pub enum Event {
     /// thing about the agent and no part of the conversation: the program says it once, after `initialize`, and what is told
     /// last is what is.
     Forkable { can: bool },
+    /// The agent's todo list as it is now, in its phases (omp keeps one, and tells it whole with the result of its `todo` tool): the
+    /// whole of it, each time, and no phases when it was cleared. It is no part of the conversation, and what is told last is what is.
+    Todos { phases: Vec<crate::acp::plan::Phase> },
+    /// The subagents that the agent runs, and ran in this session, as they are now: the whole of them, each time, in the order they
+    /// began, the ones that ended with how they ended. It is no part of the conversation either.
+    Subagents { items: Vec<crate::acp::plan::Subagent> },
 }
 
 /// What a session cost so far, as the agent says.
@@ -622,6 +628,10 @@ pub struct ChatLog {
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
     /// in it, and how many things it told.
     pub resumed: Option<(bool, u64)>,
+    /// The agent's todo list in its phases, when it keeps one (see `Event::Todos`); `acp::plan::tally` says how far it has come.
+    pub todos: Vec<crate::acp::plan::Phase>,
+    /// The subagents that the agent runs and ran (see `Event::Subagents`).
+    pub subagents: Vec<crate::acp::plan::Subagent>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
@@ -754,6 +764,8 @@ impl ChatLog {
             }
             Event::Login { on } => self.login = on,
             Event::Resumed { loaded, told } => self.resumed = Some((loaded, told)),
+            Event::Todos { phases } => self.todos = phases,
+            Event::Subagents { items } => self.subagents = items,
             Event::Beat => {}
             Event::Unqueued { at } => {
                 let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
@@ -964,6 +976,8 @@ impl ChatLog {
         if let Some(progress) = self.progress() {
             lines.push(format!("plan chip: {}{}", progress.words(), progress.step().map_or(String::new(), |step| format!(" {step}"))));
         }
+        lines.extend(crate::acp::plan::describe_todos(&self.todos));
+        lines.extend(crate::acp::plan::describe_agents(&self.subagents));
         if let Some(working) = &self.working {
             lines.push(format!("working: {}", working.doing.as_deref().unwrap_or("-")));
         }
@@ -1145,6 +1159,36 @@ mod tests {
         // Beginning again leaves none of it, until it is told again.
         log.apply(Event::Reset);
         assert!(log.usage.is_none());
+    }
+
+    #[test]
+    fn the_todo_list_and_the_subagents_of_the_agent_are_what_the_window_has_until_it_is_told_again_or_begins_again() {
+        use crate::acp::plan::{AgentStatus, Phase, Subagent, Todo, TodoStatus};
+        let todo = |content: &str, status| Todo { content: content.into(), status, blocker: None, notes: Vec::new(), details: None };
+        let list = vec![Phase { name: "Setup".into(), tasks: vec![todo("Read", TodoStatus::Completed), todo("Write", TodoStatus::InProgress)] }];
+        let mut log = ChatLog::default();
+        assert!(log.todos.is_empty() && log.subagents.is_empty());
+        assert_eq!(log.describe(), Vec::<String>::new());
+        log.apply(Event::Todos { phases: list.clone() });
+        assert_eq!(log.describe(), vec!["todos 1/2", "todo at: Write", "phase Setup 1/2", "  [x] Read", "  [>] Write"]);
+        // The whole of it each time: what is told next is what there is, and an empty list is the list that was cleared.
+        log.apply(Event::Todos { phases: Vec::new() });
+        assert_eq!(log.describe(), Vec::<String>::new());
+        let agent = Subagent { id: "Find".into(), agent: "explore".into(), description: "Find it".into(), status: AgentStatus::Running, ..Subagent::default() };
+        log.apply(Event::Subagents { items: vec![agent.clone()] });
+        assert_eq!(log.describe(), vec!["subagents 1/1 running", "subagent running explore#0: Find it"]);
+        // Said in words that a program and a window of the same make can read: the tag is the name of the event.
+        let said = serde_json::to_string(&Event::Todos { phases: list.clone() }).unwrap();
+        assert_eq!(said, r#"{"t":"todos","phases":[{"name":"Setup","tasks":[{"content":"Read","status":"completed"},{"content":"Write","status":"in_progress"}]}]}"#);
+        assert_eq!(serde_json::from_str::<Event>(&said).unwrap(), Event::Todos { phases: list.clone() });
+        let said = serde_json::to_string(&Event::Subagents { items: vec![agent.clone()] }).unwrap();
+        assert_eq!(said, r#"{"t":"subagents","items":[{"id":"Find","index":0,"agent":"explore","description":"Find it","status":"running"}]}"#);
+        assert_eq!(serde_json::from_str::<Event>(&said).unwrap(), Event::Subagents { items: vec![agent] });
+        // They are no part of the conversation: nothing was added to it, and beginning again leaves none of them.
+        assert!(log.items.is_empty());
+        log.apply(Event::Todos { phases: list });
+        log.apply(Event::Reset);
+        assert!(log.todos.is_empty() && log.subagents.is_empty());
     }
 
     #[test]

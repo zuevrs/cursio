@@ -63,6 +63,10 @@ pub(super) struct Telling {
     commands: Option<chat::Event>,
     /// How much of its context the session uses, and what it cost, as it is now (nor is this).
     usage: Option<chat::Event>,
+    /// omp's todo list in its phases, as it is now (nor is this).
+    todos: Option<chat::Event>,
+    /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
+    pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
     /// About how much is kept, in bytes.
     pub(super) size: usize,
@@ -802,6 +806,9 @@ impl Engine {
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
+            chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
+            // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
+            chat::Event::Subagents { .. } => {}
             chat::Event::Reset | chat::Event::Login { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
@@ -870,6 +877,12 @@ impl Engine {
         }
         if let Some(usage) = self.chat.usage.clone() {
             out.push(Out::Chat(usage));
+        }
+        if let Some(todos) = self.chat.todos.clone() {
+            out.push(Out::Chat(todos));
+        }
+        if !self.chat.roster.is_empty() {
+            out.push(Out::Chat(chat::Event::Subagents { items: self.chat.roster.agents().to_vec() }));
         }
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));

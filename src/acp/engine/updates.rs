@@ -126,10 +126,46 @@ impl Engine {
                 self.learn_title(update, out);
                 return;
             }
+            // omp's `todo` tool says its list whole with its result, where the `plan` update has only the tasks, and its `task` tool says
+            // the subagents it runs with the updates of its card: a window is told that besides what is drawn of them below. A plan that
+            // has nothing in it is a list that was cleared.
+            Some("tool_call" | "tool_call_update") => self.learn_plan_of(update, out),
+            Some("plan") if update.get("entries").and_then(Value::as_array).is_some_and(Vec::is_empty) => self.tell_todos(Vec::new(), out),
             _ => {}
         }
         for draw in self.transcript.update(update) {
             self.show(draw, out);
+        }
+    }
+
+    /// What an update of a tool says of omp's own plan: the list whole (`details.phases` of the result of its `todo` tool, which the flat
+    /// `plan` update is made from) and the subagents (`details.progress` of the updates of its `task` tool). A call that failed says neither.
+    fn learn_plan_of(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.chat.on || text(update, "status") == Some("failed") {
+            return;
+        }
+        let Some(result) = update.get("rawOutput") else {
+            return;
+        };
+        if let Some(phases) = plan::phases_of_result(result) {
+            self.tell_todos(phases, out);
+        }
+        if let (Some(agents), Some(call)) = (plan::agents_of_result(result), text(update, "toolCallId"))
+            && self.chat.roster.told_by_task(call, agents)
+        {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+    }
+
+    /// The window is told the list, when it is not the list that it was told.
+    pub(super) fn tell_todos(&mut self, phases: Vec<plan::Phase>, out: &mut Vec<Out>) {
+        let told: &[plan::Phase] = match &self.chat.todos {
+            Some(chat::Event::Todos { phases }) => phases,
+            _ => &[],
+        };
+        if told != phases.as_slice() {
+            self.window(out, chat::Event::Todos { phases });
         }
     }
 
