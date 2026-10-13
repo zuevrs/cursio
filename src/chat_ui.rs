@@ -1581,7 +1581,21 @@ fn usage_chip(log: &chat::ChatLog, theme: Theme) -> Option<AnyElement> {
     };
     let color = legible_on(color, field_ground(theme), theme);
     let mark = match usage.percent() {
-        Some(percent) => widgets::ring(percent.min(100) as u32, 16.0, color).into_any_element(),
+        Some(percent) => div()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .child(widgets::ring(percent.min(100) as u32, 16.0, color))
+            .when(percent >= 75, |this| {
+                this.child(
+                    div()
+                        .text_size(px(META))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(SharedString::from(format!("{percent}%"))),
+                )
+            })
+            .into_any_element(),
         None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
     };
     let chip = div()
@@ -1868,6 +1882,28 @@ impl Render for ChatView {
                     if keys.key == "l" && keys.modifiers.platform && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift {
                         this.toggle_strip(cx);
                         cx.stop_propagation();
+                    }
+                    // Control-1..9 (or Option-1..9) answers or toggles a choice on the active question without leaving the keyboard.
+                    if (keys.modifiers.control || keys.modifiers.alt)
+                        && !keys.modifiers.platform
+                        && !keys.modifiers.shift
+                        && let Some(digit) = keys.key.as_bytes().first().copied().filter(|_| keys.key.len() == 1 && (b'1'..=b'9').contains(&keys.key.as_bytes()[0]))
+                    {
+                        let at = (digit - b'1') as usize;
+                        let asked = this.terminal.read(cx).chat().and_then(|log| {
+                            log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+                                Item::Ask(ask) if ask.answer.is_none() => Some((ix, ask.id, ask.offers.len(), ask.shape.multi)),
+                                _ => None,
+                            })
+                        });
+                        if let Some((ix, id, _len, multi)) = asked.filter(|(_, _, len, _)| at < *len) {
+                            if multi {
+                                this.toggle_pick(id, at, ix, cx);
+                            } else {
+                                this.answer(id, Some(at), cx);
+                            }
+                            cx.stop_propagation();
+                        }
                     }
                 }))
                 .child(
@@ -3236,7 +3272,9 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                 Some(cut) => (file.path[..=cut].to_string(), file.path[cut + 1..].to_string()),
                 None => (String::new(), file.path.clone()),
             };
+            let file_icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
             let toggle = view.clone();
+            let open_changes = view.clone();
             let line = div()
                 .id(("edited", ix * 1000 + at))
                 .w_full()
@@ -3254,7 +3292,7 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                 })
-                .child(glyph(assets::FILE, 13.0, dim))
+                .child(glyph(file_icon, 13.0, dim))
                 // The name is always in sight; the folder gives way to it.
                 .child(
                     div()
@@ -3266,6 +3304,23 @@ fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, vi
                         .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
                 )
                 .child(counts_chip((file.added, file.removed), theme, mono))
+                .child(
+                    div()
+                        .id(("edited-review", ix * 1000 + at))
+                        .size(px(20.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(S1))
+                        .hover(|style| style.bg(theme.chip))
+                        .tooltip(widgets::tip("Open in Changes", None, None, theme))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            open_changes.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                        })
+                        .child(glyph(assets::OPEN, 11.0, dim)),
+                )
                 .child(chevron(diff));
             let line = named(line, move || format!("chat-edit-{ix}-{at}"));
             div()
@@ -4792,6 +4847,17 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                                                 .text_color(legible_on(tone, tag_ground(tone, theme), theme))
                                                 .child("Recommended"),
                                         )
+                                    })
+                                    .when(at < 9, |this| {
+                                        this.child(
+                                            div()
+                                                .flex_none()
+                                                .ml_auto()
+                                                .font_family(mono.clone())
+                                                .text_size(px(META))
+                                                .text_color(theme.text_faint)
+                                                .child(SharedString::from(format!("\u{2303}{}", at + 1))),
+                                        )
                                     }),
                             )
                             .when_some(note, |this, note| {
@@ -4846,6 +4912,7 @@ fn ask_row(ask: &Ask, ix: usize, theme: Theme, mono: &SharedString, view: &WeakE
                             button.outline()
                         }
                     })
+                    .when(at < 9, |button| button.tooltip(format!("\u{2303}{}", at + 1)))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         answer.update(cx, |this, cx| this.answer(id, Some(at), cx)).ok();
                     });
