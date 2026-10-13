@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 /// How many inputs each target is given (the cuts of the corpus count among them).
 pub const INPUTS: usize = 20_000;
 
-/// The longest that one input may take a parser.
-pub const LIMIT: Duration = Duration::from_millis(200);
+/// The longest that one input may take a parser. A second is a hang or a quadratic, which is what this is for: 200 ms was one input
+/// of the 20,000 of a target on a Mac that had other builds going, on every run, and CI's machines are slower than a Mac.
+pub const LIMIT: Duration = Duration::from_secs(1);
 
 /// xorshift64*: enough to pick among a few dozen mutations.
 pub struct Rng(u64);
