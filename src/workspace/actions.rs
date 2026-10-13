@@ -124,6 +124,7 @@ impl Workspace {
                     view.update(cx, |view, cx| view.block_command(command, cx));
                 }
             }
+            Command::ReportProblem => self.report_problem(cx),
         }
     }
 

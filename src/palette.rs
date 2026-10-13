@@ -152,6 +152,8 @@ pub enum Command {
     CopyLastOutput,
     /// What the command under the pointer printed, selected.
     SelectBlockOutput,
+    /// A file for the person who looks after Cursio to read, made here and sent nowhere: what runs, with the secrets taken out.
+    ReportProblem,
 }
 
 impl Command {
@@ -221,6 +223,7 @@ impl Command {
         Command::SelectLastOutput,
         Command::CopyLastOutput,
         Command::SelectBlockOutput,
+        Command::ReportProblem,
     ];
 
     pub fn title(self) -> &'static str {
@@ -290,6 +293,7 @@ impl Command {
             Command::SelectLastOutput => "Select the Output of the Last Command",
             Command::CopyLastOutput => "Copy the Output of the Last Command",
             Command::SelectBlockOutput => "Select the Output of the Command Under the Pointer",
+            Command::ReportProblem => "Report a Problem...",
         }
     }
 
@@ -361,6 +365,7 @@ impl Command {
             | Command::StageAll
             | Command::NextWaiting
             | Command::RailOverFullScreen
+            | Command::ReportProblem
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -462,6 +467,7 @@ impl Command {
             Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
             Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
             Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
+            Command::ReportProblem => "report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash",
         }
     }
 }

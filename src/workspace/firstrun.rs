@@ -9,4 +9,22 @@ impl Workspace {
         // The return is what runs the line, as for the other tabs that start an agent.
         self.open_tab(folder, line.map(|line| format!("{line}\r")), window, cx);
     }
+
+    // ---- Report a Problem... -------------------------------------------------
+
+    /// Makes the report, away from the window (it reads logs and asks `doctor`), shows the file in Finder, and says in a line what is
+    /// in it. Nothing is sent anywhere.
+    pub(super) fn report_problem(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let made = cx.background_executor().spawn(async { crate::report::make(None) }).await;
+            let _ = this.update(cx, |_, cx| match made {
+                Ok(report) => {
+                    crate::files::open(&report.path, crate::files::Open::Show);
+                    cx.emit(WorkspaceEvent::Tell(crate::report::explain(&report)));
+                }
+                Err(error) => cx.emit(WorkspaceEvent::Tell(format!("The report could not be made: {error}"))),
+            });
+        })
+        .detach();
+    }
 }
