@@ -816,8 +816,8 @@ pub const LINE: f64 = 18.0;
 pub const BUBBLE: f64 = 18.0;
 pub const LABEL: f64 = 16.0;
 pub const ACTIVITY: f64 = 18.0;
-/// The line of what is used of the limits of the agent (see `limits`), when it has told.
-pub const LIMITS: f64 = 16.0;
+/// The block of what is used of the limits of the agent (see `limits`), with its bars, when it has told.
+pub const LIMITS: f64 = 42.0;
 pub const OPTION: f64 = 36.0;
 pub const OPTION_GAP: f64 = 6.0;
 /// The note that says why an agent is not heard from, with its button.

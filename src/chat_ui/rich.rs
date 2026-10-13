@@ -117,10 +117,19 @@ fn path_el(path: &str, theme: Theme, failed: bool) -> AnyElement {
     div()
         .min_w_0()
         .flex()
+        .items_center()
+        .gap(px(4.0))
         .overflow_hidden()
         .text_size(px(ROW))
-        .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
-        .child(div().flex_none().text_color(if failed { red(theme) } else { theme.text }).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string())))
+        .child(div().flex_none().child(glyph(assets::FILE_CODE, 12.0, if failed { red(theme) } else { dim(theme) })))
+        .child(
+            div()
+                .min_w_0()
+                .flex()
+                .overflow_hidden()
+                .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(folder.to_string()))))
+                .child(div().flex_none().text_color(if failed { red(theme) } else { theme.text }).font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
+        )
         .into_any_element()
 }
 
@@ -236,7 +245,10 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     let mut card = div().flex().flex_col().ml(px(-S2)).child(header);
     let all_open = all.as_ref().is_some_and(|(can, _)| *can) && look.view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open && let Some(body) = body(all_open) {
-        card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(body));
+        let content = div().w_full().px(px(S2)).py(px(S1)).child(body);
+        card = card.child(widgets::eased(widgets::moves(), content, ("tool-body-open", ix), widgets::FADE, |el, time| {
+            el.opacity(widgets::settle(time))
+        }));
     }
     let (can, words) = all.unwrap_or((false, String::new()));
     let words = if all_open { "Show less".to_string() } else { words };

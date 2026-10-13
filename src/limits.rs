@@ -500,12 +500,17 @@ pub fn poll() -> Option<Shown> {
     Some(found)
 }
 
+/// What the agent of this name has said of its limits, as `Said`, when it has told.
+pub fn said_for(name: &str) -> Option<Said> {
+    let shown = shown();
+    let told = shown.of(name)?;
+    said(told, now(), crate::sessions::utc_offset(SystemTime::now()))
+}
+
 /// What the card of an agent on the rail says of its own windows, in one line: `5h 42% · week 15%`, and that it is old
 /// when it is. `None` when the agent has not told, which is no line at all.
 pub fn line_for(name: &str) -> Option<String> {
-    let shown = shown();
-    let told = shown.of(name)?;
-    Some(said(told, now(), crate::sessions::utc_offset(SystemTime::now()))?.brief())
+    Some(said_for(name)?.brief())
 }
 
 /// Whether a read of the limits is due, and has not been started.
