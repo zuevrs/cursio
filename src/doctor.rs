@@ -779,7 +779,7 @@ mod tests {
         assert!(text.contains("it can see and work the windows of Cursio ("), "{text}");
         assert!(!text.contains("run agents in Cursio's panes"), "the panes were not asked for: {text}");
         facts.tools = vec![(Agent::Claude, Standing::Current(Vec::new()))];
-        assert!(says(&facts).0.contains("it can run agents in Cursio's panes and use Cursio's browser"));
+        assert!(says(&facts).0.contains("it can run agents in Cursio's panes, use Cursio's browser and read the project's files and git state, and start and archive tasks"));
     }
 
     #[test]

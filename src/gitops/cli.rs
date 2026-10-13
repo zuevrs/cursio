@@ -713,7 +713,7 @@ mod tests {
         assert!(said["diff"].as_str().unwrap().contains("+two"));
         let (_, said) = json_in(&repo, &["diff", "f.txt"]);
         assert_eq!(said["diff"], "", "all of it is staged now");
-        assert_eq!(git_in(&repo, &["diff"]).0, 2, "a file is to be named");
+        assert_eq!(git_in(&repo, &["diff"]).0, 0, "no file named is the whole project, and all of it is staged now");
         // Where git has no name for the person, the error says what to run.
         place.identify(false);
         let (code, said) = json_in(&repo, &["author"]);
