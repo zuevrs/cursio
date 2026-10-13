@@ -1399,10 +1399,12 @@ impl ChatView {
     fn edge(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let log = self.terminal.read(cx).chat()?;
+        // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
+        // how to stop (a pill that cannot shrink ran out of the pane's edge).
         let pill = div()
             .id("chat-edge")
-            .flex_none()
             .min_w_0()
+            .overflow_hidden()
             .h(px(CHIP))
             .px(px(S3))
             .flex()
