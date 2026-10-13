@@ -198,6 +198,12 @@ pub enum Command {
     UndoLastTurn,
     /// The session in the pane in front forked, or handed to another agent: a menu with the lines that the pane's own menu has for it.
     HandOff,
+    /// A chat in a new tab with the agent that is the default (the one the config names, else the first that is ready).
+    NewChat,
+    /// The agents that can be chatted with, the ones that are ready first, to start a chat with one.
+    NewChatWith,
+    /// The settings, at the Agents page, with the form of an agent of your own open.
+    AddChatAgent,
 }
 
 impl Command {
@@ -289,6 +295,9 @@ impl Command {
         Command::BreakPaneOut,
         Command::UndoLastTurn,
         Command::HandOff,
+        Command::NewChat,
+        Command::NewChatWith,
+        Command::AddChatAgent,
     ];
 
     pub fn title(self) -> &'static str {
@@ -380,6 +389,9 @@ impl Command {
             Command::BreakPaneOut => "Break Pane Out to a Tab",
             Command::UndoLastTurn => "Undo the Last Turn",
             Command::HandOff => "Hand Off This Session...",
+            Command::NewChat => "New Chat",
+            Command::NewChatWith => "New Chat with...",
+            Command::AddChatAgent => "Add a Chat Agent...",
         }
     }
 
@@ -470,6 +482,9 @@ impl Command {
             | Command::BreakPaneOut
             | Command::UndoLastTurn
             | Command::HandOff
+            | Command::NewChat
+            | Command::NewChatWith
+            | Command::AddChatAgent
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -494,6 +509,7 @@ impl Command {
                 | Command::ReopenClosedTabs
                 | Command::InsertPrompt
                 | Command::RunSchedule
+                | Command::NewChatWith
         )
     }
 
@@ -597,6 +613,9 @@ impl Command {
             Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
             Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent chat files changes last put",
             Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session conversation brief claude codex omp pi cursor opencode",
+            Command::NewChat => "chat new agent conversation acp default start talk",
+            Command::NewChatWith => "chat new agent conversation acp choose pick start talk catalogue ready",
+            Command::AddChatAgent => "chat agent acp add own custom catalogue program command register new",
         }
     }
 }
@@ -1332,6 +1351,11 @@ impl Palette {
     /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
     pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "Run a schedule", None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
+    pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "New chat with...", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
@@ -3200,6 +3224,7 @@ mod tests {
             Command::ReopenClosedTabs,
             Command::InsertPrompt,
             Command::RunSchedule,
+            Command::NewChatWith,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

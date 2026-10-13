@@ -394,6 +394,8 @@ pub enum WorkspaceEvent {
     Upload(String, Vec<PathBuf>, String),
     /// The rail's card of the runs of the schedules is asked for, from the palette.
     ScheduleRuns,
+    /// The settings are to be opened at the chat agents, with the form of one of your own open.
+    ChatAgents,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

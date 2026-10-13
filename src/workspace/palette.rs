@@ -1,4 +1,5 @@
 use super::*;
+use crate::catalogue;
 use crate::palette::goto::Narrow;
 
 impl Workspace {
@@ -632,5 +633,44 @@ impl Workspace {
             let cwd = self.current_directory(cx);
             self.open_tab(cwd, Some(input), window, cx);
         }
+    }
+
+    /// New Chat: a chat in a tab with the agent that is the default (the one the config names, else the first that is ready,
+    /// else the first that is here). Nothing is asked of any agent for this: what Check learned is used where there is any.
+    pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let Some(entry) = catalogue::default_of(&merged.entries, &self.config, &state_of) else {
+            self.say_here("No agent that Cursio can chat with was found. Settings, then Agents, says where to get one".to_string(), true, cx);
+            return;
+        };
+        let (cwd, line) = (self.current_directory(cx), entry.start_line());
+        self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+    }
+
+    /// New Chat with...: the agents that can be chatted with as a list of the palette, the default first and then the ones that
+    /// are ready, so that picking one starts a chat with it in a tab (the second key: beside this pane).
+    pub(super) fn open_chat_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let entries: Vec<Entry> = catalogue::picking_order(&merged.entries, &self.config, &state_of)
+            .into_iter()
+            .map(|(entry, state, default)| {
+                let agent = Agent { name: entry.name.clone(), command: entry.start_line(), twin: None, listed: false };
+                let mut row = Entry::agent(&agent);
+                row.detail = Some(format!("{}{} \u{b7} {}", state.word(), if default { ", the default" } else { "" }, catalogue::shown_line(&entry.command)));
+                row.keywords = format!("chat new agent conversation acp {} {}", entry.id, state.word());
+                row
+            })
+            .collect();
+        let nothing = "No agent that Cursio can chat with was found. Settings, then Agents, says where to get one".to_string();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx));
+        self.show_palette(palette, window, cx);
     }
 }

@@ -25,6 +25,7 @@
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
+//! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
@@ -763,6 +764,16 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_library(&which, &text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingscatalogue" => {
+                    // `settingscatalogue name TEXT`, `line TEXT` or `env TEXT`: the fields of the form of an agent of your own.
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let (which, text) = (which.to_string(), unescape(text));
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue(&which, &text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

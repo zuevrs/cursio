@@ -787,6 +787,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_tools(window, cx));
                 }
             }
+            WorkspaceEvent::ChatAgents => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_chat_agents(window, cx));
+                }
+            }
             WorkspaceEvent::ComputerDo(machine, what) => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
@@ -987,6 +993,13 @@ impl Shell {
                 self.open_machine(name, true, window, cx);
             }
             SettingsEvent::ReconnectMachine(name) => self.reconnect_machine(name, window, cx),
+            SettingsEvent::StartChat(line) | SettingsEvent::TypeInNewTab(line) => {
+                // The tab is in the window, so the settings are put away to let it be seen.
+                let run = matches!(event, SettingsEvent::StartChat(_));
+                self.close_settings(window, cx);
+                let line = line.clone();
+                self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
+            }
         }
     }
 
