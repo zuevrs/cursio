@@ -404,30 +404,46 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The tabs that have a pane in the folder that is gone are closed. When that is every tab, a tab in the project is opened
-    /// first, so that the window is not left with none.
+    /// The panes that have their shell in the folder that is gone are closed, and a tab goes when none of its panes is
+    /// left: a split keeps the panes that are somewhere else, and a pinned tab that would be left with none asks, as it
+    /// does when it is closed by hand. When every tab goes, a tab in the project is opened first, so that the window is not
+    /// left with none.
     fn close_tabs_in(&mut self, root: &Path, main: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let inside: Vec<u64> = self
-            .tabs
+        let inside: HashSet<PaneId> = self
+            .panes
             .iter()
-            .filter(|tab| {
-                tab.root.leaves().iter().any(|id| {
-                    self.panes
-                        .get(id)
-                        .is_some_and(|pane| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)))
-                })
-            })
-            .map(|tab| tab.id)
+            .filter(|(_, pane)| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)))
+            .map(|(id, _)| *id)
             .collect();
-        if inside.len() >= self.tabs.len() {
+        let tabs: Vec<(u64, bool, Vec<PaneId>)> = self.tabs.iter().map(|tab| (tab.id, tab.pinned, tab.root.leaves())).collect();
+        let closing = closing_in(&tabs, &inside);
+        if closing.tabs_gone >= self.tabs.len() {
             let project = main.filter(|folder| folder.is_dir()).or_else(|| root.parent().map(Path::to_path_buf));
             self.open_tab(project, None, window, cx);
         }
-        for id in inside {
+        for pane in closing.panes {
+            self.close_pane_by_id(pane, window, cx);
+        }
+        for id in closing.asked {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
-                self.close_tab_at(ix, window, cx);
+                self.request_close_tab(ix, window, cx);
             }
         }
+    }
+
+    /// Whether an agent is at work in a pane that has its shell in the folder of a task: what taking the task away cuts
+    /// short. The same as the badges of the panes say: a conversation that has a turn going, an agent that says it is working
+    /// or waiting, or one whose screen shows it.
+    fn task_agent_working(&self, root: &Path, cx: &gpui_kit::App) -> bool {
+        self.panes.values().any(|pane| {
+            let terminal = pane.terminal.read(cx);
+            terminal.exited.is_none()
+                && !terminal.lost
+                && terminal.cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root))
+                && (terminal.chat().is_some_and(|chat| chat.working.is_some())
+                    || terminal.status.as_ref().is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
+                    || pane.seen.is_some())
+        })
     }
 
     /// The scheme changed while the form is open, as the system's light and dark can do by themselves: the field of
@@ -458,7 +474,7 @@ impl Workspace {
                 )
             }
             Some(Dialog::Archive(ask)) => {
-                let (lines, risky) = self.archive_task_lines(ask);
+                let (lines, risky) = self.archive_task_lines(ask, cx);
                 format!(
                     "task archive: {}{}{}\n{}",
                     ask.here.name,
@@ -726,7 +742,7 @@ impl Workspace {
     }
 
     /// What the question says of the task, a line each, and whether something would be lost.
-    fn archive_task_lines(&self, ask: &ArchiveTask) -> (Vec<(String, Line)>, bool) {
+    fn archive_task_lines(&self, ask: &ArchiveTask, cx: &gpui_kit::App) -> (Vec<(String, Line)>, bool) {
         let home = crate::procinfo::home();
         let many = |count: usize, one: &str, more: &str| format!("{count} {}", if count == 1 { one } else { more });
         let mut lines: Vec<(String, Line)> = vec![(format!("Folder: {}", worktree::shown(&ask.here.root, home.as_deref())), Line::Plain)];
@@ -768,12 +784,15 @@ impl Workspace {
                 }
             }
         }
+        if self.task_agent_working(&ask.here.root, cx) {
+            lines.push(("An agent is working in this task: archiving it ends what it is doing.".to_string(), Line::Warning));
+        }
         (lines, risky)
     }
 
     fn archive_task_body(&self, ask: &ArchiveTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let (lines, risky) = self.archive_task_lines(ask);
+        let (lines, risky) = self.archive_task_lines(ask, cx);
         let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working;
         let buttons = div()
             .flex()
@@ -822,6 +841,38 @@ impl Workspace {
     }
 }
 
+/// What taking the folder of a task away does to the tabs: the panes that go, the pinned tabs that are asked about
+/// instead, and how many tabs go whole.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Closing {
+    panes: Vec<PaneId>,
+    asked: Vec<u64>,
+    tabs_gone: usize,
+}
+
+/// Of the tabs (id, whether pinned, its panes) and the panes that have their shell in the folder: the panes of the folder
+/// go and no others; a tab whose every pane is one of them goes with the last (and counts as gone), unless it is pinned,
+/// which is asked about and stays.
+fn closing_in(tabs: &[(u64, bool, Vec<PaneId>)], inside: &HashSet<PaneId>) -> Closing {
+    let mut closing = Closing::default();
+    for (id, pinned, leaves) in tabs {
+        let here: Vec<PaneId> = leaves.iter().copied().filter(|pane| inside.contains(pane)).collect();
+        if here.is_empty() {
+            continue;
+        }
+        let whole = here.len() == leaves.len();
+        if whole && *pinned {
+            closing.asked.push(*id);
+            continue;
+        }
+        if whole {
+            closing.tabs_gone += 1;
+        }
+        closing.panes.extend(here);
+    }
+    closing
+}
+
 /// How a line of a dialog is to be read.
 #[derive(Clone, Copy)]
 enum Line {
@@ -839,6 +890,26 @@ fn task_hint(keys: &'static str, what: &'static str, theme: crate::theme::Theme)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_a_task_away_closes_its_panes_and_not_the_other_panes_of_a_split() {
+        let inside: HashSet<PaneId> = [1, 3, 4, 5].into_iter().collect();
+        let tabs = vec![
+            (10, false, vec![1, 2]),
+            (11, false, vec![3]),
+            (12, true, vec![4]),
+            (13, true, vec![5, 6]),
+            (14, false, vec![7]),
+        ];
+        let closing = closing_in(&tabs, &inside);
+        assert_eq!(closing.panes, vec![1, 3, 5], "pane 2 and pane 6 are somewhere else, and pane 7 is in a tab of its own");
+        assert_eq!(closing.asked, vec![12], "the pinned tab that would be left with no pane is asked about, and stays");
+        assert_eq!(closing.tabs_gone, 1, "only the tab whose every pane is in the folder goes whole");
+        assert_eq!(closing_in(&tabs, &HashSet::new()), Closing::default(), "a folder with no pane in it closes nothing");
+        // Every tab in the folder: all go, and the window is not left with none (the caller opens a tab first).
+        let alone = closing_in(&[(1, false, vec![1]), (2, false, vec![2, 3])], &[1, 2, 3].into_iter().collect());
+        assert_eq!((alone.tabs_gone, alone.panes), (2, vec![1, 2, 3]));
+    }
 
     #[test]
     fn what_the_backend_says_in_lower_case_is_said_as_a_sentence() {
