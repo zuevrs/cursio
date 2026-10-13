@@ -541,6 +541,41 @@ fn middle(path: &str, most: usize) -> String {
     format!("{}\u{2026}{}", chars[..start].iter().collect::<String>(), chars[chars.len() - end..].iter().collect::<String>())
 }
 
+// The head of the panel at the right (`files_view`): the switch between Files and Changes, the quiet name of the project, the chip of
+// the pull request and the way to put the panel away. The lengths are design points, as the head is laid out in.
+/// The room kept at each edge of the head, and between the switch, the name and the way to put the panel away.
+const HEAD_EDGE: f32 = 8.0;
+/// The switch with no count beside Changes (its two words, set as they are), and the way to put the panel away.
+const HEAD_SWITCH: f32 = 133.0;
+const HEAD_CLOSE: f32 = 22.0;
+/// The count of the changed files beside Changes: a gap, and the room of each digit.
+const HEAD_COUNT_GAP: f32 = 4.0;
+const HEAD_DIGIT: f32 = 6.0;
+/// The least the chip of the pull request is left before it goes: the dot and a letter or two, cut by an ellipsis.
+const HEAD_CHIP_LEAST: f32 = 44.0;
+
+/// What of the head of the panel at the right there is room for at `width`, with the way to put the panel away never left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HeadFit {
+    /// The count of the changed files beside Changes.
+    pub count: bool,
+    /// The chip of the pull request.
+    pub chip: bool,
+}
+
+/// What the head of the panel keeps at a narrow `width`. It gives way in one order: the name of the project, which is only the room
+/// that is left, goes first; then the words of the chip are cut with an ellipsis, down to `HEAD_CHIP_LEAST` (the chip lays itself out
+/// by flex: that needs no deciding here); then the count beside Changes goes (`digits` is how many it has, none for no count); and
+/// the chip itself goes last, for the foot of the Changes view has the pull request too. The way to put the panel away is none of
+/// these: it is in the head at the narrowest the panel can be.
+pub(super) fn head_fit(width: f32, digits: usize, chip: bool) -> HeadFit {
+    let bare = 3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE;
+    let chip_room = HEAD_EDGE + HEAD_CHIP_LEAST;
+    let count_room = if digits > 0 { HEAD_COUNT_GAP + HEAD_DIGIT * digits as f32 } else { 0.0 };
+    let count = digits > 0 && width >= bare + count_room + if chip { chip_room } else { 0.0 };
+    HeadFit { count, chip: chip && width >= bare + chip_room }
+}
+
 /// How high the words over a group of rows are: as the sidebar's headings are.
 const GROUP: f32 = 28.0;
 
@@ -2078,13 +2113,14 @@ impl Workspace {
 
     // ---- the switch --------------------------------------------------------
 
-    /// The two views of the panel at the right, as one row of choices in its head.
-    pub(super) fn card_switch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The two views of the panel at the right, as one row of choices in its head. `counted` is whether there is room in the head for
+    /// the count of the changed files beside Changes (see `head_fit`).
+    pub(super) fn card_switch(&self, counted: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let current = self.files.card.view;
         let changed = self.files.tree.as_ref().map_or(0, |tree| tree.changed());
         widgets::segments().bg(theme.chip).children(View::RIGHT.into_iter().map(|view| {
-            let count = (view == View::Changes && changed > 0).then_some(changed);
+            let count = (view == View::Changes && changed > 0 && counted).then_some(changed);
             // The switch of the pane between Chat and Terminal (see `widgets::segment`), made to fit a head.
             probe::named(
                 widgets::segment(("card-view", view as usize), view.label(), view == current, theme)
@@ -2287,6 +2323,32 @@ mod tests {
         assert_eq!(View::from_saved(Some("rigs")), View::Files);
         assert_eq!(View::from_saved(Some("sessions")), View::Files);
         assert_eq!(View::from_saved(None), View::Files);
+    }
+
+    #[test]
+    fn the_head_of_the_panel_gives_way_in_one_order_and_always_has_room_for_the_way_to_put_it_away() {
+        // At the narrowest panel the switch and the way to put the panel away fit, with a point to spare.
+        assert!(3.0 * HEAD_EDGE + HEAD_SWITCH + HEAD_CLOSE <= FILES_LEAST);
+        assert_eq!(head_fit(FILES_LEAST, 2, true), HeadFit { count: false, chip: false });
+        assert_eq!(head_fit(FILES_LEAST, 0, false), HeadFit { count: false, chip: false });
+        // The panel as it begins (244): one digit of changes and the chip both fit, with the chip's words cut; two digits take the count away.
+        assert_eq!(head_fit(244.0, 1, true), HeadFit { count: true, chip: true });
+        assert_eq!(head_fit(244.0, 2, true), HeadFit { count: false, chip: true });
+        assert_eq!(head_fit(400.0, 3, true), HeadFit { count: true, chip: true });
+        // What is not there needs no room: no chip, no room kept for it; no count, none for it.
+        assert_eq!(head_fit(244.0, 2, false), HeadFit { count: true, chip: false });
+        assert_eq!(head_fit(400.0, 0, true), HeadFit { count: false, chip: true });
+        // Narrowing the panel a point at a time takes the count first and the chip after it, and never brings either back.
+        let mut before = head_fit(500.0, 2, true);
+        let mut width = 500.0;
+        while width >= FILES_LEAST {
+            let fit = head_fit(width, 2, true);
+            assert!(!fit.count || fit.chip, "{width}: a count and no chip");
+            assert!(before.count || !fit.count, "{width}: the count is back");
+            assert!(before.chip || !fit.chip, "{width}: the chip is back");
+            before = fit;
+            width -= 1.0;
+        }
     }
 
     #[test]
