@@ -5,6 +5,10 @@
 //! Two windows may write the file. A change is made on what the file says now and not on what the window read a while ago
 //! (`edit`: read, change one session, write through a temporary file, rename), so a pin made in one window and a name made in
 //! the other both stay, and two changes to the same session leave the one that was made last.
+//!
+//! A file with something in it that this build cannot read (a kind of mark that a newer build wrote, a hand edit) shows no marks,
+//! but it is not thrown away by the next change: it is copied beside itself first (`keep_unread`), and when it cannot be, that
+//! change is not written.
 
 use crate::sessions;
 use serde::{Deserialize, Serialize};
@@ -19,6 +23,8 @@ const MOST: usize = 2000;
 const NAME: usize = 120;
 /// The most of the file that is read: a bigger file is not one of Cursio's.
 const MOST_BYTES: u64 = 4 << 20;
+/// How many copies of files that were not read the folder may hold (see `keep_unread`).
+const COPIES: usize = 9;
 
 /// What a session is kept under: its agent and the id the agent wrote (see `sessions::name_key`). An agent that is not one of
 /// those that `sessions` knows is told by its own name, so that what an agent of the chat list said it had can be marked too.
@@ -152,15 +158,92 @@ pub(super) fn clean_name(text: &str) -> Option<String> {
     if line.is_empty() { None } else { Some(line.chars().take(NAME).collect()) }
 }
 
-/// What the file says now. A file that is missing, too big or not read is no marks at all: the list is as the agents have it.
-pub(super) fn load(path: &Path) -> Marks {
+/// What came of reading the file.
+enum Found {
+    /// There is no file, or nothing is in it: there is nothing to lose by writing it.
+    Nothing,
+    Marks(Marks),
+    /// There is a file with something in it that was not read: too big, not text, not JSON, or a kind of mark that a newer
+    /// build wrote and this one does not know.
+    Unread,
+}
+
+impl Found {
+    /// The marks it shows: none for a file that was not read.
+    fn marks(self) -> Marks {
+        match self {
+            Found::Marks(marks) => marks,
+            Found::Nothing | Found::Unread => Marks::default(),
+        }
+    }
+}
+
+fn read(path: &Path) -> Found {
     use std::io::Read;
-    let Ok(file) = std::fs::File::open(path) else { return Marks::default() };
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Found::Nothing,
+        Err(_) => return Found::Unread,
+    };
     let mut text = String::new();
     if file.take(MOST_BYTES).read_to_string(&mut text).is_err() {
-        return Marks::default();
+        return Found::Unread;
     }
-    serde_json::from_str(&text).unwrap_or_default()
+    if text.trim().is_empty() {
+        return Found::Nothing;
+    }
+    serde_json::from_str(&text).map_or(Found::Unread, Found::Marks)
+}
+
+/// What the file says now. A file that is missing, too big or not read is no marks at all: the list is as the agents have it.
+/// The window reads it through `edit` and `import`, which also know whether it was read; the tests read it through this.
+#[cfg(test)]
+pub(super) fn load(path: &Path) -> Marks {
+    read(path).marks()
+}
+
+/// The way to a file that only the user can use, which is the way of the file of marks, of its temporary file and of its copies.
+fn private_file() -> std::fs::OpenOptions {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+}
+
+/// Puts a copy of a file that was not read beside it before a change is written over it, for the names and pins that are in it
+/// are the person's: `session-marks.json.bad`, and for another file that is not read after that `.bad.1`, `.bad.2` and on, up
+/// to `COPIES`. A copy is never written over another. The path of the copy.
+fn keep_unread(path: &Path) -> std::io::Result<PathBuf> {
+    for n in 0..COPIES {
+        let copy = path.with_extension(if n == 0 { "json.bad".to_string() } else { format!("json.bad.{n}") });
+        let made = std::fs::File::open(path).and_then(|mut from| {
+            let mut to = private_file().create_new(true).open(&copy)?;
+            std::io::copy(&mut from, &mut to).inspect_err(|_| {
+                let _ = std::fs::remove_file(&copy);
+            })
+        });
+        match made {
+            Ok(_) => return Ok(copy),
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Err(std::io::Error::other(format!("{COPIES} copies of files that were not read are in the folder already: move them away")))
+}
+
+/// What is to be done before the file is written over: when it was not read, it is copied (and standard error says where), and
+/// when it cannot be copied the change is not written.
+fn keep_before_writing(path: &Path, unread: bool) -> std::io::Result<()> {
+    if !unread {
+        return Ok(());
+    }
+    let copy = keep_unread(path)?;
+    eprintln!("cursio: {} was not read, so it is kept as {} and written new", path.display(), copy.display());
+    Ok(())
 }
 
 /// Writes through a temporary file of its own, so that a crash does not leave half a file and two windows do not write one
@@ -172,14 +255,7 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
     }
     let text = serde_json::to_string_pretty(marks).map_err(std::io::Error::other)?;
     let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let written = options.open(&temporary).and_then(|mut file| file.write_all(text.as_bytes()));
+    let written = private_file().create(true).truncate(true).open(&temporary).and_then(|mut file| file.write_all(text.as_bytes()));
     if let Err(why) = written {
         let _ = std::fs::remove_file(&temporary);
         return Err(why);
@@ -189,24 +265,29 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
     })
 }
 
-/// Makes one change to what the file says now, and writes it: the marks as they are after it. When the file cannot be
-/// written the change is still in what is returned, for this window to go on with.
+/// Makes one change to what the file says now, and writes it: the marks as they are after it. A file that was not read is
+/// copied first (see `keep_unread`). When the file cannot be written the change is still in what is returned, for this window
+/// to go on with.
 pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Marks, std::io::Result<()>) {
-    let mut marks = load(path);
+    let found = read(path);
+    let kept = keep_before_writing(path, matches!(found, Found::Unread));
+    let mut marks = found.marks();
     marks.apply(key, edit, now);
-    let saved = save(path, &marks);
+    let saved = kept.and_then(|()| save(path, &marks));
     (marks, saved)
 }
 
 /// Takes in what an older layout kept (see `Marks::import_names`), and writes the file when anything came of it. The marks
 /// as they are, and whether what was in the layout is now safe in the file (nothing to take is safe as well).
 pub(super) fn import(path: &Path, names: &BTreeMap<String, String>) -> (Marks, bool) {
-    let mut marks = load(path);
+    let found = read(path);
+    let unread = matches!(found, Found::Unread);
+    let mut marks = found.marks();
     if names.is_empty() || !marks.import_names(names) {
         return (marks, true);
     }
-    let kept = save(path, &marks).is_ok();
-    (marks, kept)
+    let saved = keep_before_writing(path, unread).and_then(|()| save(path, &marks)).is_ok();
+    (marks, saved)
 }
 
 /// Now, in milliseconds since 1970.
@@ -303,11 +384,90 @@ mod tests {
         let left: Vec<String> =
             std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(left, [FILE.to_string()]);
-        // What is not JSON, or not ours, is no marks and is written over by the next change.
+        // What is not JSON, or not ours, is no marks to show; the next change is written, after the file has been kept.
         std::fs::write(&file, "{ not json").unwrap();
         assert_eq!(load(&file), Marks::default());
         edit(&file, "codex:b", &Edit::Pin(true), 9).1.unwrap();
         assert!(load(&file).pinned("codex:b"));
+        assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The copy of a file that was not read: the first is `.bad`, the next ones `.bad.1` and on.
+    fn bad(file: &Path, n: usize) -> PathBuf {
+        file.with_extension(if n == 0 { "json.bad".to_string() } else { format!("json.bad.{n}") })
+    }
+
+    /// A file that was well written and whose end is cut off: what a build that writes another kind of mark, a hand edit or a
+    /// crash of the disk leaves.
+    const CUT_OFF: &str =
+        "{\n  \"marks\": {\n    \"claude:a\": { \"name\": \"Parser\", \"pinned\": true, \"at\": 1 },\n    \"claude:b\": { \"name\": \"Tests\", \"at\": 2 }\n  ";
+
+    #[test]
+    fn a_file_that_is_not_read_is_kept_as_it_was_before_a_change_is_written_over_it() {
+        let dir = folder("unread");
+        let file = dir.join(FILE);
+        std::fs::write(&file, CUT_OFF).unwrap();
+        assert_eq!(load(&file), Marks::default(), "what cannot be read shows no marks");
+        let (marks, saved) = edit(&file, "codex:c", &Edit::Pin(true), 9);
+        saved.unwrap();
+        assert!(marks.pinned("codex:c"));
+        assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), CUT_OFF, "the names and pins that were in it are in the copy");
+        assert_eq!(load(&file), marks, "the file itself is the new one");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(bad(&file, 0)).unwrap().permissions().mode() & 0o777, 0o600, "the copy is the user's alone");
+        }
+        // The file is read now, so the next change makes no other copy.
+        edit(&file, "codex:d", &Edit::Hide(true), 10).1.unwrap();
+        assert!(!bad(&file, 1).exists());
+        // A second file that is not read does not take the place of the first copy.
+        std::fs::write(&file, "[1, 2").unwrap();
+        edit(&file, "codex:e", &Edit::Pin(true), 11).1.unwrap();
+        assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), CUT_OFF);
+        assert_eq!(std::fs::read_to_string(bad(&file, 1)).unwrap(), "[1, 2");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_with_nothing_in_it_or_none_is_not_kept() {
+        let dir = folder("empty");
+        let file = dir.join(FILE);
+        edit(&file, "claude:a", &Edit::Pin(true), 1).1.unwrap();
+        std::fs::write(&file, " \n").unwrap();
+        edit(&file, "claude:b", &Edit::Pin(true), 2).1.unwrap();
+        assert!(!bad(&file, 0).exists(), "a file that holds nothing has nothing to lose");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn when_a_file_that_is_not_read_cannot_be_kept_nothing_is_written_over_it() {
+        let dir = folder("unkept");
+        let file = dir.join(FILE);
+        std::fs::write(&file, CUT_OFF).unwrap();
+        // Nine places for the copies are taken by folders, which a copy cannot be made in.
+        for n in 0..COPIES {
+            std::fs::create_dir(bad(&file, n)).unwrap();
+        }
+        let (marks, saved) = edit(&file, "codex:c", &Edit::Pin(true), 9);
+        assert!(saved.is_err(), "the change is not written");
+        assert!(marks.pinned("codex:c"), "but it is in the marks that the window goes on with");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), CUT_OFF, "what was there is still there");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_names_of_an_older_layout_do_not_take_the_place_of_a_file_that_is_not_read() {
+        let dir = folder("import-unread");
+        let file = dir.join(FILE);
+        std::fs::write(&file, CUT_OFF).unwrap();
+        let (_, safe) = import(&file, &BTreeMap::new());
+        assert!(safe && !bad(&file, 0).exists() && std::fs::read_to_string(&file).unwrap() == CUT_OFF, "nothing to take: nothing is written, nothing is copied");
+        let names: BTreeMap<String, String> = [("claude:z".to_string(), "Old".to_string())].into();
+        let (marks, safe) = import(&file, &names);
+        assert!(safe && marks.name("claude:z") == Some("Old"));
+        assert_eq!(std::fs::read_to_string(bad(&file, 0)).unwrap(), CUT_OFF);
         let _ = std::fs::remove_dir_all(dir);
     }
 
