@@ -270,6 +270,9 @@ pub enum ChatEvent {
     NewChat,
     /// The card at the end of a turn that changed files was asked to show the changes (the list of them, which the window has).
     Review,
+    /// A message's Fork button: the session goes on in a tab of its own, from the end of what was said (the protocol has no way to name
+    /// a message to fork from).
+    Fork,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -872,9 +875,11 @@ impl ChatView {
         self.say_again(text, files, cx);
     }
 
-    /// The conversation goes on from the message at `ix` in a session of its own, for the agents that say they can (`ChatLog::can_fork`).
-    /// The engine of this build never says so, and the button is not drawn; this is the one place that asks for it once it does.
-    fn fork_message(&mut self, _ix: usize, _cx: &mut Context<Self>) {}
+    /// The conversation goes on in a session of its own, for the agents that say they can (`ChatLog::can_fork`), from the end of what
+    /// was said: the protocol has no way to name a message to fork from, so every message's button asks for the same (the tip says so).
+    fn fork_message(&mut self, _ix: usize, cx: &mut Context<Self>) {
+        cx.emit(ChatEvent::Fork);
+    }
 
     /// The list goes to the message pinned as `key`, and builds the rows before it when they were left out.
     fn jump_to_pin(&mut self, key: &str, cx: &mut Context<Self>) {

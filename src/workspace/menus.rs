@@ -4,15 +4,21 @@ impl Workspace {
     /// Opens the menu of a pane where the right button was pressed in it. The
     /// keyboard goes to it, to be given back when it is closed.
     pub(super) fn open_pane_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu_of_pane(id, at, false, window, cx);
+        self.open_menu_of_pane(id, at, false, false, window, cx);
     }
 
     /// The button of a pane that moves it opens the menu of what is done to the pane itself (zoom, the moves) and no more.
     pub(super) fn open_move_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu_of_pane(id, at, true, window, cx);
+        self.open_menu_of_pane(id, at, true, false, window, cx);
     }
 
-    fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, own_only: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The same, with only the lines that carry the session in the pane on (fork, hand off) where `carry_only` is set: what the
+    /// palette's "Hand Off This Session" opens.
+    pub(super) fn open_pane_menu_of(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, carry_only: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu_of_pane(id, at, false, carry_only, window, cx);
+    }
+
+    fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, own_only: bool, carry_only: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
         let (ask, _) = self.who(cx);
@@ -20,10 +26,12 @@ impl Workspace {
         // What is done to the screen, then what is done to the pane itself: zoomed, moved to a tab, taken out to one.
         let items: Vec<(String, String, &'static str, PaneDo, bool)> = Self::pane_menu_items(selected, &ask)
             .into_iter()
-            .filter(|_| !own_only)
+            .filter(|_| !own_only && !carry_only)
             .map(|(label, key, shortcut, what, enabled)| (label, key.to_string(), shortcut, what, enabled))
-            .chain(self.move_rows(id, cx))
+            .chain(self.move_rows(id, cx).into_iter().filter(|_| !carry_only))
             .collect();
+        // What carries the session on is not in the menu of the pane's own moves.
+        let carry = if own_only { Vec::new() } else { self.carry_lines(id, cx) };
         // A line sets the ask, and the rest of the screen, apart; and the first of the pane's own.
         let apart = |what: PaneDo| matches!(what, PaneDo::Ask | PaneDo::AskWhich | PaneDo::SelectAll);
         let own = |what: PaneDo| matches!(what, PaneDo::Zoom | PaneDo::MoveTo(_) | PaneDo::BreakOut);
@@ -47,6 +55,22 @@ impl Workspace {
                     .disabled(!enabled)
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.pane_menu_do(what, id, window, cx)).ok();
+                    }),
+                );
+            }
+            // What carries the session of an agent on, apart from what is done with the screen.
+            for (ix, (label, key, what)) in carry.into_iter().enumerate() {
+                if ix == 0 && !carry_only {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let key = key.clone();
+                        probe::named(controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme), move || format!("pane-menu-{key}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.carry_do(what, id, window, cx)).ok();
                     }),
                 );
             }

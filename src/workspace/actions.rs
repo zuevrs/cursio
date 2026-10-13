@@ -169,6 +169,7 @@ impl Workspace {
                 }
             }
             Command::UndoLastTurn => self.undo_last_turn(window, cx),
+            Command::HandOff => self.open_carry_menu(window, cx),
         }
     }
 
