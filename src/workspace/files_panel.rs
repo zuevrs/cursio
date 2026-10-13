@@ -691,8 +691,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A click on a line of the files: a folder opens or closes, and a file
-    /// is named on the line of the pane the keyboard is in.
+    /// A click on a line of the files: a folder opens or closes, a file that has changed shows what changed in it, and any other
+    /// is read over the panes (the name of a file is put on the line of the pane from the menu of the file, and from there).
     pub(super) fn file_clicked(&mut self, path: &Path, dir: bool, window: &mut Window, cx: &mut Context<Self>) {
         if dir {
             if let Some(tree) = self.files.tree.as_mut() {
@@ -703,7 +703,15 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.mention_path(path, window, cx);
+        let changed = self.files.tree.as_ref().and_then(|tree| {
+            let mark = tree.mark_of(path)?;
+            let rel = path.strip_prefix(tree.root()).ok()?.to_string_lossy().into_owned();
+            Some(crate::disk::Change { path: rel, mark })
+        });
+        match changed {
+            Some(change) => self.card_peek(change, None, window, cx),
+            None => self.preview_open(path, window, cx),
+        }
     }
 
     /// Puts the name of a file or a folder on the line of the pane the
@@ -879,9 +887,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A file that was found is clicked: its name goes on the line of the pane.
+    /// A file that was found is clicked: it is read over the panes (Enter names it on the line of the pane).
     pub(super) fn found_clicked(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        self.mention_path(path, window, cx);
+        self.file_clicked(path, false, window, cx);
         if let Some(field) = self.files.search.clone() {
             field.update(cx, |field, cx| field.clear(window, cx));
         }

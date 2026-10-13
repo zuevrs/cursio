@@ -58,6 +58,8 @@ impl Workspace {
             projects: self.projects.recents.list().to_vec(),
             goto_recent: self.goto.recent.list().to_vec(),
             session_names: self.files.card.names.clone(),
+            session_all: self.files.card.list_saved().0,
+            session_chips: self.files.card.list_saved().1,
             screen_first: self.screen_first,
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_activity: self.sidebar.activity,

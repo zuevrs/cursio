@@ -361,6 +361,7 @@ impl Workspace {
             });
             (Looked::Reading, Some(task))
         };
+        self.files.card.close_preview();
         self.files.card.peek = Some(Peek {
             root,
             path,
@@ -1236,6 +1237,7 @@ impl Workspace {
                 ));
             }
         }
+        self.preview_describe(out);
     }
 }
 
