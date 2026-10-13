@@ -158,3 +158,27 @@ fn what_the_pencil_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) 
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_says_so(cx: &mut TestAppContext) {
+    let (handle, terminal, view) = chat_window(cx, true, Vec::new());
+    // More than half of what the program takes as one command, as words.
+    let long = "word ".repeat(40_000);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value(long.clone(), window, cx));
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), long, "what is refused is not taken out of the field");
+            assert!(view.recall.said.is_empty());
+        });
+        let said = notes(&terminal, cx);
+        assert!(said.len() == 1 && said[0].starts_with("not sent"), "{said:?}");
+        // A message of a size that is taken goes.
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("word ".repeat(10_000), window, cx));
+            view.send(window, cx);
+            assert_eq!(view.draft(cx), "");
+        });
+    })
+    .unwrap();
+}

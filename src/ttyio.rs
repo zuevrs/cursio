@@ -233,7 +233,7 @@ fn one(bytes: &[u8]) -> Step {
 
 /// The longest of what a window says to the program, which is a message to
 /// the agent, and may be a long one.
-const MOST_SAID: usize = 256 * 1024;
+pub(crate) const MOST_SAID: usize = 256 * 1024;
 
 fn escape(bytes: &[u8]) -> Step {
     if bytes.len() == 1 {
