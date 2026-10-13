@@ -1018,6 +1018,7 @@ impl Render for Workspace {
         }
         // The same for the name of a session that is being typed in the Sessions panel.
         self.naming_left(window, cx);
+        self.session_tend(window, cx);
         // The pane being marked may have gone away since.
         if self.mark_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
             self.mark_menu = None;
@@ -1047,7 +1048,7 @@ impl Render for Workspace {
         if self.pick.is_none() && self.pick_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
-        if !self.card_peeking() && self.peek_focus.contains_focused(window, cx) {
+        if !self.card_peeking() && !self.previewing() && self.peek_focus.contains_focused(window, cx) {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);
@@ -1064,6 +1065,7 @@ impl Render for Workspace {
         probe::forget_named("sessions-");
         probe::forget_named("change-");
         probe::forget_named("peek-");
+        probe::forget_named("preview-");
         probe::forget_named("review-");
         probe::forget_named("ship-");
         probe::forget_named("pane-menu-");
@@ -1216,6 +1218,9 @@ impl Render for Workspace {
         if self.card_peeking() {
             root = root.child(self.render_peek(area, cx));
         }
+        if self.previewing() {
+            root = root.child(self.render_preview(area, cx));
+        }
         if self.overview.is_some() {
             root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), cx));
         }
@@ -1226,6 +1231,9 @@ impl Render for Workspace {
         }
         if let Some(menu) = &self.files_menu {
             root = root.child(self.render_files_menu(menu, cx));
+        }
+        if let Some(menu) = self.session_menu_layer(cx) {
+            root = root.child(menu);
         }
         if let Some(pick) = &self.pick {
             root = root.child(self.render_pick(pick, (f32::from(viewport.width), f32::from(viewport.height)), cx));

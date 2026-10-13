@@ -586,6 +586,67 @@ pub fn branch_status(root: &Path) -> Option<crate::facts::Status> {
     Some(crate::facts::parse_status_v2(&said))
 }
 
+/// The most of a file that is read to show it: the first 2 MB, and of those the first 20,000 lines.
+pub const GLANCE_BYTES: u64 = 2 << 20;
+pub const GLANCE_LINES: usize = 20_000;
+
+/// What a file looks like to someone who is going to read it: how big it is, and, when it is text, the first part of it. It is
+/// what the window shows of a file that was clicked in the files, and what a far end says of one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glance {
+    pub size: u64,
+    /// The text, up to the most that is shown (whole lines): none for a file that is not text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// How many lines `text` has.
+    #[serde(default)]
+    pub lines: usize,
+    /// There is more of the file than `text` has.
+    #[serde(default)]
+    pub cut: bool,
+}
+
+/// Reads the first part of a file of a project, by its path from the root: at most `most_bytes` of it, and of those at most
+/// `most_lines` lines, ending at the end of a line when the file goes on. A zero byte in the first part is what makes a file not
+/// text (it has none of it here). A path that is not down from the root is not read.
+pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Result<Glance, String> {
+    if !inside(path) {
+        return Err("That is not a file of the project.".to_string());
+    }
+    let file = std::fs::File::open(root.join(path)).map_err(|why| format!("It cannot be read: {why}."))?;
+    let meta = file.metadata().map_err(|why| format!("It cannot be read: {why}."))?;
+    if !meta.is_file() {
+        return Err("It is not a file.".to_string());
+    }
+    let size = meta.len();
+    let mut bytes = Vec::new();
+    file.take(most_bytes).read_to_end(&mut bytes).map_err(|why| format!("It cannot be read: {why}."))?;
+    if bytes.iter().take(8000).any(|byte| *byte == 0) {
+        return Ok(Glance { size, text: None, lines: 0, cut: false });
+    }
+    let mut cut = size > bytes.len() as u64;
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    // A file that goes on is shown to the end of a line, not in the middle of one.
+    if cut && let Some(at) = text.rfind('\n') {
+        text.truncate(at + 1);
+    }
+    let mut seen = 0;
+    let mut end = None;
+    for (at, _) in text.match_indices('\n') {
+        seen += 1;
+        if seen == most_lines && at + 1 < text.len() {
+            end = Some(at + 1);
+            break;
+        }
+    }
+    if let Some(end) = end {
+        text.truncate(end);
+        cut = true;
+    }
+    let lines = text.matches('\n').count() + usize::from(!text.is_empty() && !text.ends_with('\n'));
+    Ok(Glance { size, text: Some(text), lines, cut })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1048,5 +1109,84 @@ mod tests {
         assert_eq!(remote_default(&there), Some("trunk".to_string()));
         let _ = fs::remove_dir_all(&side);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod glance_tests {
+    use super::*;
+    use std::fs;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-glance-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_small_text_file_is_there_whole_with_its_lines_counted() {
+        let dir = folder("small");
+        fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        fs::write(dir.join("b.txt"), "one\ntwo").unwrap();
+        fs::write(dir.join("empty.txt"), "").unwrap();
+        let a = glance(&dir, "a.txt", GLANCE_BYTES, GLANCE_LINES).unwrap();
+        assert_eq!((a.size, a.lines, a.cut, a.text.as_deref()), (14, 3, false, Some("one\ntwo\nthree\n")));
+        // The last line has no end, and is a line.
+        assert_eq!(glance(&dir, "b.txt", GLANCE_BYTES, GLANCE_LINES).unwrap().lines, 2);
+        let empty = glance(&dir, "empty.txt", GLANCE_BYTES, GLANCE_LINES).unwrap();
+        assert_eq!((empty.size, empty.lines, empty.cut, empty.text.as_deref()), (0, 0, false, Some("")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_with_a_zero_byte_is_not_text() {
+        let dir = folder("binary");
+        fs::write(dir.join("x.bin"), [b'M', b'Z', 0, 1, 2, 3]).unwrap();
+        let glance = glance(&dir, "x.bin", GLANCE_BYTES, GLANCE_LINES).unwrap();
+        assert_eq!((glance.size, glance.text, glance.lines), (6, None, 0));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_file_is_cut_at_the_most_lines_and_says_so() {
+        let dir = folder("lines");
+        let text: String = (1..=50).map(|n| format!("line {n}\n")).collect();
+        fs::write(dir.join("long.txt"), &text).unwrap();
+        let glance = glance(&dir, "long.txt", GLANCE_BYTES, 20).unwrap();
+        assert!(glance.cut);
+        assert_eq!(glance.lines, 20);
+        assert_eq!(glance.text.as_deref().map(|text| text.lines().last()), Some(Some("line 20")));
+        // Exactly the most is not a cut.
+        let whole = glance_of(&dir, "long.txt", 50);
+        assert!(!whole.cut && whole.lines == 50);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn glance_of(dir: &Path, path: &str, most_lines: usize) -> Glance {
+        glance(dir, path, GLANCE_BYTES, most_lines).unwrap()
+    }
+
+    #[test]
+    fn a_big_file_is_cut_at_the_most_bytes_to_the_end_of_a_line() {
+        let dir = folder("bytes");
+        fs::write(dir.join("big.txt"), "aaaa\nbbbb\ncccc\n").unwrap();
+        let glance = glance(&dir, "big.txt", 12, GLANCE_LINES).unwrap();
+        assert_eq!((glance.size, glance.cut, glance.lines), (15, true, 2));
+        assert_eq!(glance.text.as_deref(), Some("aaaa\nbbbb\n"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_not_a_file_of_the_project_is_not_read() {
+        let dir = folder("outside");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("a.txt"), "x").unwrap();
+        for path in ["../a.txt", "/etc/hosts", "sub/../a.txt", ""] {
+            assert!(glance(&dir, path, GLANCE_BYTES, GLANCE_LINES).is_err(), "{path} was read");
+        }
+        assert!(glance(&dir, "sub", GLANCE_BYTES, GLANCE_LINES).is_err());
+        assert!(glance(&dir, "missing.txt", GLANCE_BYTES, GLANCE_LINES).unwrap_err().contains("cannot be read"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -82,7 +82,8 @@ impl Workspace {
                     open: files.open,
                     width: files.width,
                     sessions,
-                    card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone()),
+                    card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone())
+                        .with_list(state.session_all, &state.session_chips),
                     ..FilesPanel::default()
                 }
             },

@@ -61,7 +61,7 @@ impl Workspace {
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is the
     /// project, which is where the others are gone to from, and the way to put the panel away.
-    pub(super) fn render_sessions(&self, rect: Rect, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
         let name = self.project_name("Sessions");
@@ -112,7 +112,7 @@ impl Workspace {
             ));
         self.dock_card("sessions", rect)
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(cx)))
+            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(window, cx)))
     }
 
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two,
@@ -387,7 +387,7 @@ impl Workspace {
                         .flex_col()
                         .children(trouble)
                         .child(div().flex_1().min_h_0().px(px(6.0)).pb(px(8.0)).child(files_list::view(&list, shown, cx)))
-                        .child(footer("Click a file to put its name in the prompt"))
+                        .child(footer("Click a file to read it"))
                         .into_any_element()
                 }
                 _ => block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).into_any_element(),

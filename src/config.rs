@@ -1054,6 +1054,10 @@ pub struct Config {
     /// `<project>-worktrees/<task>`, so that a project that lives in a synced or watched folder is not made to watch
     /// the work of its tasks as its own.
     pub worktree_dir: Option<String>,
+    /// The editor that "Open in editor" (the head of a file that is read over the panes) opens a file in: the name of an app of
+    /// the Mac (`Zed`, `Visual Studio Code`), or a program of a terminal (`nvim`), which runs in a tab. Left out, it is `$VISUAL`, then
+    /// `$EDITOR`, and when neither is set the app the Mac has for the file.
+    pub editor: Option<String>,
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
     pub schedules: Schedules,
@@ -1175,6 +1179,7 @@ impl Config {
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
         config.worktree_dir = config.worktree_dir.take().map(|dir| dir.trim().to_string()).filter(|dir| !dir.is_empty());
         config.next_waiting = config.next_waiting.trim().to_string();
+        config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -1495,6 +1500,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # system has of the rail. false keeps it on the Space it was brought forward on only.
 # rail_everywhere = true
 
+# What "Open in editor" uses, in the head of a file that is read in Cursio (click a file in
+# Files): the name of an app of the Mac, or a program that runs in a terminal tab.
+# Left out, it is $VISUAL, then $EDITOR, then the app the Mac has for the file.
+# editor = "Zed"
+
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
 #
@@ -1728,6 +1738,12 @@ pub struct State {
     /// they are to him and not what was asked first in them.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub session_names: std::collections::BTreeMap<String, String>,
+    /// The list of sessions was of all folders and not of the project that was shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub session_all: bool,
+    /// The agents the list of sessions was narrowed to (by name, as the chips of the list say them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub session_chips: Vec<String>,
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folded: Vec<std::path::PathBuf>,
@@ -2058,6 +2074,9 @@ mod tests {
 
     #[test]
     fn the_folder_of_tasks_may_be_left_out_and_is_never_only_blanks() {
+        assert_eq!(Config::default().editor, None);
+        assert_eq!(Config::parse("editor = \"  Zed \"").unwrap().editor.as_deref(), Some("Zed"));
+        assert_eq!(Config::parse("editor = \" \"").unwrap().editor, None);
         assert_eq!(Config::default().worktree_dir, None);
         assert_eq!(Config::parse("").unwrap().worktree_dir, None);
         assert_eq!(Config::parse("worktree_dir = \"  ~/tasks \"").unwrap().worktree_dir.as_deref(), Some("~/tasks"));
@@ -2348,6 +2367,8 @@ mod tests {
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
+            session_all: true,
+            session_chips: vec!["claude".into(), "omp".into()],
             folded: vec!["/Users/me/code/other".into()],
             screen_first: true,
             sidebar_width: Some(300.0),
@@ -2393,6 +2414,11 @@ mod tests {
         // The names given to sessions are written as they are, and when there are none, not at all.
         assert!(text.contains(r#""session_names":{"claude:5f2c":"the parser rewrite"}"#));
         assert!(!serde_json::to_string(&State { session_names: Default::default(), ..state.clone() }).unwrap().contains("session_names"));
+        // What the list of sessions was asked to be: written when it is not the plain list, and not at all when it is.
+        assert!(text.contains(r#""session_all":true"#));
+        assert!(text.contains(r#""session_chips":["claude","omp"]"#));
+        let plain = serde_json::to_string(&State { session_all: false, session_chips: Vec::new(), ..state.clone() }).unwrap();
+        assert!(!plain.contains("session_all") && !plain.contains("session_chips"));
         // The projects that were folded likewise.
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
         assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains("folded"));
@@ -2546,6 +2572,7 @@ mod tests {
         assert_eq!(state.sessions_width, None);
         assert!(state.projects.is_empty());
         assert!(state.session_names.is_empty());
+        assert!(!state.session_all && state.session_chips.is_empty());
         assert!(state.folded.is_empty());
     }
 

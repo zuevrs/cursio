@@ -150,6 +150,9 @@ pub enum Question {
         #[serde(default)]
         click: bool,
     },
+    /// What a file of a project looks like to read it, by its path from the root: its size and the first part of it (when it
+    /// is text), bounded the way `disk::glance` bounds it: `glance`. A path that is not down from the root is not answered.
+    Glance { root: String, path: String },
 }
 
 /// A question and what it is to be answered by.
@@ -207,6 +210,8 @@ pub struct Told {
     pub askers: Vec<asked::AskerTold>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed: Vec<crate::acp::Listed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glance: Option<disk::Glance>,
 }
 
 /// Whether what a far end gave is the name of one thing in a folder: not a path (`../..`, `/etc`, `a/b`), and with no character
@@ -300,6 +305,16 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
             let roots: Vec<std::path::PathBuf> = roots.iter().take(MOST_ROOTS).map(std::path::PathBuf::from).collect();
             let within = (*days > 0).then(|| Duration::from_secs(u64::from(*days) * 86_400));
             told.used = crate::sessions::used_here(&roots, (*most).min(MOST_EARLIER), within);
+        }
+        Question::Glance { root, path } => {
+            if is_path_down(path) {
+                match disk::glance(Path::new(root), path, disk::GLANCE_BYTES, disk::GLANCE_LINES) {
+                    Ok(glance) => told.glance = Some(glance),
+                    Err(why) => told.error = Some(why),
+                }
+            } else {
+                told.error = Some("That is not a file of the project.".to_string());
+            }
         }
         Question::Askers => told.askers = place().askers_told(),
         Question::AskedSessions { dir, agent, click } => match place().ask(dir, agent, *click) {

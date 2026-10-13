@@ -14,10 +14,11 @@ use crate::{asked, diff, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
+mod preview;
+mod session_marks;
+mod session_rows;
 mod ship_view;
 
-/// How many earlier sessions are listed.
-const MOST_EARLIER: usize = 12;
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
 /// How long what was read of the answers of the agents (what is kept of them) is believed.
@@ -122,6 +123,8 @@ pub(super) struct Card {
     recount: bool,
     /// The change that is looked at over the panes.
     pub(super) peek: Option<Peek>,
+    /// The file that is read over the panes (see `preview`): not at the same time as a change.
+    preview: Option<preview::Preview>,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.
     pub(super) review: Option<Review>,
     /// The place a comment is typed in, made the first time it is wanted.
@@ -133,6 +136,24 @@ pub(super) struct Card {
     pub(super) names: BTreeMap<String, String>,
     /// The name that is being typed.
     naming: Option<Naming>,
+    /// What the person did to the list of sessions (names, pins, hiding), as `session-marks.json` said when it was last read.
+    marks: session_marks::Marks,
+    marks_at: Option<Instant>,
+    /// The place the sessions are filtered by words in, made when the panel is first drawn.
+    filter: Option<Entity<Field>>,
+    /// The agents the list is of (by `session_rows::agent_key`): none is all of them. Kept with the layout.
+    chips: std::collections::BTreeSet<String>,
+    /// The list is of all folders and not of the project that is shown. Kept with the layout.
+    all_folders: bool,
+    /// The sessions that were hidden are listed too, dimmed.
+    show_hidden: bool,
+    /// The sessions under the first rows of the days are listed.
+    more: bool,
+    /// The menu of a session, and where the keyboard was before it.
+    menu: Option<session_rows::SessionMenu>,
+    menu_focus: Option<FocusHandle>,
+    /// A click on a row that waits to see whether a second one comes (a double click names the session).
+    pending: Option<Task<()>>,
     /// What the agents used lately, in the projects that are worked in: read now and then.
     spend: Option<Spent>,
     spending: Option<Task<()>>,
@@ -171,14 +192,32 @@ struct Naming {
 }
 
 impl Card {
+    /// The file that was read over the panes is closed: a change is looked at in its place.
+    pub(super) fn close_preview(&mut self) {
+        self.preview = None;
+    }
+
     /// The panels' views as the layout that was kept left them.
     pub(super) fn saved(saved: Option<&str>, names: BTreeMap<String, String>) -> Card {
         Card { view: View::from_saved(saved), names, ..Card::default() }
     }
 
+    /// What the list of sessions was asked to be when the layout was kept: of all folders, and of these agents.
+    pub(super) fn with_list(mut self, all_folders: bool, chips: &[String]) -> Card {
+        self.all_folders = all_folders;
+        self.chips = chips.iter().cloned().collect();
+        self
+    }
+
+    /// What the layout keeps of the list of sessions.
+    pub(super) fn list_saved(&self) -> (bool, Vec<String>) {
+        (self.all_folders, self.chips.iter().cloned().collect())
+    }
+
     /// Nothing is looked at.
     pub(super) fn put_away(&mut self) {
         self.peek = None;
+        self.preview = None;
     }
 
     /// The files were seen to change.
@@ -195,6 +234,11 @@ impl Card {
         self.field.as_ref()
     }
 
+    /// The place the sessions are filtered in, when it is made.
+    pub(super) fn filter_field(&self) -> Option<&Entity<Field>> {
+        self.filter.as_ref()
+    }
+
     /// The place a name is typed in, while one is.
     pub(super) fn naming_field_here(&self) -> Option<Entity<Field>> {
         self.naming.as_ref().map(|naming| naming.field.clone())
@@ -208,6 +252,8 @@ impl Card {
 
 struct Earlier {
     root: PathBuf,
+    /// Read for all folders, and not for the project.
+    all: bool,
     list: Vec<sessions::Past>,
     /// Why they could not be read, when they could not.
     trouble: Option<String>,
@@ -274,6 +320,7 @@ struct Asking {
 }
 
 /// A row of the Earlier list: a session that a file tells of, or one that its agent said it had.
+#[derive(Clone)]
 enum Seen {
     File(sessions::Past),
     Said(asked::Said),
@@ -373,15 +420,16 @@ fn spend_in(far: Option<&Arc<Far>>, roots: &[PathBuf]) -> Result<sessions::Spend
 
 /// The sessions of a project that are over, where the project is: on this
 /// computer, or on the one that `far` is the way to (and why not, when not).
-fn earlier_in(far: Option<&Arc<Far>>, root: &Path) -> Result<Vec<sessions::Past>, String> {
+fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sessions::Past>, String> {
     match far {
         None => Ok(match sessions::Homes::here() {
-            Some(homes) => sessions::earlier(root, &homes, MOST_EARLIER, SystemTime::now()),
+            Some(homes) if all => sessions::earlier_everywhere(&homes, session_rows::READ_ALL, SystemTime::now()),
+            Some(homes) => sessions::earlier(root, &homes, session_rows::READ_PROJECT, SystemTime::now()),
             None => Vec::new(),
         }),
         Some(far) => {
             let told = far
-                .ask(Question::Earlier { root: far::text_of(root), most: MOST_EARLIER })
+                .ask(Question::Earlier { root: far::text_of(root), most: session_rows::READ_PROJECT })
                 .map_err(|why| far::explained(&why, far.host()))?;
             let now = SystemTime::now();
             Ok(told.earlier.iter().map(|session| session.past(now)).collect())
@@ -861,6 +909,7 @@ impl Workspace {
             return;
         }
         if self.files.sessions.open {
+            self.card_read_marks(cx);
             self.card_read_earlier(&root, cx);
             self.card_hear_agents(&root, cx);
             self.card_read_spend(&root, cx);
@@ -963,12 +1012,13 @@ impl Workspace {
     }
 
     fn card_read_earlier(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let all = self.session_all();
         let fresh = self
             .files
             .card
             .earlier
             .as_ref()
-            .is_some_and(|earlier| earlier.root == root && earlier.at.elapsed() < EARLIER_FOR);
+            .is_some_and(|earlier| earlier.root == root && earlier.all == all && earlier.at.elapsed() < EARLIER_FOR);
         if fresh || self.files.card.reading.is_some() {
             return;
         }
@@ -976,7 +1026,7 @@ impl Workspace {
         let far = self.far.clone();
         self.files.card.reading = Some(cx.spawn(async move |this, cx| {
             let asked = root.clone();
-            let read = cx.background_executor().spawn(async move { earlier_in(far.as_ref(), &asked) }).await;
+            let read = cx.background_executor().spawn(async move { earlier_in(far.as_ref(), &asked, all) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
                 let (list, trouble) = match read {
@@ -994,7 +1044,7 @@ impl Workspace {
                         .collect()
                 };
                 let same = this.files.card.earlier.as_ref().is_some_and(|earlier| {
-                    earlier.root == root && earlier.trouble == trouble && key(&earlier.list) == key(&list)
+                    earlier.root == root && earlier.all == all && earlier.trouble == trouble && key(&earlier.list) == key(&list)
                 });
                 // What was read of their files stays while the list is read again.
                 let digests = this
@@ -1005,7 +1055,7 @@ impl Workspace {
                     .filter(|earlier| earlier.root == root)
                     .map(|earlier| earlier.digests.clone())
                     .unwrap_or_default();
-                this.files.card.earlier = Some(Earlier { root, list, trouble, at: Instant::now(), digests });
+                this.files.card.earlier = Some(Earlier { root, all, list, trouble, at: Instant::now(), digests });
                 if !same {
                     cx.notify();
                 }
@@ -1224,7 +1274,8 @@ impl Workspace {
         }
         let Some(earlier) = self.files.card.earlier.as_ref() else { return };
         let root = earlier.root.clone();
-        let asked: Vec<sessions::Past> = earlier.list.iter().filter(|past| past.file.is_some()).cloned().collect();
+        let asked: Vec<sessions::Past> =
+            earlier.list.iter().filter(|past| past.file.is_some()).take(session_rows::DIGESTS).cloned().collect();
         // The files of another computer are read there: it is asked what each session used and how it ended.
         let far = self.far.clone().filter(|_| !earlier.list.is_empty());
         if asked.is_empty() && far.is_none() {
@@ -1237,7 +1288,7 @@ impl Workspace {
                 .spawn(async move {
                     match far {
                         Some(far) => far
-                            .ask(Question::Used { roots: vec![far::text_of(&asked_of)], most: MOST_EARLIER, days: 0 })
+                            .ask(Question::Used { roots: vec![far::text_of(&asked_of)], most: session_rows::DIGESTS, days: 0 })
                             .map(|told| told.used.into_iter().map(|row| (row.id.clone(), row.digest())).collect::<Vec<_>>())
                             // An older Cursio there says what it cannot tell in the foot of the sessions.
                             .unwrap_or_default(),
@@ -1288,7 +1339,7 @@ impl Workspace {
             self.pane_resumes(pane, &session, cx);
         }
         // A session that has a name goes back to its tab with it.
-        if let Some(name) = self.files.card.names.get(&sessions::name_key(past.product, &past.id)).cloned()
+        if let Some(name) = self.session_given(&sessions::name_key(past.product, &past.id))
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.name = Some(name);
@@ -1331,12 +1382,7 @@ impl Workspace {
 
     /// What a session is called: the name the user gave it, else what was asked first in it.
     fn session_called(&self, past: &sessions::Past) -> String {
-        self.files
-            .card
-            .names
-            .get(&sessions::name_key(past.product, &past.id))
-            .cloned()
-            .unwrap_or_else(|| past.title.clone())
+        self.session_given(&sessions::name_key(past.product, &past.id)).unwrap_or_else(|| past.title.clone())
     }
 
     /// Puts a field where the name is, with the name selected so that typing replaces it. Enter keeps what
@@ -1369,14 +1415,7 @@ impl Workspace {
         if keep {
             let name = crate::tabs::clean_name(naming.field.read(cx).text());
             match naming.target {
-                NameFor::Session(key) => match name {
-                    Some(name) => {
-                        self.files.card.names.insert(key, name);
-                    }
-                    None => {
-                        self.files.card.names.remove(&key);
-                    }
-                },
+                NameFor::Session(key) => self.mark_session(&key, session_marks::Edit::Name(name), cx),
                 NameFor::Tab(id) => {
                     if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
                         tab.name = name;
@@ -1438,7 +1477,7 @@ impl Workspace {
     /// The sessions of the project that are over: what was read of them, less the ones that were gone back
     /// to from here and are in a pane that is still there.
     fn earlier_now(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<&sessions::Past>> {
-        let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root)?;
+        let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.all == self.session_all())?;
         let at_work = self.resumed_at_work(cx);
         Some(earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect())
     }
@@ -1463,7 +1502,10 @@ impl Workspace {
         let known: HashSet<&str> = self.files.card.earlier.iter().flat_map(|earlier| earlier.list.iter()).map(|past| past.id.as_str()).collect();
         let caches: Vec<asked::Cache> =
             heard.caches.iter().filter(|cache| askers.iter().any(|asker| asker.name == cache.agent)).cloned().collect();
-        Some(asked::shown(&caches, &heard.roots, &known, MOST_EARLIER))
+        // Of all folders, every session an agent said it had (of the projects it was asked about) is one.
+        let everywhere = [PathBuf::from("/")];
+        let (roots, most) = if self.session_all() { (&everywhere[..], session_rows::READ_ALL) } else { (&heard.roots[..], session_rows::READ_PROJECT) };
+        Some(asked::shown(&caches, roots, &known, most))
     }
 
     /// The rows of the Earlier list: the sessions that files tell of, and the ones that the agents said they had (which a
@@ -1499,7 +1541,7 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn card_sessions(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn card_sessions(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
             return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
@@ -1527,6 +1569,7 @@ impl Workspace {
             list = list.child(self.running_row(ix, agent, cx));
         }
         // What was before is under the day it was last at work (the rows are the newest first, so a day is a run).
+        let mut items = Vec::new();
         if self.machine.is_some() && self.far.is_none() {
             list = list.child(heading("Earlier", theme));
             list = list.child(
@@ -1534,56 +1577,13 @@ impl Workspace {
                     .hint("Add it again under Settings, Computers, to read its sessions."),
             );
         } else {
-            match self.earlier_all(&root, cx) {
-                Some(earlier) => {
-                    if let Some(trouble) = self.earlier_trouble(&root) {
-                        let mono = SharedString::from(self.config.font.family.clone());
-                        list = list.child(heading("Earlier", theme)).child(
-                            state_block(Phase::Failed, Room::Panel, "Could not read the earlier sessions", &theme)
-                                .hint("Check that they can be read, then try again.")
-                                .reason(&trouble, mono)
-                                .retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)))
-                                .named("state-sessions-failed"),
-                        );
-                    } else if earlier.is_empty() && !self.files.card.asking.iter().any(|asking| asking.root == root) {
-                        let others = !self.card_askers().is_empty();
-                        list = list.child(heading("Earlier", theme)).child(quiet(
-                            assets::CHAT,
-                            if others {
-                                "No earlier session in this project"
-                            } else {
-                                "No earlier session of Claude Code, Codex, omp or pi here"
-                            },
-                            theme,
-                        ));
-                    }
-                    let now = SystemTime::now();
-                    let offset = sessions::utc_offset(now);
-                    let mut under = None;
-                    for (ix, row) in earlier.iter().enumerate() {
-                        let day = row.when().map_or(Day::Older, |at| Day::of(now, at, offset));
-                        if under != Some(day) {
-                            list = list.child(heading(day.label(), theme));
-                            under = Some(day);
-                        }
-                        list = list.child(match row {
-                            Seen::File(past) => self.earlier_row(ix, past, now, cx),
-                            Seen::Said(told) => self.asked_row(ix, told, now, cx),
-                        });
-                    }
-                    list = list.children(self.asked_notes(&root, cx));
-                }
-                None => {
-                    list = list.child(heading("Earlier", theme)).child(
-                        state_block(Phase::Loading, Room::Panel, "Looking\u{2026}", &theme).named("state-sessions-loading"),
-                    )
-                }
-            }
+            (list, items) = self.earlier_section(list, &root, cx);
         }
+        let head = self.sessions_head(&items, window, cx);
         // The way to a new one stays where it is: under the list, and not at the end of it.
         let new = div().flex_none().px(px(6.0)).pt(px(4.0)).pb(px(6.0)).child(self.new_session_row(cx));
         let list = widgets::scrolling(list, &self.files.card.scroll_sessions);
-        let mut column = div().flex_1().min_h_0().flex().flex_col().child(list).child(new);
+        let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list).child(new);
         if let Some(foot) = self.usage_foot(cx) {
             column = column.child(foot);
         }
@@ -1854,184 +1854,6 @@ impl Workspace {
         );
         // An agent that has come to work arrives in the list: the row fades in, once, where motion is wanted.
         widgets::eased(widgets::moves(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
-    }
-
-    /// A session of an agent that is over: its mark, what was asked first (or the name it was given), and under it which agent and
-    /// when. The whole row goes back to it; while it is pointed at, the second line is the buttons that do that, as a terminal or as a
-    /// chat, and the pencil that names it. What it used and how it ended is in the tooltip, with the whole of the title.
-    fn earlier_row(&self, ix: usize, past: &sessions::Past, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let name = past.product.name();
-        let face = match crate::mark::auto_logo(name) {
-            Some(path) => widgets::Face::Logo(path),
-            None => widgets::Face::Initials(rail::monogram(name)),
-        };
-        let digest = self.files.card.earlier.as_ref().and_then(|earlier| earlier.digests.get(&past.id)).cloned();
-        let key = sessions::name_key(past.product, &past.id);
-        let given = self.files.card.names.get(&key).cloned();
-        let target = NameFor::Session(key);
-        let field = self.naming_field(&target, cx);
-        let naming = field.is_some();
-        let past = past.clone();
-        let used = digest.as_ref().and_then(|digest| digest.usage).filter(|usage| usage.total() > 0);
-        let below = format!("{name} \u{b7} {}", sessions::ago(now, past.at));
-        let recap = digest.as_ref().and_then(|digest| digest.recap.clone());
-        let title = given.clone().unwrap_or_else(|| past.title.clone());
-        let (tip, hint) = earlier_tip(&title, &past.title, given.is_some(), recap.as_deref(), used);
-        let group: SharedString = format!("earlier-row-{ix}").into();
-        let top = match field {
-            Some(field) => field,
-            None => top_line(title, theme).into_any_element(),
-        };
-        let lines = two_lines_with(top, below, (!naming).then(|| group.clone()), theme);
-        let (resume_from, chat_from, button_from) = (past.clone(), past.clone(), past.clone());
-        let as_chat = past.product.resume_as_chat(&past.id).is_some();
-        let current = given.clone().unwrap_or_default();
-        // The second line becomes these while the row is pointed at: where the words were, the buttons are.
-        let buttons = div()
-            .absolute()
-            .left(px(42.0))
-            .right(px(6.0))
-            .bottom(px(4.0))
-            .h(px(20.0))
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .opacity(0.0)
-            .group_hover(group.clone(), |style| style.opacity(1.0))
-            .child(probe::named(
-                small_action(("session-resume", ix), assets::PLAY, "Resume", theme)
-                    .tooltip(widgets::tip(
-                        "Resume",
-                        Some("A new tab in its folder, where the agent carries on from it"),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.resume_session(&button_from, false, window, cx);
-                    })),
-                move || format!("session-resume-{ix}"),
-            ))
-            .when(as_chat, |this| {
-                this.child(probe::named(
-                    small_action(("session-chat", ix), assets::CHAT, "As chat", theme)
-                        .tooltip(widgets::tip(
-                            "Resume as a chat",
-                            Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
-                            None,
-                            theme,
-                        ))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.resume_session(&chat_from, true, window, cx);
-                        })),
-                    move || format!("session-chat-{ix}"),
-                ))
-            })
-            .child(div().flex_1())
-            .child(probe::named(
-                round_button(("session-rename", ix), assets::PENCIL, theme, 20.0)
-                    .tooltip(widgets::tip("Name it", Some("What it is called here; what was asked first stays in its tooltip"), None, theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.start_naming(target.clone(), &current, window, cx);
-                    })),
-                move || format!("session-rename-{ix}"),
-            ));
-        probe::named(
-            row(("session-earlier", ix), theme)
-                .relative()
-                .group(group.clone())
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
-                .child(lines)
-                .when(!naming, |this| {
-                    this.child(buttons)
-                        .tooltip(widgets::tip_with(tip, hint, theme))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.resume_session(&resume_from, false, window, cx);
-                        }))
-                }),
-            move || format!("session-earlier-{ix}"),
-        )
-        .into_any_element()
-    }
-
-    /// A session that an agent said it had: it is gone back to as a chat with that agent, which is all there is to click. Where
-    /// the agent has a screen of its own that goes back to a session (Cursor Agent, OpenCode: see `sessions::Product`), the
-    /// click is that, and the small button is the chat, as for the sessions that files tell of.
-    fn asked_row(&self, ix: usize, told: &asked::Said, now: SystemTime, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let name = told.agent.as_str();
-        let face = match crate::mark::auto_logo(name) {
-            Some(path) => widgets::Face::Logo(path),
-            None => widgets::Face::Initials(rail::monogram(name)),
-        };
-        let below = match told.when() {
-            Some(at) => format!("{name} \u{b7} {}", sessions::ago(now, at)),
-            None => name.to_string(),
-        };
-        let title = told.title_said();
-        // The agent's own screen goes back to it by the id it said, where the agent has one (and the id is one to type).
-        let own = sessions::Product::named(name).filter(|product| product.resume(&told.id).is_some()).map(|product| told.past(product));
-        let hint = match own {
-            Some(_) => "Resume it: a new tab in its folder, where the agent carries on from it",
-            None => "Resume it as a chat: a new tab in its folder, where the agent is asked to go back to it",
-        };
-        let (chosen, chat_from) = (told.clone(), told.clone());
-        let group: SharedString = format!("asked-row-{ix}").into();
-        // While it is pointed at, what a click does is said in the second line's place; where the agent has a screen of its own
-        // (the click is that), the small button is the way back as a chat.
-        let hover = div()
-            .absolute()
-            .left(px(42.0))
-            .bottom(px(4.0))
-            .h(px(20.0))
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .opacity(0.0)
-            .group_hover(group.clone(), |style| style.opacity(1.0));
-        let hover = match own {
-            Some(_) => hover.child(probe::named(
-                small_action(("session-chat", ix), assets::CHAT, "As chat", theme)
-                    .tooltip(widgets::tip(
-                        "Resume as a chat",
-                        Some("The conversation is shown again as messages, and can be switched to the terminal at any time"),
-                        None,
-                        theme,
-                    ))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.resume_asked(&chat_from, window, cx);
-                    })),
-                move || format!("session-chat-{ix}"),
-            )),
-            None => hover
-                .px(px(7.0))
-                .rounded(px(6.0))
-                .bg(theme.chip)
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text_dim)
-                .child(glyph(assets::CHAT, controls::ICON_SMALL, theme.text_dim))
-                .child("Resume as chat"),
-        };
-        probe::named(
-            row(("session-earlier", ix), theme)
-                .relative()
-                .group(group.clone())
-                .child(widgets::disc(22.0, crate::mark::auto_rgb(name), face, None, theme).rounded(px(7.0)))
-                .child(two_lines_and(title.clone(), below, Some(group), theme))
-                .child(hover)
-                .tooltip(widgets::tip_with(title, hint.to_string(), theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match &own {
-                    Some(past) => this.resume_session(past, false, window, cx),
-                    None => this.resume_asked(&chosen, window, cx),
-                })),
-            move || format!("session-earlier-{ix}"),
-        )
-        .into_any_element()
     }
 
     /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
@@ -2323,6 +2145,7 @@ impl Workspace {
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
+                    self.sessions_describe(out, cx);
                     let earlier = self.files.tree.as_ref().and_then(|tree| self.earlier_all(tree.root(), cx));
                     let trouble = self.files.tree.as_ref().and_then(|tree| self.earlier_trouble(tree.root()));
                     match (earlier, trouble) {
@@ -2346,7 +2169,7 @@ impl Workspace {
                                         .and_then(|digest| digest.recap.as_ref())
                                         .map(|recap| format!(" \u{21b3} {recap}"))
                                         .unwrap_or_default();
-                                    let named = self.files.card.names.contains_key(&sessions::name_key(past.product, &past.id));
+                                    let named = self.session_given(&sessions::name_key(past.product, &past.id)).is_some();
                                     format!(
                                         "[{}] {}{}{used}{recap}",
                                         past.product.name(),
@@ -2422,6 +2245,7 @@ impl Workspace {
             return;
         }
         self.peek_describe(out, cx);
+        self.preview_describe(out);
     }
 
     /// Whether a change is looked at, for the render.
