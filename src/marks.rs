@@ -434,6 +434,39 @@ mod tests {
     }
 
     #[test]
+    fn a_flood_of_starts_and_ends_costs_one_walk_of_the_history_and_not_one_each() {
+        let mut shell = Shell::new(40, 20, 10_000);
+        // Ten thousand rows of history with no prompt in them: what a `cat` of a file leaves behind.
+        for n in 0..10_100 {
+            shell.feed(&format!("line {n}\r\n"));
+        }
+        assert!(shell.term.grid().history_size() >= 10_000);
+        for (name, said) in [("ends", "\x1b]133;D\x07"), ("starts", "\x1b]133;C\x07"), ("both", "\x1b]133;C\x07\x1b]133;D;1\x07")] {
+            let flood = said.repeat(100_000);
+            // The best of up to three tries: a busy machine slows one of them, and the walk that this guards against is tens of seconds.
+            let mut took = std::time::Duration::MAX;
+            for _ in 0..3 {
+                let began = std::time::Instant::now();
+                shell.feed(&flood);
+                took = took.min(began.elapsed());
+                if took < std::time::Duration::from_secs(1) {
+                    break;
+                }
+            }
+            assert!(took < std::time::Duration::from_secs(1), "100,000 {name} took {took:?}");
+        }
+        // A prompt after it is marked as it ever was, with when its command began and how it ended.
+        shell.taps.now = Some(5);
+        shell.prompt("ls");
+        shell.feed("\x1b]133;C\x07out\r\n");
+        shell.taps.now = Some(9);
+        shell.feed("\x1b]133;D;4\x07");
+        let found = marks(&shell.term);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].started, found[0].ended, found[0].exit), (Some(5), Some(9), Some(4)));
+    }
+
+    #[test]
     fn what_was_said_of_commands_is_in_the_picture_of_the_screen_a_window_is_sent() {
         let mut shell = Shell::new(40, 6, 100);
         shell.feed("\x1b]7;file:///Users/me/proj\x07");
