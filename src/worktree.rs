@@ -66,17 +66,10 @@ impl Said {
     }
 }
 
-/// Reads a pipe to its end on a thread of its own, so that what git writes does not fill it and stop git.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = (&mut pipe).take(MOST_SAID).read_to_end(&mut bytes);
-            // What is more is read and let go, so that git is not left waiting to say it.
-            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-        }
-        bytes
-    })
+/// Reads a pipe on a thread of its own, so that what git writes does not fill it and stop git. It is not joined: a hook that
+/// left something running (a dev server, a watcher) keeps the pipe open for as long as that runs, and nobody waits for that.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
+    crate::gitops::drain(pipe, MOST_SAID as usize)
 }
 
 /// Runs git in a folder with these arguments: no shell, no password asked, and ended if it takes too long.
@@ -108,12 +101,13 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
             }
         }
     };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
     let status = status.ok_or_else(|| format!("git did not answer in {} seconds", patience.as_secs()))?;
+    let until = Instant::now() + crate::gitops::GRACE;
+    let (out, err) = (out.take(until), err.take(until));
     Ok(Said {
         ok: status.success(),
-        out: String::from_utf8_lossy(&out).into_owned(),
-        err: String::from_utf8_lossy(&err).into_owned(),
+        out: String::from_utf8_lossy(&out.bytes).into_owned(),
+        err: String::from_utf8_lossy(&err.bytes).into_owned(),
     })
 }
 
@@ -1408,6 +1402,25 @@ mod tests {
 
     fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
         plan(project, name, base, &Options::default())
+    }
+
+    #[test]
+    fn a_hook_that_leaves_something_running_does_not_hold_the_new_task_up() {
+        let Some((dir, top)) = repository("held") else { return };
+        // A `post-checkout` hook that starts something in the background that keeps git's output open, as a watcher or a dev
+        // server does. (This repository's own hooks are used, whatever the person's git config says.)
+        let hooks = top.join(".git/hooks");
+        let hook = hooks.join("post-checkout");
+        fs::write(&hook, "#!/bin/sh\nsleep 6 &\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        git_ok(&top, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+        let planned = plan_with(&look(&top).unwrap(), "held", None).unwrap();
+        let began = Instant::now();
+        let made = create(&planned).unwrap();
+        let took = began.elapsed();
+        assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
+        assert!(took < Duration::from_secs(4), "making the task waited for what the hook left running: {took:?}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn plan_again(project: &Project, name: &str) -> Result<Plan, String> {
