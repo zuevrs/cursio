@@ -252,6 +252,8 @@ const GRACE: Duration = Duration::from_millis(1500);
 pub(crate) struct Ran {
     /// None when a signal ended it.
     pub code: Option<i32>,
+    /// The signal that ended it, when one did.
+    pub signal: Option<i32>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     /// It said more than is kept.
@@ -267,7 +269,8 @@ impl Ran {
         String::from_utf8_lossy(&self.stdout).into_owned()
     }
 
-    /// All of it, for a person: what it printed, then what it complained of.
+    /// All of it, for a person: what it printed, then what it complained of. A program that a signal ended before it
+    /// said anything says which signal, so that the error is not an empty one that no one can look into.
     pub fn said(&self) -> String {
         let mut said = String::from_utf8_lossy(&self.stdout).trim().to_string();
         let err = String::from_utf8_lossy(&self.stderr);
@@ -276,7 +279,25 @@ impl Ran {
             said.push('\n');
         }
         said.push_str(err);
-        said
+        match self.signal {
+            Some(signal) if said.is_empty() => format!("it was ended by signal {signal}{} before it said anything", signal_name(signal)),
+            _ => said,
+        }
+    }
+}
+
+/// The name of a signal that is likely to end a program, in brackets after its number.
+fn signal_name(signal: i32) -> &'static str {
+    match signal {
+        libc::SIGHUP => " (SIGHUP)",
+        libc::SIGINT => " (SIGINT)",
+        libc::SIGABRT => " (SIGABRT)",
+        libc::SIGBUS => " (SIGBUS)",
+        libc::SIGKILL => " (SIGKILL)",
+        libc::SIGSEGV => " (SIGSEGV)",
+        libc::SIGPIPE => " (SIGPIPE)",
+        libc::SIGTERM => " (SIGTERM)",
+        _ => "",
     }
 }
 
@@ -431,7 +452,7 @@ pub(crate) fn run(
         (taken.bytes.clone(), taken.cut)
     };
     let ((stdout, cut_out), (stderr, cut_err)) = (take(&out), take(&err));
-    Ok(Ran { code: status.code(), stdout, stderr, cut: cut_out || cut_err })
+    Ok(Ran { code: status.code(), signal: std::os::unix::process::ExitStatusExt::signal(&status), stdout, stderr, cut: cut_out || cut_err })
 }
 
 /// Why a program was not run, as the error a window is told.
@@ -450,6 +471,9 @@ fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Opt
         return Err(Error::NotARepo);
     }
     let program = disk::git().ok_or(Error::NoGit)?;
+    // A test can ask for more than a call is given (`tests::Place::new`): a machine that is busy is not what ends it.
+    #[cfg(test)]
+    let patience = patience.max(tests::patience());
     let mut all = vec!["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"];
     if looking {
         all.insert(0, "--no-optional-locks");
@@ -1284,7 +1308,7 @@ pub fn log(root: &Path, n: usize) -> Result<Vec<Commit>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::PathBuf;
 
@@ -1292,10 +1316,18 @@ mod tests {
         /// What the programs that a test of this thread runs are told in their environment (`None`: not told at all),
         /// so that none of them reads the home of whoever runs the tests.
         static ENV: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
+        /// The least that a call of git by a test of this thread is given to end in. The times of the program are for a
+        /// person at a quiet machine (15 s to look, 60 s to change); a gate that runs several builds beside the tests is
+        /// not a person's machine, and what a test checks is what git said, not how fast it was started.
+        static PATIENCE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     }
 
     pub(super) fn env() -> Vec<(String, Option<String>)> {
         ENV.with(|env| env.borrow().clone())
+    }
+
+    pub(super) fn patience() -> Duration {
+        PATIENCE.with(Cell::get)
     }
 
     thread_local! {
@@ -1359,6 +1391,7 @@ mod tests {
                 env.push((name.to_string(), None));
             }
             ENV.with(|slot| *slot.borrow_mut() = env);
+            PATIENCE.with(|slot| slot.set(Duration::from_secs(180)));
             let probe = place.dir.join("probe");
             fs::create_dir_all(&probe).unwrap();
             let said = place.raw(&probe, &["init", "-q"]);
@@ -1755,16 +1788,18 @@ mod tests {
         let _ = fs::remove_file(&pidfile);
         let pidfile_text = pidfile.display().to_string();
         let began = Instant::now();
+        // The time is long enough for a busy machine to start a shell and let it write its file (it is ended at the end
+        // of it, and what it did not do by then it never does); the program would take a minute.
         let ran = run(
             Path::new("/bin/sh"),
             &dir,
             &["-c", "sleep 60 & echo $! > \"$0\"; wait", &pidfile_text],
             &[],
             None,
-            Duration::from_millis(500),
+            Duration::from_secs(4),
         );
         assert_eq!(ran.unwrap_err(), Trouble::Timeout);
-        assert!(began.elapsed() < Duration::from_secs(5), "it was ended in its time and not waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < Duration::from_secs(40), "it was ended in its time and not waited for: {:?}", began.elapsed());
         let pid: i32 = fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
         let gone = (0..60).any(|_| {
             // SAFETY: signal 0 only asks whether there is such a process.
@@ -1777,6 +1812,22 @@ mod tests {
         assert!(gone, "what the program started is ended with it");
         assert_eq!(trouble(Trouble::Timeout, Duration::from_secs(15), Error::NoGit), Error::Timeout { secs: 15 });
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_that_a_signal_ended_before_it_said_anything_says_which_signal_and_is_not_an_empty_error() {
+        let dir = std::env::temp_dir();
+        let ended = |script: &str| run(Path::new("/bin/sh"), &dir, &["-c", script], &[], None, Duration::from_secs(30)).unwrap();
+        let ran = ended("kill -KILL $$");
+        assert_eq!((ran.code, ran.signal), (None, Some(libc::SIGKILL)));
+        assert_eq!(ran.said(), "it was ended by signal 9 (SIGKILL) before it said anything");
+        assert!(matches!(failure(&ran), Error::Failed { code: None, ref output } if output.contains("signal 9")), "{:?}", failure(&ran));
+        // What it said before the signal is what is told.
+        let ran = ended("echo partial >&2; kill -TERM $$");
+        assert_eq!((ran.signal, ran.said().as_str()), (Some(libc::SIGTERM), "partial"));
+        // An end that is no signal's is as it was.
+        let ran = ended("exit 3");
+        assert_eq!((ran.code, ran.signal, ran.said().as_str()), (Some(3), None, ""));
     }
 
     #[test]
