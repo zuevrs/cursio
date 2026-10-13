@@ -57,6 +57,16 @@ pub struct Options {
     /// The tool servers that go in the requests that begin a session or go back to one: what `tools` comes to for the
     /// program that runs (see `tools::servers_here`). Where it is set, and not by `parse_args`, is `cli::command`.
     pub mcp_servers: Vec<McpServerSpec>,
+    /// Whether, and within which limits, a turn keeps a checkpoint of the project's files when it begins and when it ends (see
+    /// `checkpoint`): asked at each turn, so that the switch in Settings reaches a chat that is open. None, which is what a program
+    /// that nobody set it for and the tests have, is never. Where it is set, and not by `parse_args`, is `cli::command`.
+    pub checkpoints: Option<fn() -> Option<crate::checkpoint::Limits>>,
+}
+
+/// What the config says of the checkpoints of a turn, as it is now: the limits to make them within, or none where `checkpoints` is off.
+pub fn checkpoints_by_config() -> Option<crate::checkpoint::Limits> {
+    let (config, _) = crate::config::Config::load();
+    config.checkpoints.then(|| crate::checkpoint::Limits::from_config(&config))
 }
 
 pub const USAGE: &str = "\
@@ -120,6 +130,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         list: false,
         tools: ChatTools::None,
         mcp_servers: Vec::new(),
+        checkpoints: None,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {

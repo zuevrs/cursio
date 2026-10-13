@@ -16,6 +16,7 @@
 //! for it again with `Input::Resend`.
 
 use crate::acp::{Detail, Step};
+use crate::checkpoint::Checkpoint;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -280,6 +281,11 @@ pub enum Event {
     /// The subagents that the agent runs, and ran in this session, as they are now: the whole of them, each time, in the order they
     /// began, the ones that ended with how they ended. It is no part of the conversation either.
     Subagents { items: Vec<crate::acp::plan::Subagent> },
+    /// The files of the project were kept as they stood when the turn that has just ended began and when it ended (see
+    /// `checkpoint`), so that the turn can be taken back: the turn's number in its scope (which is not its place among the
+    /// messages), the scope and the folder of the project that `checkpoint` is asked for them by, and how many files the turn
+    /// changed. Told once, after the end of the turn, and only where the checkpoints are on.
+    Checkpoint { turn: u32, scope: String, root: String, files: usize },
 }
 
 /// What a session cost so far, as the agent says.
@@ -619,6 +625,12 @@ pub enum Item {
     /// How a turn ended.
     Footer { how: How, words: String, secs: u64 },
     Note { text: String, bad: bool },
+    /// The turn above was checkpointed, and changed this many files (see `Event::Checkpoint`): the line under its footer.
+    Checkpoint { turn: u32, scope: String, root: String, files: usize },
+    /// What an undo of a turn (its number) did, in words, made by the window and not told by the program (see `ChatLog::put`): with the
+    /// checkpoints around the undo, from which it can be taken back (none once it was), and the folder they are of. `again`: it was
+    /// the taking back of an undo, which brought the turn's changes back.
+    Undone { turn: u32, again: bool, words: String, root: String, around: Option<Box<(Checkpoint, Checkpoint)>> },
 }
 
 /// What a turn that did not end well is said again with.
@@ -825,6 +837,7 @@ impl ChatLog {
                 self.add(Item::Footer { how, words, secs });
             }
             Event::Note { text, bad } => self.add(Item::Note { text, bad }),
+            Event::Checkpoint { turn, scope, root, files } => self.add(Item::Checkpoint { turn, scope, root, files }),
             Event::Over => {
                 self.over = true;
                 self.working = None;
@@ -883,6 +896,21 @@ impl ChatLog {
     fn add(&mut self, item: Item) {
         let at = self.tail();
         self.items.insert(at, item);
+    }
+
+    /// A row that the window makes itself (what an undo did), which the program that tells the conversation knows nothing of: it goes
+    /// where what is new goes, and is gone when the conversation is told again from its beginning.
+    pub fn put(&mut self, item: Item) {
+        self.told += 1;
+        self.add(item);
+    }
+
+    /// The way back that the row at `at` of what an undo did had is gone: it was taken.
+    pub fn spent(&mut self, at: usize) {
+        if let Some(Item::Undone { around, .. }) = self.items.get_mut(at) {
+            *around = None;
+            self.told += 1;
+        }
     }
 
     /// What was told last, not counting what waits.
@@ -1031,6 +1059,8 @@ impl ChatLog {
                     }
                 ),
                 Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(text)),
+                Item::Checkpoint { turn, files, .. } => format!("checkpoint {turn}: {files} {}", if *files == 1 { "file" } else { "files" }),
+                Item::Undone { turn, words, around, .. } => format!("undone {turn}: {words}{}", if around.is_some() { " [can be taken back]" } else { "" }),
             });
         }
         for setting in &self.settings {

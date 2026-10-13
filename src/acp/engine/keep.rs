@@ -1,0 +1,152 @@
+//! The checkpoints of a chat's turns (see `checkpoint`): the files of the project are kept as they stand before the agent is told of a
+//! prompt, and again when the turn is over, so that what the agent did in the turn is told apart from what the person did, and can be
+//! taken back. They are made only where the owner asked for them (`Options::checkpoints`), by the engine's own thread, and a slow
+//! project never holds the agent up for more than a hook of an agent in a pane would.
+
+use super::*;
+use crate::checkpoint::{self, Limits};
+
+/// How long the end of a turn is waited for. Nothing waits on it but the line under the turn, so a project that is slower than this
+/// has its turn told as over and the line left out.
+const END_WITHIN: Duration = Duration::from_secs(10);
+
+/// What the engine remembers of the checkpoints: of the turn that goes on, and of the chat.
+#[derive(Default)]
+pub(super) struct Keeping {
+    /// The start of the turn that goes on, when it was kept: the end is made only for a turn whose start was.
+    open: Option<Open>,
+    /// A chat says that checkpoints are off here once, and not at each turn.
+    said_off: bool,
+}
+
+struct Open {
+    scope: String,
+    root: PathBuf,
+    limits: Limits,
+    start: checkpoint::Checkpoint,
+}
+
+/// The scope that a chat keeps its checkpoints under: its session, which is what the agent knows it by and what it can be gone back to
+/// by, so that a chat that goes back to a session goes on counting its turns where they were. Never the number of the pane: those
+/// begin again with each server. An id that is not a plain word (or is too long to be one) is hashed, so that it still tells sessions
+/// apart, and is always the same word for the same id.
+pub(super) fn scope_of_session(session: &str) -> String {
+    let plain = !session.is_empty() && session.len() <= 58 && session.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    if plain {
+        format!("chat-{session}")
+    } else {
+        // FNV-1a: the same in every build, which `DefaultHasher` does not promise.
+        let hash = session.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+        format!("chat-{hash:016x}")
+    }
+}
+
+/// Runs what takes as long as the project is large on a thread of its own, and waits for it so long: none when it was not done by then
+/// (it goes on, and what it comes to is let go of).
+fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, heard) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    heard.recv_timeout(wait).ok()
+}
+
+impl Engine {
+    /// A turn begins: the files are kept as they are before the agent hears the prompt, for what it does with them is what the
+    /// checkpoint is to tell apart. It waits as a hook of an agent in a pane does and no longer; a snapshot that is slower is lost, and
+    /// the turn goes on without one (and is not given an end).
+    pub(super) fn keep_start(&mut self, out: &mut Vec<Out>) {
+        self.keeping.open = None;
+        let Some(ask) = self.opts.checkpoints else {
+            return;
+        };
+        let (Some(limits), Some(session)) = (ask(), self.session.clone()) else {
+            return;
+        };
+        let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
+        let made = {
+            let (scope, root, limits) = (scope.clone(), root.clone(), limits.clone());
+            within(checkpoint::HOOK_WAIT, move || checkpoint::on_turn_start_with(&scope, &root, &limits))
+        };
+        match made {
+            Some(Ok(Some(start))) => self.keeping.open = Some(Open { scope, root, limits, start }),
+            // A project that said it was too big a moment ago is not looked at again, and says nothing more; one that is too slow is lost.
+            Some(Ok(None)) | None => {}
+            Some(Err(error)) => self.keep_failed(&root, &error, out),
+        }
+    }
+
+    /// The turn is over: the files are kept as they are, and a window is told how many of them the turn changed.
+    pub(super) fn keep_end(&mut self, out: &mut Vec<Out>) {
+        let Some(Open { scope, root, limits, start }) = self.keeping.open.take() else {
+            return;
+        };
+        let made = {
+            let (scope, root) = (scope.clone(), root.clone());
+            within(END_WITHIN, move || {
+                let end = checkpoint::on_turn_end_with(&scope, &root, &limits)?;
+                let counted = match end {
+                    Some(end) if end.turn == start.turn => Some((end.turn, checkpoint::turn_diff(&root, &start.tree, &end.tree)?.len())),
+                    _ => None,
+                };
+                Ok::<_, checkpoint::Error>(counted)
+            })
+        };
+        match made {
+            Some(Ok(Some((Some(turn), files)))) => {
+                let root = root.to_string_lossy().into_owned();
+                self.window(out, chat::Event::Checkpoint { turn, scope, root, files });
+            }
+            Some(Err(error)) => self.keep_failed(&root, &error, out),
+            _ => {}
+        }
+    }
+
+    /// What went wrong with a checkpoint is no error of the turn: the chat says once, quietly, that they are off here, and why.
+    fn keep_failed(&mut self, root: &Path, error: &checkpoint::Error, out: &mut Vec<Out>) {
+        if std::mem::replace(&mut self.keeping.said_off, true) {
+            return;
+        }
+        // What a project that is too big says is kept where the checkpoints are, in the words that do not change from turn to turn.
+        let why = match error {
+            checkpoint::Error::TooBig { .. } => checkpoint::why_off(root).unwrap_or_else(|| error.to_string()),
+            other => other.to_string(),
+        };
+        self.window(out, chat::Event::Note { text: format!("Checkpoints are off here: {why}"), bad: false });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_keeps_its_checkpoints_under_its_session_and_a_session_that_is_not_a_plain_word_under_a_hash_of_it() {
+        assert_eq!(scope_of_session("0198a7e0-1c4d-7000-8000-abcdef012345"), "chat-0198a7e0-1c4d-7000-8000-abcdef012345");
+        assert_eq!(scope_of_session("ses_2f9d"), "chat-ses_2f9d");
+        let odd = scope_of_session("a:b/c d");
+        assert!(odd.starts_with("chat-") && odd.len() == 5 + 16, "{odd}");
+        assert_eq!(odd, scope_of_session("a:b/c d"), "the same id is the same scope");
+        assert_ne!(odd, scope_of_session("a:b/c e"));
+        // A session that is too long to be a word of 64 letters is not cut (two would be one).
+        let long = "x".repeat(80);
+        let longer = format!("{long}y");
+        assert!(scope_of_session(&long).len() <= 64 && scope_of_session(&longer).len() <= 64);
+        assert_ne!(scope_of_session(&long), scope_of_session(&longer));
+        // And what is made of any of them is a scope that `checkpoint` takes.
+        for session in ["", "..", "-x", "a.lock", "é", &long] {
+            let scope = scope_of_session(session);
+            assert!(checkpoint::snapshot_with(Path::new("/nonexistent"), &scope, "x", &Limits::default()).is_err_and(|error| !matches!(error, checkpoint::Error::BadName(_))), "{session:?} -> {scope}");
+        }
+    }
+
+    #[test]
+    fn what_takes_longer_than_it_is_waited_for_is_let_go_of_and_what_does_not_is_had() {
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
+        let late = within(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_millis(400));
+            7
+        });
+        assert_eq!(late, None);
+    }
+}

@@ -93,6 +93,8 @@ mod actions;
 #[cfg(feature = "gui")]
 mod app;
 #[cfg(feature = "gui")]
+mod chat_checkpoint;
+#[cfg(feature = "gui")]
 mod chat_offer;
 #[cfg(feature = "gui")]
 mod chat_msgs;

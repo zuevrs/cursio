@@ -19,6 +19,7 @@ fn options(interactive: bool) -> Options {
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
+        checkpoints: None,
     }
 }
 
@@ -3757,4 +3758,130 @@ fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept
     let told = talk.heard();
     assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
     assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with('\u{1}') && text.ends_with('\u{2026}'))), "the message is shown, cut: {told:?}");
+}
+
+// ---- the checkpoints of a turn
+
+/// A git project in a folder of its own that is taken away when the test is done, for a chat to work in. None where there is no git.
+struct Repo {
+    dir: PathBuf,
+}
+
+impl Repo {
+    fn new(name: &str) -> Option<Repo> {
+        let git = crate::disk::git()?;
+        let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        for args in [&["init", "-q"][..], &["add", "-A"], &["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]] {
+            let done = std::process::Command::new(&git).args(args).current_dir(&dir).output().unwrap();
+            assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+        }
+        Some(Repo { dir })
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        std::fs::write(self.dir.join(rel), text).unwrap();
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The result of the prompt that a chat sent, as the agent says it ends.
+fn prompt_ends(talk: &mut Talk) {
+    let id = talk.sent.iter().rev().find(|sent| sent["method"] == "session/prompt").expect("a prompt was sent")["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+}
+
+fn checkpoints_on() -> Option<fn() -> Option<crate::checkpoint::Limits>> {
+    Some(|| Some(crate::checkpoint::Limits::default()))
+}
+
+#[test]
+fn a_chat_that_is_asked_to_keeps_the_files_when_a_turn_begins_and_when_it_ends_and_tells_a_window_how_many_the_turn_changed() {
+    let Some(project) = Repo::new("turns") else { return println!("SKIPPED: git is not here") };
+    project.write("a.txt", "one\n");
+    let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "change things".into(), files: vec![] });
+    // The start is kept before the agent is told: it is in the project's git by the time the prompt is written.
+    let scope = "chat-s1";
+    let turns = crate::checkpoint::turns(&project.dir, scope).unwrap();
+    assert_eq!((turns.len(), turns[0].n, turns[0].start.is_some(), turns[0].end.is_some()), (1, 1, true, false));
+    // The agent edits one file and makes another; the person has touched nothing.
+    project.write("a.txt", "two\n");
+    project.write("b.txt", "new\n");
+    prompt_ends(&mut talk);
+    let told = talk.heard();
+    let at = told.iter().position(|event| matches!(event, chat::Event::Done { .. })).expect("done");
+    assert_eq!(
+        told[at + 1],
+        chat::Event::Checkpoint { turn: 1, scope: scope.into(), root: project.dir.to_string_lossy().into_owned(), files: 2 },
+        "{told:?}"
+    );
+    // It is a row in the conversation, right under the footer, and a window that comes later is told it again.
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.describe().iter().any(|line| line == "checkpoint 1: 2 files"), "{:?}", log.describe());
+    talk.says(chat::Input::Resend);
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 1, files: 2, .. })));
+    // The second turn is the next number in the same scope, and one that changed nothing says so.
+    talk.says(chat::Input::Say { text: "and again".into(), files: vec![] });
+    prompt_ends(&mut talk);
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 2, files: 0, .. })));
+    // The turns can be taken back: what the first did is what the plan says.
+    let turns = crate::checkpoint::turns(&project.dir, scope).unwrap();
+    let (start, end) = (turns[0].start.clone().unwrap(), turns[0].end.clone().unwrap());
+    let plan = crate::checkpoint::undo_plan(&project.dir, &start, &end, &[]).unwrap();
+    assert_eq!((plan.restored, plan.deleted), (vec!["a.txt".to_string()], vec!["b.txt".to_string()]));
+}
+
+#[test]
+fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
+    let Some(project) = Repo::new("off") else { return println!("SKIPPED: git is not here") };
+    for checkpoints in [None, Some((|| None) as fn() -> Option<crate::checkpoint::Limits>)] {
+        let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints, ..chatty() });
+        talk.up();
+        talk.heard();
+        talk.says(chat::Input::Say { text: "go".into(), files: vec![] });
+        project.write("a.txt", "x\n");
+        prompt_ends(&mut talk);
+        let told = talk.heard();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { .. })), "{told:?}");
+        assert!(matches!(told.last(), Some(chat::Event::Done { .. })), "{told:?}");
+    }
+    assert!(crate::checkpoint::scopes(&project.dir).unwrap().is_empty());
+}
+
+#[test]
+fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_goes_on() {
+    let dir = std::env::temp_dir().join(format!("cursio-acp-keep-nogit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A folder that git knows nothing of, in a temp folder that is no repository either (unless the machine made it one).
+    let mut talk = Talk::new(Options { cwd: dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
+    talk.up();
+    talk.heard();
+    let mut notes = 0;
+    for turn in ["first", "second"] {
+        talk.says(chat::Input::Say { text: turn.into(), files: vec![] });
+        // The prompt went to the agent all the same.
+        assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
+        prompt_ends(&mut talk);
+        let told = talk.heard();
+        notes += told.iter().filter(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Checkpoints are off here: "))).count();
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { bad: true, .. })), "{told:?}");
+    }
+    // (Where the temp folder is inside a repository after all, the checkpoints were made and nothing was said.)
+    let in_a_repository = crate::disk::git()
+        .is_some_and(|git| std::process::Command::new(git).args(["rev-parse", "--is-inside-work-tree"]).current_dir(&dir).output().is_ok_and(|done| done.status.success()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(notes, if in_a_repository { 0 } else { 1 }, "said {notes} times");
 }

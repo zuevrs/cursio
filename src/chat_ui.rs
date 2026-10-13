@@ -51,6 +51,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod rich;
+mod undo;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -364,6 +365,10 @@ pub struct ChatView {
     /// Where the keyboard is when it is in the buttons under a message, by the row: made when the row is first drawn and kept, because
     /// a place for the keyboard that is made again each frame is never where the keyboard was.
     strips: RefCell<HashMap<usize, FocusHandle>>,
+    /// The sheet over the conversation in which a turn is taken back, while there is one (see `undo`), and how many were opened, to tell
+    /// a reading that comes for a sheet that was shut since from the one that is wanted.
+    undo: Option<undo::Sheet>,
+    undid: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -483,6 +488,8 @@ impl ChatView {
             pinned_for: None,
             copied: None,
             strips: RefCell::new(HashMap::new()),
+            undo: None,
+            undid: 0,
             _subscriptions: subscriptions,
         };
         view.address(window, cx);
@@ -1570,6 +1577,8 @@ impl Render for ChatView {
         forget_named("chat-retry");
         forget_named("msg-");
         forget_named("chat-earlier");
+        forget_named("turn-undo-");
+        forget_named("undo-");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -1845,7 +1854,8 @@ impl Render for ChatView {
                         .when(!hides, |this| this.children(pins).child(div().flex_1().min_h_0().relative().child(rows)))
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
-                        .child(self.states.clone()),
+                        .child(self.states.clone())
+                        .children(self.undo_sheet(cx)),
                 )
                 .child(composer),
             || "chat".to_string(),
@@ -2107,7 +2117,8 @@ fn kind_of(item: &Item) -> Kind {
         Item::Said(_) => Kind::Voice,
         Item::Thought(_) | Item::Tool(_) => Kind::Work,
         Item::Plan(_) | Item::Ask(_) => Kind::Card,
-        Item::Footer { .. } => Kind::End,
+        // What stands under the end of a turn belongs to it: the turn after it begins as it does after the end.
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => Kind::End,
         Item::Note { .. } => Kind::Note,
     }
 }
@@ -2594,6 +2605,8 @@ fn signature(item: &Item) -> u64 {
             .hash(&mut hasher),
         Item::Footer { how, words, secs } => (6u8, *how as u8, words, secs).hash(&mut hasher),
         Item::Note { text, bad } => (7u8, text, bad).hash(&mut hasher),
+        Item::Checkpoint { turn, files, .. } => (8u8, turn, files).hash(&mut hasher),
+        Item::Undone { turn, again, words, around, .. } => (9u8, turn, again, words, around.is_some()).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -2956,6 +2969,8 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 .text_color(if *bad { red(theme) } else { dim(theme) })
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
+            Item::Checkpoint { turn, scope, root, files } => undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx),
+            Item::Undone { turn, again, words, around, .. } => undo::undone_row(ix, *turn, *again, words, around.is_some(), theme, view, cx),
         }
     };
     // Where motion is wanted, a row that has just come fades in, and so do the rows under a line of work that was just opened.
