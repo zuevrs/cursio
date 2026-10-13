@@ -10,6 +10,14 @@ impl Workspace {
         self.open_tab(folder, line.map(|line| format!("{line}\r")), window, cx);
     }
 
+    /// A tab in the folder of the one that is open (else the home folder) with `line` typed into its shell, and run when `run`
+    /// says so. What the Chat agents list asks for: a chat with an agent or its sign-in, which run; and a line that installs
+    /// an agent, which is only typed, so that Return is the person's.
+    pub fn open_tab_with(&mut self, line: String, run: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let folder = self.current_directory(cx).or_else(crate::procinfo::home);
+        self.open_tab(folder, Some(if run { format!("{line}\r") } else { line }), window, cx);
+    }
+
     // ---- Report a Problem... -------------------------------------------------
 
     /// Makes the report, away from the window (it reads logs and asks `doctor`), shows the file in Finder, and says in a line what is

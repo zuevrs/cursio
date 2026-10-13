@@ -40,6 +40,7 @@ pub use computers::Computing;
 mod checkpoints_page;
 mod library_page;
 mod schedules;
+mod catalogue_page;
 
 /// What the settings ask of the window.
 pub enum SettingsEvent {
@@ -67,6 +68,10 @@ pub enum SettingsEvent {
     PickTheme,
     /// The computer of this name, which is open, is let go of and taken up again, to use the Cursio that was just put on it.
     ReconnectMachine(String),
+    /// A tab is to be opened that runs this line (the chat with an agent, or its sign-in), and the settings put away.
+    StartChat(String),
+    /// A tab is to be opened with this line typed into its shell and not run (how to install an agent), and the settings put away.
+    TypeInNewTab(String),
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -443,6 +448,8 @@ pub struct SettingsView {
     _flash_task: Option<Task<()>>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
     library: library_page::LibraryPage,
+    /// The Chat agents list of the Agents page: how each agent stands, and the form of one of your own.
+    catalogue: catalogue_page::CataloguePage,
 }
 
 impl SettingsView {
@@ -465,6 +472,7 @@ impl SettingsView {
         let machine_host = cx.new(|cx| Field::new("me@mini.local, or a name from your ssh config", theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
         let library = library_page::LibraryPage::new(theme, window, cx);
+        let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
         let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
             // What was typed is a new search: the keyboard is on its best row again.
             this.cursor = 0;
@@ -527,11 +535,16 @@ impl SettingsView {
             flash_at: std::cell::Cell::new(None),
             _flash_task: None,
             library,
+            catalogue,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
         if view.page == Page::Schedules {
             view.look_at_schedules(cx);
+        }
+        // The page of the agents may be the one that opens first: its list is read, and what a sign-in left is asked again.
+        if view.page == Page::Agents {
+            view.catalogue_open(cx);
         }
         view
     }
@@ -540,6 +553,7 @@ impl SettingsView {
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
         self.config = config.clone();
+        self.catalogue_refresh();
         self.chosen = chosen;
         self.problem = None;
         self.ssh_hosts = crate::machines::ssh_hosts();
@@ -581,6 +595,7 @@ impl SettingsView {
         }
         if page == Page::Agents {
             self.look_for_acp_agents(cx);
+            self.catalogue_open(cx);
         }
         if page == Page::Schedules {
             self.look_at_schedules(cx);
@@ -638,6 +653,9 @@ impl SettingsView {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             for field in self.library.fields() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            for field in self.catalogue.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             cx.notify();
@@ -750,6 +768,7 @@ impl SettingsView {
             + &self.describe_computers()
             + &self.library_describe()
             + &self.describe_schedules()
+            + &self.catalogue_describe(cx)
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -1323,8 +1342,10 @@ impl SettingsView {
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_library = self.library_has_keyboard(window, cx);
+        let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
             || in_library
+            || in_catalogue
             || self.computers.is_typing(window, cx);
         if self.computers_key(event, window, cx) {
             cx.stop_propagation();
@@ -1354,6 +1375,8 @@ impl SettingsView {
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
+                } else if in_catalogue && self.catalogue_escape(window, cx) {
+                    // The field of the form of an agent of your own was emptied.
                 } else if !self.search.read(cx).text().is_empty() {
                     // What was searched for goes first; the page that was
                     // open is back, and the keyboard with it.
@@ -1382,6 +1405,10 @@ impl SettingsView {
             }
             "enter" if in_library => {
                 self.library_add(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_catalogue => {
+                self.catalogue_submit(window, cx);
                 cx.stop_propagation();
             }
             // From the name to what starts it, and from there it is done.
@@ -1431,6 +1458,10 @@ impl SettingsView {
             }
             "tab" if in_library => {
                 self.library_tab(held.shift, window, cx);
+                cx.stop_propagation();
+            }
+            "tab" if in_catalogue => {
+                self.catalogue_tab(held.shift, window, cx);
                 cx.stop_propagation();
             }
             // Tab does not go on to what is behind the settings.
@@ -4004,6 +4035,10 @@ impl SettingsView {
                 words: "acp protocol agent client own screen switch cursor gemini copilot goose over",
                 body: self.over_acp(cx).into_any_element(),
             },
+        ];
+        // The agents that can be chatted with, one by one, go with how the ones above start.
+        items.extend(self.catalogue_items(window, cx));
+        items.extend([
             Item::Block {
                 label: "Programs to follow",
                 words: "programs agents follow track names custom",
@@ -4014,7 +4049,7 @@ impl SettingsView {
                 words: "palette command start launch agents custom",
                 body: self.palette_agents(window, cx).into_any_element(),
             },
-        ];
+        ]);
         items.extend(self.checkpoint_items(cx));
         items
     }

@@ -69,6 +69,9 @@ pub enum Change {
     SetInEntry { array: &'static str, name: String, key: &'static str, value: Setting },
     /// Adds a `[[forward]]` of a computer: its ports are numbers in the file, and its name is the computer and the port here.
     AddForward { machine: String, local: u16, remote: u16, label: Option<String> },
+    /// Adds an `[[acp_agent]]`, an agent of the user's own that Cursio chats with: its program, its words, and the NAMES of the
+    /// variables it reads (never their values). One of that name that is there already is a refusal, and the file is left as it is.
+    AddAcpAgent { name: String, command: String, args: Vec<String>, env: Vec<String>, cwd: Option<String> },
 }
 
 /// The shortcuts that work from anywhere.
@@ -188,6 +191,12 @@ pub enum Pick {
     ScheduleEnabled(String, bool),
     /// Whether the files of a project are kept at the start and at the end of each turn of an agent, so that a turn can be taken back.
     Checkpoints(bool),
+    /// An agent of the user's own that Cursio chats with, as the Chat agents list of the Agents page adds it.
+    AddAcpAgent { name: String, command: String, args: Vec<String>, env: Vec<String> },
+    /// The `[[acp_agent]]` of that name taken out of the file.
+    ForgetAcpAgent(String),
+    /// The agent that New Chat starts, by its name; an empty name is none (the first that is ready).
+    DefaultChatAgent(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -367,8 +376,57 @@ impl Pick {
                 ),
             ),
             Pick::Checkpoints(on) => one("", "checkpoints", Setting::Bool(*on)),
+            Pick::AddAcpAgent { name, command, args, env } => vec![Change::AddAcpAgent {
+                name: name.clone(),
+                command: command.clone(),
+                args: args.clone(),
+                env: env.clone(),
+                cwd: None,
+            }],
+            Pick::ForgetAcpAgent(name) => vec![Change::RemoveEntry { array: "acp_agent", key: "name", value: name.clone() }],
+            Pick::DefaultChatAgent(name) => one("", "default_chat_agent", Setting::Text(name.clone())),
         }
     }
+}
+
+/// Adds an `[[acp_agent]]`, as the last of them: its name and program, and its words and the names of its variables where it
+/// has any. An agent of that name that is there already is not added twice.
+fn add_acp_agent(doc: &mut DocumentMut, name: &str, command: &str, args: &[String], env: &[String], cwd: Option<&str>) -> Result<(), String> {
+    let had_content = doc.iter().next().is_some();
+    let mut table = Table::new();
+    let mut put = |key: &str, mut value: Value| {
+        value.decor_mut().set_prefix(" ");
+        table.insert(key, Item::Value(value));
+    };
+    put("name", Value::from(name));
+    put("command", Value::from(command));
+    if !args.is_empty() {
+        put("args", Value::Array(args.iter().map(String::as_str).collect()));
+    }
+    if !env.is_empty() {
+        put("env", Value::Array(env.iter().map(String::as_str).collect()));
+    }
+    if let Some(cwd) = cwd.map(str::trim).filter(|cwd| !cwd.is_empty()) {
+        put("cwd", Value::from(cwd));
+    }
+    let root = doc.as_table_mut();
+    match root.get_mut("acp_agent") {
+        None => {
+            table.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+            let mut tables = ArrayOfTables::new();
+            tables.push(table);
+            root.insert("acp_agent", Item::ArrayOfTables(tables));
+        }
+        Some(Item::ArrayOfTables(tables)) => {
+            if tables.iter().any(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| there.trim().eq_ignore_ascii_case(name))) {
+                return Err(format!("an [[acp_agent]] called {name} is in the config already"));
+            }
+            table.decor_mut().set_prefix("\n");
+            tables.push(table);
+        }
+        Some(_) => return Err("`acp_agent` is not a list of tables, so an agent cannot be added to it".to_string()),
+    }
+    Ok(())
 }
 
 /// A key and what it is set to, to be put in a table.
@@ -667,6 +725,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             }
             Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
             Change::AddForward { machine, local, remote, label } => add_forward(&mut doc, machine, *local, *remote, label.as_deref())?,
+            Change::AddAcpAgent { name, command, args, env, cwd } => add_acp_agent(&mut doc, name, command, args, env, cwd.as_deref())?,
         }
     }
     let mut after = doc.to_string();
@@ -1380,5 +1439,43 @@ mod tests {
         assert_eq!(apply(text, &Pick::ScheduleEnabled("tests".into(), false).changes()).unwrap(), apply(text, &[by_the_command]).unwrap());
         let on = apply(text, &Pick::ScheduleEnabled("tests".into(), true).changes()).unwrap();
         assert!(Config::parse(&on).unwrap().schedules.list[0].enabled);
+    }
+
+    #[test]
+    fn a_chat_agent_of_the_users_own_is_written_as_a_table_with_names_of_variables_and_taken_out_again() {
+        let mine = "# mine\ntheme = \"light\"  # so\n";
+        let add = |name: &str, command: &str, args: &[&str], env: &[&str]| {
+            Pick::AddAcpAgent {
+                name: name.into(),
+                command: command.into(),
+                args: args.iter().map(|word| word.to_string()).collect(),
+                env: env.iter().map(|word| word.to_string()).collect(),
+            }
+            .changes()
+        };
+        let first = apply(mine, &add("My Agent", "/opt/my-agent", &["--acp", "--model", "fast one"], &["MY_KEY"])).unwrap();
+        assert!(first.starts_with("# mine\ntheme = \"light\"  # so\n"), "{first}");
+        assert!(first.contains("[[acp_agent]]\nname = \"My Agent\"\ncommand = \"/opt/my-agent\"\nargs = [\"--acp\", \"--model\", \"fast one\"]\nenv = [\"MY_KEY\"]\n"), "{first}");
+        let both = apply(&first, &add("Plain", "plain-agent", &[], &[])).unwrap();
+        let config = Config::parse(&both).unwrap();
+        assert_eq!(config.own_acp.len(), 2);
+        assert_eq!(config.own_acp[0].args, ["--acp", "--model", "fast one"]);
+        assert_eq!(config.own_acp[0].env, ["MY_KEY"]);
+        assert!(config.own_acp[1].args.is_empty() && config.own_acp[1].env.is_empty(), "nothing is written for what is empty: {both}");
+        assert!(both.contains("\n\n[[acp_agent]]\nname = \"Plain\"\ncommand = \"plain-agent\"\n"), "{both}");
+        // One of that name (however its letters are) is a refusal, and the file is as it was.
+        let error = apply(&both, &add("my agent", "other", &[], &[])).unwrap_err();
+        assert!(error.contains("is in the config already"), "{error}");
+        // The one that is the default is named by a key at the top, and an empty name says none.
+        let named = apply(&both, &Pick::DefaultChatAgent("Plain".into()).changes()).unwrap();
+        assert_eq!(Config::parse(&named).unwrap().default_chat_agent.as_deref(), Some("Plain"), "{named}");
+        // Taken out, only its own lines go; the last one out takes the list with it.
+        let less = apply(&both, &Pick::ForgetAcpAgent("My Agent".into()).changes()).unwrap();
+        assert_eq!(Config::parse(&less).unwrap().own_acp.len(), 1, "{less}");
+        assert!(!less.contains("MY_KEY") && less.contains("Plain"), "{less}");
+        let none = apply(&less, &Pick::ForgetAcpAgent("Plain".into()).changes()).unwrap();
+        assert!(!none.contains("acp_agent") && none.starts_with("# mine\n"), "{none}");
+        // What is not a list of tables is not written over.
+        assert!(apply("acp_agent = 3\n", &add("x", "y", &[], &[])).is_err());
     }
 }
