@@ -327,6 +327,25 @@ fn drain(source: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Taken>>, Rece
     (taken, wait)
 }
 
+/// Takes from a command the variables that would point git at another repository than the folder it is run in: a shell
+/// that keeps the bare repository of its dotfiles in `GIT_DIR`, or a hook that started this program, has them, and `git -C`
+/// does not override them. Without this, `discard` and `commit` of a project would act on that other one.
+pub(crate) fn forget_repository(command: &mut Command) {
+    for variable in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+        "GIT_NAMESPACE",
+        "GIT_QUARANTINE_PATH",
+    ] {
+        command.env_remove(variable);
+    }
+}
+
 /// Runs a program in a folder and says what it said. The program gets no terminal (it is the leader of a session of
 /// its own, so that neither git nor ssh can ask a person for a password on one), no stdin but `input`, and a
 /// time to end in: past it, it and everything it started are ended. Not a shell: `args` are the arguments.
@@ -362,6 +381,8 @@ pub(crate) fn run(
             None => command.env_remove(key),
         };
     }
+    // After the test's own variables, so that a test can set one of these and see that it does not get through.
+    forget_repository(&mut command);
     // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -2056,6 +2077,43 @@ mod tests {
 
     fn heads_after(repo: &Path) -> String {
         hunks(repo, "with space.txt", Scope::Staged).unwrap().remove(0).head
+    }
+
+    #[test]
+    fn the_variables_that_name_another_repository_are_taken_from_a_command() {
+        let mut command = Command::new("git");
+        command.env("GIT_DIR", "/elsewhere/.git").env("GIT_INDEX_FILE", "/elsewhere/index").env("HOME", "/home/me");
+        forget_repository(&mut command);
+        let told: Vec<(String, bool)> =
+            command.get_envs().map(|(key, value)| (key.to_string_lossy().into_owned(), value.is_some())).collect();
+        assert!(told.contains(&("GIT_DIR".to_string(), false)) && told.contains(&("GIT_INDEX_FILE".to_string(), false)), "{told:?}");
+        assert!(told.contains(&("GIT_WORK_TREE".to_string(), false)), "the ones that were never set are taken as well: {told:?}");
+        assert!(told.contains(&("HOME".to_string(), true)), "and only those: {told:?}");
+    }
+
+    #[test]
+    fn a_project_is_read_from_its_own_folder_when_the_environment_names_another_repository() {
+        let Some(place) = Place::new("stray-git-dir") else { return };
+        let (mine, other) = (place.repo("mine"), place.repo("other"));
+        place.write(&mine, "a.txt", "a\n");
+        place.save(&mine, "base");
+        place.write(&other, "z.txt", "z\n");
+        place.save(&other, "base");
+        place.write(&mine, "a.txt", "a edited\n");
+        // The shell that started this program keeps the other repository in `GIT_DIR` and `GIT_WORK_TREE`.
+        ENV.with(|env| {
+            let mut env = env.borrow_mut();
+            env.push(("GIT_DIR".to_string(), Some(other.join(".git").display().to_string())));
+            env.push(("GIT_WORK_TREE".to_string(), Some(other.display().to_string())));
+        });
+        let seen = status(&mine);
+        ENV.with(|env| {
+            let mut env = env.borrow_mut();
+            let kept = env.len() - 2;
+            env.truncate(kept);
+        });
+        let seen = seen.unwrap();
+        assert!(seen.files.len() == 1 && seen.files[0].path == "a.txt", "the project's own change, and not the other's clean tree: {:?}", seen.files);
     }
 
     #[test]

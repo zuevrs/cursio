@@ -82,7 +82,8 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<V
 /// Runs git in a folder with these arguments: no shell, no password asked, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     let program = disk::git().ok_or("git is not here")?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -90,9 +91,10 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("cannot run git: {error}"))?;
+        .stderr(Stdio::piped());
+    // `-C` does not undo a `GIT_DIR` of the caller: `archive` would remove another repository's worktree and branch.
+    crate::gitops::forget_repository(&mut command);
+    let mut child = command.spawn().map_err(|error| format!("cannot run git: {error}"))?;
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
     let status = loop {
