@@ -1208,6 +1208,7 @@ mod tests {
             input: None,
             scrollback: 100,
             history_at_once: true,
+            shell_integration: true,
             tsp: false,
         }
     }

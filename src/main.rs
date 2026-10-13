@@ -59,6 +59,7 @@ mod screen;
 mod server;
 mod sessions;
 mod sha256;
+mod shellint;
 mod snapshot;
 mod stdio;
 mod suggest;

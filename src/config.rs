@@ -189,6 +189,15 @@ pub struct TerminalConfig {
     /// be completed with (flags, subcommands, folders), with what each is for.
     /// The aliases of the user's zsh are known to it.
     pub tab_menu: bool,
+    /// Whether a zsh, bash or fish that Cursio starts in a pane is made to say where its prompts and the output of its
+    /// commands are (see `shellint`): it is started with a startup file of Cursio's that reads the person's own first.
+    pub shell_integration: bool,
+    /// Whether a pane whose shell says where its commands are shows them as blocks: a mark in the margin of each, what it
+    /// ended with, and what can be done with it (see `cmdblocks`).
+    pub command_blocks: bool,
+    /// Whether a command that ran for more than ten seconds and ended while the window was not in front is told to the
+    /// person, as a notification.
+    pub notify_commands: bool,
 }
 
 impl Default for TerminalConfig {
@@ -202,6 +211,9 @@ impl Default for TerminalConfig {
             history_file: String::new(),
             suggest: true,
             tab_menu: true,
+            shell_integration: true,
+            command_blocks: true,
+            notify_commands: false,
         }
     }
 }
@@ -1236,6 +1248,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (a startup file can tell by CURSIO_COMPLETING being set), so that `gco ` is
 # completed as `git checkout `. fish is asked without its startup files.
 # tab_menu = true
+# Whether a zsh, bash or fish that Cursio starts in a pane is made to say where its prompts are and where the output of each
+# command begins and ends (the escape sequences iTerm2, kitty and WezTerm hear: OSC 133 and OSC 7), which is what Cmd-Up and
+# Cmd-Down, and the blocks, need. It is done with a startup file of Cursio's that reads yours first: none of your files is
+# edited, and `cursio doctor` says whether it is on. A shell that already marks its prompts is left alone. Only the panes
+# started afterwards are told.
+# shell_integration = true
+# Whether a pane whose shell says where its commands are (see shell_integration) shows each as a block: a mark in the
+# margin that says whether it worked, and, over the first line of one, what to do with it (copy the command, copy or select
+# its output). Nothing is shown for a shell that says nothing.
+# command_blocks = true
+# Whether a command that ran for more than ten seconds, and ended while the window was not in front, is told to you as a
+# notification ("Command finished: exit 1"). Needs shell_integration. Programs that run in a pane without a command (an
+# agent has its own notifications) are not told of this way.
+# notify_commands = false
 
 # [window]
 # width = 1180

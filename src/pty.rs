@@ -115,9 +115,24 @@ pub fn spawn(
     size: Size,
     extra: &[(&str, String)],
     history_at_once: bool,
+    shell_integration: bool,
 ) -> io::Result<Spawned> {
     let shell = user_shell();
-    let name = shell_name();
+    let plan = crate::shellint::prepare(&shell, shell_integration);
+    spawn_shell(&shell, cwd, size, extra, history_at_once, &plan)
+}
+
+/// The same for a shell that is named, started as `plan` says (see `shellint`): what a test needs, which must not change
+/// `$SHELL` of the whole program to get it.
+pub fn spawn_shell(
+    shell: &str,
+    cwd: Option<&Path>,
+    size: Size,
+    extra: &[(&str, String)],
+    history_at_once: bool,
+    plan: &crate::shellint::Plan,
+) -> io::Result<Spawned> {
+    let name = shell.rsplit('/').next().unwrap_or("sh").trim_start_matches('-').to_string();
 
     let guard = SPAWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut master, mut slave) = (0, 0);
@@ -152,9 +167,9 @@ pub fn spawn(
         }
     }
 
-    let mut command = Command::new(&shell);
+    let mut command = Command::new(shell);
     // A leading dash in argv[0] is how a shell is told to be a login shell.
-    command.arg0(format!("-{name}"));
+    command.arg0(if plan.not_login { name.clone() } else { format!("-{name}") });
     if name == "zsh" && history_at_once {
         // zsh writes its history when a shell ends, unless told otherwise: the
         // commands of a shell that lives for days (as these do) would never be
@@ -162,6 +177,7 @@ pub fn spawn(
         // still change, and the settings can say not to.
         command.args(["-o", "inc_append_history"]);
     }
+    command.args(&plan.args);
     command.stdin(Stdio::from(slave.try_clone()?));
     command.stdout(Stdio::from(slave.try_clone()?));
     command.stderr(Stdio::from(slave));
@@ -175,8 +191,12 @@ pub fn spawn(
         command.env("__CFBundleIdentifier", "dev.cursio.terminal");
     }
     command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
-    command.env("SHELL", &shell);
+    command.env("SHELL", shell);
     for (name, value) in extra {
+        command.env(name, value);
+    }
+    // What makes the shell say its marks goes last: the person's own variables of the same names were handed on by `plan`.
+    for (name, value) in &plan.env {
         command.env(name, value);
     }
     if std::env::var_os("LANG").is_none() && std::env::var_os("LC_ALL").is_none() {
