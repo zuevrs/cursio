@@ -1763,8 +1763,8 @@ impl Render for ChatView {
                         this.stop(cx);
                         cx.stop_propagation();
                     }
-                    // Option-Command-P opens the plan over the field, or shuts it.
-                    if keys.key == "p" && keys.modifiers.platform && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift {
+                    // Option-Command-L opens the plan over the field, or shuts it (Option-Command-P is the tab's pin).
+                    if keys.key == "l" && keys.modifiers.platform && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift {
                         this.toggle_strip(cx);
                         cx.stop_propagation();
                     }
