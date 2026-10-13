@@ -555,7 +555,7 @@ mod tests {
     }
 
     fn ran(code: i32, said: &str) -> Ran {
-        Ran { code: Some(code), stdout: Vec::new(), stderr: said.as_bytes().to_vec(), cut: false }
+        Ran { code: Some(code), signal: None, stdout: Vec::new(), stderr: said.as_bytes().to_vec(), cut: false }
     }
 
     #[test]
