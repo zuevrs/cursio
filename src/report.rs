@@ -452,6 +452,23 @@ pub fn gather(unix: u64) -> Parts {
     Parts { files }
 }
 
+/// A folder, and the ones above it that are not there, that only the person can look in. What a report holds is redacted, and
+/// a redaction is a list of what is known to be a secret: the report is the person's to send, and not for the others of the
+/// computer to read where it was made.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let mode = 0o700;
+    std::fs::DirBuilder::new().recursive(true).mode(mode).create(dir)
+}
+
+/// A file that only the person can read, from the first byte.
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mode = 0o600;
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?.write_all(text.as_bytes())
+}
+
 /// Writes the parts, redacted, as a folder in `out` and makes a zip of it when `zip` can; the folder goes when the zip is
 /// there. The report is where it says.
 pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Report, String> {
@@ -461,9 +478,9 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     for (name, text) in &parts.files {
         let path = folder.join(name);
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+            private_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         }
-        std::fs::write(&path, redact(text)).map_err(|error| format!("{}: {error}", path.display()))?;
+        write_private(&path, &redact(text)).map_err(|error| format!("{}: {error}", path.display()))?;
         names.push(name.clone());
     }
     let archive = out.join(format!("{stem}.zip"));
@@ -480,6 +497,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
             .is_ok_and(|status| status.success() && archive.exists());
     if zipped {
         let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::set_permissions(&archive, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600));
         Ok(Report { path: archive, files: names, zipped: true })
     } else {
         let _ = std::fs::remove_file(&archive);
@@ -490,8 +508,11 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
 /// The report of this computer now, in `out` (the folder `reports` of Cursio's own, when none is said).
 pub fn make(out: Option<&Path>) -> Result<Report, String> {
     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let own = out.is_none();
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| config::data_dir().join("reports"));
-    std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    // The folder that Cursio keeps its reports in is private; one that the person names is theirs, as it is.
+    let made = if own { private_dir(&out) } else { std::fs::create_dir_all(&out) };
+    made.map_err(|error| format!("{}: {error}", out.display()))?;
     write(&out, &format!("cursio-report-{}", stamp(unix)), &gather(unix), true)
 }
 
@@ -726,6 +747,27 @@ mod tests {
             assert!(!all.contains(secret), "{secret}");
         }
         assert!(all.contains("theme = \"dark\"") && all.contains("started") && all.contains("ssh://me:<removed>@devbox"), "{all}");
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn a_report_is_private_to_the_person_who_made_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let out = temp("private");
+        let report = write(&out, "cursio-report-test", &parts(), false).unwrap();
+        assert_eq!(mode(&report.path), 0o700, "the others of the computer can look into the folder of a report");
+        assert_eq!(mode(&report.path.join("logs")), 0o700);
+        for name in &report.files {
+            assert_eq!(mode(&report.path.join(name)), 0o600, "{name}");
+        }
+        // The zip is the person's too.
+        let zipped = write(&out, "cursio-report-zip", &parts(), true).unwrap();
+        if zipped.zipped {
+            assert_eq!(mode(&zipped.path), 0o600);
+        } else {
+            eprintln!("SKIPPED: no zip here, so the mode of a zip is not looked at");
+        }
         let _ = std::fs::remove_dir_all(out);
     }
 
