@@ -57,6 +57,18 @@ impl Look {
     }
 }
 
+/// How an agent shows where the queue of asks (`waiting::Queue`) has a say: the dot of its tab. An ask in the queue is the "needs you"
+/// look, whatever word the agent has for itself (a chat's ask and omp's dialog are not the hook's word), and an ask that was answered a
+/// moment ago is not shown as one while the agent still says "waiting": it is at work. The rule of what needs the person is
+/// `waiting::Standing::needs_you`; this only says what it looks like.
+pub fn look_by_queue(says: Look, standing: Option<&crate::waiting::Standing>) -> Look {
+    match standing {
+        Some(standing) if standing.needs_you() => Look::Waiting,
+        Some(_) if says == Look::Waiting => Look::Working,
+        _ => says,
+    }
+}
+
 /// Why Cursio cannot tell how an agent is from what the agent says: it says
 /// nothing, and the look is made out from its screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2183,5 +2195,31 @@ mod tests {
         let mut many = plain.clone();
         many.stack.others = (2..12).map(row).collect();
         assert_eq!(stack_height(&many.stack), LABEL + 4.0 + STACK_ROW * (STACK_SHOWN + 1) as f64);
+    }
+
+    #[test]
+    fn the_dot_of_a_tab_says_needs_you_when_the_queue_has_an_ask_and_goes_back_when_it_is_answered() {
+        use crate::waiting::{Kind, Pick, Place, Queue, Standing};
+        let now = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        let mut queue = Queue::default();
+        // A chat that asks says nothing hook-like for itself (idle), and an agent that is at work has an ask in the queue all the same.
+        queue.sync(vec![asks(1, Kind::Permission, "Run ls", 5), asks(2, Kind::Question, "Which?", 9)], now);
+        let standings = queue.standings();
+        let shown = |pane: u32, says: Look| look_by_queue(says, standings.get(&(None, pane)));
+        assert_eq!(shown(1, Look::Idle), Look::Waiting);
+        assert_eq!(shown(2, Look::Working), Look::Waiting);
+        // What the queue knows nothing of keeps the word the agent has for itself, the one that says "waiting" included.
+        assert_eq!(shown(3, Look::Working), Look::Working);
+        assert_eq!(shown(3, Look::Done), Look::Done);
+        assert_eq!(shown(3, Look::Waiting), Look::Waiting);
+        // Answered: the dot goes back, though the agent goes on saying "waiting" until it says it is at work.
+        let id = queue.of_pane(&(None, 1)).unwrap().id.clone();
+        queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
+        let standings = queue.standings();
+        assert_eq!(look_by_queue(Look::Waiting, standings.get(&(None, 1))), Look::Working);
+        assert_eq!(look_by_queue(Look::Idle, standings.get(&(None, 1))), Look::Idle);
+        assert_eq!(look_by_queue(Look::Waiting, standings.get(&(None, 2))), Look::Waiting);
+        // The rule is the queue's, and is said once.
+        assert!(Standing::Asks("Run ls".to_string()).needs_you() && !Standing::Answered.needs_you());
     }
 }

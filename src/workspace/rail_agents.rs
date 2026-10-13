@@ -165,31 +165,41 @@ impl Workspace {
             .filter_map(|id| {
                 let pane = self.panes.get(id)?;
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
-                    Some(agent) => Some(Badge {
-                        pane: *id,
-                        face: match pane.mark.glyph_path() {
-                            Some(path) => widgets::Face::Glyph(path),
-                            // Where discs lie over one another there is room for one letter.
-                            None => own_face(Some(agent), leaves.len() > 1),
-                        },
-                        tint: agent.tint(),
-                        // A failure that was seen is over, as far as a tab goes.
-                        look: match agent.look {
-                            rail::Look::Error if !pane.attention => rail::Look::Idle,
-                            look => look,
-                        },
-                        said: {
-                            let mut said = format!("{} \u{b7} {}", agent.title(), agent.look.word());
-                            // What it asks, or what failed, is what the tab has to say.
-                            if matches!(agent.look, rail::Look::Waiting | rail::Look::Error)
-                                && let Some(message) = agent.message.as_deref().map(str::trim).filter(|message| !message.is_empty())
-                            {
-                                let cut: String = message.chars().take(90).collect();
-                                said.push_str(&format!(": {cut}{}", if message.chars().count() > 90 { "\u{2026}" } else { "" }));
-                            }
-                            said
-                        },
-                    }),
+                    Some(agent) => {
+                        // What the queue of asks says of the pane has the last word on whether the tab needs the user.
+                        let standing = self.queue_view.get(id);
+                        let queued = rail::look_by_queue(agent.look, standing);
+                        let asked = match standing {
+                            Some(crate::waiting::Standing::Asks(title)) => Some(title.as_str()),
+                            _ => None,
+                        };
+                        Some(Badge {
+                            pane: *id,
+                            face: match pane.mark.glyph_path() {
+                                Some(path) => widgets::Face::Glyph(path),
+                                // Where discs lie over one another there is room for one letter.
+                                None => own_face(Some(agent), leaves.len() > 1),
+                            },
+                            tint: agent.tint(),
+                            // A failure that was seen is over, as far as a tab goes.
+                            look: match queued {
+                                rail::Look::Error if !pane.attention => rail::Look::Idle,
+                                look => look,
+                            },
+                            said: {
+                                let mut said = format!("{} \u{b7} {}", agent.title(), queued.word());
+                                // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
+                                let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
+                                if matches!(queued, rail::Look::Waiting | rail::Look::Error)
+                                    && let Some(message) = told.map(str::trim).filter(|message| !message.is_empty())
+                                {
+                                    let cut: String = message.chars().take(90).collect();
+                                    said.push_str(&format!(": {cut}{}", if message.chars().count() > 90 { "\u{2026}" } else { "" }));
+                                }
+                                said
+                            },
+                        })
+                    }
                     // A pane that has no agent in it: a shell, in a grey that is nobody's colour
                     // until it is marked. What wants the user is a ring, as with an agent.
                     None => Some(Badge {
@@ -511,6 +521,17 @@ impl Workspace {
             }
         }
         items
+    }
+
+    /// What the queue of asks says of each pane, put here by the shell whenever the queue is put in order: the dots of the tabs follow it
+    /// (`badges`). Only what is of this computer is kept, and the window is drawn again only when it changed.
+    pub fn set_queue_view(&mut self, all: &HashMap<crate::waiting::Key, crate::waiting::Standing>, cx: &mut Context<Self>) {
+        let mine: HashMap<PaneId, crate::waiting::Standing> =
+            all.iter().filter(|(key, _)| key.0 == self.machine).map(|(key, standing)| (key.1, standing.clone())).collect();
+        if mine != self.queue_view {
+            self.queue_view = mine;
+            cx.notify();
+        }
     }
 
     /// An ask of the chat of a pane was answered on the rail: the chat says so where its buttons were.

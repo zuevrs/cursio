@@ -366,6 +366,22 @@ impl Refused {
     }
 }
 
+/// How the queue stands with the agent of a pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It has an ask in the queue, in these words: it needs the person.
+    Asks(String),
+    /// Its ask was answered through the queue a moment ago: what the agent still says of that ask is old, and is not news.
+    Answered,
+}
+
+impl Standing {
+    /// Whether it needs the person: what a tab's dot, a row's look and the Dock count all follow.
+    pub fn needs_you(&self) -> bool {
+        matches!(self, Standing::Asks(_))
+    }
+}
+
 /// An answer that was taken and did not get there, because nothing reached the computer the ask is on. It stays with the ask, which is still
 /// asked, so that the person does not give it twice: it is sent when the computer answers again, if the ask is then what it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -576,6 +592,14 @@ impl Queue {
             self.entries.iter().filter(|(key, entry)| key.0.as_deref() == Some(machine) && entry.kept.is_some()).map(|(key, _)| key.clone()).collect();
         keys.sort();
         keys
+    }
+
+    /// What the queue says of each pane it knows of, for whatever draws that pane's agent (the dot of its tab): the one place that says
+    /// whether a pane needs the person, so that the tabs, the rail's order and the Dock count do not each have a rule of their own.
+    pub fn standings(&self) -> HashMap<Key, Standing> {
+        let mut all: HashMap<Key, Standing> = self.answered.keys().map(|key| (key.clone(), Standing::Answered)).collect();
+        all.extend(self.entries.iter().map(|(key, entry)| (key.clone(), Standing::Asks(entry.waiting.title.clone()))));
+        all
     }
 
     /// Everything that waits, in the order it is to be met in: permissions and questions, then plans, then sign-ins, and the
@@ -1201,5 +1225,29 @@ mod tests {
         let id = raised(&queue.sync(vec![said(1, Kind::Permission, "Permission: ls")], now));
         queue.answer(&id, Place::Rail, Pick::Option(0), now).unwrap();
         assert!(!queue.unsent(&pane(1), "no", true));
+    }
+
+    #[test]
+    fn the_queue_says_which_panes_need_the_person_and_an_answered_one_stops_needing_them() {
+        let now = t0();
+        let mut queue = Queue::default();
+        assert!(queue.standings().is_empty());
+        queue.sync(vec![said(1, Kind::Permission, "Permission: ls"), far(2, "Permission: Run cargo")], now);
+        let standings = queue.standings();
+        assert_eq!(standings.len(), 2);
+        assert_eq!(standings[&pane(1)], Standing::Asks("Permission: ls".to_string()));
+        assert!(standings[&pane(1)].needs_you() && standings[&far_key(2)].needs_you());
+        assert!(!standings.contains_key(&pane(3)), "a pane that asks nothing is not in it");
+        // Answered: it needs the person no more, and the queue says it was answered, so that what the agent goes on saying of that
+        // ask is not shown as news. The other still asks.
+        let id = queue.of_pane(&pane(1)).unwrap().id.clone();
+        queue.answer(&id, Place::Rail, Pick::Option(0), now + secs(1)).unwrap();
+        let standings = queue.standings();
+        assert_eq!(standings[&pane(1)], Standing::Answered);
+        assert!(!standings[&pane(1)].needs_you());
+        assert!(standings[&far_key(2)].needs_you());
+        // Once the agent says no more of it, the queue knows nothing of the pane.
+        queue.sync(vec![far(2, "Permission: Run cargo")], now + secs(30));
+        assert_eq!(queue.standings().keys().cloned().collect::<Vec<_>>(), [far_key(2)]);
     }
 }
