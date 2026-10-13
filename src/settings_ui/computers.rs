@@ -72,6 +72,13 @@ struct Listing {
     items: Vec<(String, bool)>,
 }
 
+/// Whether the settings are redrawn now and then for the computers: while a block is open (the state of a forward changes by
+/// itself), while an update runs (`updating` is how many) and while a file is on its way. Not while all are at rest: a window of
+/// the settings that is left open would be drawn twice a second for nothing.
+fn keeps_redrawing(open: bool, updating: usize, moving: bool) -> bool {
+    open || updating > 0 || moving
+}
+
 /// What the settings keep for the computers' rows.
 pub(super) struct Extras {
     updates: HashMap<String, Updating>,
@@ -119,6 +126,14 @@ impl Extras {
             watching: None,
             _changes: changes,
         }
+    }
+
+    /// Whether something under a computer changes by itself and is to be redrawn now and then: a block that is open (the state of
+    /// a forward), an update that runs, a file that is on its way or is being asked about.
+    fn is_changing(&self) -> bool {
+        let updating = self.updates.values().filter(|state| matches!(state, Updating::Busy(_))).count();
+        let moving = matches!(self.moving, Some(Moving::Preparing { .. } | Moving::Underway { .. }));
+        keeps_redrawing(self.open.is_some(), updating, moving)
     }
 
     fn fields(&self, block: Block) -> Vec<&Entity<Field>> {
@@ -488,12 +503,22 @@ impl SettingsView {
             self.computers.path_there.update(cx, |field, cx| field.set_placeholder(hint, window, cx));
             self.look_far(cx);
         }
-        // The state of a forward changes by itself: what is open is redrawn now and then.
+        // The state of a forward changes by itself: what is open is redrawn now and then, until nothing is open and nothing runs.
         if self.computers.watching.is_none() {
             self.computers.watching = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    let more = this.update(cx, |this, cx| {
+                        let more = this.computers.is_changing();
+                        if more {
+                            cx.notify();
+                        } else {
+                            // So that the next block that is opened starts it again.
+                            this.computers.watching = None;
+                        }
+                        more
+                    });
+                    if !more.unwrap_or(false) {
                         break;
                     }
                 }
@@ -969,4 +994,18 @@ impl SettingsView {
 /// The name of the last part of a path.
 fn base_name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keeps_redrawing;
+
+    #[test]
+    fn the_computers_are_redrawn_while_a_block_is_open_or_something_runs_and_not_when_all_is_at_rest() {
+        assert!(keeps_redrawing(true, 0, false), "a block is open: the state of a forward changes by itself");
+        assert!(keeps_redrawing(false, 2, false), "an update runs");
+        assert!(keeps_redrawing(false, 0, true), "a file is on its way");
+        assert!(keeps_redrawing(true, 1, true));
+        assert!(!keeps_redrawing(false, 0, false), "nothing is open and nothing runs: the loop ends");
+    }
 }
