@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::gitops::{CheckState, Kind};
+use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, Group, Light, Problem, Row, Sheet, SheetState, Where};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
@@ -1125,7 +1126,7 @@ impl Workspace {
     // ---- one piece of a change ---------------------------------------------------------------------
 
     /// The button over a piece of a change that stages it, or unstages it when it is the staged part that is looked at.
-    pub(super) fn ship_hunk_button(&self, ix: usize, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    pub(in crate::workspace) fn ship_hunk_button(&self, ix: usize, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
         let peek = self.files.card.peek.as_ref()?;
         let scope = peek.scope?;

@@ -7,7 +7,7 @@
 
 use super::card::{Card, counts_text, heading, said, small_button};
 use super::*;
-use crate::diff;
+use crate::{diff, gitops};
 use gpui_kit::Focusable as _;
 
 mod kit;
@@ -150,7 +150,7 @@ pub(super) struct Peek {
     /// The file, from the root of the project.
     pub(super) path: String,
     mark: files::Mark,
-    state: Looked,
+    pub(super) state: Looked,
     scroll: ScrollHandle,
     _reading: Option<Task<()>>,
     /// When what is shown was read, and the next reading when it is on its way.
@@ -165,13 +165,13 @@ pub(super) struct Peek {
     writing: Option<diff::Comment>,
     /// Which part of the file is shown: what is staged, or what is not yet. None for the whole change since the last commit
     /// (a file that is new, a folder, a file in conflict), which has no piece that is staged alone.
-    scope: Option<gitops::Scope>,
+    pub(super) scope: Option<gitops::Scope>,
     /// The kit's viewer, when `diff_kit` is on: it draws the change in place of Cursio's own rows.
     kit: Option<Kit>,
 }
 
 #[derive(PartialEq)]
-enum Looked {
+pub(super) enum Looked {
     Reading,
     Shown(diff::Diff),
     /// There is nothing to show, and why.
