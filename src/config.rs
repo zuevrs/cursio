@@ -682,12 +682,14 @@ impl UsageConfig {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ToolsSet {
-    /// Run agents in Cursio's panes, and use a browser of Cursio's own.
+    /// Run agents in Cursio's panes, use a browser of Cursio's own, and look at the project (its files, what changed) and
+    /// start and archive tasks.
     #[default]
     Panes,
-    /// The same, to look at only: nothing is typed, nothing is clicked.
+    /// The same, to look at only: nothing is typed, nothing is clicked, no task is made.
     Look,
-    /// The two, and the screen: pictures of windows, the mouse, the keyboard.
+    /// All of it, and the screen (pictures of windows, the mouse, the keyboard), and what commits, pushes and opens pull
+    /// requests.
     Screen,
 }
 
@@ -2227,7 +2229,7 @@ mod tests {
         assert_eq!(Config::default().tools.set, ToolsSet::Panes);
         assert!(words("").is_empty(), "the panes and the browser are what `cursio mcp` does with no word");
         assert_eq!(words("[tools]\nset = \"look\""), ["--read-only"]);
-        assert_eq!(words("[tools]\nset = \"screen\""), ["--panes", "--browser", "--screen"]);
+        assert_eq!(words("[tools]\nset = \"screen\""), ["--panes", "--browser", "--screen", "--project", "--publish"]);
         assert!(Config::parse("[tools]\nset = \"everything\"").is_err());
     }
 
