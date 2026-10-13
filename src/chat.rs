@@ -428,6 +428,12 @@ pub fn input_command(input: &Input) -> String {
     command(INPUT_CODE, &serde_json::to_string(input).unwrap_or_default())
 }
 
+/// Whether what a window says is too long for the program to take: its command is more than half of the most that the program's
+/// decoder holds (`ttyio::MOST_SAID`), which drops what is longer and tells nobody. Half, for the bytes that come with it.
+pub fn too_long_to_say(input: &Input) -> bool {
+    input_command(input).len() > crate::ttyio::MOST_SAID / 2
+}
+
 fn command(code: &str, json: &str) -> String {
     format!("\x1b]{code};{json}\x07")
 }

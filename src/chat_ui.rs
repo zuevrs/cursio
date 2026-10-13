@@ -97,6 +97,7 @@ const MOST_FILES: usize = 8;
 /// What the chat says when something the user did could not be said to the agent, and why (see `ChatView::tell`).
 const NOT_SENT_RECONNECTING: &str = "not sent: reconnecting";
 const NOT_SENT_SIGNING_IN: &str = "not sent: signing in";
+const NOT_SENT_TOO_LONG: &str = "not sent: too long";
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
 const OFFERS_SHOWN: usize = 7;
@@ -740,6 +741,11 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        // What the program cannot take as one command is not sent: it would be dropped there, and the words would be gone from the field.
+        if chat::too_long_to_say(input) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            return false;
+        }
         if self.terminal.read(cx).send_chat(input) {
             return true;
         }
