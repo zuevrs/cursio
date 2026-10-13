@@ -23,6 +23,31 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// When what would change was put under an agent's button, and what the buttons that answer it do with a click. The button of
+/// "Set up hooks" is replaced by "Cancel" and "Apply" in the same place, so the second click of a double click on it lands on
+/// "Apply", which writes the agent's settings file before a word of what was shown can have been read. The answer therefore
+/// takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double click's
+/// second).
+#[derive(Clone, Copy, Debug, Default)]
+struct Settling(Option<Instant>);
+
+impl Settling {
+    /// How long after it is shown the answer takes no click.
+    const FOR: Duration = Duration::from_millis(600);
+
+    /// The question is put in front of the person now.
+    fn begin(&mut self, now: Instant) {
+        self.0 = Some(now);
+    }
+
+    /// Whether a click at `now` is an answer to it. `clicks` is the place of the click in its gesture: 1 for a single click, 2
+    /// for the second of a double click.
+    fn takes(&self, now: Instant, clicks: usize) -> bool {
+        clicks <= 1 && self.0.is_none_or(|at| now.saturating_duration_since(at) >= Self::FOR)
+    }
+}
 
 /// What the welcome asks of the window.
 pub enum WelcomeEvent {
@@ -115,6 +140,8 @@ pub struct WelcomeView {
     said: Vec<(Agent, Vec<String>, bool)>,
     /// The agents whose hooks were shown (what they would change) and wait for a second click to be set up.
     shown: Vec<(Agent, Vec<String>)>,
+    /// When that was last done: the second click is not taken as a part of the first (see `Settling`).
+    settling: Settling,
     /// The agents whose install command is shown, and was copied.
     installing: Vec<Agent>,
     /// The folders for the first tab, and which of them is chosen.
@@ -143,6 +170,7 @@ impl WelcomeView {
             rows,
             said: Vec::new(),
             shown: Vec::new(),
+            settling: Settling::default(),
             installing: Vec::new(),
             folders: firstrun::folders_now(),
             folder: 0,
@@ -355,9 +383,14 @@ impl WelcomeView {
         cx.emit(WelcomeEvent::SignIn(agent));
     }
 
-    /// A click on the hooks button: the first shows what would change, the second does it.
-    fn hooks(&mut self, agent: Agent, cx: &mut Context<Self>) {
+    /// A click on the hooks button: the first shows what would change, the second does it. `clicks` is the place of the click in
+    /// its gesture (see `Settling`): a second click that comes with the first is not the answer to what was just shown.
+    fn hooks(&mut self, agent: Agent, clicks: usize, cx: &mut Context<Self>) {
+        let now = Instant::now();
         if let Some(at) = self.shown.iter().position(|(shown, _)| *shown == agent) {
+            if !self.settling.takes(now, clicks) {
+                return;
+            }
             self.shown.remove(at);
             self.change(agent, false);
             self.look_again();
@@ -370,14 +403,20 @@ impl WelcomeView {
                     lines.push(problem);
                     self.said.push((agent, lines, true));
                 }
-                None => self.shown.push((agent, lines)),
+                None => {
+                    self.shown.push((agent, lines));
+                    self.settling.begin(now);
+                }
             }
         }
         cx.notify();
     }
 
-    /// A click on Cancel, under what would change.
-    fn cancel(&mut self, agent: Agent, cx: &mut Context<Self>) {
+    /// A click on Cancel, under what would change: not one that is the second of the click that showed it (see `Settling`).
+    fn cancel(&mut self, agent: Agent, clicks: usize, cx: &mut Context<Self>) {
+        if !self.settling.takes(Instant::now(), clicks) {
+            return;
+        }
         self.shown.retain(|(shown, _)| *shown != agent);
         cx.notify();
     }
@@ -498,7 +537,7 @@ impl WelcomeView {
             Next::Hooks if self.shown.iter().any(|(shown, _)| *shown == agent) => {
                 let cancel = named(
                     widgets::button(("cancel", ix), "Cancel", Kind::Quiet, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.cancel(agent, cx))),
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.cancel(agent, event.click_count(), cx))),
                     {
                         let slug = slug.clone();
                         move || format!("cancel-{slug}")
@@ -506,7 +545,7 @@ impl WelcomeView {
                 );
                 let apply = named(
                     widgets::button(("apply", ix), "Apply", Kind::Primary, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.hooks(agent, cx))),
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("apply-{slug}"),
                 );
                 one(div().flex().items_center().gap(px(6.0)).child(cancel).child(apply).into_any_element())
@@ -514,7 +553,7 @@ impl WelcomeView {
             Next::Hooks => one(
                 named(
                     widgets::button(("set-up", ix), "Set up hooks", Kind::Primary, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.hooks(agent, cx))),
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.hooks(agent, event.click_count(), cx))),
                     move || format!("set-up-{slug}"),
                 )
                 .into_any_element(),
@@ -995,5 +1034,37 @@ impl Render for WelcomeView {
                             )),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_shown_takes_no_click_for_a_moment_and_never_the_second_click_of_a_double_click() {
+        let at = Instant::now();
+        let mut settling = Settling::default();
+        // Nothing has been put in front of the person yet: a single click is theirs.
+        assert!(settling.takes(at, 1));
+        settling.begin(at);
+        assert!(!settling.takes(at, 1), "a click as it is shown is a part of the gesture that showed it");
+        assert!(!settling.takes(at + Duration::from_millis(500), 1));
+        assert!(settling.takes(at + Settling::FOR, 1), "after the pause a click is an answer");
+        // The second click of a double click is not an answer, however late it is read.
+        assert!(!settling.takes(at + Duration::from_secs(5), 2));
+        assert!(!Settling::default().takes(at, 2));
+    }
+
+    #[test]
+    fn asking_again_starts_the_pause_again() {
+        let at = Instant::now();
+        let mut settling = Settling::default();
+        settling.begin(at);
+        let later = at + Duration::from_secs(10);
+        assert!(settling.takes(later, 1));
+        settling.begin(later);
+        assert!(!settling.takes(later + Duration::from_millis(100), 1));
+        assert!(settling.takes(later + Settling::FOR, 1));
     }
 }
