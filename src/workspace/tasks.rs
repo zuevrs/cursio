@@ -20,6 +20,15 @@ pub(super) enum Dialog {
     Archive(ArchiveTask),
 }
 
+/// How far the making of a task has come, which is what Cancel does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Git makes the worktree (or has not begun): Cancel lets that step end and goes no further.
+    Git,
+    /// The project's setup runs: Cancel ends it.
+    Setup,
+}
+
 /// The form of a new task.
 pub(super) struct NewTask {
     name: Entity<Field>,
@@ -34,6 +43,9 @@ pub(super) struct NewTask {
     base: usize,
     /// What is being done, in words, while the task is made.
     making: Option<String>,
+    /// How far it has come, and the request to stop it that Cancel makes (a new one for each try).
+    step: Step,
+    stop: worktree::Stop,
     problem: Option<String>,
     work: Option<Task<()>>,
     _typing: Subscription,
@@ -99,6 +111,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Cancel and Escape. Over a task that is being made they stop it: the setup is ended, or, while git is making the worktree,
+    /// git is let finish and the setup is not run; the form goes when that is done, and the worktree is kept. Anywhere else
+    /// they put the form away.
+    pub(super) fn cancel_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Dialog::New(form)) = &mut self.task
+            && form.making.is_some()
+        {
+            if !form.stop.asked() {
+                form.stop.ask();
+                let words = match form.step {
+                    Step::Git => "Stopping: git is let finish first\u{2026}",
+                    Step::Setup => "Stopping the setup\u{2026}",
+                };
+                form.making = Some(words.to_string());
+                cx.notify();
+            }
+            return;
+        }
+        self.close_task(window, cx);
+    }
+
     // ---- a new task ---------------------------------------------------------
 
     /// Opens the form: a name, the agent, the branch to start from, and a line that says where it all goes. The project is
@@ -137,6 +170,8 @@ impl Workspace {
             bases: Vec::new(),
             base: 0,
             making: None,
+            step: Step::Git,
+            stop: worktree::Stop::default(),
             problem: None,
             work: Some(work),
             _typing: typing,
@@ -234,48 +269,69 @@ impl Workspace {
         let base = form.bases.get(form.base).cloned();
         let agent = form.agent.and_then(|ix| form.agents.get(ix).cloned());
         form.making = Some("Making the worktree\u{2026}".to_string());
+        form.step = Step::Git;
+        form.stop = worktree::Stop::default();
+        let stop = form.stop.clone();
         form.problem = None;
         form.work = Some(cx.spawn_in(window, async move |this, cx| {
             let first = cx
                 .background_executor()
-                .spawn(async move {
-                    let options = worktree::Options { branch: None, dir };
-                    let plan = worktree::plan(&project, &typed, base.as_deref(), &options)?;
-                    let made = worktree::make_files(&plan)?;
-                    Ok::<_, String>((plan, made))
+                .spawn({
+                    let stop = stop.clone();
+                    async move {
+                        let options = worktree::Options { branch: None, dir };
+                        let plan = worktree::plan(&project, &typed, base.as_deref(), &options)?;
+                        let made = worktree::make_files_unless(&plan, &stop)?;
+                        Ok::<_, String>((plan, made))
+                    }
                 })
                 .await;
             let (plan, made) = match first {
                 Ok(done) => done,
                 Err(problem) => {
-                    let _ = this.update(cx, |this, cx| this.task_failed(sentence(&problem), cx));
+                    let _ = this.update_in(cx, |this, window, cx| this.task_failed(sentence(&problem), window, cx));
                     return;
                 }
             };
-            // The setup is what can take a while: it is said, and the form stays up.
+            // The setup is what can take a while: it is said, and the form stays up. A Cancel that came while git worked
+            // is the last word: the setup is not started.
             let made = match plan.project.setup.clone() {
-                Some(command) => {
+                Some(command) if !stop.asked() => {
                     let _ = this.update(cx, |this, cx| this.task_says(format!("Running the setup: {command}"), cx));
-                    let again = plan.clone();
-                    cx.background_executor().spawn(async move { worktree::make_setup(&again, made) }).await
+                    let (again, stop) = (plan.clone(), stop.clone());
+                    cx.background_executor().spawn(async move { worktree::make_setup_unless(&again, made, &stop) }).await
                 }
-                None => made,
+                _ => made,
             };
             let _ = this.update_in(cx, |this, window, cx| this.task_made(&plan, made, agent, window, cx));
         }));
         cx.notify();
     }
 
-    /// What is being done now.
+    /// What is being done now: the setup runs (and what Cancel does is another thing from now on). A Cancel that has come
+    /// keeps its own words.
     fn task_says(&mut self, words: String, cx: &mut Context<Self>) {
         if let Some(Dialog::New(form)) = &mut self.task {
-            form.making = Some(words);
+            form.step = Step::Setup;
+            if !form.stop.asked() {
+                form.making = Some(words);
+            }
             cx.notify();
         }
     }
 
-    /// The task could not be made: the form stays, with the name that was typed, and says why.
-    fn task_failed(&mut self, problem: String, cx: &mut Context<Self>) {
+    /// The task could not be made: the form stays, with the name that was typed, and says why. After a Cancel it does not
+    /// stay (the person asked to be out of it): the reason is said in a note.
+    fn task_failed(&mut self, problem: String, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.task, Some(Dialog::New(form)) if form.stop.asked()) {
+            self.task = None;
+            probe::forget_named("task-");
+            self.focus_current(window, cx);
+            let said = if problem == sentence(worktree::STOPPED_FIRST) { "Stopped: nothing was made.".to_string() } else { format!("Stopped. {problem}") };
+            cx.emit(WorkspaceEvent::Tell(said));
+            cx.notify();
+            return;
+        }
         if let Some(Dialog::New(form)) = &mut self.task {
             form.making = None;
             form.problem = Some(problem);
@@ -284,10 +340,30 @@ impl Workspace {
         }
     }
 
+    /// The person cancelled and git had made the worktree, or the setup was ended: no tab is opened and no agent started. What
+    /// is made is kept (nothing of a person's is taken away by a Cancel), and the note says where it is and how it goes.
+    fn task_stopped(&mut self, made: &worktree::Made, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+        let began = matches!(made.setup, worktree::Setup::Stopped { .. });
+        let home = crate::procinfo::home();
+        cx.emit(WorkspaceEvent::Tell(format!(
+            "{} The worktree is kept at {}; Archive Task removes it.",
+            if began { "Setup stopped." } else { "Stopped before the setup." },
+            worktree::shown(&made.path, home.as_deref())
+        )));
+        cx.notify();
+    }
+
     /// The task is made: a tab in its folder with the agent started as "New session" starts it, named after the task.
     fn task_made(&mut self, plan: &worktree::Plan, made: worktree::Made, agent: Option<Agent>, window: &mut Window, cx: &mut Context<Self>) {
+        // A Cancel that came before the tab was opened is the last word, also when the setup had just ended.
+        let stopped = matches!(&self.task, Some(Dialog::New(form)) if form.stop.asked());
         self.task = None;
         probe::forget_named("task-");
+        if stopped {
+            self.task_stopped(&made, window, cx);
+            return;
+        }
         let input = agent.map(|agent| format!("{}\r", agent.command));
         self.open_tab(Some(made.path.clone()), input, window, cx);
         if let Some(tab) = self.tabs.get_mut(self.active) {
@@ -494,7 +570,7 @@ impl Workspace {
         match (&self.task, event.keystroke.key.as_str()) {
             (Some(_), "escape") => {
                 cx.stop_propagation();
-                self.close_task(window, cx);
+                self.cancel_task(window, cx);
             }
             (Some(Dialog::New(_)), "enter") => {
                 cx.stop_propagation();
@@ -691,6 +767,17 @@ impl Workspace {
                     move || format!("task-base-{}", probe::slug(&name, || ix.to_string())),
                 )
             }));
+        // Cancel works while the task is made, and its tooltip says what it does there: it dims once it has been pressed.
+        let mut cancel = widgets::button("task-cancel", "Cancel", widgets::Kind::Secondary, theme)
+            .when(form.stop.asked(), |button| button.opacity(0.5))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_task(window, cx)));
+        if busy {
+            let (label, hint) = match form.step {
+                Step::Git => ("Waits for git, then stops", "The worktree git is making is kept, and the setup is not run"),
+                Step::Setup => ("Stops the setup", "The worktree is kept; Archive Task removes it"),
+            };
+            cancel.interactivity().tooltip(widgets::tip(label, Some(hint), None, theme));
+        }
         let buttons = div()
             .flex()
             .items_center()
@@ -704,14 +791,9 @@ impl Workspace {
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
                     .child(task_hint("\u{21b5}", "make it", theme))
-                    .child(task_hint("esc", "close", theme)),
+                    .child(task_hint("esc", if busy { "stop" } else { "close" }, theme)),
             )
-            .child(probe::named(
-                widgets::button("task-cancel", "Cancel", widgets::Kind::Secondary, theme)
-                    .when(busy, |button| button.opacity(0.5))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_task(window, cx))),
-                || "task-cancel".to_string(),
-            ))
+            .child(probe::named(cancel, || "task-cancel".to_string()))
             .child(probe::named(
                 widgets::button("task-create", if busy { "Making\u{2026}" } else { "Create Task" }, widgets::Kind::Primary, theme)
                     .when(busy, |button| button.opacity(0.5))
