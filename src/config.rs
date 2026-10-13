@@ -966,6 +966,9 @@ pub struct Config {
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
     pub schedules: Schedules,
+    /// A key that works from anywhere and goes to the agent that has waited for the user longest: modifiers and a key,
+    /// joined by dashes, as for the window. Empty (the default) for none.
+    pub next_waiting: String,
 }
 
 impl Config {
@@ -1065,6 +1068,7 @@ impl Config {
         config.project_roots.truncate(MOST_ROOTS);
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
         config.worktree_dir = config.worktree_dir.take().map(|dir| dir.trim().to_string()).filter(|dir| !dir.is_empty());
+        config.next_waiting = config.next_waiting.trim().to_string();
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -1337,6 +1341,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # gets in .cursio/worktree.toml: `copy` (files to copy as .env is) and `setup`
 # (what to run in the new folder, once, before the agent starts).
 # worktree_dir = "~/Projects/tasks"
+
+# A key that works from anywhere and goes to the agent that has waited for you
+# longest: Cursio comes forward on its tab and pane, and a note on the screen says
+# which it is ("2 of 3 waiting: Claude Code in api"). What asks you comes first, then
+# what finished and you have not looked at, then what failed; the same key again goes
+# on to the next, and round to the first. Modifiers and a key joined by dashes, as for
+# the window, for example "ctrl-alt-n". Empty (the default) is no key: "Go to the Next
+# Agent That Waits for You" in the palette and in the menu bar does the same.
+# next_waiting = ""
 
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
@@ -1696,6 +1709,19 @@ mod tests {
         // There is no word for letting it read.
         assert!(Config::parse("clipboard_osc52 = \"read\"").is_err());
         assert!(Config::parse("clipboard_osc52 = \"on\"").is_err());
+    }
+
+    #[test]
+    fn the_key_that_goes_to_the_agent_that_waits_longest_is_none_until_one_is_given() {
+        assert_eq!(Config::default().next_waiting, "");
+        assert_eq!(Config::parse("").unwrap().next_waiting, "");
+        assert_eq!(Config::parse("next_waiting = \"  ctrl-alt-n \"").unwrap().next_waiting, "ctrl-alt-n");
+        assert!(Config::parse("next_waiting = 5").is_err());
+        // The template says it, at its default, and what it says is read as that. Its line is read apart from the
+        // rest: it comes after tables in the template, where a key would be one of the table's.
+        let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# next_waiting")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(Config::parse(&line).unwrap().next_waiting, "");
+        assert_eq!(line.lines().count(), 1);
     }
 
     #[test]

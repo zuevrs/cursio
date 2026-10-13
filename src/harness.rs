@@ -69,7 +69,8 @@
 //! raildo grab         the button went down on the rail: it follows the pointer
 //! raildo stop         what a click in the card does, without the click: pick N,
 //!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
-//!                     dismiss
+//!                     dismiss; and `next`, the key that goes to the agent that has
+//!                     waited longest (the pill says which; `describe` has it as `voice:`)
 //! rail on|off         the menu bar menu's Agent Rail item
 //! point open          the key for pointing at the screen: the frame comes up, or goes
 //! point access yes    pretend macOS lets Cursio see the screen (`no`: it does not;

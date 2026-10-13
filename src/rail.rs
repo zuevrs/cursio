@@ -364,6 +364,99 @@ pub fn next_urgent(agents: &[Agent], not: &Key) -> Option<Key> {
         .map(|agent| agent.key.clone())
 }
 
+/// What an agent that waits for the user is waiting with, in the order the jump key takes them: what asks first (it
+/// holds up the work of the agent that asks), then what finished and was not looked at, then what failed. (That is not
+/// the rail's own order, which puts a failure before a finish: this key is for working through what waits, longest
+/// first, and the person who asked for it chose the order.) What is at work or idle waits for nobody.
+fn waits(look: Look) -> Option<u8> {
+    match look {
+        Look::Waiting => Some(0),
+        Look::Done => Some(1),
+        Look::Error => Some(2),
+        Look::Working | Look::Idle => None,
+    }
+}
+
+/// The agents that wait for the user, in the order the jump key goes through them: the kind of wait first, and within
+/// a kind the one that has waited longest. Agents that are level stay in the order they were listed in. One that runs
+/// outside Cursio has no pane to show, so it is not a place to jump to.
+pub fn waiting_order(agents: &[Agent]) -> Vec<Key> {
+    let mut waiting: Vec<(u8, &Agent)> = agents
+        .iter()
+        .filter(|agent| agent.outside.is_none())
+        .filter_map(|agent| waits(agent.look).map(|kind| (kind, agent)))
+        .collect();
+    // The sort is stable: what is level keeps its place.
+    waiting.sort_by_key(|(kind, agent)| (*kind, std::cmp::Reverse(agent.for_secs)));
+    waiting.into_iter().map(|(_, agent)| agent.key.clone()).collect()
+}
+
+/// How long the jump key remembers where it went, in seconds: a press after that starts again with the agent that has
+/// waited longest, as it would for someone who came back to their desk.
+pub const JUMP_MEMORY: u64 = 60;
+
+/// Where the jump key went last. The order it was going through is kept with it, so that an agent that was answered
+/// on the way, and no longer waits, does not make the key skip the one that comes after it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Jumped {
+    order: Vec<Key>,
+    at: usize,
+    /// When, in seconds on the caller's clock.
+    when: u64,
+}
+
+/// What a press of the jump key comes to: the agent, and its place among those that wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Jump {
+    pub key: Key,
+    /// From 1.
+    pub nth: usize,
+    pub of: usize,
+}
+
+impl Jumped {
+    /// A press, `now` seconds on the caller's clock: where it goes, when anything waits. The first press goes to the
+    /// agent that has waited longest; the ones after it go on in the order, and round to the first again.
+    pub fn press(&mut self, agents: &[Agent], now: u64) -> Option<Jump> {
+        let order = waiting_order(agents);
+        if order.is_empty() {
+            *self = Jumped::default();
+            return None;
+        }
+        let remembered = self.at < self.order.len() && now >= self.when && now - self.when <= JUMP_MEMORY;
+        let at = if !remembered {
+            0
+        } else if let Some(there) = order.iter().position(|key| *key == self.order[self.at]) {
+            (there + 1) % order.len()
+        } else {
+            // The agent it went to was answered, or its tab was closed, or its computer is gone: the key goes on from
+            // there in the order it had, to the first that still waits. Whoever came since is met in the next round.
+            (1..=self.order.len())
+                .find_map(|step| {
+                    let key = &self.order[(self.at + step) % self.order.len()];
+                    order.iter().position(|waiting| waiting == key)
+                })
+                .unwrap_or(0)
+        };
+        let jump = Jump { key: order[at].clone(), nth: at + 1, of: order.len() };
+        *self = Jumped { order, at, when: now };
+        Some(jump)
+    }
+}
+
+/// What is said of a jump, on the pill: which agent it went to, and where it is in the order, as
+/// `2 of 3 waiting: Claude Code in api`; one that finished or failed says so, and one on another computer says which.
+pub fn jump_words(jump: &Jump, agent: &Agent) -> String {
+    let place = agent.place.as_deref().map(|place| format!(" in {place}")).unwrap_or_default();
+    let machine = agent.machine().map(|machine| format!(" on {machine}")).unwrap_or_default();
+    let kind = match agent.look {
+        Look::Done => " (finished)",
+        Look::Error => " (failed)",
+        _ => "",
+    };
+    format!("{} of {} waiting: {}{place}{machine}{kind}", jump.nth, jump.of, agent.title())
+}
+
 /// The choice of a menu that a key picks: the number keys pick by place, `y`
 /// and `n` answer a yes or no. Nothing for a key that is no choice of this
 /// menu.
@@ -1527,5 +1620,167 @@ mod tests {
         assert_eq!(held("Send").words(true), "Sending the answers");
         assert_eq!(held("Submit").words(false), "Sending the answers to omp");
         assert_eq!(held("Next").words(false), "Going on to the next question in omp");
+    }
+
+    fn waited(pane: u32, look: Look, secs: u64) -> Agent {
+        Agent { for_secs: secs, ..agent(pane, look) }
+    }
+
+    fn panes(keys: &[Key]) -> Vec<u32> {
+        keys.iter().map(|key| key.1).collect()
+    }
+
+    /// The panes the jump key goes to in a row of presses, a second apart.
+    fn presses(jumped: &mut Jumped, agents: &[Agent], times: usize, start: u64) -> Vec<(u32, usize, usize)> {
+        (0..times)
+            .map(|n| {
+                let jump = jumped.press(agents, start + n as u64).expect("something waits");
+                (jump.key.1, jump.nth, jump.of)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_jump_key_takes_what_asks_then_what_finished_then_what_failed_each_with_the_longest_wait_first() {
+        let agents = [
+            waited(1, Look::Working, 500),
+            waited(2, Look::Error, 900),
+            waited(3, Look::Done, 100),
+            waited(4, Look::Waiting, 30),
+            waited(5, Look::Waiting, 300),
+            waited(6, Look::Done, 700),
+            waited(7, Look::Idle, 9000),
+        ];
+        assert_eq!(panes(&waiting_order(&agents)), [5, 4, 6, 3, 2]);
+    }
+
+    #[test]
+    fn agents_that_have_waited_the_same_time_keep_the_order_they_were_listed_in() {
+        let mut agents = vec![waited(3, Look::Waiting, 60), waited(1, Look::Waiting, 60), waited(2, Look::Waiting, 60)];
+        assert_eq!(panes(&waiting_order(&agents)), [3, 1, 2]);
+        // On two computers: this Mac's first, as the rail lists them, and the other's after.
+        agents.push(Agent { key: (Some("devbox".to_string()), 1), ..waited(0, Look::Waiting, 60) });
+        assert_eq!(waiting_order(&agents)[3], (Some("devbox".to_string()), 1));
+    }
+
+    #[test]
+    fn an_agent_that_runs_outside_cursio_is_not_a_place_to_jump_to() {
+        let outside = Outside { host: "iTerm".to_string(), cwd: None, resume: None, quiet_secs: None };
+        let agents = [Agent { outside: Some(outside), ..waited(1, Look::Waiting, 900) }, waited(2, Look::Waiting, 5)];
+        assert_eq!(panes(&waiting_order(&agents)), [2]);
+    }
+
+    #[test]
+    fn the_first_press_goes_to_the_longest_wait_and_the_next_ones_go_on_and_round() {
+        let agents = [waited(1, Look::Waiting, 10), waited(2, Look::Waiting, 90), waited(3, Look::Waiting, 50)];
+        let mut jumped = Jumped::default();
+        assert_eq!(
+            presses(&mut jumped, &agents, 5, 0),
+            [(2, 1, 3), (3, 2, 3), (1, 3, 3), (2, 1, 3), (3, 2, 3)]
+        );
+    }
+
+    #[test]
+    fn with_nothing_waiting_there_is_nowhere_to_go_and_nothing_is_remembered() {
+        let mut jumped = Jumped::default();
+        assert_eq!(jumped.press(&[], 0), None);
+        let busy = [waited(1, Look::Working, 5), waited(2, Look::Idle, 5)];
+        assert_eq!(jumped.press(&busy, 1), None);
+        assert_eq!(jumped, Jumped::default());
+        // And then something asks: it is the first of one.
+        let asks = [waited(1, Look::Working, 5), waited(2, Look::Waiting, 5)];
+        assert_eq!(jumped.press(&asks, 2), Some(Jump { key: (None, 2), nth: 1, of: 1 }));
+    }
+
+    #[test]
+    fn one_agent_that_waits_is_where_every_press_goes() {
+        let agents = [waited(4, Look::Done, 8)];
+        let mut jumped = Jumped::default();
+        assert_eq!(presses(&mut jumped, &agents, 3, 0), [(4, 1, 1), (4, 1, 1), (4, 1, 1)]);
+    }
+
+    #[test]
+    fn an_agent_answered_on_the_way_does_not_make_the_key_skip_the_one_after_it() {
+        let mut agents = vec![waited(1, Look::Waiting, 100), waited(2, Look::Waiting, 90), waited(3, Look::Waiting, 80)];
+        let mut jumped = Jumped::default();
+        assert_eq!(presses(&mut jumped, &agents, 1, 0), [(1, 1, 3)]);
+        // The first is answered: it is at work again, and the key goes to the second, and not the third.
+        agents[0] = waited(1, Look::Working, 0);
+        assert_eq!(presses(&mut jumped, &agents, 3, 1), [(2, 1, 2), (3, 2, 2), (2, 1, 2)]);
+    }
+
+    #[test]
+    fn a_tab_closed_on_the_way_is_the_same_and_the_one_at_the_end_goes_round_to_the_first() {
+        let mut agents = vec![waited(1, Look::Waiting, 100), waited(2, Look::Waiting, 90), waited(3, Look::Waiting, 80)];
+        let mut jumped = Jumped::default();
+        assert_eq!(presses(&mut jumped, &agents, 3, 0), [(1, 1, 3), (2, 2, 3), (3, 3, 3)]);
+        // The last it went to is closed: what comes after it is the first.
+        agents.pop();
+        assert_eq!(presses(&mut jumped, &agents, 2, 3), [(1, 1, 2), (2, 2, 2)]);
+        // Both that are left are gone, and a new one asks: that one.
+        let agents = [waited(9, Look::Waiting, 1)];
+        assert_eq!(presses(&mut jumped, &agents, 1, 5), [(9, 1, 1)]);
+    }
+
+    #[test]
+    fn an_agent_on_another_computer_is_gone_to_by_its_computer_and_pane() {
+        let there = Agent { key: (Some("devbox".to_string()), 7), ..waited(0, Look::Waiting, 400) };
+        let agents = [waited(1, Look::Waiting, 10), there];
+        let mut jumped = Jumped::default();
+        let first = jumped.press(&agents, 0).unwrap();
+        assert_eq!(first.key, (Some("devbox".to_string()), 7));
+        assert_eq!(jump_words(&first, &agents[1]), "1 of 2 waiting: Claude Code in cursio on devbox");
+        assert_eq!(jumped.press(&agents, 1).unwrap().key, (None, 1));
+        // The computer goes (it was gone to, and the key was pressed again): what is left is where the key goes.
+        let mut jumped = Jumped::default();
+        assert_eq!(jumped.press(&agents, 0).unwrap().key, (Some("devbox".to_string()), 7));
+        assert_eq!(jumped.press(&agents[..1], 1).unwrap().key, (None, 1));
+    }
+
+    #[test]
+    fn someone_who_asks_while_the_key_is_going_round_is_met_where_the_order_puts_them() {
+        let mut agents = vec![waited(1, Look::Waiting, 100), waited(2, Look::Waiting, 90)];
+        let mut jumped = Jumped::default();
+        assert_eq!(presses(&mut jumped, &agents, 1, 0), [(1, 1, 2)]);
+        // Pane 3 has waited longer than pane 2: it comes between them.
+        agents.push(waited(3, Look::Waiting, 95));
+        assert_eq!(presses(&mut jumped, &agents, 3, 1), [(3, 2, 3), (2, 3, 3), (1, 1, 3)]);
+    }
+
+    #[test]
+    fn the_key_starts_again_when_it_was_not_pressed_for_a_while() {
+        let agents = [waited(1, Look::Waiting, 100), waited(2, Look::Waiting, 90)];
+        let mut jumped = Jumped::default();
+        assert_eq!(jumped.press(&agents, 0).unwrap().key.1, 1);
+        // Just in time: on to the second.
+        assert_eq!(jumped.press(&agents, JUMP_MEMORY).unwrap().key.1, 2);
+        // Too late: the first again, as for a first press.
+        assert_eq!(jumped.press(&agents, JUMP_MEMORY * 2 + 1).unwrap().key.1, 1);
+        // A clock that went back is not trusted either.
+        assert_eq!(jumped.press(&agents, 3).unwrap().key.1, 1);
+    }
+
+    #[test]
+    fn fifty_that_wait_are_each_gone_to_once_and_then_the_round_begins_again() {
+        let agents: Vec<Agent> = (1..=50).map(|pane| waited(pane, Look::Waiting, u64::from(pane) * 10)).collect();
+        let mut jumped = Jumped::default();
+        let gone = presses(&mut jumped, &agents, 51, 0);
+        // The one that has waited longest is the one with the highest number.
+        let order: Vec<u32> = gone[..50].iter().map(|(pane, ..)| *pane).collect();
+        assert_eq!(order, (1..=50).rev().collect::<Vec<u32>>());
+        assert!(gone.iter().all(|(_, _, of)| *of == 50));
+        assert_eq!(gone.iter().take(50).map(|(_, nth, _)| *nth).collect::<Vec<_>>(), (1..=50).collect::<Vec<_>>());
+        assert_eq!(gone[50], (50, 1, 50), "and round again");
+    }
+
+    #[test]
+    fn what_is_said_of_a_jump_tells_which_agent_it_is_and_why_it_waits() {
+        let asking = waited(1, Look::Waiting, 5);
+        let jump = |nth, of| Jump { key: (None, 1), nth, of };
+        assert_eq!(jump_words(&jump(2, 3), &asking), "2 of 3 waiting: Claude Code in cursio");
+        let done = waited(1, Look::Done, 5);
+        assert_eq!(jump_words(&jump(1, 1), &done), "1 of 1 waiting: Claude Code in cursio (finished)");
+        let failed = Agent { place: None, seat: Some("builder".to_string()), ..waited(1, Look::Error, 5) };
+        assert_eq!(jump_words(&jump(3, 4), &failed), "3 of 4 waiting: builder (failed)");
     }
 }

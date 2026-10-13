@@ -127,6 +127,9 @@ pub enum Command {
     CreatePullRequest,
     /// Everything that is changed put in the next commit, except what is in conflict.
     StageAll,
+    /// The agent that has waited for the user longest, on any computer: Cursio comes forward on its tab and pane, and
+    /// the next time on the next one that waits.
+    NextWaiting,
 }
 
 impl Command {
@@ -185,6 +188,7 @@ impl Command {
         Command::Push,
         Command::CreatePullRequest,
         Command::StageAll,
+        Command::NextWaiting,
     ];
 
     pub fn title(self) -> &'static str {
@@ -243,6 +247,7 @@ impl Command {
             Command::Push => "Push",
             Command::CreatePullRequest => "Create Pull Request...",
             Command::StageAll => "Stage All",
+            Command::NextWaiting => "Go to the Next Agent That Waits for You",
         }
     }
 
@@ -299,6 +304,7 @@ impl Command {
             | Command::Push
             | Command::CreatePullRequest
             | Command::StageAll
+            | Command::NextWaiting
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -381,6 +387,9 @@ impl Command {
             Command::Push => "git push publish upload remote origin branch upstream ship send",
             Command::CreatePullRequest => "git pr pull request github gh review merge draft open ship publish",
             Command::StageAll => "git stage add all files changes index next commit everything",
+            Command::NextWaiting => {
+                "jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer"
+            }
         }
     }
 }
@@ -2461,6 +2470,24 @@ mod tests {
         assert_eq!(scheme_titles(&entries, "new task").first().map(String::as_str), Some("New Task..."));
         assert_eq!(scheme_titles(&entries, "archive task").first().map(String::as_str), Some("Archive Task"));
         assert!(scheme_titles(&entries, "worktree").iter().any(|title| title == "Archive Task"));
+    }
+
+    #[test]
+    fn the_agent_that_waits_longest_is_found_by_what_it_is_called_and_by_the_words_for_it_and_comes_last() {
+        assert_eq!(Command::NextWaiting.title(), "Go to the Next Agent That Waits for You");
+        // At the end of the list, after what was there; it has no key of the window's own (the global one is in the config).
+        assert_eq!(Command::ALL.last(), Some(&Command::NextWaiting));
+        assert_eq!(Command::ALL.iter().filter(|command| **command == Command::NextWaiting).count(), 1);
+        assert!(Command::NextWaiting.shortcut().is_none() && !Command::NextWaiting.opens_a_list());
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        // A word of the quieter fields is found by what it begins: the search does not look for two words there.
+        for query in ["next agent that waits", "waits for you", "longest", "jump"] {
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Go to the Next Agent That Waits for You"), "{query}");
+        }
+        assert_eq!(
+            scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
+            Some("Go to the Next Agent That Waits for You")
+        );
     }
 
     #[test]

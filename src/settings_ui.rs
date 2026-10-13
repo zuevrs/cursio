@@ -782,6 +782,7 @@ impl SettingsView {
             (Shortcut::Dictation, "Dictation", config.voice.enabled, &config.voice.key),
             (Shortcut::Agents, "Answering agents", !config.rail.key.trim().is_empty(), &config.rail.key),
             (Shortcut::Region, "Pointing at the screen", config.region.enabled, &config.region.key),
+            (Shortcut::NextWaiting, "Next agent that waits", !config.next_waiting.trim().is_empty(), &config.next_waiting),
         ]
         .into_iter()
         .find(|(other, _, on, key)| *other != which && *on && hotkey::parse(key).ok() == Some(asked))
@@ -2527,6 +2528,7 @@ impl SettingsView {
             Shortcut::Dictation => (config.voice.key.as_str(), config.voice.enabled, 1),
             Shortcut::Agents => (config.rail.key.as_str(), !config.rail.key.trim().is_empty(), 2),
             Shortcut::Region => (config.region.key.as_str(), config.region.enabled, 3),
+            Shortcut::NextWaiting => (config.next_waiting.as_str(), !config.next_waiting.trim().is_empty(), 4),
         };
         let recording = self.recording == Some(which);
         let valid = hotkey::parse(spec).is_ok();
@@ -3245,6 +3247,15 @@ impl SettingsView {
             Some(self.shortcut_detail(Shortcut::Dictation, "Works from anywhere, in any app")),
             "hotkey global voice talk microphone speech",
             self.shortcut(Shortcut::Dictation, cx),
+        ));
+        items.push(self.row_told(
+            "Next agent that waits",
+            Some(self.shortcut_detail(
+                Shortcut::NextWaiting,
+                "Goes to the agent that has waited for you longest; again, to the next",
+            )),
+            "hotkey global rail jump next waiting agent asks finished failed longest cycle",
+            self.shortcut(Shortcut::NextWaiting, cx),
         ));
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
         items

@@ -145,6 +145,10 @@ pub struct Shell {
     /// The key that has the user draw a frame round something on the screen.
     region_hotkey: Option<Hotkey>,
     region_problem: Option<String>,
+    /// The key that goes to the agent that has waited longest, and where it went last.
+    waiting_hotkey: Option<Hotkey>,
+    waiting_problem: Option<String>,
+    waiting_jumped: rail::Jumped,
     /// The frame, while it is up.
     region: Option<RegionPanel>,
     /// The picture that was taken last, and what was last said of the
@@ -168,6 +172,8 @@ pub struct Shell {
     _inbox_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     _region_registration: Option<hotkey::Registration>,
+    #[cfg(target_os = "macos")]
+    _waiting_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     status: Option<crate::statusbar::StatusItem>,
     /// The rail at the edge of the screen: the agents, and the card of one.
@@ -313,6 +319,9 @@ impl Shell {
             inbox_problem: None,
             region_hotkey: None,
             region_problem: None,
+            waiting_hotkey: None,
+            waiting_problem: None,
+            waiting_jumped: rail::Jumped::default(),
             region: None,
             region_last: None,
             region_note: None,
@@ -329,6 +338,8 @@ impl Shell {
             _inbox_registration: None,
             #[cfg(target_os = "macos")]
             _region_registration: None,
+            #[cfg(target_os = "macos")]
+            _waiting_registration: None,
             #[cfg(target_os = "macos")]
             status: None,
             rail,
@@ -704,6 +715,7 @@ impl Shell {
             WorkspaceEvent::Notify(note) => {
                 self.notifier.deliver(note.clone(), cx);
             }
+            WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
         }
     }
 
@@ -997,6 +1009,7 @@ impl Shell {
             || new.rail.key != old.rail.key
             || new.region.enabled != old.region.enabled
             || new.region.key != old.region.key
+            || new.next_waiting != old.next_waiting
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
             || new.menubar.icon != old.menubar.icon;
         if !changed || self.scripted {
@@ -1191,14 +1204,17 @@ impl Shell {
         self._voice_registration = None;
         self._inbox_registration = None;
         self._region_registration = None;
+        self._waiting_registration = None;
         self.hotkey = None;
         self.voice_hotkey = None;
         self.inbox_hotkey = None;
         self.region_hotkey = None;
+        self.waiting_hotkey = None;
         self.hotkey_problem = None;
         self.voice_problem = None;
         self.inbox_problem = None;
         self.region_problem = None;
+        self.waiting_problem = None;
         if self.shortcuts_paused {
             return;
         }
@@ -1280,11 +1296,31 @@ impl Shell {
                 }
             }
         }
+        if !self.config.next_waiting.trim().is_empty() {
+            match hotkey::parse(&self.config.next_waiting) {
+                Ok(key) => match hotkey::register(hotkey::Slot::NextWaiting, key, summon::next_waiting_key) {
+                    Ok(registration) => {
+                        self._waiting_registration = Some(registration);
+                        self.waiting_hotkey = Some(key);
+                    }
+                    Err(error) => {
+                        eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
+                        self.waiting_problem =
+                            Some(format!("Next agent that waits: {} is not available: {error}", key.describe()));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("cursio: next_waiting: {error}");
+                    self.waiting_problem =
+                        Some(format!("Next agent that waits: the shortcut in the settings is not valid: {error}"));
+                }
+            }
+        }
     }
 
     /// What is wrong with the shortcuts, for the menu to say.
     fn problems(&self) -> Vec<String> {
-        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem, &self.region_problem]
+        [&self.hotkey_problem, &self.voice_problem, &self.inbox_problem, &self.region_problem, &self.waiting_problem]
             .into_iter()
             .flatten()
             .cloned()
@@ -1299,6 +1335,7 @@ impl Shell {
                 self.config.voice.enabled.then_some(self.voice_hotkey),
                 self.inbox_hotkey,
                 self.config.region.enabled.then_some(self.region_hotkey),
+                self.waiting_hotkey,
                 &self.problems(),
                 mtm,
             ));
@@ -1377,6 +1414,7 @@ impl Shell {
             }
             Command::Inbox => self.open_inbox(window, cx),
             Command::PointAtScreen => self.point_at_screen(window, cx),
+            Command::NextWaiting => self.go_to_next_waiting(window, cx),
             Command::Settings => {
                 self.show(window, cx);
                 self.open_settings(window, cx);
@@ -1983,6 +2021,24 @@ impl Shell {
         cx.defer_in(window, |this, _, cx| this.give_the_card_the_keyboard(cx));
     }
 
+    /// The jump key: Cursio comes forward on the tab and pane of the agent that has waited for the user longest, on any
+    /// computer, and says on the pill which it is. The next press goes on to the next one that waits, and round to the
+    /// first (`rail::Jumped`). With none waiting it says so, and leaves everything as it is.
+    pub fn go_to_next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let agents = self.rail_agents(cx);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let words = match self.waiting_jumped.press(&agents, now) {
+            Some(jump) => {
+                let words = agents.iter().find(|agent| agent.key == jump.key).map(|agent| rail::jump_words(&jump, agent));
+                self.reveal_pane(&jump.key.0, jump.key.1, window, cx);
+                words.unwrap_or_default()
+            }
+            None => "Nothing is waiting for you".to_string(),
+        };
+        self.voice.notice(words, Instant::now());
+        self.voice_moved(None, window, cx);
+    }
+
     /// The keyboard goes to the card, which the keys that answer are for.
     fn give_the_card_the_keyboard(&mut self, cx: &mut Context<Self>) {
         let (Some(handle), Some(view)) = (self.rail.card_handle(), self.rail.card_view()) else {
@@ -2134,6 +2190,10 @@ impl Shell {
             "step" => text.trim().parse::<i32>().ok().map(RailEvent::Step),
             "inbox" => {
                 self.open_inbox(window, cx);
+                return;
+            }
+            "next" => {
+                self.go_to_next_waiting(window, cx);
                 return;
             }
             "stop" => card.map(RailEvent::Interrupt),
@@ -2766,13 +2826,18 @@ impl Shell {
                 }
             }
         };
-        format!(
+        let mut out = format!(
             "shortcuts: window {}, dictation {}, agents {}{}\n",
             word(self.config.hotkey.enabled, &self.config.hotkey.key),
             word(self.config.voice.enabled, &self.config.voice.key),
             word(self.config.rail.show != Show::Never, &self.config.rail.key),
             if self.shortcuts_paused { " (let go of while a key is recorded)" } else { "" },
-        )
+        );
+        // Said only when it is set, which it is not unless it is asked for.
+        if !self.config.next_waiting.trim().is_empty() {
+            out.push_str(&format!("shortcut: next waiting {}\n", word(true, &self.config.next_waiting)));
+        }
+        out
     }
 
     pub fn machines(&self) -> Entity<Machines> {
