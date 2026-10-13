@@ -166,6 +166,8 @@ pub enum TerminalViewEvent {
     /// Files were dropped on a pane of another computer: their paths mean nothing in its shell, so they are not typed,
     /// and the window decides what to do with the files.
     Dropped(Vec<PathBuf>),
+    /// Files were dropped and the name of one holds a control character: none of the drop is typed, and the pane says so.
+    NotTyped,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -1414,12 +1416,10 @@ impl TerminalView {
             cx.emit(TerminalViewEvent::Dropped(paths.paths().to_vec()));
             return;
         }
-        let mut text = paths
-            .paths()
-            .iter()
-            .map(|path| shell_quote(&path.to_string_lossy()))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let Some(mut text) = quoted_paths(paths.paths()) else {
+            cx.emit(TerminalViewEvent::NotTyped);
+            return;
+        };
         if text.is_empty() {
             return;
         }
@@ -1911,22 +1911,34 @@ impl gpui_kit::EntityInputHandler for TerminalView {
     }
 }
 
-/// Quotes text for a POSIX shell; plain paths stay as they are.
-pub(crate) fn shell_quote(text: &str) -> String {
+/// What a pane says when a name was not typed into it because it holds a control character (see `shell_quote`).
+pub(crate) const NOT_TYPED: &str = "That name holds a control character: it is not typed";
+
+/// Quotes text for a POSIX shell; plain paths stay as they are. A name with a control character in it (a byte below 0x20, or
+/// 0x7f) gets none: no quotes make it safe for every shell, for the line editor of a shell sees such a byte as a key (a line
+/// break sends the line, Ctrl-C or Esc cuts it) whatever is round it. Whoever was to type the name types nothing, and says why
+/// (`NOT_TYPED`).
+pub(crate) fn shell_quote(text: &str) -> Option<String> {
+    if text.chars().any(|ch| ch.is_ascii_control()) {
+        return None;
+    }
     let plain = !text.is_empty()
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '='));
-    if plain {
-        text.to_string()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
+    Some(if plain { text.to_string() } else { format!("'{}'", text.replace('\'', "'\\''")) })
+}
+
+/// What a drop of files types: their paths quoted for the shell, one after the other. None when the name of one holds a control
+/// character (see `shell_quote`): nothing of the drop is typed then.
+fn quoted_paths(paths: &[PathBuf]) -> Option<String> {
+    let quoted: Option<Vec<String>> = paths.iter().map(|path| shell_quote(&path.to_string_lossy())).collect();
+    Some(quoted?.join(" "))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{autoscroll_lines, looked_back_for, rows_from_top, shell_quote};
+    use super::{PathBuf, autoscroll_lines, looked_back_for, quoted_paths, rows_from_top, shell_quote};
 
     #[test]
     fn a_drag_past_the_edge_scrolls_faster_the_further_it_is_from_it() {
@@ -1946,11 +1958,40 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_types_the_paths_quoted_one_after_the_other_and_nothing_when_a_name_holds_a_control_character() {
+        let drop = |names: &[&str]| quoted_paths(&names.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(drop(&["/tmp/a.txt", "/tmp/My Files/b.txt"]).as_deref(), Some("/tmp/a.txt '/tmp/My Files/b.txt'"));
+        assert_eq!(drop(&[]).as_deref(), Some(""));
+        assert_eq!(drop(&["/tmp/a.txt", "/tmp/b\u{3}c"]), None, "one name that is not typed keeps the whole drop from being typed");
+        assert_eq!(drop(&["/tmp/a\nb"]), None);
+    }
+
+    #[test]
     fn paths_are_quoted_only_when_needed() {
-        assert_eq!(shell_quote("/usr/local/bin"), "/usr/local/bin");
-        assert_eq!(shell_quote("/Users/me/My Files/a.txt"), "'/Users/me/My Files/a.txt'");
-        assert_eq!(shell_quote("it's"), "'it'\\''s'");
-        assert_eq!(shell_quote(""), "''");
+        assert_eq!(shell_quote("/usr/local/bin").as_deref(), Some("/usr/local/bin"));
+        assert_eq!(shell_quote("/Users/me/My Files/a.txt").as_deref(), Some("'/Users/me/My Files/a.txt'"));
+        assert_eq!(shell_quote("it's").as_deref(), Some("'it'\\''s'"));
+        assert_eq!(shell_quote("").as_deref(), Some("''"));
+        // Letters that are not ASCII are only a name.
+        assert_eq!(shell_quote("caf\u{e9} \u{1f600}").as_deref(), Some("'caf\u{e9} \u{1f600}'"));
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_is_not_quoted_for_no_quoting_makes_it_safe() {
+        // Every byte below 0x20 and 0x7f, in the middle of a name, at its ends, and alone: a line editor sees each as a key
+        // whatever quotes are round it.
+        let controls: Vec<char> = (0u8..0x20).map(char::from).chain(['\u{7f}']).collect();
+        for control in controls {
+            for name in [format!("a{control}b"), format!("{control}"), format!("/tmp/{control}"), format!("{control}x y"), format!("it's{control}")] {
+                assert_eq!(shell_quote(&name), None, "{name:?} was quoted");
+            }
+        }
+        // And whatever a name is, what comes back holds none of those bytes.
+        for name in ["plain", "a b", "it's", "", "caf\u{e9}", "\u{85}", "line\nbreak", "tab\tname", "\u{1b}[31m", "\u{7f}"] {
+            if let Some(quoted) = shell_quote(name) {
+                assert!(!quoted.bytes().any(|byte| byte < 0x20 || byte == 0x7f), "{name:?} gave {quoted:?}");
+            }
+        }
     }
 
     #[test]

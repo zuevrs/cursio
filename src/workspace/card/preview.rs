@@ -108,6 +108,13 @@ pub(super) fn editing(config: Option<&str>, visual: Option<&str>, editor: Option
     }
 }
 
+/// What is typed into the shell of a tab to work on a file in an editor of a terminal, with the line break that sends it. None
+/// when the name of the file holds a control character (see `view::shell_quote`): nothing is typed for it.
+fn editor_line(command: &str, path: &Path) -> Option<String> {
+    let inside = crate::view::shell_quote(&path.to_string_lossy())?;
+    Some(format!("{command} {inside}\r"))
+}
+
 /// An app's name that is to be given to `files::open` for the run of the program: kept once for each name.
 fn app_name(app: &str) -> &'static str {
     static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
@@ -206,9 +213,12 @@ impl Workspace {
             Editing::App(app) => files::open(&path, files::Open::With(app_name(&app))),
             Editing::Default => files::open(&path, files::Open::Default),
             Editing::Terminal(command) => {
-                let inside = crate::view::shell_quote(&path.to_string_lossy());
+                let Some(line) = editor_line(&command, &path) else {
+                    self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+                    return;
+                };
                 self.preview_close(window, cx);
-                self.open_tab(Some(root), Some(format!("{command} {inside}\r")), window, cx);
+                self.open_tab(Some(root), Some(line), window, cx);
             }
         }
     }
@@ -584,6 +594,15 @@ mod tests {
         assert_eq!(editing(None, None, Some("emacs -nw")), term("emacs -nw"));
         // A program named in the config, in lower case, is run as one.
         assert_eq!(editing(Some("hx"), None, None), term("hx"));
+    }
+
+    #[test]
+    fn an_editor_of_a_terminal_is_typed_the_file_quoted_and_not_a_file_whose_name_holds_a_control_character() {
+        assert_eq!(editor_line("nvim", Path::new("/p/src/a.rs")).as_deref(), Some("nvim /p/src/a.rs\r"));
+        assert_eq!(editor_line("emacs -nw", Path::new("/p/my notes.md")).as_deref(), Some("emacs -nw '/p/my notes.md'\r"));
+        for name in ["/p/a\nb", "/p/a\rb", "/p/\u{1b}[2J", "/p/a\u{3}", "/p/a\u{7f}"] {
+            assert_eq!(editor_line("vim", Path::new(name)), None, "{name:?}");
+        }
     }
 
     #[test]
