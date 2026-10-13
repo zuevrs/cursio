@@ -195,7 +195,10 @@ impl Workspace {
         let items = self.strip_items();
         // The pinned tabs are small and stand before the strip that moves: its room is for the others.
         let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
-        let cell = tabs::cell_width(room, items.len() - pinned_items);
+        // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
+        // the row does not run over for that moment.
+        let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
+        let cell = tabs::cell_width(room, items.len() - pinned_items + going);
         // The first tab of each run of a project says which it is, if all of them
         // fit with that said: with more tabs than room, their colour is all they have.
         let labels: Vec<Option<(String, f32)>> = {
@@ -219,7 +222,8 @@ impl Workspace {
                     said[*ix] = Some(tabs::label_of(&projects::name_of(root)));
                 }
             }
-            let loose = items.len() - pinned_items;
+            // The tab that is going still takes its room, so the names of the projects come back when it is gone, not before.
+            let loose = items.len() - pinned_items + going;
             let needed = loose as f32 * tabs::MIN_WIDTH
                 + loose.saturating_sub(1) as f32 * tabs::GAP
                 + said.iter().flatten().map(|(_, width)| *width).sum::<f32>()
