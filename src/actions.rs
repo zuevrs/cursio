@@ -66,6 +66,8 @@ actions!(
         NextPrompt,
         SelectLastOutput,
         CopyLastOutput,
+        // The output of the block the pointer is on.
+        SelectBlockOutput,
     ]
 );
 

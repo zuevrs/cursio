@@ -2904,6 +2904,7 @@ impl SettingsView {
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
+        let notify_commands = self.switch("notify-commands", config.terminal.notify_commands, Pick::NotifyCommands, cx);
         let now = config.terminal.scrollback;
         let scrollback = self.stepper(
             "scrollback",
@@ -2946,6 +2947,12 @@ impl SettingsView {
                 words: "history file histfile path commands where zsh bash fish",
                 body: self.history_file_block(window, cx).into_any_element(),
             },
+            self.row(
+                "Tell me when a long command ends",
+                "A command that ran for more than ten seconds and is over while Cursio is in the background says so, with the status it ended with. For shells that say where their commands are",
+                "notify notification finished done exit status long command block osc 133 background",
+                notify_commands,
+            ),
         ]
     }
 
