@@ -138,20 +138,11 @@ pub(super) fn lines_in(shown: &diff::Diff, start: (DiffSide, usize), end: (DiffS
     all[a.min(b)..=a.max(b)].iter().map(|(hunk_ix, line_ix, _)| (*hunk_ix, *line_ix)).collect()
 }
 
-fn sign(side: diff::Side) -> &'static str {
-    match side {
-        diff::Side::Added => "+",
-        diff::Side::Removed => "-",
-        diff::Side::Context => " ",
-        diff::Side::Note => "",
-    }
-}
-
 /// What an agent is told of lines picked out of a change: the head of each hunk they are in, and the lines. Not more of them
-/// than an agent is given in one go.
+/// than an agent is given in one go, and of each line not more than `diff::MOST_SENT_LINE` characters.
 pub(super) fn selection_for_agent(path: &str, shown: &diff::Diff, lines: &[(usize, usize)]) -> String {
-    let mut out = format!("This part of a change in `{path}` (git diff):\n```diff\n");
-    let (mut head, mut told) = (None, 0);
+    let mut block = String::new();
+    let (mut head, mut told, mut cut) = (None, 0, 0);
     for &(hunk_ix, line_ix) in lines {
         let Some(hunk) = shown.hunks.get(hunk_ix) else { continue };
         let Some(line) = hunk.lines.get(line_ix) else { continue };
@@ -159,20 +150,17 @@ pub(super) fn selection_for_agent(path: &str, shown: &diff::Diff, lines: &[(usiz
             break;
         }
         if head != Some(hunk_ix) {
-            out.push_str(&hunk.head);
-            out.push('\n');
+            block.push_str(&diff::plain(&hunk.head, diff::MOST_QUOTED));
+            block.push('\n');
             head = Some(hunk_ix);
         }
-        out.push_str(sign(line.side));
-        out.push_str(&line.text);
-        out.push('\n');
+        block.push_str(&diff::sent_line(line, &mut cut));
         told += 1;
     }
     if lines.len() > told {
-        out.push_str(&format!("... and {} more lines\n", lines.len() - told));
+        block.push_str(&format!("... and {} more lines\n", lines.len() - told));
     }
-    out.push_str("```\n");
-    out
+    diff::fenced(&format!("This part of a change in `{}` (git diff):\n", diff::plain(path, diff::MOST_SENT_LINE)), block, cut)
 }
 
 /// The piece that `n` (forward) or `p` goes to from the one it stopped at: the first one when it had not stopped, and the
@@ -781,6 +769,27 @@ mod tests {
         assert!(two.contains("@@ -1,6 +1,6 @@\n line 06\n@@ -18,6 +18,7 @@ line 17\n line 18\n"), "{two}");
         let all = vec![(0, 0); MOST_SELECTED + 5];
         assert!(selection_for_agent("lib.txt", &shown, &all).contains("... and 5 more lines"));
+    }
+
+    #[test]
+    fn lines_picked_out_are_cut_like_the_lines_of_a_hunk_and_a_line_that_is_a_fence_does_not_end_them() {
+        let line = |side, text: String, new| diff::Line { side, text, old: None, new: Some(new) };
+        let shown = diff::Diff {
+            hunks: vec![diff::Hunk {
+                head: "@@ -1,2 +1,3 @@".to_string(),
+                lines: vec![
+                    line(diff::Side::Added, "z".repeat(3 << 20), 1),
+                    line(diff::Side::Added, "```".to_string(), 2),
+                    line(diff::Side::Added, "a\u{1b}b".to_string(), 3),
+                ],
+            }],
+            binary: false,
+        };
+        let told = selection_for_agent("min.js", &shown, &[(0, 0), (0, 1), (0, 2)]);
+        assert!(told.len() < 10_000, "{} bytes were handed over", told.len());
+        assert!(!told.chars().any(|ch| ch.is_control() && ch != '\n'), "a control character went with it: {told:?}");
+        assert!(told.contains("\n````diff\n") && told.contains("\n+a\u{fffd}b\n"), "{told}");
+        assert!(told.ends_with("... 1 line is cut at 2000 characters\n````\n"), "{told}");
     }
 
     #[test]
