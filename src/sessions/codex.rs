@@ -13,6 +13,7 @@
 
 use super::*;
 use std::io::{Seek, SeekFrom};
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
@@ -493,7 +494,11 @@ fn ask_database(file: &Path) -> Option<Vec<u8>> {
 /// What a program says when it ends well within `within`, and no more than `MOST_ANSWER` of it; none when it fails, or does not end
 /// in time (it is ended), or cannot be run. It has nothing to read and its errors are nobody's.
 fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // The program leads a group of its own, so that what it started goes with it when it is ended: a wrapper (a shell that does not
+    // hand over to its last command, a script that runs the real program) would else leave that one holding the pipe, and the read
+    // below would wait for it to end by itself.
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().ok()?;
+    let pid = child.id() as i32;
     let mut out = child.stdout.take()?;
     // Read as it comes, so that a program that says a lot is not left waiting for room in the pipe while the clock runs.
     let reader = std::thread::spawn(move || {
@@ -507,6 +512,10 @@ fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < ends => std::thread::sleep(Duration::from_millis(5)),
             _ => {
+                // SAFETY: signals the group of the program that was just started, which is not yet waited for, so its number is its own.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -723,7 +732,9 @@ mod tests {
         assert_eq!(said.as_deref(), Some(&b"[1]\n"[..]));
         let begun = Instant::now();
         let mut slow = Command::new("sh");
-        slow.args(["-c", "sleep 30"]);
+        // Not the last command of the shell, so the shell stays the parent of `sleep` (as dash does even for the last one): ending the
+        // shell alone would leave `sleep` holding the pipe for the thirty seconds.
+        slow.args(["-c", "sleep 30; true"]);
         assert_eq!(run_within(slow, Duration::from_millis(300)), None);
         let mut flood = Command::new("sh");
         flood.args(["-c", "yes | head -c 40000000"]);
