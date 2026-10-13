@@ -488,7 +488,9 @@ mod tests {
 
     fn json_in(root: &Path, words: &[&str]) -> (i32, Value) {
         let mut all = words.to_vec();
-        all.push("--json");
+        // The option goes before the two dashes: what follows them is words.
+        let at = all.iter().position(|word| *word == "--").unwrap_or(all.len());
+        all.insert(at, "--json");
         let (code, out, err) = git_in(root, &all);
         assert!(err.is_empty(), "{err}");
         assert_eq!(out.lines().count(), 1, "one line of JSON: {out:?}");
