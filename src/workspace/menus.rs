@@ -278,13 +278,12 @@ impl Workspace {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let Some(mark) = tree.mark_of(path) else { return };
         let root = tree.root().to_path_buf();
-        let inside = crate::view::shell_quote(&path.strip_prefix(&root).unwrap_or(path).to_string_lossy());
-        let command = if mark == files::Mark::Untracked {
-            format!("git diff --no-index -- /dev/null {inside}")
-        } else {
-            format!("git diff HEAD -- {inside}")
+        let inside = path.strip_prefix(&root).unwrap_or(path).to_string_lossy();
+        let Some(line) = changes_line(&inside, mark == files::Mark::Untracked) else {
+            self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+            return;
         };
-        self.open_tab(Some(root), Some(format!("{command}\r")), window, cx);
+        self.open_tab(Some(root), Some(line), window, cx);
     }
 
     /// Asks git what has changed in the project that is shown, here or over
@@ -394,9 +393,28 @@ fn changes_held(floor: Duration, took: Duration, since: Option<Duration>) -> Dur
     }
 }
 
+/// What is typed into the shell of the tab that shows what changed in a file (its path from the project's folder), with the line
+/// break that sends it: git's diff of it against the last commit, or against nothing for a file that git does not know yet. None
+/// when the name holds a control character (see `view::shell_quote`): nothing is typed for it.
+fn changes_line(inside: &str, untracked: bool) -> Option<String> {
+    let inside = crate::view::shell_quote(inside)?;
+    Some(if untracked { format!("git diff --no-index -- /dev/null {inside}\r") } else { format!("git diff HEAD -- {inside}\r") })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_shows_a_change_is_typed_for_a_name_that_is_quoted_and_is_not_typed_for_one_with_a_control_character() {
+        assert_eq!(changes_line("src/a.rs", false).as_deref(), Some("git diff HEAD -- src/a.rs\r"));
+        assert_eq!(changes_line("my notes/it's.txt", false).as_deref(), Some("git diff HEAD -- 'my notes/it'\\''s.txt'\r"));
+        assert_eq!(changes_line("new.txt", true).as_deref(), Some("git diff --no-index -- /dev/null new.txt\r"));
+        for name in ["a\nb", "a\rb", "a\u{3}b", "\u{1b}[2J", "a\u{7f}", "x y\u{15}"] {
+            assert_eq!(changes_line(name, false), None, "{name:?}");
+            assert_eq!(changes_line(name, true), None, "{name:?}");
+        }
+    }
 
     #[test]
     fn git_is_left_alone_for_three_times_what_the_last_asking_took_and_never_less_than_the_floor() {

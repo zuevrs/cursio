@@ -269,9 +269,13 @@ impl Workspace {
         if beside && !self.tabs.is_empty() {
             // The new shell begins where this pane is: it is told to go to the folder of the session first, unless it is there.
             let input = if self.current_directory(cx).as_deref() == Some(past.cwd.as_path()) {
-                format!("{command}\r")
+                Some(format!("{command}\r"))
             } else {
-                format!("cd {} && {command}\r", crate::view::shell_quote(&past.cwd.to_string_lossy()))
+                cd_then(&past.cwd, &command)
+            };
+            let Some(input) = input else {
+                self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+                return;
             };
             self.split_with(Axis::Columns, Some(input), window, cx);
         } else {
@@ -288,6 +292,12 @@ impl Workspace {
             tab.name = Some(name);
         }
     }
+}
+
+/// What is typed into a new shell to go to a folder and run a command there, with the line break that sends it. None when the name
+/// of the folder holds a control character (see `view::shell_quote`): nothing is typed for it.
+fn cd_then(folder: &Path, command: &str) -> Option<String> {
+    Some(format!("cd {} && {command}\r", crate::view::shell_quote(&folder.to_string_lossy())?))
 }
 
 /// The last lines of what a screen shows, as words to find its tab by: what was run and what it said.
@@ -309,6 +319,15 @@ mod tests {
         assert_eq!(last_lines("", 2), "");
         let long = "x".repeat(500);
         assert_eq!(last_lines(&long, 1).len(), 120);
+    }
+
+    #[test]
+    fn a_session_goes_back_through_a_cd_to_its_folder_that_is_quoted_and_not_typed_for_a_name_with_a_control_character() {
+        assert_eq!(cd_then(Path::new("/p/app"), "claude --resume x").as_deref(), Some("cd /p/app && claude --resume x\r"));
+        assert_eq!(cd_then(Path::new("/p/my app"), "codex resume y").as_deref(), Some("cd '/p/my app' && codex resume y\r"));
+        for name in ["/p/a\nb", "/p/a\rb", "/p/\u{1b}[2J", "/p/a\u{3}", "/p/a\u{7f}"] {
+            assert_eq!(cd_then(Path::new(name), "claude"), None, "{name:?}");
+        }
     }
 
     #[test]

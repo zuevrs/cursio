@@ -422,6 +422,7 @@ impl Workspace {
                     TerminalViewEvent::Copied(chars) => this.note_copy(id, *chars, cx),
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
                     TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
+                    TerminalViewEvent::NotTyped => this.say(id, crate::view::NOT_TYPED.to_string(), true, cx),
                 }
             }),
         ];

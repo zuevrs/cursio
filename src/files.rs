@@ -532,7 +532,8 @@ pub fn mention(path: &Path, base: &Path, for_agent: bool) -> String {
         // `@name` ends at a space: a name that has one is put in quotes after the `@`.
         if text.contains(char::is_whitespace) { format!("@\"{text}\"") } else { format!("@{text}") }
     } else {
-        crate::view::shell_quote(&text)
+        // It holds no control character now (they are U+FFFD above), so it is always quoted.
+        crate::view::shell_quote(&text).unwrap_or_default()
     }
 }
 
