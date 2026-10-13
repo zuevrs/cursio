@@ -1,0 +1,59 @@
+# Other computers
+
+A computer that is not this one (a Mac mini, a Linux server, a box in the cloud) can be in the same window. Its shells and agents
+run there, in its own session server; the window shows them like the ones here, and they keep running when the window is closed.
+
+## How it is reached
+
+Cursio runs `cursio --stdio` on the other computer over `ssh`, which joins its input and output to the session server there. Nothing
+but `ssh` is needed between the two, and `ssh` does the login with whatever keys, agent and settings you have for it. The names
+of your own `~/.ssh/config` `Host` entries are offered in the palette.
+
+The other computer needs a Cursio. On a Linux computer it is the part with no window:
+
+```sh
+cargo build --locked --release --no-default-features
+```
+
+The app can also put it there: Settings, Computers, "Install there" copies the program for that kind of computer (the bundle has
+the two for Linux when `./bundle.sh` was run with the musl targets) and says what it did. `cursio doctor --machines` says, for
+each computer of the config, whether it can be reached and which Cursio it has.
+
+```sh
+cursio doctor --machines
+```
+
+## Adding one
+
+Settings, Computers, or by hand in `config.toml`:
+
+```toml
+[[machine]]
+name = "devbox"
+host = "me@devbox.example.com"
+```
+
+The other keys of a `[[machine]]` are `command` (the Cursio to run there, when it is not on the path), `ssh_args` (more arguments
+for `ssh`) and `watch` (keep an eye on its agents on the rail whether or not it is open). A port of that computer can be shown
+on this one with `[[forward]]` (`machine`, `local`, `remote`, `label`).
+
+## When it drops
+
+A computer that drops comes back by itself: Cursio tries again after 1, 2, 4 ... up to 30 seconds, and a connection that goes
+silent is cut after 25 seconds. While it is away the chip says Reconnecting, the panes are veiled, and typing is refused, never
+sent late. What no waiting mends (a refused login, an unknown host key, no Cursio there) is said once.
+
+## The command line, there
+
+Commands about the computer they run on take `--machine NAME`: the Cursio on that computer runs it, and what it prints is
+printed here.
+
+```sh
+cursio git --machine devbox status
+cursio sessions --machine devbox --json
+cursio hooks look --machine devbox
+cursio doctor --machine devbox
+cursio schedule list --machine devbox
+```
+
+`cursio worktree` takes it too. These need a computer called `devbox` in the config, so they are examples to adapt.
