@@ -283,13 +283,13 @@ impl Workspace {
     }
 
     /// The tab of a card is closed, and the overview stays, with the keyboard still in it.
-    fn close_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_card(&mut self, ix: usize, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
-        // A pinned tab asks first: the card stays until it is asked again.
+        // A pinned tab asks first: the card stays until it is asked again (and not by the second click of a double click).
         let before = self.tabs.len();
-        self.request_close_tab(ix, window, cx);
+        self.request_close_tab_with(ix, repeated, window, cx);
         if self.tabs.len() == before {
             return;
         }
@@ -600,9 +600,9 @@ impl Workspace {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.close_card(ix, window, cx);
+                    this.close_card(ix, event.click_count > 1, window, cx);
                 }),
             )
             .child(
@@ -702,9 +702,9 @@ impl Workspace {
                             .hover(|style| style.bg(theme.pill_hover))
                             .active(|style| style.bg(theme.pill_active))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
-                                this.close_card(ix, window, cx);
+                                this.close_card(ix, event.click_count() > 1, window, cx);
                             }))
                             .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
                         move || format!("overview-close-{ix}"),

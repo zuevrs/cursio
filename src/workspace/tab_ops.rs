@@ -1,9 +1,6 @@
 use super::*;
 use crate::config::ClosedTab;
 
-/// How long a second ask to close a pinned tab is taken as the answer to the first.
-const PIN_CONFIRM: Duration = Duration::from_secs(6);
-
 /// A tab that was closed a moment ago, drawn on its way out: it is gone from the tabs at once, and this is only its
 /// picture, narrowing and fading where it was while the tabs after it come to the gap.
 pub(super) struct Leaving {
@@ -296,7 +293,7 @@ impl Workspace {
         if tabs::move_item(&mut self.tabs, from, to) {
             self.active = tabs::follow(self.active, from, to);
         }
-        self.closing_pinned = None;
+        self.closing_pinned.forget();
         self.scroll_to_tab(self.active);
         self.touch(cx);
         cx.notify();
@@ -387,21 +384,22 @@ impl Workspace {
     // ---- closing tabs, and bringing one back ------------------------------
 
     /// A tab is asked to be closed (by a key, the menu or the wheel; not because its program ended). A pinned tab is
-    /// asked about once: the same ask again, in a few seconds, closes it.
+    /// asked about once: the same ask again, once the question could be read and in a few seconds, closes it.
     pub(super) fn request_close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.request_close_tab_with(ix, false, window, cx);
+    }
+
+    /// The same, for a press that knows whether it is the second of a double click (`repeated`): that one is not the answer.
+    pub(super) fn request_close_tab_with(&mut self, ix: usize, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else {
             return;
         };
         let id = tab.id;
-        if tab.pinned {
-            let again = self.closing_pinned.is_some_and(|(asked, at)| asked == id && at.elapsed() < PIN_CONFIRM);
-            if !again {
-                self.closing_pinned = Some((id, Instant::now()));
-                self.say_here("Close pinned tab? Close it again to confirm".to_string(), false, cx);
-                return;
-            }
+        if tab.pinned && !self.closing_pinned.press(id, Instant::now(), repeated) {
+            self.say_here("Close pinned tab? Close it again to confirm".to_string(), false, cx);
+            return;
         }
-        self.closing_pinned = None;
+        self.closing_pinned.forget();
         self.close_tab_at(ix, window, cx);
     }
 
@@ -430,7 +428,7 @@ impl Workspace {
     }
 
     /// Closes the tabs of the project the tab in front is grouped under, the pinned ones left. It says how many and asks
-    /// once, as a pinned tab does: the same ask again, in a few seconds, closes them.
+    /// once, as a pinned tab does: the same ask again, once the question could be read and in a few seconds, closes them.
     pub(super) fn close_project_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.tab_root_at(self.active) else {
             self.say_here("This tab is not in a project: there are no tabs of it to close".to_string(), true, cx);
@@ -450,13 +448,10 @@ impl Workspace {
             self.say_here(format!("All the tabs are of {name}: closing them would leave none"), true, cx);
             return;
         }
-        let again = self.closing_project.as_ref().is_some_and(|(asked, at)| *asked == root && at.elapsed() < PIN_CONFIRM);
-        if !again {
-            self.closing_project = Some((root, Instant::now()));
+        if !self.closing_project.press(root, Instant::now(), false) {
             self.say_here(format!("Close the {} tabs of {name}? Do it again to confirm", doomed.len()), false, cx);
             return;
         }
-        self.closing_project = None;
         for id in doomed {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
                 self.close_tab_at(ix, window, cx);

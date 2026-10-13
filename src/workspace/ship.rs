@@ -631,7 +631,9 @@ pub(super) struct Ship {
     pub author: Option<(PathBuf, Result<String, gitops::Error>)>,
     pub authoring: Option<Task<()>>,
     // What is asked a second time.
-    pub discarding: Option<(Group, String)>,
+    pub discarding: confirm::Confirm<(Group, String)>,
+    /// Puts the question of Discard away when it has waited long enough, and has the window drawn without it.
+    pub expiry: Option<Task<()>>,
     pub force: bool,
     /// The small menu of the push row is open.
     pub menu: bool,
@@ -658,7 +660,7 @@ impl Ship {
 
     /// Something that can be asked a second time is waiting for the answer.
     pub(super) fn asking(&self) -> bool {
-        self.discarding.is_some() || self.force || self.chip || self.menu
+        self.discarding.asked().is_some() || self.force || self.chip || self.menu
     }
 
     pub(super) fn pr(&self) -> Option<&gitops::Pr> {
@@ -872,12 +874,14 @@ impl Workspace {
         }
         // A question that Escape answers is dropped when the keyboard went elsewhere: a click on something else is "no".
         let ship = &mut self.files.card.ship;
+        // And when it has waited longer than it is kept: the same click asks again.
+        ship.discarding.expire(Instant::now());
         if let Some(focus) = ship.focus.clone()
             && ship.asking()
             && !focus.is_focused(window)
             && !ship.chip
         {
-            ship.discarding = None;
+            ship.discarding.forget();
             ship.force = false;
             ship.menu = false;
             cx.notify();
@@ -903,7 +907,7 @@ impl Workspace {
         if !ship.asking() {
             return;
         }
-        ship.discarding = None;
+        ship.discarding.forget();
         ship.force = false;
         ship.chip = false;
         ship.menu = false;
@@ -964,7 +968,7 @@ impl Workspace {
                 ship.problem = Some(Problem { at, words, command, output, open: false });
                 // It may have changed what is shown anyway.
                 ship.stale = true;
-                ship.discarding = None;
+                ship.discarding.forget();
                 ship.force = false;
             }
             Ok(value) => {
@@ -973,7 +977,7 @@ impl Workspace {
                     let (of, settled) = ship.read.take().map(|read| (read.of, read.settled)).unwrap_or_default();
                     ship.read = Some(Read { root: root.clone(), status, at: Instant::now(), of, settled });
                 }
-                ship.discarding = None;
+                ship.discarding.forget();
                 ship.force = false;
                 match &what {
                     Do::Commit { message, .. } => {
@@ -1053,17 +1057,26 @@ impl Workspace {
         self.ship_run(what, window, cx);
     }
 
-    /// The first click on Discard turns it into a question; the second, on that same file, does it.
-    pub(super) fn ship_discard(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+    /// The first click on Discard turns it into a question; the second, on that same file and once the question could be
+    /// read, does it. The second click of a double click does not (`repeated`), and nor does one that comes a moment after
+    /// the first: what is thrown away cannot be taken back.
+    pub(super) fn ship_discard(&mut self, row: &Row, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !row.discardable() {
             return;
         }
-        if self.files.card.ship.discarding.as_ref() == Some(&row.key()) {
+        if self.files.card.ship.discarding.press(row.key(), Instant::now(), repeated) {
             self.ship_run(Do::Discard(row.file.here()), window, cx);
             return;
         }
-        self.files.card.ship.discarding = Some(row.key());
         self.ship_ask_focus(window, cx);
+        // A question that is not answered goes away by itself: the window is drawn again when it does.
+        self.files.card.ship.expiry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(confirm::KEPT_FOR + Duration::from_millis(50)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.files.card.ship.discarding.expire(Instant::now());
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -1465,7 +1478,7 @@ impl Workspace {
                 problem.output.as_ref().map(|output| format!(" [output{}: {}]", if problem.open { " shown" } else { "" }, output.lines().next().unwrap_or(""))).unwrap_or_default(),
             ));
         }
-        if let Some(key) = &ship.discarding {
+        if let Some(key) = ship.discarding.asked() {
             out.push_str(&format!("ship discarding: {}\n", key.1));
         }
         if ship.force {

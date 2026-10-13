@@ -182,8 +182,8 @@ impl Workspace {
             .when(has_chat || switch_to.is_some(), |this| {
                 // The two forms as one choice of two, raised where it is: the same control as the other choices of the app.
                 let choose = |want: Form| {
-                    cx.listener(move |this, _: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
-                        Some(to) if to == want => this.switch_form(id, window, cx),
+                    cx.listener(move |this, event: &ClickEvent, window, cx| match this.form_to_switch_to(id, cx) {
+                        Some(to) if to == want => this.switch_form_with(id, event.click_count() > 1, window, cx),
                         Some(_) => {}
                         None => this.show_chat(id, want == Form::Chat, window, cx),
                     })

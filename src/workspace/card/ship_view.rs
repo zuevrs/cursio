@@ -292,7 +292,7 @@ impl Workspace {
             (_, Some(change)) => change.mark.letter().to_string(),
         };
         let group_name = SharedString::from(format!("ship-row-{ix}"));
-        let armed = ship.discarding.as_ref() == Some(&entry.key());
+        let armed = ship.discarding.asked() == Some(&entry.key());
         let staged = entry.group == Group::Staged;
         let locked = !entry.tickable();
         let busy = ship.busy.is_some();
@@ -425,9 +425,9 @@ impl Workspace {
                             .child(if armed { "Discard? yes" } else { "Discard" })
                             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                             .when(!busy, |button| {
-                                button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
-                                    this.ship_discard(&discard, window, cx);
+                                    this.ship_discard(&discard, event.click_count() > 1, window, cx);
                                 }))
                             }),
                         move || format!("ship-discard-{ix}"),
