@@ -18,6 +18,11 @@
 //! comment, a string that goes on, a heredoc, a fence) kept in the `Highlighter`; so a block that is still being said is
 //! coloured once for each line (`Growing`), and a viewer of a diff can colour the lines it shows in order, one by one.
 //!
+//! Who asks: the chat's blocks of code (`Growing`, in `chat_ui::code_plan`) and the lines that a `read` tool printed (a `Highlighter`
+//! that goes through them, in `chat_ui::Reading`). `spans` is the call for a whole text at once, left ready for a tool row that shows
+//! a file; a diff viewer holds one `Highlighter` of the file's language and gives it the lines of the file in order, after the sign
+//! that each line has in the diff.
+//!
 //! The colours themselves (which kind is which colour, in a theme) are `colors`, the one part that has a window behind it.
 #![allow(dead_code)]
 
@@ -33,7 +38,7 @@ mod colors;
 mod tests;
 
 #[cfg(feature = "gui")]
-pub use colors::{Palette, palette};
+pub use colors::{Palette, palette, palette_on};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour
 /// does for it is not worth the lines that it makes.

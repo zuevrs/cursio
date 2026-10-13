@@ -3248,7 +3248,7 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
     let ground = plan.palette.ground;
     let text = plan.palette.text;
     let foot = more.is_some() || fewer.is_some();
-    div()
+    let card = div()
         .w_full()
         .flex()
         .flex_col()
@@ -3304,8 +3304,9 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
                     .children(more)
                     .children(fewer),
             )
-        })
-        .into_any_element()
+        });
+    // A script finds the block, to look at its colours, by this name.
+    named(card, move || format!("chat-code-{id}")).into_any_element()
 }
 
 /// A file, as a card: a picture of it when it is one, else what kind it is.
@@ -3451,6 +3452,52 @@ fn first_line(lines: &[Detail]) -> Option<String> {
     })
 }
 
+/// The language of the file that a `read` tool printed, from the path in its title ("Read src/main.rs"). It is none for any other kind of
+/// tool, and for a title with no path in it of a language that is known: then what it printed is plain, as before.
+fn read_lang(tool: &Tool) -> Option<highlight::Lang> {
+    if tool.kind != "read" {
+        return None;
+    }
+    let bare = |c: char| matches!(c, '`' | '\'' | '"' | ',' | ':' | ';' | '(' | ')');
+    tool.title.split_whitespace().find_map(|word| highlight::Lang::from_path(std::path::Path::new(word.trim_matches(bare))))
+}
+
+/// How many bytes at the start of a printed line are the number that the tool put before the file's own line ("  12\t...", "12\u{2192}..."),
+/// as `cat -n` prints a file. They are not code: they are left as they are and the colours begin after them.
+fn number_width(line: &str) -> usize {
+    let digits = line.trim_start_matches(' ');
+    let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+    match digits[count..].chars().next() {
+        Some(sign @ ('\t' | '\u{2192}')) if count > 0 => line.len() - digits.len() + count + sign.len_utf8(),
+        _ => 0,
+    }
+}
+
+/// The lines of a file that a tool printed, in colour: one `highlight::Highlighter` goes through them in order, so that a comment or
+/// a string that goes on over a line is still one, with the colours fitted to the ground of the card that shows them.
+struct Reading {
+    lines: highlight::Highlighter,
+    palette: highlight::Palette,
+}
+
+impl Reading {
+    fn new(lang: highlight::Lang, theme: Theme) -> Reading {
+        Reading { lines: highlight::Highlighter::new(lang), palette: highlight::palette_on(&theme, over(theme.chip, pane(theme))) }
+    }
+
+    /// A printed line as an element, with the colours of its words (those after the number that the tool put before it, if it did).
+    fn line(&mut self, text: &str) -> AnyElement {
+        let skip = number_width(text);
+        let spans = self.lines.line(&text[skip..]);
+        let runs: Vec<_> = spans
+            .iter()
+            .filter(|span| !self.palette.is_text(span.kind))
+            .map(|span| (span.range.start + skip..span.range.end + skip, HighlightStyle { color: Some(self.palette.color(span.kind)), ..Default::default() }))
+            .collect();
+        StyledText::new(SharedString::from(text.to_string())).with_highlights(runs).into_any_element()
+    }
+}
+
 /// What the agent did: a line with a picture of what kind of thing it was, its title, what came of it in a line, and how long it took;
 /// it opens to show what came of it. While it is at work its picture is the spinner.
 fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
@@ -3478,6 +3525,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
         _ => None,
     };
     let more = !lines.is_empty();
+    let lang = read_lang(tool);
     let preview = first_line(lines).filter(|_| !open);
     let toggle = view.clone();
     let header = div()
@@ -3533,7 +3581,10 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                     .font_family(mono.clone())
                     .text_size(px(CODE))
                     .text_color(dim)
-                    .child(SharedString::from(line)),
+                    .child(match lang {
+                        Some(lang) => Reading::new(lang, theme).line(&line),
+                        None => SharedString::from(line).into_any_element(),
+                    }),
             )
         });
     let header = named(header, move || format!("chat-tool-{ix}"));
@@ -3548,7 +3599,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
     let all = can_open && view.read_with(cx, |this, _| this.is_open(&format!("all-{ix}"), false)).unwrap_or(false);
     if open {
         let whole: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
-        card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(if all { details_most(whole, usize::MAX, theme, mono) } else { details_most(lines, cut, theme, mono) }));
+        card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) }));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
     card = card.children(all_control(ix, open && can_open, all, words, theme, view));
@@ -3670,8 +3721,14 @@ fn details(lines: &[Detail], theme: Theme, mono: &SharedString) -> Div {
 /// The lines of what a step printed or changed, as a code view shows them. A change is a diff block: the file is its head, the lines it
 /// added are green and the lines it took away red. It is a card like the others.
 fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
+    details_lit(lines, most, theme, mono, None)
+}
+
+/// `details_most`, where what a tool printed is the text of a file of a known language: its lines are in the colours of that language.
+fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>) -> Div {
     let dim = dim(theme);
     let shown = lines.iter().take(most);
+    let mut reading = lang.map(|lang| Reading::new(lang, theme));
     div()
         .w_full()
         .flex()
@@ -3702,7 +3759,7 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
                     .child(glyph(assets::FILE, 12.0, dim))
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(path.clone())));
             }
-            let (mark, text, color, fill, sign) = match line {
+            let (mark, text, mut color, fill, sign) = match line {
                 Detail::Output(text) => ("\u{2502}", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.accent, None, theme.accent),
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(theme.ok.opacity(0.14)), theme.ok),
@@ -3713,6 +3770,14 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
                 Detail::Left(count) => ("\u{2026}", format!("{count} lines left out"), dim, None, dim),
                 Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, over(theme.chip, pane(theme)), theme), None, theme.danger),
             };
+            // What a file's own lines say is read in the colour of the text, and its words in theirs.
+            let body: AnyElement = match (line, reading.as_mut()) {
+                (Detail::Output(_), Some(reading)) => {
+                    color = reading.palette.text;
+                    reading.line(&text)
+                }
+                _ => SharedString::from(text).into_any_element(),
+            };
             div()
                 .w_full()
                 .flex()
@@ -3721,7 +3786,7 @@ fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString
                 .when_some(fill, |this, fill| this.bg(fill))
                 .text_color(color)
                 .child(div().w(px(S3)).flex_none().text_color(sign).child(mark))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(text)))
+                .child(div().flex_1().min_w_0().truncate().child(body))
         }))
         .when(lines.len() > most, |this| {
             this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {} more lines", lines.len() - most))))
@@ -5211,6 +5276,30 @@ mod tests {
     }
 
     // ---- the colours of a block of code ----
+
+    #[test]
+    fn what_a_read_tool_printed_is_read_in_the_language_of_the_file_in_its_title() {
+        let tool = |title: &str, kind: &str| Tool { id: "t".into(), title: title.into(), kind: kind.into(), state: ToolState::Done, details: vec![], whole: vec![] };
+        assert_eq!(read_lang(&tool("Read src/main.rs", "read")), Some(highlight::Lang::Rust));
+        assert_eq!(read_lang(&tool("Read `Cargo.toml`", "read")), Some(highlight::Lang::Toml));
+        assert_eq!(read_lang(&tool("Reading \"web/app.tsx\":", "read")), Some(highlight::Lang::TypeScript));
+        assert_eq!(read_lang(&tool("Read File", "read")), None);
+        assert_eq!(read_lang(&tool("Read notes.unheard", "read")), None);
+        assert_eq!(read_lang(&tool("Run cat src/main.rs", "execute")), None, "only a reading is a file's text");
+    }
+
+    #[test]
+    fn the_number_a_tool_put_before_a_line_of_a_file_is_not_read_as_code() {
+        assert_eq!(number_width("fn main() {}"), 0);
+        assert_eq!(number_width("     1\tfn main() {}"), 7);
+        assert_eq!(number_width("12\u{2192}let x = 1;"), 2 + '\u{2192}'.len_utf8());
+        assert_eq!(number_width("  \tindented"), 0);
+        assert_eq!(number_width("2026 was a year"), 0, "digits that no tab or arrow follows are the text's own");
+        let theme = Theme::new(Appearance::Dark);
+        let mut reading = Reading::new(highlight::Lang::Rust, theme);
+        let _ = reading.line("     1\tlet x = \"a\";");
+        let _ = reading.line("");
+    }
 
     #[test]
     fn a_block_is_filled_with_the_ground_that_its_colours_are_fitted_to() {
