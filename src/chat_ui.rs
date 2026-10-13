@@ -595,6 +595,12 @@ impl ChatView {
             }
         }
         self.stamps.retain(|at, _| *at < log.items.len());
+        // What belongs to a message that is gone is let go of: a handle of the focus for each message that ever had its buttons drawn
+        // would be kept for good, and the tick of Copied would be on the message that has its place now.
+        self.strips.borrow_mut().retain(|at, _| *at < log.items.len());
+        if self.copied.is_some_and(|(at, _)| at >= log.items.len()) {
+            self.copied = None;
+        }
         note_times(&mut self.took, &log.items);
         // What the agent wrote since the last look counts, for a reader who is away from the end of the conversation.
         let said = log.items.get(seen..).map_or(0, |new| new.iter().filter(|item| matches!(item, Item::Said(_))).count());
@@ -628,6 +634,8 @@ impl ChatView {
                 self.flipped.clear();
                 self.folds.clear();
                 self.stamps.clear();
+                self.strips.borrow_mut().clear();
+                self.copied = None;
                 self.opened = None;
                 self.heads.clear();
                 self.spoke = false;
