@@ -548,6 +548,15 @@ fn settled_file(path: &Path) -> bool {
     small && std::fs::read_to_string(path).is_ok_and(|text| settled_text(&text))
 }
 
+/// Whether the keyboard goes back to the pane when an answer comes: when nothing has it, or when it is where a question
+/// took it. Anything else that has it (a field the person typed in meanwhile) is not taken from.
+fn keyboard_goes_back<T: PartialEq>(held: Option<&T>, question: Option<&T>) -> bool {
+    match held {
+        None => true,
+        Some(held) => question == Some(held),
+    }
+}
+
 /// Where a thing that went wrong is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Where {
@@ -1013,7 +1022,13 @@ impl Workspace {
             self.card_refresh_peek(true, cx);
             self.card_follow(cx);
         }
-        self.focus_current(window, cx);
+        // The keyboard goes back to the pane from nothing, or from the question that took it. A field that the person went on
+        // typing in while this was being done (the commit box, the search of the files, a rename) keeps it: what is typed
+        // after the answer is not for a shell.
+        let held = window.focused(cx);
+        if keyboard_goes_back(held.as_ref(), self.files.card.ship.focus.as_ref()) {
+            self.focus_current(window, cx);
+        }
         cx.notify();
     }
 
@@ -1573,6 +1588,15 @@ mod tests {
 
     fn status(files: Vec<File>) -> Status {
         Status { files, ..Status::default() }
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_pane_from_nothing_or_from_the_question_that_took_it_and_not_from_a_field() {
+        assert!(keyboard_goes_back::<u32>(None, None), "nothing has it");
+        assert!(keyboard_goes_back(None, Some(&7)), "nothing has it, and a question was asked");
+        assert!(keyboard_goes_back(Some(&7), Some(&7)), "it is where the question put it");
+        assert!(!keyboard_goes_back(Some(&3), Some(&7)), "the commit box has it: a push that answers leaves it there");
+        assert!(!keyboard_goes_back(Some(&3), None), "no question was asked and a field has it");
     }
 
     #[test]
