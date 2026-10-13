@@ -4,6 +4,7 @@
 mod actions;
 mod attention;
 mod bar;
+mod browser_view;
 mod card;
 pub mod elsewhere;
 mod files_panel;
@@ -699,6 +700,8 @@ pub struct Workspace {
     /// strip itself, the room the tabs have.
     spare: Rc<Cell<f32>>,
     files: FilesPanel,
+    /// The browser panel: the page an agent drives, shown in the panel at the right.
+    browser: browser_view::Browser,
     /// The sidebar of vertical tabs: how wide it is, what it lists, its menu.
     sidebar: sidebar::SidebarState,
     projects: Projects,
@@ -1185,6 +1188,7 @@ impl Render for Workspace {
                 this.drag_divider(event, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.drag_sidebar(event, cx);
+                this.browser_drag(event);
             }))
             .on_mouse_up(
                 MouseButton::Left,

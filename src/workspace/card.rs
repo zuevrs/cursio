@@ -47,17 +47,20 @@ pub(super) enum View {
     #[default]
     Files,
     Changes,
+    /// The page that an agent drives with `cursio browser`, live (`browser_view`).
+    Browser,
 }
 
 impl View {
-    /// The two views of the panel at the right, in the order of its switch.
-    const RIGHT: [View; 2] = [View::Files, View::Changes];
+    /// The views of the panel at the right, in the order of its switch.
+    const RIGHT: [View; 3] = [View::Files, View::Changes, View::Browser];
 
     fn label(self) -> &'static str {
         match self {
             View::Sessions => "Sessions",
             View::Files => "Files",
             View::Changes => "Changes",
+            View::Browser => "Browser",
         }
     }
 
@@ -66,13 +69,14 @@ impl View {
             View::Sessions => "sessions",
             View::Files => "files",
             View::Changes => "changes",
+            View::Browser => "browser",
         }
     }
 
     /// How the view of the panel at the right is written in the layout that is kept: the files are what it shows when
     /// nothing is said. The sessions are not a view of it, and are never written there.
     pub(super) fn saved(self) -> Option<String> {
-        (self == View::Changes).then(|| self.slug().to_string())
+        matches!(self, View::Changes | View::Browser).then(|| self.slug().to_string())
     }
 
     /// What a layout says the panel at the right showed. A layout from before the sessions had a panel of their own may say
@@ -81,6 +85,7 @@ impl View {
     fn from_saved(saved: Option<&str>) -> View {
         match saved {
             Some("changes") => View::Changes,
+            Some("browser") => View::Browser,
             _ => View::Files,
         }
     }
@@ -879,6 +884,10 @@ impl Workspace {
             if view != View::Files
                 && self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
             {
+                self.focus_current(window, cx);
+            }
+            // The page of the browser is only there in its own view.
+            if view != View::Browser && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
                 self.focus_current(window, cx);
             }
             // What is seen first is what is there now.
@@ -2243,6 +2252,7 @@ impl Workspace {
                 self.ship_describe(out, cx);
             }
             View::Files => {}
+            View::Browser => self.browser_describe(out),
         }
         if view == View::Sessions {
             return;

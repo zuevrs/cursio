@@ -175,7 +175,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(11.5))
                     .text_color(theme.text_faint)
-                    .child(SharedString::from(self.project_name("Files"))),
+                    .child(SharedString::from(if view == card::View::Browser { String::new() } else { self.project_name("Files") })),
                 || "files-project".to_string(),
             )))
             // The pull request of the branch, when it has one: its number and how its checks stand.
@@ -186,7 +186,7 @@ impl Workspace {
                 || "files-close".to_string(),
             ));
         // The branch, and how many files have changed, under the head.
-        let status = (branch.is_some() || changes_chip.is_some()).then(|| {
+        let status = ((branch.is_some() || changes_chip.is_some()) && view != card::View::Browser).then(|| {
             div()
                 .flex_none()
                 .h(px(24.0))
@@ -286,6 +286,7 @@ impl Workspace {
         });
         let body = match tree {
             _ if view == card::View::Changes => self.card_changes(rect.w, cx),
+            _ if view == card::View::Browser => self.render_browser(rect.w, window, cx).into_any_element(),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {
                     block(Phase::Loading, format!("Looking at {machine}\u{2026}")).into_any_element()

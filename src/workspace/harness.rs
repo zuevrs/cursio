@@ -53,6 +53,10 @@ impl Workspace {
         if self.ship_type(text, window, cx) {
             return;
         }
+        // The page of the browser or its address bar, when the keyboard is there.
+        if self.browser_type(text, window, cx) {
+            return;
+        }
         let Some(pane) = self.focused_pane() else {
             return;
         };

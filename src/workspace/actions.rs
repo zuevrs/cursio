@@ -156,6 +156,7 @@ impl Workspace {
             Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
             Command::InsertPrompt => self.open_prompts(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
+            Command::Browser => self.card_open(card::View::Browser, window, cx),
         }
     }
 

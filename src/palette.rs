@@ -181,6 +181,8 @@ pub enum Command {
     InsertPrompt,
     /// What is selected, kept in the library as a prompt, under a name that is asked for.
     SaveSelectionAsPrompt,
+    /// The panel at the right of the panes, at the browser an agent drives (`cursio browser`), live, and the person's to click in.
+    Browser,
 }
 
 impl Command {
@@ -264,6 +266,7 @@ impl Command {
         Command::FetchFile,
         Command::InsertPrompt,
         Command::SaveSelectionAsPrompt,
+        Command::Browser,
     ];
 
     pub fn title(self) -> &'static str {
@@ -347,6 +350,7 @@ impl Command {
             Command::FetchFile => "Fetch a File from There...",
             Command::InsertPrompt => "Insert Prompt...",
             Command::SaveSelectionAsPrompt => "Save Selection as Prompt...",
+            Command::Browser => "Show the Browser",
         }
     }
 
@@ -431,6 +435,7 @@ impl Command {
             | Command::FetchFile
             | Command::InsertPrompt
             | Command::SaveSelectionAsPrompt
+            | Command::Browser
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -548,6 +553,7 @@ impl Command {
             Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
             Command::InsertPrompt => "library prompt snippet template saved text paste type composer chat terminal variable fill reuse",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
+            Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
         }
     }
 }
