@@ -458,7 +458,7 @@ impl Workspace {
             self.tmux_do(link, Op::Detach);
             return true;
         }
-        let again = self.tmux.confirm.is_some_and(|(asked, at)| asked == id && at.elapsed() < CONFIRM);
+        let again = self.tmux.confirm.is_some_and(|(asked, at)| confirm_again(asked, id, at.elapsed()));
         if panes > 1 && !again {
             self.tmux.confirm = Some((id, Instant::now()));
             self.say_here(format!("Close the tmux window with its {panes} panes? Close it again to confirm"), false, cx);
@@ -570,9 +570,21 @@ fn cells(room: f32, size: f32, spare: i64) -> u16 {
     (((room / size.max(1.0)).floor() as i64) - spare).clamp(2, 1000) as u16
 }
 
+fn confirm_again(asked: u64, id: u64, elapsed: Duration) -> bool {
+    asked == id && (confirm::READ_FOR..CONFIRM).contains(&elapsed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_close_too_soon_or_too_late_or_on_another_tab_does_not_confirm() {
+        assert!(!confirm_again(1, 1, Duration::from_millis(50)));
+        assert!(confirm_again(1, 1, Duration::from_millis(700)));
+        assert!(!confirm_again(1, 1, CONFIRM));
+        assert!(!confirm_again(1, 2, Duration::from_millis(700)));
+    }
 
     fn pane_of(pane: u32) -> PaneId {
         100 + pane
