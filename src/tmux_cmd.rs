@@ -97,8 +97,7 @@ fn sessions(socket: Option<String>, json: bool) -> i32 {
                 println!("no tmux sessions");
             } else {
                 for row in rows {
-                    let windows = if row.windows == 1 { "window" } else { "windows" };
-                    println!("{}\t{} {windows}\t{} attached", row.name, row.windows, row.attached);
+                    println!("{}", session_line(&row));
                 }
             }
             0
@@ -115,5 +114,22 @@ fn sessions(socket: Option<String>, json: bool) -> i32 {
             eprintln!("cursio tmux: {error}");
             1
         }
+    }
+}
+
+fn session_line(row: &crate::tmuxcc::SessionRow) -> String {
+    let name: String = row.name.chars().map(|ch| if ch.is_control() { '?' } else { ch }).collect();
+    let windows = if row.windows == 1 { "window" } else { "windows" };
+    format!("{name}\t{} {windows}\t{} attached", row.windows, row.attached)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_session_lines_replace_control_characters() {
+        let row = crate::tmuxcc::SessionRow { id: 0, name: "a\x1bb\nc".into(), windows: 1, attached: 2 };
+        assert_eq!(session_line(&row), "a?b?c\t1 window\t2 attached");
     }
 }
