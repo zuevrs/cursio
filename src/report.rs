@@ -81,7 +81,9 @@ fn name_kind(name: &str) -> Name {
         "token", "secret", "password", "passwd", "pwd", "passphrase", "credential", "credentials", "apikey", "auth",
         "authorization", "bearer", "cookie", "cookies", "pat",
     ];
-    if parts.iter().any(|part| SECRET.contains(part)) {
+    // The key of a chat pane (see `chat::Token`) is a secret by the name that it has in a pane's environment, though "chat" is no
+    // word of a secret: a line that shows the environment of a pane's program is not to show it.
+    if lower == "cursio_chat" || parts.iter().any(|part| SECRET.contains(part)) {
         return Name::Secret;
     }
     match parts.as_slice() {
@@ -667,6 +669,10 @@ mod tests {
         assert_eq!(redact("run --api-key abc123 --model opus"), "run --api-key <removed> --model opus");
         assert_eq!(redact("run --token=abc123 --model opus"), "run --token=<removed> --model opus");
         assert_eq!(redact("GET /x?user=me&token=abc&page=2"), "GET /x?user=me&token=<removed>&page=2");
+        // The key of a chat pane, by its name in the environment of the pane; the other settings of chats are not secrets.
+        assert_eq!(redact("CURSIO_CHAT=00112233445566778899aabbccddeeff"), "CURSIO_CHAT=<removed>");
+        assert_eq!(redact("env CURSIO_PANE=3 CURSIO_CHAT=00112233445566778899aabbccddeeff cursio acp"), "env CURSIO_PANE=3 CURSIO_CHAT=<removed> cursio acp");
+        assert_eq!(redact("chat_tools = \"none\""), "chat_tools = \"none\"");
         // What is not a secret stays: counts, flags, empty fields, shortcuts, other words that hold "auth".
         for text in ["max_tokens = 4096", "token_budget = 12.5", "password = \"\"", "use_token = true", "author = \"Someone\"", "key = \"ctrl-alt-c\"",
             "hotkey = \"cmd-shift-space\"", "tokenizer = \"bpe\"", "checksum = \"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\""] {
