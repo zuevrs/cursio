@@ -15,12 +15,7 @@ impl Workspace {
             Command::ClosePane => {
                 if let Some(tab) = self.tabs.get(self.active) {
                     let id = tab.focused;
-                    // The last pane of a pinned tab is the tab: closing it asks, as closing the tab does.
-                    if tab.pinned && tab.root.leaves().len() == 1 {
-                        self.request_close_tab(self.active, window, cx);
-                    } else {
-                        self.close_pane_by_id(id, window, cx);
-                    }
+                    self.request_close_pane(id, false, window, cx);
                 }
             }
             Command::CloseTab => self.request_close_tab(self.active, window, cx),
