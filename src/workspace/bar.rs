@@ -251,7 +251,7 @@ impl Workspace {
                                             MouseButton::Right,
                                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                                 cx.stop_propagation();
-                                                this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
+                                                this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
                                             }),
                                         )
                                         .child(
@@ -341,7 +341,7 @@ impl Workspace {
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             if let Some(pane) = this.tabs.get(ix).map(|tab| tab.focused) {
-                                this.open_mark_menu(pane, f32::from(event.position.x), window, cx);
+                                this.open_mark_menu(pane, crate::scale::design(f32::from(event.position.x)), window, cx);
                             }
                         }),
                     )
@@ -764,7 +764,7 @@ impl Workspace {
     /// The room the tabs have, as the last frame found it: what the strip is, and
     /// the free space after it.
     pub(super) fn strip_room(&self) -> f32 {
-        f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
+        crate::scale::design(f32::from(self.tab_scroll.bounds().size.width) + self.spare.get())
     }
 
     /// The colour (an index into `mark::TINTS`) of the project each tab is in.

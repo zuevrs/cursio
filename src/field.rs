@@ -7,10 +7,10 @@
 
 use crate::theme::Theme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use crate::scale::px;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div, px,
-};
+    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div, };
 
 pub enum FieldEvent {
     /// The text is different.

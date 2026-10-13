@@ -21,11 +21,11 @@ use crate::widgets::{self, MenuDismiss};
 use crate::workspace::{glyph, soft_shadow};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement,
     Interactivity, IntoElement, MouseButton, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, anchored, div, point, px,
-};
+    StyleRefinement, Styled, Window, anchored, div, point, };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

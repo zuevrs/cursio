@@ -841,7 +841,7 @@ fn row(id: impl Into<ElementId>, theme: Theme) -> Stateful<gpui_kit::Div> {
         .id(id)
         .w_full()
         .flex_none()
-        .min_h(px(46.0))
+        .min_h(px(crate::scale::row_height(crate::scale::Row::Session)))
         .pl(px(10.0))
         .pr(px(6.0))
         .py(px(5.0))

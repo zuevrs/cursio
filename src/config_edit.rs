@@ -158,6 +158,10 @@ pub enum Pick {
     AgentIcons(config::AgentIcons),
     /// Which facts a tab says of itself (`tab_facts`).
     TabFacts(crate::facts::Shown),
+    /// How big the interface is, in per cent (85 to 140 in steps of 5).
+    UiScale(u32),
+    /// How tall the rows of the lists are.
+    Density(config::Density),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -297,6 +301,8 @@ impl Pick {
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
+            Pick::UiScale(percent) => one("", "ui_scale", Setting::Int(i64::from(config::UiScale::snapped(i64::from(*percent)).0))),
+            Pick::Density(density) => one("", "density", Setting::Text(density.word().to_string())),
             Pick::Tabs(layout) => one(
                 "",
                 "tabs",
@@ -1033,6 +1039,22 @@ mod tests {
         assert!(vertical.contains("# mine") && vertical.contains("size = 14"), "{vertical}");
         let back = apply(&vertical, &Pick::Tabs(config::TabsLayout::Horizontal).changes()).unwrap();
         assert_eq!(Config::parse(&back).unwrap().tabs, config::TabsLayout::Horizontal);
+    }
+
+    #[test]
+    fn the_size_and_the_density_of_the_interface_are_keys_at_the_top_and_nothing_else_moves() {
+        let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
+        let bigger = apply(text, &Pick::UiScale(125).changes()).unwrap();
+        assert_eq!(Config::parse(&bigger).unwrap().ui_scale, config::UiScale(125));
+        assert!(bigger.contains("# mine") && bigger.contains("size = 14") && bigger.contains("ui_scale = 125"), "{bigger}");
+        // Another number is a step of the range, as the file would read it.
+        let odd = apply(text, &Pick::UiScale(300).changes()).unwrap();
+        assert_eq!(Config::parse(&odd).unwrap().ui_scale, config::UiScale(140));
+        let tight = apply(&bigger, &Pick::Density(config::Density::Compact).changes()).unwrap();
+        assert_eq!(Config::parse(&tight).unwrap().density, config::Density::Compact);
+        assert_eq!(Config::parse(&tight).unwrap().ui_scale, config::UiScale(125));
+        let back = apply(&tight, &Pick::Density(config::Density::Comfortable).changes()).unwrap();
+        assert_eq!(Config::parse(&back).unwrap().density, config::Density::Comfortable);
     }
 
     #[test]

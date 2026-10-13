@@ -9,12 +9,12 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Size, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId,
     FocusHandle, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement, KeyDownEvent, Keystroke, MouseButton, ParentElement,
     Render, RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    div, px,
-};
+    div, };
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -524,7 +524,7 @@ impl Render for Tip {
         let theme = self.theme;
         let label = SharedString::from(tip_words(&self.label, TIP_CHARS));
         let hint = self.hint.as_deref().map(|hint| tip_words(hint, TIP_CHARS)).filter(|hint| !hint.is_empty()).map(SharedString::from);
-        let most = tip_most(f32::from(window.viewport_size().width));
+        let most = tip_most(f32::from(crate::scale::viewport(window).width));
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
         // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
         // box was made as high as the lines that were not there: so what wraps is given the width that it wraps at.

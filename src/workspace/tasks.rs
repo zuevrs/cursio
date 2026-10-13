@@ -501,7 +501,7 @@ impl Workspace {
             Dialog::New(form) => (self.new_task_body(form, cx), None),
             Dialog::Archive(ask) => (self.archive_task_body(ask, cx), Some(ask.focus.clone())),
         };
-        let viewport = window.viewport_size();
+        let viewport = crate::scale::viewport(window);
         Some(
             div()
                 .id("task-dialog")

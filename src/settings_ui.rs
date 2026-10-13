@@ -25,11 +25,12 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, div, point, px,
+    Window, div, point,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -95,8 +96,6 @@ const TITLE_LINE: f32 = 22.0;
 const NARROW: f32 = 760.0;
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
-/// The least height of a line in a list of what was added, in every list of the settings.
-const LIST_ROW: f32 = 44.0;
 
 /// The fonts that are offered for the panes: the ones of this list that are
 /// installed (a few that programmers use), at most four, and the one that is
@@ -658,6 +657,7 @@ impl SettingsView {
             out.push_str(&format!("  connecting: {name}, steps {}\n", marks.join(" ")));
         }
         out.push_str(&format!("  scrollback: {}\n", self.config.terminal.scrollback));
+        out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
         if !self.config.project_roots.is_empty() {
             out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
         }
@@ -1470,8 +1470,8 @@ impl SettingsView {
                     laid.push(
                         div()
                             .flex_none()
-                            .min_h(px(52.0))
-                            .py(px(controls::SM + 1.0))
+                            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
+                            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
                             .flex()
                             .when(told, |line| line.items_start())
                             .when(!told, |line| line.items_center())
@@ -1636,7 +1636,12 @@ impl SettingsView {
 
     /// One line of such a list: room to read it, and what can be done with it at the right.
     fn list_row(&self) -> Div {
-        div().flex_none().min_h(px(LIST_ROW)).px(px(14.0)).py(px(8.0)).flex().items_center().gap(px(12.0))
+        div()
+            .flex_none()
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
+            .px(px(14.0))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+            .flex().items_center().gap(px(12.0))
     }
 
     /// The agents that can be given Cursio's tools: which have them, and a
@@ -2713,6 +2718,20 @@ impl SettingsView {
             (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
             cx,
         );
+        let ui_scale = self.stepper(
+            "ui-scale",
+            format!("{}%", config.ui_scale.0),
+            (config.ui_scale.0 > config::UiScale::LEAST).then(|| Pick::UiScale(config.ui_scale.stepped(false).0)),
+            (config.ui_scale.0 < config::UiScale::MOST).then(|| Pick::UiScale(config.ui_scale.stepped(true).0)),
+            cx,
+        );
+        let density = self.segments(
+            "density",
+            &[("Comfortable", config::Density::Comfortable), ("Compact", config::Density::Compact)],
+            config.density,
+            Pick::Density,
+            cx,
+        );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
         let fonts = fonts_to_choose(&config.font.family, &cx.text_system().all_font_names());
         let font = self.choices("font", fonts, config.font.family.clone(), Pick::FontFamily, cx);
@@ -2757,6 +2776,18 @@ impl SettingsView {
                 "How agents are told apart: a quiet tile with the logo in the text\u{2019}s colour, the logo in the agent\u{2019}s own colour, or a disc filled with it. A colour or picture chosen for a tab is always a disc",
                 "agent icons logo marks plain brand colour color disc tile multicolour quiet calm",
                 agent_icons,
+            ),
+            self.row(
+                "Interface size",
+                "How big the bars, lists and panels are, 85% to 140%; \u{2325}\u{2318}0 goes back to 100%. The text of the panes has its own size, below",
+                "ui scale zoom interface size bigger smaller chrome magnify percent display retina",
+                ui_scale,
+            ),
+            self.row(
+                "Density",
+                "Compact makes the rows of the lists lower: the sessions, files, changes, tabs, the palette and these settings",
+                "density compact comfortable tight rows spacing dense roomy lists",
+                density,
             ),
             self.row("Text size", "What every pane uses, and \u{2318}0 goes back to", "font zoom bigger smaller", text_size),
             self.row(
@@ -3682,7 +3713,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         probe::forget();
         let theme = self.theme;
-        let viewport = window.viewport_size();
+        let viewport = crate::scale::viewport(window);
         let height = (f32::from(viewport.height) * 0.88).min(680.0);
 
         let query = self.search.read(cx).text().trim().to_string();

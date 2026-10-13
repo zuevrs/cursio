@@ -177,9 +177,10 @@ impl Workspace {
     }
 
     /// What `describe` says of the look, for tests: the scheme, the colour programs are told is the background, the
-    /// glass, and what the last change of scheme cost.
+    /// glass, what the last change of scheme cost, and how big and how dense the interface is.
     pub(super) fn look_report(&self) -> String {
         let bg = self.theme.term.bg;
+        let how_big = format!("interface: {}%, {}\n", crate::scale::percent(), crate::scale::density().word());
         format!(
             "look: {} ({}), terminal background #{:02x}{:02x}{:02x}, glass {}, last change {} us\n",
             self.theme.scheme,
@@ -193,6 +194,6 @@ impl Workspace {
                 (false, _) => "off",
             },
             self.look.took.as_micros(),
-        )
+        ) + &how_big
     }
 }

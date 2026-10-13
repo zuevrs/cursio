@@ -411,6 +411,58 @@ impl AgentIcons {
     }
 }
 
+/// How big the interface is, in per cent of what it was drawn at before there was a choice: 85 to 140, in steps of 5. The
+/// text of the panes has a size of its own (`font.size`) and does not follow it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct UiScale(pub u32);
+
+impl Default for UiScale {
+    fn default() -> Self {
+        UiScale(UiScale::WHOLE)
+    }
+}
+
+impl UiScale {
+    pub const WHOLE: u32 = 100;
+    pub const LEAST: u32 = 85;
+    pub const MOST: u32 = 140;
+    pub const STEP: u32 = 5;
+
+    /// The step a number of per cent is nearest to, as far as the least and the most go.
+    pub fn snapped(percent: i64) -> UiScale {
+        let step = i64::from(UiScale::STEP);
+        let nearest = (percent + step / 2).div_euclid(step) * step;
+        UiScale(nearest.clamp(i64::from(UiScale::LEAST), i64::from(UiScale::MOST)) as u32)
+    }
+
+    /// The next step up or down; the same at the end of the range.
+    pub fn stepped(self, up: bool) -> UiScale {
+        let step = i64::from(UiScale::STEP);
+        UiScale::snapped(i64::from(self.0) + if up { step } else { -step })
+    }
+}
+
+/// How tight the lists of the interface are: `comfortable` (the default) or `compact`, which makes the rows of the
+/// sessions, the files, the changes, the tabs of the sidebar, the palette and the settings about a sixth lower.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+impl Density {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Density::Comfortable => "comfortable",
+            Density::Compact => "compact",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -903,6 +955,10 @@ pub struct Config {
     /// What a tab says of itself under its name, and on the card it shows when it is rested on: any of `branch`, `ports`, `pr`
     /// and `last` (the last thing its agent said). Without the key, the branch and the last message.
     pub tab_facts: crate::facts::Shown,
+    /// How big the interface is, in per cent (85 to 140, in steps of 5; a number between is taken to the nearest step).
+    pub ui_scale: UiScale,
+    /// `comfortable` or `compact`: how tall the rows of the lists are.
+    pub density: Density,
     pub font: FontConfig,
     pub terminal: TerminalConfig,
     pub window: WindowConfig,
@@ -1034,6 +1090,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
         let mut config: Config = toml::from_str(text)?;
         config.font.size = config.font.size.clamp(6.0, 72.0);
+        config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
         config.window.width = config.window.width.max(560.0);
@@ -1123,6 +1180,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether the desktop shows faintly through the window, blurred (macOS).
 # glass = false
+
+# How big the interface is, in per cent: 85 to 140, in steps of 5. The text of
+# the panes has its own size, font.size below. Command-Option-plus, minus and
+# 0 change it (Command-plus, minus and 0 change the text of the panes).
+# ui_scale = 100
+
+# "comfortable" or "compact": how tall the rows of the lists are (the
+# sessions, the files, the changes, the tabs of the sidebar, the palette and
+# the settings).
+# density = "comfortable"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -2296,6 +2363,40 @@ mod tests {
         assert_eq!(Config::parse("tab_facts = []").unwrap().tab_facts, Shown::none(), "none at all is a choice too");
         assert!(Config::parse("tab_facts = [\"mood\"]").is_err(), "a word that is none of the facts is a mistake of the file");
         assert!(Config::parse("tab_facts = \"branch\"").is_err(), "and so is a word where a list is wanted");
+    }
+
+    #[test]
+    fn the_interface_is_as_big_as_it_was_and_as_roomy_unless_the_config_says_more() {
+        assert_eq!(Config::parse("").unwrap().ui_scale, UiScale(100));
+        assert_eq!(Config::default().ui_scale, UiScale(100));
+        assert_eq!(Config::parse("").unwrap().density, Density::Comfortable);
+        assert_eq!(Config::parse("ui_scale = 125\ndensity = \"compact\"").unwrap().ui_scale, UiScale(125));
+        assert_eq!(Config::parse("density = \"compact\"").unwrap().density, Density::Compact);
+        for word in ["comfortable", "compact"] {
+            let density = Config::parse(&format!("density = \"{word}\"")).unwrap().density;
+            assert_eq!(density.word(), word);
+        }
+        // A number between the steps goes to the nearest; one out of the range, to its end.
+        assert_eq!(Config::parse("ui_scale = 112").unwrap().ui_scale, UiScale(110));
+        assert_eq!(Config::parse("ui_scale = 113").unwrap().ui_scale, UiScale(115));
+        assert_eq!(Config::parse("ui_scale = 10").unwrap().ui_scale, UiScale(85));
+        assert_eq!(Config::parse("ui_scale = 900").unwrap().ui_scale, UiScale(140));
+        assert!(Config::parse("ui_scale = \"big\"").is_err(), "a word is a mistake of the file");
+        assert!(Config::parse("density = \"tight\"").is_err(), "a word that is not one of the two is a mistake of the file");
+    }
+
+    #[test]
+    fn the_scale_steps_by_five_and_stops_at_its_ends() {
+        assert_eq!(UiScale(100).stepped(true), UiScale(105));
+        assert_eq!(UiScale(100).stepped(false), UiScale(95));
+        assert_eq!(UiScale(140).stepped(true), UiScale(140));
+        assert_eq!(UiScale(85).stepped(false), UiScale(85));
+        // Every step of the range is reached from the one before.
+        let mut seen = vec![UiScale(85)];
+        while seen.last().unwrap().0 < UiScale::MOST {
+            seen.push(seen.last().unwrap().stepped(true));
+        }
+        assert_eq!(seen.len(), 12);
     }
 
     #[test]

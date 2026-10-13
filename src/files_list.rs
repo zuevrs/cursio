@@ -19,10 +19,10 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tree::{TreeEntry, TreeItem, TreeState};
 use gpui_kit::prelude::FluentBuilder as _;
+use crate::scale::px;
 use gpui_kit::{
     App, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
-};
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, };
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -33,9 +33,6 @@ use std::rc::Rc;
 /// Goes between a folder and what is in its place when there is nothing to show: a row
 /// that is not a file or a folder has no path of its own.
 const STAND_IN: char = '\u{1f}';
-
-/// How tall a row is. The library's tree measures the first and gives all the same.
-pub const ROW_HEIGHT: f32 = 24.0;
 
 /// How git says a file stands, and how much of a folder has changed, as they were when
 /// the rows were made.
@@ -254,7 +251,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     let indent = 6.0 + entry.depth() as f32 * 14.0;
     // As a row of the sidebar is: a hairline that is clear until the row is the one picked.
     let line = ListItem::new(("file", ix))
-        .h(px(ROW_HEIGHT))
+        .h(px(crate::scale::row_height(crate::scale::Row::File)))
         .py(px(0.0))
         .pl(px(indent))
         .pr(px(6.0))
@@ -309,7 +306,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, shown: &Shown) -> ListItem {
     let content = div()
         .relative()
         .w_full()
-        .h(px(ROW_HEIGHT - 2.0))
+        .h(px(crate::scale::row_height(crate::scale::Row::File) - 2.0))
         .flex()
         .items_center()
         .gap(px(4.0))

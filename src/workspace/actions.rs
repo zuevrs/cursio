@@ -98,6 +98,22 @@ impl Workspace {
             }
             Command::NextWaiting => cx.emit(WorkspaceEvent::NextWaiting),
             Command::RailOverFullScreen => cx.emit(WorkspaceEvent::RailOverFullScreen),
+            // The size of the interface is written in the config as the settings do it: every window takes it up. The text of
+            // the panes is Bigger and Smaller, above.
+            Command::ZoomInterfaceIn => cx.emit(WorkspaceEvent::Setting(Pick::UiScale(
+                crate::config::UiScale(crate::scale::percent()).stepped(true).0,
+            ))),
+            Command::ZoomInterfaceOut => cx.emit(WorkspaceEvent::Setting(Pick::UiScale(
+                crate::config::UiScale(crate::scale::percent()).stepped(false).0,
+            ))),
+            Command::ZoomInterfaceReset => cx.emit(WorkspaceEvent::Setting(Pick::UiScale(crate::config::UiScale::WHOLE))),
+            Command::ToggleDensity => {
+                let to = match crate::scale::density() {
+                    crate::config::Density::Comfortable => crate::config::Density::Compact,
+                    crate::config::Density::Compact => crate::config::Density::Comfortable,
+                };
+                cx.emit(WorkspaceEvent::Setting(Pick::Density(to)));
+            }
         }
     }
 
@@ -185,6 +201,18 @@ impl Workspace {
 
     pub(super) fn on_reset_size(&mut self, _: &ResetFontSize, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::ActualSize, window, cx);
+    }
+
+    pub(super) fn on_zoom_interface_in(&mut self, _: &IncreaseUiScale, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ZoomInterfaceIn, window, cx);
+    }
+
+    pub(super) fn on_zoom_interface_out(&mut self, _: &DecreaseUiScale, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ZoomInterfaceOut, window, cx);
+    }
+
+    pub(super) fn on_zoom_interface_reset(&mut self, _: &ResetUiScale, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ZoomInterfaceReset, window, cx);
     }
 
     pub(super) fn on_open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {

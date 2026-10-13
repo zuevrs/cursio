@@ -30,6 +30,10 @@ actions!(
         IncreaseFontSize,
         DecreaseFontSize,
         ResetFontSize,
+        // The size of the whole interface, not of the text of the panes.
+        IncreaseUiScale,
+        DecreaseUiScale,
+        ResetUiScale,
         TogglePalette,
         NextAttention,
         NextMachine,

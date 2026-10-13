@@ -2,9 +2,9 @@
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
 use crate::theme::Theme;
+use crate::scale::px;
 use gpui_kit::{
-    Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
-};
+    Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
