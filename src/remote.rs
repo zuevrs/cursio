@@ -406,7 +406,11 @@ fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize) ->
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     };
-    Ok(Printed { stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), status, too_long })
+    let (stdout, stderr) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    // A reader that met the byte past the limit said so before it ended, and what it read is gone: that is too much, also when the
+    // program's end was seen before the loop above heard it (a far end that ends at once, with the rest of what it printed in the pipe).
+    too_long |= over.try_recv().is_ok();
+    Ok(Printed { stdout, stderr, status, too_long })
 }
 
 /// The line that begins the answer, after whatever a login says.
@@ -904,6 +908,52 @@ mod tests {
         let fake = Fake::new("ssh-not-too-much", "head -c 3000000 /dev/zero | tr '\\0' x; echo oops >&2");
         let done = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap();
         assert_eq!((done.code, done.stdout.len(), done.stderr.as_str()), (0, 3_000_000, "oops\n"));
+    }
+
+    /// What `print_of` makes of a stand-in for ssh that prints `printed` bytes with `yes x | head -c`, for a limit of `most`; with
+    /// `ended_first` the stand-in is let to end (all of it is in the pipe) before it is waited for, as when ssh is quicker than the
+    /// one who reads it.
+    fn printed_by(printed: usize, most: usize, ended_first: bool) -> Printed {
+        let mut child = Command::new("sh")
+            .args(["-c", &format!("yes x 2>/dev/null | head -c {printed}")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if ended_first {
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while child.try_wait().unwrap().is_none() {
+                assert!(std::time::Instant::now() < until, "the stand-in did not end ({printed} bytes do not fit in a pipe?)");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        print_of(child, most, MOST_EXEC_ERR).unwrap()
+    }
+
+    #[test]
+    fn a_far_end_that_prints_a_little_more_than_the_limit_and_ends_at_once_is_told_as_too_much_and_not_as_nothing() {
+        let most = 1000;
+        for ended_first in [false, true] {
+            // Within the limit it is what it printed, whole; past it, by one byte or by thousands, it is too much, and not kept.
+            for (printed, too_long) in [(0, false), (most - 1, false), (most, false), (most + 1, true), (most + 20, true), (most + 5000, true)] {
+                let done = printed_by(printed, most, ended_first);
+                assert_eq!(done.too_long, too_long, "{printed} bytes of {most}, ended first: {ended_first}");
+                assert_eq!(done.stdout.len(), if too_long { 0 } else { printed }, "{printed} bytes of {most}, ended first: {ended_first}");
+            }
+        }
+        // A far end that goes on past what a pipe holds is ended and told as too much too (the reader, which has stopped, is not
+        // what it waits for).
+        let most = 100_000;
+        for printed in [most + 1, most + 20_000, most + 300_000] {
+            assert!(printed_by(printed, most, false).too_long, "{printed} bytes of {most}");
+        }
+        assert_eq!(printed_by(most, most, false).stdout.len(), most);
+        // And as the callers see it: the error that says so, and not an empty answer.
+        let fake = Fake::new("ssh-just-over", "for last; do :; done; exec sh -c \"$last\"");
+        assert_eq!(run_there_bytes(fake.program(), &machine(), "printf x", 1).unwrap(), b"x");
+        let error = run_there_bytes(fake.program(), &machine(), "printf xy", 1).unwrap_err();
+        assert!(error.contains("said more than 1 bytes"), "{error}");
     }
 
     #[test]
