@@ -272,7 +272,7 @@ impl Workspace {
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
     /// that is not there any more. Called with every frame.
-    pub(super) fn session_tend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn session_tend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.sessions.open && self.files.card.filter.is_none() {
             let theme = self.theme;
             let field = cx.new(|cx| Field::new("Filter sessions", theme, 12.5, window, cx));
@@ -328,7 +328,7 @@ impl Workspace {
 
     /// The head of the list: the place to filter, the choice between this project and all folders, and a chip for each agent
     /// that has a row.
-    fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let field = card.filter.clone();
@@ -519,7 +519,7 @@ impl Workspace {
             list = list.child(self.more_row(arranged.rest.len() - most, cx));
         }
         list = list.children(self.asked_notes(root, cx));
-        if arranged.hidden > 0 || filter.hidden {
+        if arranged.hidden > 0 {
             list = list.child(self.hidden_row(arranged.hidden, filter.hidden, cx));
         }
         (list, items)
