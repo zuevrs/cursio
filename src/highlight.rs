@@ -27,8 +27,14 @@ use std::path::Path;
 mod code;
 mod data;
 mod markup;
+#[cfg(feature = "gui")]
+mod colors;
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "gui")]
+#[allow(unused_imports)]
+pub use colors::{Palette, fit, ground, palette, palette_on};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour
 /// does for it is not worth the lines that it makes.
