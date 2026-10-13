@@ -112,6 +112,24 @@ pub fn shown(paths: &[String]) -> (&[String], usize) {
     (&paths[..named], paths.len() - named)
 }
 
+/// The limits of the checkpoints as plain values: how many files, how much in all, and how large a file may be.
+pub fn limit_words(limits: &checkpoint::Limits) -> (String, String, String) {
+    (format!("{} files", grouped(limits.max_files as u64)), format!("{} MiB", grouped(limits.max_bytes >> 20)), format!("{} MiB", grouped(limits.max_file >> 20)))
+}
+
+/// A number with its thousands told apart by commas: 50,000.
+fn grouped(number: u64) -> String {
+    let digits = number.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// What a turn that was kept says of itself under its end: "Checkpoint kept · 3 files changed".
 pub fn row_words(changed: usize) -> String {
     match changed {
@@ -208,6 +226,16 @@ mod tests {
         assert_eq!(way_back(&both).map(|pair| (pair.0.n, pair.1.n)), Some((1, 2)));
         assert!(way_back(&Report { before: Some(checkpoint(1)), ..Report::default() }).is_none());
         assert!(way_back(&Report::default()).is_none());
+    }
+
+    #[test]
+    fn the_limits_are_said_as_values_with_their_thousands_told_apart() {
+        let (files, size, one) = limit_words(&checkpoint::Limits::default());
+        assert_eq!((files.as_str(), size.as_str(), one.as_str()), ("50,000 files", "2,048 MiB", "50 MiB"));
+        let small = checkpoint::Limits { max_files: 999, max_bytes: 64 << 20, ..checkpoint::Limits::default() };
+        assert_eq!((limit_words(&small).0.as_str(), limit_words(&small).1.as_str()), ("999 files", "64 MiB"));
+        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(grouped(0), "0");
     }
 
     #[test]
