@@ -126,6 +126,17 @@ fn row(past: &Past) -> Value {
     })
 }
 
+/// A folder as a person writes it, the home folder as `~` (the window's own `projects::shown`, which the headless build
+/// does not have).
+fn folder(path: &Path, home: Option<&Path>) -> String {
+    if let Some(home) = home
+        && let Ok(rest) = path.strip_prefix(home)
+    {
+        return if rest.as_os_str().is_empty() { "~".to_string() } else { format!("~/{}", rest.display()) };
+    }
+    path.display().to_string()
+}
+
 /// The sessions as lines: id, agent, folder, when, and the title last (it is the one that is as long as it is).
 fn table(found: &[Past]) -> String {
     let home = crate::procinfo::home();
@@ -133,7 +144,7 @@ fn table(found: &[Past]) -> String {
         .iter()
         .map(|past| {
             let title = if past.archived { format!("{} (archived)", past.title) } else { past.title.clone() };
-            [past.id.clone(), past.product.key().to_string(), crate::projects::shown(&past.cwd, home.as_deref()), when(past.at), title]
+            [past.id.clone(), past.product.key().to_string(), folder(&past.cwd, home.as_deref()), when(past.at), title]
         })
         .collect();
     let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0)).collect();
