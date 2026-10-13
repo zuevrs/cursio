@@ -1,0 +1,940 @@
+//! The sessions of Codex: the rollout files it keeps them in, and the two places where Codex Desktop says what it calls them.
+//!
+//! A session is a `rollout-<time>-<id>.jsonl` under `sessions/<year>/<month>/<day>/`: a `session_meta` line first, then what was
+//! said. Codex Desktop keeps two things more: `session_index.jsonl`, the name each thread is shown by, and `state_<n>.sqlite`,
+//! whose table `threads` has that name too, the folder, and whether the thread was archived (an archived one is moved to
+//! `archived_sessions/`). The files are the sessions and the other two only say more of them: a thread that has no file cannot
+//! be gone back to and is not listed, and where there is no index, or no `sqlite3` to read the database with, what is listed is
+//! what the files say.
+//!
+//! Every read here is bounded (the head of a file, a line, the index, what `sqlite3` says and how long it is given), because the
+//! files are the agent's: a line of one can be the pictures that a person pasted into a message, and Codex can be writing to
+//! the database as it is read.
+
+use super::*;
+use std::io::{Seek, SeekFrom};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// The most that is read of a rollout to find what was asked first in it, in bytes, whatever its lines are like: the agent's own
+/// preamble comes before it, and a first message with pictures in it is a line of a few MB (2.1 MB was seen).
+const MOST_READ: u64 = 8 << 20;
+
+/// The most lines of a rollout that are looked at: what was asked first is the ninth in the files seen.
+const MOST_LINES: usize = 200;
+
+/// The most of a line that is kept to be read as JSON. A longer one is read for its beginning and its end only: what lies between
+/// is let go of, unkept (a 250 MB line costs what one of this does).
+const MOST_LINE: usize = 256 * 1024;
+
+/// The same for the first line, `session_meta`, which has all that the agent was told to be in it (22 KB in the files seen).
+const MOST_FIRST: usize = 1 << 20;
+
+/// What is kept of the end of a line that was too long to keep: the words that follow pictures, and the keys that follow them
+/// (the agent may write a message's keys in any order, and `role` and `type` are then after its content).
+const TAIL: usize = 16 * 1024;
+
+/// The most of `session_index.jsonl` that is read, from its end: the last entry for a thread is the one that counts.
+const MOST_INDEX: u64 = 4 << 20;
+
+/// The longest line of the index that is read; Codex Desktop's are a name and two stamps.
+const MOST_INDEX_LINE: usize = 64 * 1024;
+
+/// How long the database is given to answer, and the most it is let to say.
+const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+const MOST_ANSWER: u64 = 16 << 20;
+
+/// What the database said is kept this long: a window asks once for each project it lists, and each ask is a program started.
+const FRESH: Duration = Duration::from_secs(20);
+
+/// What a listing is asked for.
+#[derive(Clone, Copy)]
+pub(super) struct Ask<'a> {
+    /// The folders whose sessions are wanted: one that was in one of them, or in a folder inside, is. None is every folder.
+    pub roots: Option<&'a [PathBuf]>,
+    /// The sessions that are being written to as well (see `LIVE`): then what Codex Desktop calls them is not read either, for
+    /// the one who asks is after the session that a pane is in, and not after its name.
+    pub going: bool,
+    /// The sessions that were put away as well.
+    pub archived: bool,
+    /// Only the ones that were written to within this long.
+    pub within: Option<Duration>,
+    /// How far the files are looked into: the newest `reach.files` by when they were last written, and none written before
+    /// `reach.since` (a file that is not within reach is not opened: the thread that draws asks for the session a pane is in).
+    pub reach: Reach,
+}
+
+/// The sessions of Codex in `home` that the question asks for, as many as its files tell of: the newest `MOST_FILES` of the
+/// ones kept, and of the ones put away (those only when they are asked for).
+pub(super) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
+    let mut files = newest(&home.join("sessions"), &[".jsonl"], false);
+    if ask.archived {
+        // Put away, a file is `rollout-...json`: the extension is not the one it had.
+        files.extend(newest(&home.join("archived_sessions"), &[".jsonl", ".json"], true));
+    }
+    // What is within reach is told by when each file was last written (a stat, not a read), and the newest of those are the ones whose
+    // heads are read: a file that is not within reach is not opened, and a head is up to `MOST_READ` bytes.
+    let mut files: Vec<(SystemTime, PathBuf, bool)> = files
+        .into_iter()
+        .filter_map(|(path, put_away)| Some((std::fs::metadata(&path).and_then(|meta| meta.modified()).ok()?, path, put_away)))
+        .filter(|(at, _, _)| ask.reach.takes(*at))
+        .collect();
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    files.truncate(ask.reach.files);
+    let names = if ask.going || files.is_empty() { Names::default() } else { Names::of(home) };
+    let mut found = Vec::new();
+    for (at, path, put_away) in files {
+        let ago = now.duration_since(at).unwrap_or_default();
+        // Being written to: that session is going on.
+        if !ask.going && ago < LIVE {
+            continue;
+        }
+        if ask.within.is_some_and(|within| ago > within) {
+            continue;
+        }
+        let Some(head) = head_of(&path) else { continue };
+        let Some(id) = head.id else { continue };
+        let thread = names.threads.get(&id);
+        let archived = put_away || thread.is_some_and(|thread| thread.archived);
+        if archived && !ask.archived {
+            continue;
+        }
+        // The folder the file says, else the one the database has for the thread.
+        let Some(cwd) = head.cwd.or_else(|| thread.and_then(|thread| thread.cwd.clone())) else { continue };
+        if ask.roots.is_some_and(|roots| !within(roots, &cwd)) {
+            continue;
+        }
+        // A name that Codex Desktop shows, then the title it keeps, then what was asked first. A session that has none of
+        // them is one that nothing was asked in: it is not listed.
+        let given = names.index.get(&id).cloned().or_else(|| thread.and_then(|thread| thread.title.clone()));
+        let (title, named) = match (given, head.asked) {
+            (Some(name), _) => (name, true),
+            (None, Some(asked)) => (asked, false),
+            (None, None) => continue,
+        };
+        found.push(Past { product: Product::Codex, id, title, cwd, at, file: Some(path), archived, named });
+    }
+    found
+}
+
+/// Every session of Codex in `home`, in whatever folder it was in, the newest first, at most `most` of them (those that Codex put
+/// away only when `archived` says so).
+pub(super) fn all(home: &Path, most: usize, within: Option<Duration>, now: SystemTime, archived: bool) -> Vec<Past> {
+    let mut found = sessions(home, Ask { roots: None, going: false, archived, within, reach: Reach::ALL }, now);
+    found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    found.truncate(most);
+    found
+}
+
+/// The newest rollouts under `dir`, the newest first, with `put_away` for each: those whose names end as `ends` say.
+fn newest(dir: &Path, ends: &[&str], put_away: bool) -> Vec<(PathBuf, bool)> {
+    let mut rollouts = Vec::new();
+    collect_rollouts(dir, &mut rollouts, 0, ends);
+    // The names begin with the day and the time: the last is the newest.
+    rollouts.sort();
+    rollouts.reverse();
+    rollouts.truncate(MOST_FILES);
+    rollouts.into_iter().map(|path| (path, put_away)).collect()
+}
+
+/// Every `rollout-*` file under the folder of the days, a few folders deep. What is not a regular file or a folder (a pipe, a link:
+/// a link may lead round to where it began) is not followed.
+fn collect_rollouts(dir: &Path, into: &mut Vec<PathBuf>, depth: usize, ends: &[&str]) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() && depth < 3 {
+            collect_rollouts(&path, into, depth + 1, ends);
+        } else if kind.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("rollout-") && ends.iter().any(|end| name.ends_with(end)) {
+                into.push(path);
+            }
+        }
+    }
+}
+
+// ---- the head of a rollout ---------------------------------------------------
+
+/// What the first lines of a rollout say: the session's id, the folder it was in (when the file says), and what was asked first.
+#[derive(Default)]
+struct Head {
+    id: Option<String>,
+    cwd: Option<PathBuf>,
+    asked: Option<String>,
+}
+
+fn head_of(path: &Path) -> Option<Head> {
+    let mut head = Head::default();
+    let mut header = false;
+    read_lines(path, |index, line| {
+        if index == 0 {
+            // The session's own header, which is always the first: a file that begins with anything else is not a session.
+            let Line::Whole(bytes) = line else { return false };
+            let Ok(meta) = serde_json::from_slice::<Value>(bytes) else { return false };
+            if meta.get("type").and_then(Value::as_str) != Some("session_meta") {
+                return false;
+            }
+            let payload = meta.get("payload");
+            let text = |key: &str| payload.and_then(|payload| payload.get(key)).and_then(Value::as_str);
+            head.id = text("id").filter(|id| !id.is_empty()).map(str::to_string);
+            head.cwd = text("cwd").map(PathBuf::from).filter(|cwd| cwd.is_absolute());
+            header = head.id.is_some();
+            return header;
+        }
+        head.asked = match line {
+            // A line with no `user` in it says nothing of what a user asked: it is not read as a record.
+            Line::Whole(bytes) if contains(bytes, b"user") => {
+                serde_json::from_slice::<Value>(bytes).ok().and_then(|line| codex_asked(&line))
+            }
+            Line::Whole(_) => None,
+            Line::Long { first, tail } => long_asked(first, tail),
+        };
+        head.asked.is_none()
+    })?;
+    header.then_some(head)
+}
+
+/// What the user asked, in a line of a session of Codex: it says it as an
+/// event, and as a message of the conversation.
+fn codex_asked(line: &Value) -> Option<String> {
+    let payload = line.get("payload")?;
+    match (line.get("type").and_then(Value::as_str)?, payload.get("type").and_then(Value::as_str)) {
+        ("event_msg", Some("user_message")) => payload.get("message").and_then(Value::as_str).and_then(title_of),
+        ("response_item", Some("message")) if payload.get("role").and_then(Value::as_str) == Some("user") => payload
+            .get("content")?
+            .as_array()?
+            .iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .find_map(title_of),
+        _ => None,
+    }
+}
+
+/// What the user asked, in a line too long to have been read whole: its beginning and its end are all there is, and the words
+/// are in one of them (the text of a message is where the person typed it, before or after the pictures). Nothing is assumed of
+/// the order of the keys: a user's message is the one that says `role` is `user` and `type` is `message` (and the record is a
+/// `response_item`), wherever it says so.
+fn long_asked(first: &[u8], tail: &[u8]) -> Option<String> {
+    let says = |key: &str, value: &str| [first, tail].iter().any(|part| values(part, key).any(|said| said == value.as_bytes()));
+    let key = if says("type", "user_message") {
+        "message"
+    } else if says("role", "user") && says("type", "message") && says("type", "response_item") {
+        "text"
+    } else {
+        return None;
+    };
+    [first, tail].iter().flat_map(|part| values(part, key)).find_map(|raw| title_of(&unescaped(raw)?))
+}
+
+/// Whether `bytes` has `needle` in it.
+fn contains(bytes: &[u8], needle: &[u8]) -> bool {
+    bytes.windows(needle.len()).any(|window| window == needle)
+}
+
+/// The strings that `key` is said to be, in what is JSON as far as it goes (it may begin and end in the middle of something):
+/// what is between the quotes after `"key":`, as it is written, and no more than the first `MOST_VALUE` bytes of it. A string that
+/// the end cuts off is what there is of it.
+fn values<'a>(bytes: &'a [u8], key: &str) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+    const MOST_VALUE: usize = 8 * 1024;
+    let quoted = format!("\"{key}\"").into_bytes();
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let at = from + bytes.get(from..)?.windows(quoted.len()).position(|window| window == quoted)?;
+            from = at + quoted.len();
+            let blank = |byte: &u8| byte.is_ascii_whitespace();
+            let rest = &bytes[from..];
+            let rest = &rest[rest.iter().position(|byte| !blank(byte)).unwrap_or(rest.len())..];
+            let Some(rest) = rest.strip_prefix(b":") else { continue };
+            let rest = &rest[rest.iter().position(|byte| !blank(byte)).unwrap_or(rest.len())..];
+            let Some(rest) = rest.strip_prefix(b"\"") else { continue };
+            let (mut end, mut escaped) = (0, false);
+            while end < rest.len() && end < MOST_VALUE {
+                match (escaped, rest[end]) {
+                    (false, b'"') => break,
+                    (false, b'\\') => escaped = true,
+                    _ => escaped = false,
+                }
+                end += 1;
+            }
+            return Some(&rest[..end]);
+        }
+    })
+}
+
+/// A string as it is written between the quotes of JSON, as the text it says. What the end of the part cut off (an escape that
+/// is not all there, a letter that is half there) is let go of.
+fn unescaped(raw: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(raw);
+    // At most a few bytes of a cut escape (`\u12`) are let go of, one at a time.
+    (0..=6).find_map(|cut| {
+        let kept = text.get(..text.len().checked_sub(cut)?)?;
+        serde_json::from_str::<String>(&format!("\"{kept}\"")).ok()
+    })
+}
+
+/// A line of the head of a file, as much of it as is kept.
+enum Line<'a> {
+    /// All of it, without its newline.
+    Whole(&'a [u8]),
+    /// One that is longer than is kept: its beginning (a cap of it), and its end (the last `TAIL` bytes).
+    Long { first: &'a [u8], tail: &'a [u8] },
+}
+
+/// The lines of the first part of a file, each handed to `each` with its number, until it says no, or there are `MOST_LINES`
+/// of them, or `MOST_READ` bytes have been read, whichever is first. A line longer than `MOST_LINE` is read to its end all the
+/// same (a line that a picture is in is no less a line) and not kept but for its two ends; one that does not end in what is read
+/// is the one the file or the bound stops in the middle of, and is not a line (it is being written, or too long to be of use).
+/// None for a file that is not a regular one or cannot be read.
+fn read_lines(path: &Path, mut each: impl FnMut(usize, Line<'_>) -> bool) -> Option<()> {
+    let mut reader = BufReader::with_capacity(64 * 1024, open_regular(path)?.take(MOST_READ));
+    let (mut line, mut tail) = (Vec::new(), Vec::new());
+    for index in 0..MOST_LINES {
+        let cap = if index == 0 { MOST_FIRST } else { MOST_LINE };
+        line.clear();
+        let read = (&mut reader).take(cap as u64 + 1).read_until(b'\n', &mut line).ok()?;
+        if read == 0 {
+            break;
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+            if !each(index, Line::Whole(&line)) {
+                break;
+            }
+            continue;
+        }
+        if read <= cap {
+            break;
+        }
+        // Over the cap: the rest is read to its newline and let go of, but for its end.
+        line.truncate(cap);
+        tail.clear();
+        tail.extend_from_slice(&line[cap.saturating_sub(TAIL)..]);
+        loop {
+            let chunk = reader.fill_buf().ok()?;
+            if chunk.is_empty() {
+                return Some(());
+            }
+            let end = chunk.iter().position(|byte| *byte == b'\n');
+            tail.extend_from_slice(&chunk[..end.unwrap_or(chunk.len())]);
+            if tail.len() > 2 * TAIL {
+                tail.drain(..tail.len() - TAIL);
+            }
+            let used = end.map_or(chunk.len(), |end| end + 1);
+            reader.consume(used);
+            if end.is_some() {
+                break;
+            }
+        }
+        if !each(index, Line::Long { first: &line, tail: &tail[tail.len().saturating_sub(TAIL)..] }) {
+            break;
+        }
+    }
+    Some(())
+}
+
+// ---- what Codex Desktop calls them -------------------------------------------
+
+/// What Codex Desktop says of its threads, by their ids.
+#[derive(Default)]
+struct Names {
+    /// The name each is shown by (`session_index.jsonl`), in a line of words.
+    index: HashMap<String, String>,
+    /// What the database has for each.
+    threads: Arc<HashMap<String, Thread>>,
+}
+
+/// A row of the database's table `threads`, as far as it is of use here.
+struct Thread {
+    /// The title it keeps, in a line of words; none when it has none that is words.
+    title: Option<String>,
+    cwd: Option<PathBuf>,
+    archived: bool,
+}
+
+impl Names {
+    fn of(home: &Path) -> Names {
+        Names { index: read_index(&home.join("session_index.jsonl")), threads: threads_in(home) }
+    }
+}
+
+/// A name, as a line of words and no longer than a title is; none when there are no words in it.
+fn called(name: &str) -> Option<String> {
+    let words = words_of(name);
+    (!words.is_empty()).then(|| shorten(&words, TITLE))
+}
+
+/// The names in `session_index.jsonl` (`{"id", "thread_name", "updated_at"}` a line): the last for an id is the one. A line that is
+/// not that is let go of. The end of the file is what is read when it is long.
+fn read_index(path: &Path) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    let Some(mut file) = open_regular(path) else { return names };
+    let len = file.metadata().map_or(0, |meta| meta.len());
+    let cut = len > MOST_INDEX;
+    if cut && file.seek(SeekFrom::Start(len - MOST_INDEX)).is_err() {
+        return names;
+    }
+    let mut bytes = Vec::new();
+    if file.take(MOST_INDEX).read_to_end(&mut bytes).is_err() {
+        return names;
+    }
+    // Where the read began in the middle of a line, that line is not one.
+    for line in bytes.split(|byte| *byte == b'\n').skip(usize::from(cut)).filter(|line| line.len() <= MOST_INDEX_LINE) {
+        let Ok(entry) = serde_json::from_slice::<Value>(line) else { continue };
+        let (Some(id), Some(name)) =
+            (entry.get("id").and_then(Value::as_str), entry.get("thread_name").and_then(Value::as_str).and_then(called))
+        else {
+            continue;
+        };
+        names.insert(id.to_string(), name);
+    }
+    names
+}
+
+/// The threads in the newest database of Codex Desktop in `home` (`state_<n>.sqlite`, the highest `n`), read by `sqlite3` when
+/// there is one to run: none where it is not, and where anything at all goes wrong. What was read is kept for `FRESH`, failing
+/// or not (a program that is not given its answer in time is not asked again for each project).
+fn threads_in(home: &Path) -> Arc<HashMap<String, Thread>> {
+    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, (Instant, Arc<HashMap<String, Thread>>)>>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Mutex::default);
+    let Some(file) = newest_database(home) else { return Arc::default() };
+    if let Ok(known) = known.lock()
+        && let Some((when, threads)) = known.get(&file)
+        && when.elapsed() < FRESH
+    {
+        return Arc::clone(threads);
+    }
+    let threads = Arc::new(read_threads(&file).unwrap_or_default());
+    if let Ok(mut known) = known.lock() {
+        if known.len() >= 16 {
+            known.clear();
+        }
+        known.insert(file, (Instant::now(), Arc::clone(&threads)));
+    }
+    threads
+}
+
+/// `state_<n>.sqlite` of the highest `n` in `home`, if it is a file.
+fn newest_database(home: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(home)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let number = name.strip_prefix("state_")?.strip_suffix(".sqlite")?;
+            Some((number.parse::<u64>().ok()?, entry.path()))
+        })
+        .max()
+        .map(|(_, path)| path)
+}
+
+/// What a thread of the database is asked for: its id and name, its folder, and whether it was put away. A title is cut short in
+/// the query, so that a thread whose first message was a book says no more than one that was a word.
+const QUERY: &str = "select id, substr(title, 1, 400) as title, cwd, archived from threads";
+
+fn read_threads(file: &Path) -> Option<HashMap<String, Thread>> {
+    let answer = ask_database(file)?;
+    // A database with no rows says nothing at all.
+    if answer.iter().all(u8::is_ascii_whitespace) {
+        return Some(HashMap::new());
+    }
+    let rows: Vec<Value> = serde_json::from_slice(&answer).ok()?;
+    Some(
+        rows.iter()
+            .filter_map(|row| {
+                let id = row.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+                let thread = Thread {
+                    title: row.get("title").and_then(Value::as_str).and_then(title_of),
+                    cwd: row.get("cwd").and_then(Value::as_str).map(PathBuf::from).filter(|cwd| cwd.is_absolute()),
+                    archived: row.get("archived").is_some_and(|flag| flag.as_i64().map_or(flag.as_bool() == Some(true), |number| number != 0)),
+                };
+                Some((id.to_string(), thread))
+            })
+            .collect(),
+    )
+}
+
+/// What `sqlite3` says to `QUERY` of the database, as JSON, if it says it within `ANSWER_WITHIN`. The database is opened to be read
+/// and only that: Codex may have it open (in WAL mode, which a reader does not disturb). The program is run with the file as an
+/// argument of its own and no shell.
+fn ask_database(file: &Path) -> Option<Vec<u8>> {
+    let mut command = Command::new("sqlite3");
+    command.args(["-readonly", "-json"]).arg(file).arg(QUERY);
+    run_within(command, ANSWER_WITHIN)
+}
+
+/// What a program says when it ends well within `within`, and no more than `MOST_ANSWER` of it; none when it fails, or does not end
+/// in time (it is ended), or cannot be run. It has nothing to read and its errors are nobody's.
+fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    // Read as it comes, so that a program that says a lot is not left waiting for room in the pipe while the clock runs.
+    let reader = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = (&mut out).take(MOST_ANSWER).read_to_end(&mut said);
+        said
+    });
+    let ends = Instant::now() + within;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < ends => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let said = reader.join().ok()?;
+    status.filter(|status| status.success()).map(|_| said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::codex_fixture::{self as fx, Fixture, PROJECT, PUT_AWAY, SESSIONS, Shape};
+    use super::*;
+    use serde_json::json;
+    use std::io::Write;
+
+    fn ids(found: &[Past]) -> Vec<&str> {
+        found.iter().map(|past| past.id.as_str()).collect()
+    }
+
+    fn by_id<'a>(found: &'a [Past], id: &str) -> &'a Past {
+        found.iter().find(|past| past.id == id).unwrap_or_else(|| panic!("{id} is not listed: {:?}", ids(found)))
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-codexs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A rollout of lines, written `days` days before now.
+    fn rollout(home: &Path, name: &str, lines: &[String], now: SystemTime) -> PathBuf {
+        let path = home.join("sessions/2026/09/20").join(format!("rollout-2026-09-20T10-00-00-{name}.jsonl"));
+        fx::put(&path, lines, Duration::from_secs(3 * 86_400), now);
+        path
+    }
+
+    /// A file that was written to three days before `now`: after it was changed, which is when it was last written to.
+    fn aged(path: &Path, now: SystemTime) {
+        File::options().write(true).open(path).unwrap().set_modified(now - Duration::from_secs(3 * 86_400)).unwrap();
+    }
+
+    /// The `session_meta` line of a rollout, with `pad` bytes of the agent's instructions in it.
+    fn header(id: &str, folder: &str, pad: usize) -> String {
+        let payload = json!({"id": id, "cwd": folder, "base_instructions": fx::filler(pad)});
+        format!(r#"{{"ordinal":0,"payload":{payload},"timestamp":"2026-09-20T10:00:00.000Z","type":"session_meta"}}"#)
+    }
+
+    // ---- (a) a first message of two megabytes ----
+
+    #[test]
+    fn a_first_message_of_two_megabytes_is_listed_with_the_words_it_begins_with() {
+        let fixture = Fixture::new("big");
+        let found = earlier(Path::new(PROJECT), &fixture.homes(), 50, fixture.now);
+        let big = by_id(&found, "a4");
+        assert_eq!((big.title.as_str(), big.cwd.as_path(), big.named), ("sort the pictures by colour", Path::new("/w/app"), false));
+        assert!(std::fs::metadata(big.file.as_ref().unwrap()).unwrap().len() > 2_000_000);
+    }
+
+    #[test]
+    fn the_words_of_a_long_message_are_found_in_either_order_of_the_keys_and_before_or_after_the_pictures() {
+        let dir = folder("orders");
+        let now = SystemTime::now();
+        let meta = |id: &str| header(id, "/w/app", 100);
+        for (id, shape, words_last, asked) in [
+            ("alpha-first", Shape::New, false, "alphabetical keys, words first"),
+            ("alpha-last", Shape::New, true, "alphabetical keys, words after the pictures"),
+            ("natural-first", Shape::Old, false, "the keys as the agent names them, words first"),
+            ("natural-last", Shape::Old, true, "the keys as the agent names them, words after"),
+        ] {
+            let words = fx::words(shape, "input_text", asked);
+            let pictures = vec![fx::picture(shape, 900_000), fx::picture(shape, 900_000)];
+            let parts = if words_last { [pictures, vec![words]].concat() } else { [vec![words], pictures].concat() };
+            let environment = fx::words(shape, "input_text", "<environment_context>x</environment_context>");
+            // The line of the environment is first: it is words, and is not what was asked.
+            let lines = [meta(id), fx::said(shape, 1, "user", vec![environment]), fx::said(shape, 2, "user", parts)];
+            rollout(&dir, id, &lines, now);
+        }
+        let found = all_codex(&dir, 10, None, now);
+        let titles: Vec<(&str, &str)> = found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect();
+        let mut want = vec![
+            ("alpha-first", "alphabetical keys, words first"),
+            ("alpha-last", "alphabetical keys, words after the pictures"),
+            ("natural-first", "the keys as the agent names them, words first"),
+            ("natural-last", "the keys as the agent names them, words after"),
+        ];
+        let mut titles = titles;
+        titles.sort();
+        want.sort();
+        assert_eq!(titles, want);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_line_is_a_users_message_only_when_it_says_so_and_what_is_between_its_ends_is_not_read() {
+        let user = br#"{"ordinal":8,"payload":{"content":[{"text":"sweep the yard","type":"input_text"},{"image_url":"data:image/png;base64,AAAA"#;
+        let end = br#"BBBB"}],"role":"user","type":"message"},"timestamp":"t","type":"response_item"}"#;
+        assert_eq!(long_asked(user, end).as_deref(), Some("sweep the yard"));
+        // An assistant's long answer, and a tool's long output that has the words in it, are not what was asked.
+        let said = br#"{"payload":{"content":[{"text":"the yard is swept","type":"output_text"}],"role":"assistant","type":"message"},"type":"response_item"}"#;
+        assert_eq!(long_asked(said, b""), None);
+        let tool = br#"{"payload":{"output":"{\"role\":\"user\"} \"text\":\"x\"","type":"function_call_output"},"type":"response_item"}"#;
+        assert_eq!(long_asked(tool, b""), None);
+        // What a person typed after the pictures is in the end; what the agent put before it is not a title.
+        let before = br#"{"payload":{"content":[{"text":"<environment_context>","type":"input_text"},{"image_url":"data:AAAA"#;
+        let after = br#""},{"text":"  clean the gutters\nand the roof","type":"input_text"}],"role":"user","type":"message"},"type":"response_item"}"#;
+        assert_eq!(long_asked(before, after).as_deref(), Some("clean the gutters"));
+        // The older event that says it, and keys that have blanks after the colon.
+        let event = br#"{"type": "event_msg", "payload": {"type": "user_message", "message": "wash the car \u00e9", "images": ["AAAA"#;
+        assert_eq!(long_asked(event, b"").as_deref(), Some("wash the car \u{e9}"));
+        // A string that the end cuts off is what there is of it, an escape that is cut is let go of.
+        let cut = br#"{"payload":{"role": "user","type":"message","content":[{"type":"input_text","text":"fix the roof \u00"#;
+        assert_eq!(long_asked(cut, br#"","type":"response_item"}"#).as_deref(), Some("fix the roof"));
+    }
+
+    #[test]
+    fn a_session_meta_of_more_than_a_line_is_the_first_line_is_kept_to_a_megabyte() {
+        let dir = folder("meta");
+        let now = SystemTime::now();
+        let path = rollout(&dir, "big-meta", &[header("big-meta", "/w/app", 600_000), fx::said(Shape::New, 1, "user", vec![fx::words(Shape::New, "input_text", "tidy the shelves")])], now);
+        let head = head_of(&path).unwrap();
+        assert_eq!((head.id.as_deref(), head.cwd.as_deref(), head.asked.as_deref()), (Some("big-meta"), Some(Path::new("/w/app")), Some("tidy the shelves")));
+        // Over a megabyte it is not a header that is read: it is no session.
+        let path = rollout(&dir, "huge-meta", &[header("huge-meta", "/w/app", MOST_FIRST + 10)], now);
+        assert!(head_of(&path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- (b) the folders ----
+
+    #[test]
+    fn a_session_in_a_folder_outside_the_project_is_in_the_all_folders_listing_and_not_in_the_projects() {
+        let fixture = Fixture::new("folders");
+        let project = earlier(Path::new(PROJECT), &fixture.homes(), 50, fixture.now);
+        // The one in a folder inside the project is the project's. Newest first.
+        assert_eq!(ids(&project), ["a1", "a2", "a3", "a4", "a5"]);
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        let want: Vec<&str> = SESSIONS.iter().filter(|sess| sess.folder(fixture.database).is_some()).map(|sess| sess.id).collect();
+        assert_eq!(ids(&all), want);
+        assert!(all.len() >= 7 && all.iter().all(|past| past.product == Product::Codex && past.cwd.is_absolute()));
+        for sess in &SESSIONS {
+            if let Some(folder) = sess.folder(fixture.database) {
+                assert_eq!(by_id(&all, sess.id).cwd, Path::new(folder), "{}", sess.id);
+            }
+        }
+        // Capped, and only the ones that were written to lately (a1, a2 and a3 are the ones of the last four days).
+        assert_eq!(ids(&all_codex(&fixture.home, 3, None, fixture.now)), ["a1", "a2", "a3"]);
+        assert_eq!(ids(&all_codex(&fixture.home, 50, Some(Duration::from_secs(4 * 86_400 + 60)), fixture.now)), ["a1", "a2", "a3"]);
+        assert!(all_codex(&fixture.home, 0, None, fixture.now).is_empty());
+    }
+
+    // ---- (c) the names ----
+
+    #[test]
+    fn a_session_is_called_by_the_name_in_the_index_then_the_title_in_the_database_then_what_was_asked() {
+        let fixture = Fixture::new("names");
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        for sess in SESSIONS.iter().filter(|sess| sess.folder(fixture.database).is_some()) {
+            let past = by_id(&all, sess.id);
+            assert_eq!((past.title.as_str(), past.named), (sess.title(fixture.database), sess.named(fixture.database)), "{}", sess.id);
+        }
+        // Said again, not by the table: the last name in the index is the name (the first of the index, and the title that the
+        // database has, are not); an entry that names nothing takes no name away; a thread that the database does not know is
+        // called by what was asked.
+        let named = |id: &str| (by_id(&all, id).title.clone(), by_id(&all, id).named);
+        assert_eq!(named("a1"), ("Widget rename".to_string(), true));
+        assert_eq!(named("o2"), ("Bread".to_string(), true));
+        assert_eq!(named("a3"), ("plant the garden".to_string(), false));
+        assert_eq!(named("a5"), ("mend the fence".to_string(), false));
+        if fixture.database {
+            assert_eq!(named("a2"), ("Kettle whistle".to_string(), true));
+            assert_eq!(named("o1"), ("Shed paint".to_string(), true));
+            // The file of this one has no folder in it: the database's is it.
+            assert_eq!((named("o3"), by_id(&all, "o3").cwd.as_path()), (("what day is it".to_string(), true), Path::new("/w")));
+        } else {
+            eprintln!("SKIPPED: no sqlite3 here, so the titles and folders of the database are not checked");
+            assert!(!ids(&all).contains(&"o3"));
+        }
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_read_leaves_what_the_files_say_and_the_newest_number_is_the_one_read() {
+        let fixture = Fixture::new("database");
+        if !fixture.database {
+            eprintln!("SKIPPED: no sqlite3 here");
+            return;
+        }
+        // The newer file is not a database: it is the one read, and says nothing, and what the files say is what is listed.
+        std::fs::write(fixture.home.join("state_6.sqlite"), b"this is not a database but a line of text, and no more than that").unwrap();
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        for sess in SESSIONS.iter().filter(|sess| sess.cwd.is_some()) {
+            let past = by_id(&all, sess.id);
+            assert_eq!((past.title.as_str(), past.named), (sess.title(false), sess.named(false)), "{}", sess.id);
+        }
+        assert!(!ids(&all).contains(&"o3"));
+        // Without any database file at all, the same.
+        let again = Fixture::new("database-none");
+        std::fs::remove_file(again.home.join("state_5.sqlite")).unwrap();
+        assert_eq!(ids(&all_codex(&again.home, 50, None, again.now)), ids(&all));
+    }
+
+    #[test]
+    fn a_program_that_is_not_done_in_time_is_ended_and_one_that_says_too_much_or_fails_says_nothing() {
+        let said = run_within(
+            {
+                let mut command = Command::new("sh");
+                command.args(["-c", "echo [1]"]);
+                command
+            },
+            Duration::from_secs(20),
+        );
+        assert_eq!(said.as_deref(), Some(&b"[1]\n"[..]));
+        let begun = Instant::now();
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "sleep 30"]);
+        assert_eq!(run_within(slow, Duration::from_millis(300)), None);
+        let mut flood = Command::new("sh");
+        flood.args(["-c", "yes | head -c 40000000"]);
+        assert_eq!(run_within(flood, Duration::from_millis(500)), None);
+        let mut fails = Command::new("sh");
+        fails.args(["-c", "echo [1]; exit 3"]);
+        assert_eq!(run_within(fails, Duration::from_secs(20)), None);
+        assert_eq!(run_within(Command::new("/no/such/program/anywhere"), Duration::from_secs(20)), None);
+        assert!(begun.elapsed() < Duration::from_secs(15), "{:?}", begun.elapsed());
+    }
+
+    #[test]
+    fn the_index_is_read_from_its_end_the_last_entry_of_an_id_is_the_name_and_a_line_that_is_not_one_is_let_go_of() {
+        let dir = folder("index");
+        let path = dir.join("session_index.jsonl");
+        let entry = |id: &str, name: &str| json!({"id": id, "thread_name": name, "updated_at": 1}).to_string();
+        let long = json!({"id": "long", "thread_name": "x".repeat(MOST_INDEX_LINE + 10)}).to_string();
+        let lines = [
+            entry("a", "First"),
+            "{not json".to_string(),
+            entry("a", "Second"),
+            long,
+            entry("blank", "   "),
+            entry("ctl", "tab\there \u{1b}[31m red"),
+            json!({"id": "a", "updated_at": 3}).to_string(),
+            json!({"thread_name": "no id"}).to_string(),
+            entry("wide", &"word ".repeat(100)),
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let names = read_index(&path);
+        assert_eq!(names.get("a").map(String::as_str), Some("Second"));
+        assert_eq!(names.get("ctl").map(String::as_str), Some("tab here [31m red"));
+        assert_eq!(names.get("wide").map(|name| name.chars().count()), Some(TITLE));
+        assert!(!names.contains_key("long") && !names.contains_key("blank") && names.len() == 3, "{names:?}");
+        // A long file is read from its end: what is before the last `MOST_INDEX` bytes is not there.
+        let mut text = entry("early", "Early") + "\n";
+        text.push_str(&format!("{}\n", entry("pad", &"p".repeat(1000))).repeat((MOST_INDEX as usize) / 1000));
+        text.push_str(&format!("{}\n", entry("late", "Late")));
+        std::fs::write(&path, text).unwrap();
+        let names = read_index(&path);
+        assert_eq!((names.get("early"), names.get("late").map(String::as_str)), (None, Some("Late")));
+        assert!(read_index(&dir.join("none.jsonl")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- (d) put away, and gone ----
+
+    #[test]
+    fn a_session_that_is_put_away_or_has_no_file_is_not_listed_unless_the_listing_asks_for_the_first() {
+        let fixture = Fixture::new("put-away");
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        for gone in ["x1", "g1", "g2"] {
+            assert!(!ids(&all).contains(&gone), "{gone}");
+        }
+        assert!(ids(&earlier(Path::new(PROJECT), &fixture.homes(), 50, fixture.now)).iter().all(|id| *id != "x1"));
+        // Asked for, the one that is put away is there, and says so: not the threads that have no file, which cannot be gone back to.
+        let with = all_codex_archived(&fixture.home, 50, None, fixture.now);
+        let put_away = by_id(&with, "x1");
+        assert_eq!((put_away.archived, put_away.title.as_str(), put_away.cwd.as_path()), (true, PUT_AWAY.title(fixture.database), Path::new("/w/app")));
+        assert!(put_away.file.as_ref().is_some_and(|file| file.starts_with(fixture.home.join("archived_sessions"))));
+        assert!(!ids(&with).contains(&"g1") && !ids(&with).contains(&"g2"));
+        assert_eq!(with.len(), all.len() + 1);
+        assert!(with.iter().filter(|past| past.archived).count() == 1);
+        // The others are not archived and are listed as they were.
+        assert_eq!(ids(&with).into_iter().filter(|id| *id != "x1").collect::<Vec<_>>(), ids(&all));
+    }
+
+    #[test]
+    fn a_session_that_the_database_says_is_archived_is_left_out_though_its_file_is_where_the_others_are() {
+        let fixture = Fixture::new("flagged");
+        if !fixture.database {
+            eprintln!("SKIPPED: no sqlite3 here");
+            return;
+        }
+        let said = std::process::Command::new("sqlite3").arg(fixture.home.join("state_5.sqlite")).arg("update threads set archived = 1 where id = 'a2'").output().unwrap();
+        assert!(said.status.success());
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        assert!(!ids(&all).contains(&"a2"));
+        let with = all_codex_archived(&fixture.home, 50, None, fixture.now);
+        assert_eq!((by_id(&with, "a2").archived, by_id(&with, "a1").archived), (true, false));
+    }
+
+    // ---- (e) what is hostile ----
+
+    #[test]
+    fn a_corrupt_line_a_cut_file_a_pipe_a_link_loop_and_a_sparse_file_hang_nothing_and_panic_at_nothing() {
+        let dir = folder("hostile");
+        let home = dir.join("codex");
+        let now = SystemTime::now();
+        let asked = |text: &str| fx::said(Shape::New, 2, "user", vec![fx::words(Shape::New, "input_text", text)]);
+        // Good, but for a line in the middle that is not JSON.
+        rollout(&home, "corrupt", &[header("corrupt", "/w/app", 100), "{\"broken\":".to_string(), "\u{0}\u{1}not a record".to_string(), asked("fix the corrupt one")], now);
+        // Cut off in the middle of a line, after what was asked.
+        let cut = rollout(&home, "cut", &[header("cut", "/w/app", 100), asked("fix the cut one")], now);
+        std::fs::OpenOptions::new().append(true).open(&cut).unwrap().write_all(br#"{"ordinal":3,"payload":{"type":"mess"#).unwrap();
+        aged(&cut, now);
+        // Cut off in the middle of its first line.
+        let first = rollout(&home, "cut-first", &[header("cut-first", "/w/app", 100)], now);
+        std::fs::write(&first, &std::fs::read(&first).unwrap()[..200]).unwrap();
+        aged(&first, now);
+        // A file that is not UTF-8, and one that is nothing.
+        let binary = rollout(&home, "binary", &[], now);
+        std::fs::write(&binary, [0xff_u8, 0xfe, 0x00, b'\n', 0xc3, 0x28, b'\n']).unwrap();
+        aged(&binary, now);
+        rollout(&home, "empty", &[], now);
+        // Lines that are all over the cap, more than a file is read for: no end to them that would be waited for.
+        let heavy = rollout(&home, "heavy", &[header("heavy", "/w/app", 100)], now);
+        let line = "z".repeat(300 * 1024);
+        let mut file = std::fs::OpenOptions::new().append(true).open(&heavy).unwrap();
+        for _ in 0..40 {
+            writeln!(file, "{line}").unwrap();
+        }
+        writeln!(file, "{}", asked("this is past what is read")).unwrap();
+        drop(file);
+        aged(&heavy, now);
+        // A pipe that nobody writes to, a link that leads to itself, a folder that is a link to the folder it is in.
+        let days = home.join("sessions/2026/09/20");
+        let fifo = std::ffi::CString::new(days.join("rollout-2026-09-20T10-00-00-pipe.jsonl").to_str().unwrap()).unwrap();
+        // SAFETY: a valid C string; a named pipe is made.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        std::os::unix::fs::symlink(days.join("rollout-2026-09-20T10-00-00-self.jsonl"), days.join("rollout-2026-09-20T10-00-00-self.jsonl")).unwrap();
+        std::os::unix::fs::symlink("..", days.join("up")).unwrap();
+        std::os::unix::fs::symlink(".", home.join("sessions/2026/here")).unwrap();
+        // A file of 5 GB that is nothing but a hole: nothing in it ends a line.
+        let sparse = File::create(days.join("rollout-2026-09-20T10-00-00-sparse.jsonl")).unwrap();
+        sparse.set_len(5 << 30).unwrap();
+        sparse.set_modified(now - Duration::from_secs(3 * 86_400)).unwrap();
+        let (done, listed) = std::sync::mpsc::channel();
+        let where_it_is = home.clone();
+        std::thread::spawn(move || {
+            let _ = done.send((all_codex(&where_it_is, 50, None, now), all_codex_archived(&where_it_is, 50, None, now)));
+        });
+        let (all, with) = listed.recv_timeout(Duration::from_secs(60)).expect("something was waited for");
+        let mut found: Vec<(&str, &str)> = all.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect();
+        found.sort();
+        assert_eq!(found, [("corrupt", "fix the corrupt one"), ("cut", "fix the cut one")]);
+        assert_eq!(with.len(), 2);
+        let _ = std::fs::remove_file(days.join("rollout-2026-09-20T10-00-00-sparse.jsonl"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- the reading of lines ----
+
+    #[test]
+    fn a_line_is_kept_whole_up_to_the_cap_by_its_two_ends_beyond_it_and_one_that_does_not_end_is_not_one() {
+        let dir = folder("read-lines");
+        let path = dir.join("file");
+        let mut bytes = b"first\n".to_vec();
+        bytes.extend(vec![b'a'; MOST_LINE]);
+        bytes.push(b'\n');
+        bytes.extend(vec![b'b'; MOST_LINE + 1]);
+        bytes.push(b'\n');
+        bytes.extend(b"START");
+        bytes.extend(vec![b'm'; 3 << 20]);
+        bytes.extend(b"THE END\n");
+        bytes.extend(b"is being written");
+        std::fs::write(&path, &bytes).unwrap();
+        let mut seen = Vec::new();
+        read_lines(&path, |index, line| {
+            seen.push(match line {
+                Line::Whole(line) => format!("{index} whole {}", line.len()),
+                Line::Long { first, tail } => {
+                    let mid = first.len() < MOST_LINE || tail.contains(&b'm') && !tail.ends_with(b"THE END") && index == 3;
+                    assert!(!mid || index != 3 || first.starts_with(b"START"));
+                    assert!(index != 3 || (first.starts_with(b"START") && tail.ends_with(b"THE END") && tail.len() == TAIL));
+                    format!("{index} long {} {}", first.len(), tail.len())
+                }
+            });
+            true
+        })
+        .unwrap();
+        assert_eq!(seen, ["0 whole 5", format!("1 whole {MOST_LINE}").as_str(), &format!("2 long {MOST_LINE} {TAIL}"), &format!("3 long {MOST_LINE} {TAIL}")]);
+        // At most `MOST_LINES` lines, and asking to stop stops.
+        std::fs::write(&path, "x\n".repeat(MOST_LINES * 3)).unwrap();
+        let mut count = 0;
+        read_lines(&path, |_, _| {
+            count += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(count, MOST_LINES);
+        let mut count = 0;
+        read_lines(&path, |_, _| {
+            count += 1;
+            count < 3
+        })
+        .unwrap();
+        assert_eq!(count, 3);
+        assert!(read_lines(&dir.join("none"), |_, _| true).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- going back, and what is told to another computer ----
+
+    #[test]
+    fn a_session_of_another_folder_is_gone_back_to_in_its_own_folder_and_what_is_typed_names_no_folder() {
+        let fixture = Fixture::new("resume");
+        let all = all_codex(&fixture.home, 50, None, fixture.now);
+        let other = by_id(&all, "o1");
+        // The folder is the session's own: it is where the tab goes back to it from (`resume_session` and `resume_found` open the
+        // tab there, and the split one is told to `cd` there first), and nothing typed names another.
+        assert_eq!(other.cwd, Path::new("/w/other"));
+        assert_ne!(other.cwd, Path::new(PROJECT));
+        assert_eq!(other.product.resume_pane(&other.id, false), Some(("codex resume o1".to_string(), "o1".to_string())));
+        let (chat, session) = other.product.resume_pane(&other.id, true).unwrap();
+        assert_eq!(chat, "\"$CURSIO_BIN\" acp --name \"Codex\" --resume o1 -- npx -y @agentclientprotocol/codex-acp");
+        assert_eq!(session, "o1");
+        for typed in ["codex resume o1", chat.as_str()] {
+            assert!(!typed.contains("--cd") && !typed.contains("cd ") && !typed.contains(PROJECT), "{typed}");
+        }
+    }
+
+    #[test]
+    fn what_a_session_says_of_its_name_and_of_being_put_away_crosses_the_wire_and_an_older_end_says_neither() {
+        let now = SystemTime::now();
+        let past = Past {
+            product: Product::Codex,
+            id: "c1".into(),
+            title: "Widget rename".into(),
+            cwd: PathBuf::from("/w/app"),
+            at: now,
+            file: None,
+            archived: true,
+            named: true,
+        };
+        let text = serde_json::to_string(&past.told(now)).unwrap();
+        assert!(text.contains("\"named\":true") && text.contains("\"archived\":true"), "{text}");
+        let heard = serde_json::from_str::<Told>(&text).unwrap().past(now);
+        assert_eq!((heard.archived, heard.named, heard.title.as_str()), (true, true, "Widget rename"));
+        // A session that is neither says nothing of it, which is what an older Cursio says; and what says nothing is neither.
+        let plain = Past { archived: false, named: false, ..past };
+        let text = serde_json::to_string(&plain.told(now)).unwrap();
+        assert!(!text.contains("named") && !text.contains("archived"), "{text}");
+        let old: Told = serde_json::from_str(r#"{"product":"codex","id":"a","title":"t","cwd":"/w","secs_ago":5}"#).unwrap();
+        assert_eq!((old.archived, old.named, old.past(now).named), (false, false, false));
+    }
+}

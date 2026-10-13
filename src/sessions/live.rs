@@ -292,6 +292,8 @@ mod tests {
             cwd: PathBuf::from("/w"),
             at: SystemTime::now(),
             file: None,
+            archived: false,
+            named: false,
         };
         // Known: the files are not looked into at all.
         let asked = std::cell::Cell::new(false);
