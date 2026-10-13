@@ -89,18 +89,21 @@ fn in_address(ch: char) -> bool {
 /// Drops what follows an address in a sentence: its full stop, and a bracket
 /// that closes something outside it.
 fn trim_end(text: &[char], start: usize, mut end: usize) -> usize {
+    // The brackets of the address are counted once and kept as the end is cut back, and not counted again for every one that is cut:
+    // a line of tens of thousands of closing brackets is cut in a blink.
+    let count = |ch: char| text[start..end].iter().filter(|c| **c == ch).count();
+    let (round_open, mut round_shut, square_open, mut square_shut) = (count('('), count(')'), count('['), count(']'));
     while end > start {
         match text[end - 1] {
             '.' | ',' | ';' | ':' | '!' | '?' => end -= 1,
-            closing @ (')' | ']') => {
-                let opening = if closing == ')' { '(' } else { '[' };
-                let opens = text[start..end].iter().filter(|ch| **ch == opening).count();
-                let closes = text[start..end].iter().filter(|ch| **ch == closing).count();
-                if closes > opens {
-                    end -= 1;
-                } else {
-                    break;
-                }
+            // A closing bracket with no opening one before it in the address closes something outside it.
+            ')' if round_shut > round_open => {
+                round_shut -= 1;
+                end -= 1;
+            }
+            ']' if square_shut > square_open => {
+                square_shut -= 1;
+                end -= 1;
             }
             _ => break,
         }
@@ -357,5 +360,70 @@ mod tests {
         assert_eq!(b.uri, "https://b.example");
         assert_eq!(a.span.end, at(0, 2));
         assert_eq!(b.span.start, at(0, 3));
+    }
+
+    use std::time::{Duration, Instant};
+
+    /// `trim_end` as it was, when every bracket that was cut counted the brackets of the whole address again: the reference that the
+    /// one that counts them once must agree with, on every input.
+    fn trim_end_the_old_way(text: &[char], start: usize, mut end: usize) -> usize {
+        while end > start {
+            match text[end - 1] {
+                '.' | ',' | ';' | ':' | '!' | '?' => end -= 1,
+                closing @ (')' | ']') => {
+                    let opening = if closing == ')' { '(' } else { '[' };
+                    let opens = text[start..end].iter().filter(|ch| **ch == opening).count();
+                    let closes = text[start..end].iter().filter(|ch| **ch == closing).count();
+                    if closes > opens {
+                        end -= 1;
+                    } else {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        end
+    }
+
+    #[test]
+    fn an_address_followed_by_a_very_long_run_of_closing_brackets_is_cut_back_in_a_blink() {
+        for closing in [')', ']'] {
+            let line: Vec<char> = "see https://a".chars().chain(std::iter::repeat_n(closing, 200_000)).collect();
+            let began = Instant::now();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(find_addresses(&line));
+            });
+            let found = rx.recv_timeout(Duration::from_secs(5)).ok();
+            let took = began.elapsed();
+            assert!(took < Duration::from_secs(1), "{closing}: {took:?}");
+            // None of the brackets was opened in the address, so none of them is part of it.
+            assert_eq!(found.as_ref().map(Vec::len), Some(1), "{closing}");
+            assert_eq!(found.as_ref().and_then(|ranges| ranges.first().cloned()), Some(4..13), "{closing}");
+        }
+    }
+
+    #[test]
+    fn what_is_cut_from_the_end_of_an_address_has_not_changed_for_any_short_run_of_its_marks() {
+        let alphabet = ['a', '.', ')', '(', ']', '[', '!'];
+        fn each(alphabet: &[char], most: usize, text: &mut Vec<char>, check: &mut impl FnMut(&[char])) {
+            check(text);
+            if text.len() < most {
+                for &ch in alphabet {
+                    text.push(ch);
+                    each(alphabet, most, text, check);
+                    text.pop();
+                }
+            }
+        }
+        let mut checked = 0;
+        each(&alphabet, 7, &mut Vec::new(), &mut |text| {
+            for start in [0, text.len().min(1)] {
+                assert_eq!(trim_end(text, start, text.len()), trim_end_the_old_way(text, start, text.len()), "{text:?} from {start}");
+            }
+            checked += 1;
+        });
+        assert!(checked > 100_000, "{checked}");
     }
 }
