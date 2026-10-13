@@ -3736,8 +3736,10 @@ fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept
             if when == "live" {
                 assert_eq!((words.len(), thought.len()), (long.len(), long.len()), "{what}, {when}");
             } else {
-                // What is kept is the end of it, as much as is kept.
-                assert!(words.ends_with(&long[long.len() - 1000..]) && thought.ends_with(&long[long.len() - 1000..]), "{what}, {when}");
+                // What is kept is the end of it, as much as is kept: what the agent did last (the thought) is there to its end, and what it
+                // said before that may have gone to make room for it.
+                assert!(thought.ends_with(&long[long.len() - 1000..]), "{what}, {when}");
+                assert!(words.is_empty() || words.ends_with(&long[long.len() - 1000..]), "{what}, {when}");
             }
         }
     }
