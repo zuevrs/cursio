@@ -1,0 +1,1744 @@
+//! Shipping from the card: the buttons of the Changes view over `gitops`. What a person does with a change before it leaves
+//! the machine, one step after the other in the panel they are looking at: tick a file to stage it (or to take it out again),
+//! throw one away after a second click, stage one piece of it from the change over the panes, write the message and commit,
+//! push, make the pull request, and watch what the checks of that pull request say, in a chip in the head of the panel.
+//!
+//! Nothing here runs git on the window's thread. Every call is `cursio git ... --json` (what `gitops::cli` is): on this
+//! computer the very code that the command line runs (`gitops::answer`), on another computer the Cursio there, through
+//! `remote::exec`, as `cursio git --machine NAME` does. So one answer is read in one way wherever the project is, and what a
+//! remote project does is what a local one is tested to do.
+//!
+//! This file is what is asked, the words, what comes back, and what the window keeps of it. What is drawn is `ship_view`.
+
+use super::*;
+use crate::config::MachineConfig;
+use crate::gitops::{self, Check, CheckState, Checks, Summary};
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::Focusable as _;
+use serde_json::Value;
+
+/// How many branches the pull request sheet offers to go into.
+const MOST_BASES: usize = 6;
+
+// ---- asking -----------------------------------------------------------------------
+
+/// Where git is run: on this computer, or by the Cursio of a computer that the config names.
+#[derive(Clone)]
+pub(super) enum Place {
+    Here,
+    There(MachineConfig),
+}
+
+/// What is asked of `cursio git`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Do {
+    Status,
+    Stage(Vec<String>),
+    Unstage(Vec<String>),
+    StageAll,
+    UnstageAll,
+    Discard(Vec<String>),
+    StageHunk { path: String, head: String },
+    UnstageHunk { path: String, head: String },
+    Commit { message: String, amend: bool },
+    Push { first: bool },
+    Force,
+    Pull,
+    Pr,
+    PrCreate { title: String, body: String, base: Option<String>, draft: bool },
+    Branches,
+    LastCommit,
+    Author,
+    LastMessage,
+    Diff { path: String, staged: bool },
+}
+
+impl Do {
+    /// The words of the command line, after `--root DIR --json`. What follows `--` is a name and nothing else, whatever it
+    /// begins with.
+    pub(super) fn words(&self) -> Vec<String> {
+        let said = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+        let with = |words: &[&str], paths: &[String]| {
+            let mut all = said(words);
+            all.push("--".to_string());
+            all.extend(paths.iter().cloned());
+            all
+        };
+        match self {
+            Do::Status => said(&["status"]),
+            Do::Stage(paths) => with(&["stage"], paths),
+            Do::Unstage(paths) => with(&["unstage"], paths),
+            Do::StageAll => said(&["stage", "--all"]),
+            Do::UnstageAll => said(&["unstage", "--all"]),
+            Do::Discard(paths) => with(&["discard", "--yes"], paths),
+            Do::StageHunk { path, head } | Do::UnstageHunk { path, head } => {
+                let verb = if matches!(self, Do::StageHunk { .. }) { "stage-hunk" } else { "unstage-hunk" };
+                let mut all = said(&[verb, "--head"]);
+                all.push(head.clone());
+                all.push("--".to_string());
+                all.push(path.clone());
+                all
+            }
+            Do::Commit { message, amend } => {
+                let mut all = said(&["commit", "-m"]);
+                all.push(message.clone());
+                if *amend {
+                    all.push("--amend".to_string());
+                }
+                all
+            }
+            Do::Push { first: true } => said(&["push", "--set-upstream"]),
+            Do::Push { first: false } => said(&["push"]),
+            Do::Force => said(&["push", "--force-with-lease"]),
+            Do::Pull => said(&["pull"]),
+            Do::Pr => said(&["pr"]),
+            Do::PrCreate { title, body, base, draft } => {
+                let mut all = said(&["pr", "create", "--title"]);
+                all.push(title.clone());
+                all.push("--body".to_string());
+                all.push(body.clone());
+                if let Some(base) = base {
+                    all.push("--base".to_string());
+                    all.push(base.clone());
+                }
+                if *draft {
+                    all.push("--draft".to_string());
+                }
+                all
+            }
+            Do::Branches => said(&["branches"]),
+            Do::LastCommit => said(&["log", "-n", "1"]),
+            Do::Author => said(&["author"]),
+            Do::LastMessage => said(&["message"]),
+            Do::Diff { path, staged } => {
+                let mut all = said(&["diff"]);
+                if *staged {
+                    all.push("--staged".to_string());
+                }
+                all.push("--".to_string());
+                all.push(path.clone());
+                all
+            }
+        }
+    }
+
+    /// The word for what is going on while it is, in the button that was pressed.
+    pub(super) fn doing(&self) -> &'static str {
+        match self {
+            Do::Commit { amend: true, .. } => "Amending\u{2026}",
+            Do::Commit { .. } => "Committing\u{2026}",
+            Do::Push { .. } | Do::Force => "Pushing\u{2026}",
+            Do::Pull => "Pulling\u{2026}",
+            Do::PrCreate { .. } => "Making the pull request\u{2026}",
+            Do::Discard(_) => "Discarding\u{2026}",
+            _ => "Working\u{2026}",
+        }
+    }
+}
+
+/// What `cursio git --json` printed, as the answer it is: the object when it said `ok`, else the error that it named (or
+/// what it said, when it said no more than that).
+pub(super) fn decode(code: i32, out: &str, err: &str) -> Result<Value, gitops::Error> {
+    let said = || if err.trim().is_empty() { out.trim().to_string() } else { err.trim().to_string() };
+    let Ok(value) = serde_json::from_str::<Value>(out.trim()) else {
+        return Err(gitops::Error::Failed { code: Some(code), output: said() });
+    };
+    if value.get("ok") == Some(&Value::Bool(true)) {
+        return Ok(value);
+    }
+    if let Some(error) = value.get("error").and_then(|error| serde_json::from_value::<gitops::Error>(error.clone()).ok()) {
+        return Err(error);
+    }
+    let message = value.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(said);
+    Err(gitops::Error::Failed { code: Some(code), output: message })
+}
+
+/// Runs one command of `cursio git` for the project at `root`, where it is.
+pub(super) fn ask(place: &Place, root: &Path, what: &Do) -> Result<Value, gitops::Error> {
+    let mut args = vec!["--root".to_string(), root.to_string_lossy().into_owned(), "--json".to_string()];
+    args.extend(what.words());
+    match place {
+        Place::Here => {
+            let (code, out, err) = gitops::answer(&args);
+            decode(code, &out, &err)
+        }
+        Place::There(machine) => {
+            let mut all = vec!["git".to_string()];
+            all.extend(args);
+            match crate::remote::exec(machine, &all, false) {
+                Ok(done) => decode(done.code, &done.stdout, &done.stderr),
+                Err(error) => Err(gitops::Error::Failed { code: None, output: error.to_string() }),
+            }
+        }
+    }
+}
+
+fn field<T: serde::de::DeserializeOwned>(value: &Value, name: &str) -> Option<T> {
+    serde_json::from_value(value.get(name)?.clone()).ok()
+}
+
+// ---- what the list is --------------------------------------------------------------
+
+/// Where a file is in the list. A file that is partly staged is in two: its staged part and what is still to stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Group {
+    Conflicts,
+    Staged,
+    Changes,
+    Untracked,
+}
+
+impl Group {
+    pub(super) const ALL: [Group; 4] = [Group::Conflicts, Group::Staged, Group::Changes, Group::Untracked];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Group::Conflicts => "Conflicts",
+            Group::Staged => "Staged",
+            Group::Changes => "Changes",
+            Group::Untracked => "Untracked",
+        }
+    }
+
+    pub(super) fn slug(self) -> &'static str {
+        match self {
+            Group::Conflicts => "conflicts",
+            Group::Staged => "staged",
+            Group::Changes => "changes",
+            Group::Untracked => "untracked",
+        }
+    }
+}
+
+/// Which part of a file the change of a row is: what is staged, or what is not yet; none for a file that is new or in conflict,
+/// which has no piece that is staged alone.
+pub(super) fn scope_of(group: Group) -> Option<gitops::Scope> {
+    match group {
+        Group::Staged => Some(gitops::Scope::Staged),
+        Group::Changes => Some(gitops::Scope::Unstaged),
+        Group::Conflicts | Group::Untracked => None,
+    }
+}
+
+/// A row of the list: the file, and the group it is shown in.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Row {
+    pub group: Group,
+    pub file: gitops::File,
+    /// A file in conflict that has no marker of one left in it: it can be staged, which says that it is settled.
+    pub settled: bool,
+}
+
+/// The rows, in the order they are drawn: what is in conflict first, then what is staged, what is changed, what is new. Each
+/// group is in the order of the paths.
+pub(super) fn rows(status: &gitops::Status, settled: &[String]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for group in Group::ALL {
+        for file in &status.files {
+            let here = match group {
+                Group::Conflicts => file.conflict.is_some(),
+                Group::Staged => file.is_staged(),
+                Group::Changes => file.conflict.is_none() && !file.untracked && file.worktree.is_some(),
+                Group::Untracked => file.conflict.is_none() && file.untracked,
+            };
+            if here {
+                rows.push(Row { group, file: file.clone(), settled: group == Group::Conflicts && settled.contains(&file.path) });
+            }
+        }
+    }
+    rows
+}
+
+fn kind_letter(kind: Option<gitops::Kind>) -> &'static str {
+    use gitops::Kind;
+    match kind {
+        Some(Kind::Modified) => "M",
+        Some(Kind::TypeChanged) => "T",
+        Some(Kind::Added) => "A",
+        Some(Kind::Deleted) => "D",
+        Some(Kind::Renamed) => "R",
+        Some(Kind::Copied) => "C",
+        None => "?",
+    }
+}
+
+impl Row {
+    /// How the file differs in this group.
+    pub(super) fn kind(&self) -> Option<gitops::Kind> {
+        match self.group {
+            Group::Staged => self.file.index,
+            Group::Changes => self.file.worktree,
+            _ => None,
+        }
+    }
+
+    /// The letter in the little square of the row.
+    pub(super) fn letter(&self) -> &'static str {
+        match self.group {
+            Group::Conflicts => "!",
+            Group::Untracked => "U",
+            _ => kind_letter(self.kind()),
+        }
+    }
+
+    /// What it is, for a person: a rename and a delete are told plainly and not left to a letter.
+    pub(super) fn word(&self) -> String {
+        use gitops::{Conflict, Kind};
+        match (self.group, self.kind()) {
+            (Group::Conflicts, _) if self.settled => "no marker left: stage it to settle it".to_string(),
+            (Group::Conflicts, _) => match self.file.conflict {
+                Some(Conflict::BothModified) => "both changed it",
+                Some(Conflict::BothAdded) => "both added it",
+                Some(Conflict::BothDeleted) => "both deleted it",
+                Some(Conflict::AddedByUs) => "added by you",
+                Some(Conflict::AddedByThem) => "added by them",
+                Some(Conflict::DeletedByUs) => "deleted by you, changed by them",
+                Some(Conflict::DeletedByThem) => "deleted by them, changed by you",
+                None => "in conflict",
+            }
+            .to_string(),
+            (Group::Untracked, _) => "new".to_string(),
+            (_, Some(Kind::Added)) => "new".to_string(),
+            (_, Some(Kind::Deleted)) => "deleted".to_string(),
+            (_, Some(Kind::Renamed)) => format!("renamed from {}", self.file.from.as_deref().unwrap_or("another name")),
+            (_, Some(Kind::Copied)) => format!("copied from {}", self.file.from.as_deref().unwrap_or("another file")),
+            (_, Some(Kind::TypeChanged)) => "type changed".to_string(),
+            _ => "changed".to_string(),
+        }
+    }
+
+    /// What ticking the file does: it puts it in the next commit, or takes it out. A file that is settled stages (that is how
+    /// git is told that it is).
+    pub(super) fn stages(&self) -> bool {
+        matches!(self.group, Group::Changes | Group::Untracked) || (self.group == Group::Conflicts && self.settled)
+    }
+
+    /// Whether a file can be ticked: not one that is in conflict, until it is settled.
+    pub(super) fn tickable(&self) -> bool {
+        self.group != Group::Conflicts || self.settled
+    }
+
+    /// Whether the row has Discard: what is changed in the folder and what is new, never what is in conflict, and never what
+    /// is staged (that is taken out by unticking it).
+    pub(super) fn discardable(&self) -> bool {
+        matches!(self.group, Group::Changes | Group::Untracked)
+    }
+
+    /// The same file in the same group: what a second click on Discard has to be on.
+    pub(super) fn key(&self) -> (Group, String) {
+        (self.group, self.file.path.clone())
+    }
+
+    /// The command that ticking it asks.
+    pub(super) fn tick(&self) -> Do {
+        if self.stages() {
+            Do::Stage(self.file.here())
+        } else {
+            Do::Unstage(self.file.paths())
+        }
+    }
+}
+
+// ---- the commit box ----------------------------------------------------------------
+
+/// Why the Commit button does not commit, in the words of its tooltip; none when it does.
+pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool, amend: bool, busy: bool) -> Option<&'static str> {
+    if busy {
+        Some("Something is being done: wait for it")
+    } else if conflicts > 0 {
+        Some("Files are in conflict: settle them first")
+    } else if staged == 0 && !amend {
+        Some("Nothing is staged: tick the files to commit")
+    } else if message_empty {
+        Some("Write the message first")
+    } else {
+        None
+    }
+}
+
+/// How many files are staged, in words.
+pub(super) fn staged_said(count: usize) -> String {
+    match count {
+        0 => "nothing staged".to_string(),
+        1 => "1 file staged".to_string(),
+        more => format!("{more} files staged"),
+    }
+}
+
+// ---- push and pull -----------------------------------------------------------------
+
+/// What the row under the commit box says and offers, from where the branch stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PushRow {
+    /// The branch, or why there is none.
+    pub branch: String,
+    /// `↑2 ↓0`, when the branch follows something.
+    pub counts: Option<String>,
+    /// The first push of a branch sets what it follows, and says so.
+    pub first: bool,
+    /// Why Push does nothing, in the words of its tooltip; none when it does.
+    pub block: Option<&'static str>,
+    /// There is something to bring in.
+    pub pull: bool,
+    pub behind: usize,
+    pub ahead: usize,
+    /// What it follows.
+    pub upstream: Option<String>,
+}
+
+pub(super) fn push_row(branch: &gitops::Branch) -> PushRow {
+    let name = branch.name.clone();
+    let followed = branch.upstream.clone();
+    let block = if branch.detached() {
+        Some("HEAD is not on a branch: switch to one to push")
+    } else if branch.oid.is_none() {
+        Some("There is no commit to push yet")
+    } else if followed.is_some() && branch.ahead == 0 {
+        Some("Nothing new to push: it is up to date")
+    } else {
+        None
+    };
+    PushRow {
+        branch: name.clone().unwrap_or_else(|| if branch.oid.is_some() { "detached HEAD".to_string() } else { "no commits yet".to_string() }),
+        counts: followed.as_ref().map(|_| format!("\u{2191}{} \u{2193}{}", branch.ahead, branch.behind)),
+        first: followed.is_none() && name.is_some() && branch.oid.is_some(),
+        block,
+        pull: followed.is_some() && branch.behind > 0,
+        behind: branch.behind,
+        ahead: branch.ahead,
+        upstream: followed,
+    }
+}
+
+// ---- words for what went wrong --------------------------------------------------------
+
+/// What an error says in a sentence, and the one command to run when there is one that mends it.
+pub(super) fn explain(error: &gitops::Error) -> (String, Option<String>) {
+    use gitops::Error;
+    let (words, command): (String, Option<&str>) = match error {
+        Error::NoIdentity => (
+            "Git does not know who you are, so it cannot sign a commit.".into(),
+            Some("git config --global user.name \"Your Name\" && git config --global user.email you@example.com"),
+        ),
+        Error::NoRemote => ("This project has no remote to push to.".into(), Some("git remote add origin URL")),
+        Error::Auth { .. } => ("The remote did not accept who git is.".into(), Some("gh auth login")),
+        Error::GhNotSignedIn => ("gh is not signed in.".into(), Some("gh auth login")),
+        Error::GhMissing => ("gh, the GitHub command line, is not installed.".into(), Some("brew install gh")),
+        Error::NotFastForward { .. } => {
+            ("This branch and the one it follows have each moved: merge or rebase in a terminal.".into(), Some("git pull --rebase"))
+        }
+        Error::Rejected { .. } => ("The remote has commits that this branch does not: pull first.".into(), None),
+        other => (other.to_string(), None),
+    };
+    (words, command.map(str::to_string))
+}
+
+// ---- the chip ------------------------------------------------------------------------
+
+/// The colour of the dot of the chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Light {
+    Green,
+    Red,
+    Amber,
+    Grey,
+}
+
+pub(super) fn light_of(pr: &gitops::Pr) -> Light {
+    if pr.state != gitops::PrState::Open {
+        return Light::Grey;
+    }
+    match pr.checks.summary {
+        Summary::Passing => Light::Green,
+        Summary::Failing(_) => Light::Red,
+        Summary::Pending(_) => Light::Amber,
+        Summary::None | Summary::Unknown => Light::Grey,
+    }
+}
+
+impl Light {
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Light::Green => "green",
+            Light::Red => "red",
+            Light::Amber => "amber",
+            Light::Grey => "grey",
+        }
+    }
+}
+
+/// What the checks come to, in words.
+pub(super) fn checks_said(checks: &Checks) -> String {
+    let count = |count: usize, what: &str| if count == 1 { format!("1 check {what}") } else { format!("{count} checks {what}") };
+    match checks.summary {
+        Summary::Passing => "all checks passed".to_string(),
+        Summary::Failing(count_) => count(count_, "failing"),
+        Summary::Pending(count_) => count(count_, "running"),
+        Summary::None => "no checks".to_string(),
+        Summary::Unknown => "what the checks say is not known".to_string(),
+    }
+}
+
+/// The pull request in a line: its number, its state, and what the checks come to.
+pub(super) fn pr_said(pr: &gitops::Pr) -> String {
+    let state = match pr.state {
+        gitops::PrState::Open if pr.draft => "draft",
+        gitops::PrState::Open => "open",
+        gitops::PrState::Closed => "closed",
+        gitops::PrState::Merged => "merged",
+    };
+    format!("#{} {state}, {}", pr.number, checks_said(&pr.checks))
+}
+
+pub(super) fn check_word(state: CheckState) -> &'static str {
+    match state {
+        CheckState::Passed => "passed",
+        CheckState::Failed => "failed",
+        CheckState::Pending => "running",
+        CheckState::Skipped => "skipped",
+        CheckState::Cancelled => "cancelled",
+        CheckState::Unknown => "unknown",
+    }
+}
+
+/// `last checked 40 s ago`: how long it is since GitHub was asked, in a few words.
+pub(super) fn checked_said(since: Option<Duration>) -> String {
+    let Some(since) = since else { return "not checked yet".to_string() };
+    let secs = since.as_secs();
+    let ago = match secs {
+        0..5 => return "checked just now".to_string(),
+        5..60 => format!("{secs} s"),
+        60..3600 => format!("{} min", secs / 60),
+        _ => format!("{} h", secs / 3600),
+    };
+    format!("last checked {ago} ago")
+}
+
+// ---- what the window keeps ------------------------------------------------------------
+
+/// What git said of the project the panel shows, and for which list of changes of the files tree it was asked: when that list
+/// is another, git is asked again.
+pub(super) struct Read {
+    pub root: PathBuf,
+    pub status: gitops::Status,
+    pub at: Instant,
+    pub of: Vec<crate::disk::Change>,
+    /// The files in conflict that have no marker of one left in them: they can be staged, which says they are settled.
+    pub settled: Vec<String>,
+}
+
+/// The files in conflict that have no marker of one left, where the project is on this computer; on another computer none is
+/// known to be, and the person settles it there.
+fn settled_in(place: &Place, root: &Path, status: &gitops::Status) -> Vec<String> {
+    match place {
+        Place::There(_) => Vec::new(),
+        Place::Here => status.conflicted().filter(|file| settled_file(&root.join(&file.path))).map(|file| file.path.clone()).collect(),
+    }
+}
+
+/// Whether a text has no line that begins a conflict or ends it (`<<<<<<< HEAD`, `>>>>>>> branch`). The line between them
+/// is not looked for: it is a heading's underline as well.
+pub(super) fn settled_text(text: &str) -> bool {
+    !text.lines().any(|line| line.starts_with("<<<<<<<") || line.starts_with(">>>>>>>"))
+}
+
+/// What is not too big to have been edited by hand is read; the rest is not called settled.
+fn settled_file(path: &Path) -> bool {
+    let small = std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= 2 * 1024 * 1024);
+    small && std::fs::read_to_string(path).is_ok_and(|text| settled_text(&text))
+}
+
+/// Where a thing that went wrong is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Where {
+    /// Under the list.
+    List,
+    /// In the commit box.
+    Commit,
+    /// In the row of the push.
+    Push,
+}
+
+/// Something that went wrong: in words, the command that mends it, and what the program said (a hook's words).
+pub(super) struct Problem {
+    pub at: Where,
+    pub words: String,
+    pub command: Option<String>,
+    pub output: Option<String>,
+    pub open: bool,
+}
+
+/// What the pull request of the branch is, as GitHub last said.
+#[derive(Default)]
+pub(super) struct Prs {
+    pub root: Option<PathBuf>,
+    pub branch: Option<String>,
+    pub watcher: gitops::watcher::Watcher,
+    pub last: Option<Result<Option<gitops::Pr>, gitops::Error>>,
+    pub at: Option<Instant>,
+    pub reading: Option<Task<()>>,
+    pub timer: Option<Task<()>>,
+    /// When the timer goes off.
+    pub armed: Option<Instant>,
+}
+
+/// The sheet in which a pull request is made.
+pub(super) struct Sheet {
+    pub title: Entity<Field>,
+    pub body: Entity<TextareaState>,
+    pub bases: Vec<String>,
+    pub base: usize,
+    pub draft: bool,
+    pub state: SheetState,
+    pub focus: FocusHandle,
+    pub work: Option<Task<()>>,
+    _typing: Vec<Subscription>,
+}
+
+pub(super) enum SheetState {
+    /// The last commit and the branches are being read.
+    Loading,
+    Ready,
+    /// There is no way to make one, and why.
+    Unusable(gitops::Error),
+    Making,
+    Made(String),
+    Failed(gitops::Error),
+}
+
+/// Everything that the Changes view keeps beyond what git says.
+#[derive(Default)]
+pub(super) struct Ship {
+    pub read: Option<Read>,
+    pub reading: Option<Task<()>>,
+    /// The files were seen to change, or something was done: asked again at the next look.
+    pub stale: bool,
+    /// Why git could not say what has changed.
+    pub trouble: Option<gitops::Error>,
+    /// What is being done, and the one thing at a time that it is.
+    pub busy: Option<&'static str>,
+    pub work: Option<Task<()>>,
+    pub problem: Option<Problem>,
+    /// What the last push or pull said.
+    pub note: Option<String>,
+    // The commit box.
+    pub message: Option<Entity<TextareaState>>,
+    _typing: Option<Subscription>,
+    pub amend: bool,
+    pub last_message: Option<String>,
+    pub author: Option<(PathBuf, Result<String, gitops::Error>)>,
+    pub authoring: Option<Task<()>>,
+    // What is asked a second time.
+    pub discarding: Option<(Group, String)>,
+    pub force: bool,
+    /// The small menu of the push row is open.
+    pub menu: bool,
+    /// Where the keyboard is while a question is asked that Escape answers.
+    pub focus: Option<FocusHandle>,
+    // The pull request.
+    pub prs: Prs,
+    pub chip: bool,
+    pub sheet: Option<Sheet>,
+}
+
+impl Ship {
+    pub(super) fn rows(&self) -> Vec<Row> {
+        self.read.as_ref().map(|read| rows(&read.status, &read.settled)).unwrap_or_default()
+    }
+
+    pub(super) fn staged(&self) -> usize {
+        self.read.as_ref().map_or(0, |read| read.status.staged().count())
+    }
+
+    pub(super) fn conflicts(&self) -> usize {
+        self.read.as_ref().map_or(0, |read| read.status.conflicted().count())
+    }
+
+    /// Something that can be asked a second time is waiting for the answer.
+    pub(super) fn asking(&self) -> bool {
+        self.discarding.is_some() || self.force || self.chip || self.menu
+    }
+
+    pub(super) fn pr(&self) -> Option<&gitops::Pr> {
+        match &self.prs.last {
+            Some(Ok(Some(pr))) => Some(pr),
+            _ => None,
+        }
+    }
+
+    /// Why there is no pull request to show, when GitHub could not be asked.
+    pub(super) fn pr_error(&self) -> Option<&gitops::Error> {
+        match &self.prs.last {
+            Some(Err(error)) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+// ---- the window ------------------------------------------------------------------------
+
+impl Workspace {
+    /// Where git is run for the project that is shown, and its folder; why not, when it cannot be.
+    pub(super) fn ship_target(&self) -> Result<(Place, PathBuf), String> {
+        let tree = self.files.tree.as_ref().ok_or_else(|| "There is no folder to show.".to_string())?;
+        let root = tree.root().to_path_buf();
+        match &self.machine {
+            None => Ok((Place::Here, root)),
+            Some(name) => match self.config.machine(name) {
+                Some(machine) => Ok((Place::There(machine.clone()), root)),
+                None => Err(format!("{name} is not in the config any more, so git cannot be asked there.")),
+            },
+        }
+    }
+
+    /// Keeps what the Changes view says up to date: git is asked what has changed (as it is, staged and not) when it was not
+    /// asked for this list of the files, or the files were seen to change, or it is old; and who the commit is by. Called by
+    /// `card_follow`, with every frame, and does something only when something is different.
+    pub(super) fn ship_follow(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let Ok((place, _)) = self.ship_target() else { return };
+        let believed = self.safety_net(Duration::from_secs(6));
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let ship = &self.files.card.ship;
+        let fresh = !ship.stale
+            && ship.read.as_ref().is_some_and(|read| read.root == root && read.of == tree.changes() && read.at.elapsed() < believed);
+        let of = (ship.reading.is_none() && !fresh).then(|| tree.changes().to_vec());
+        let ask_author = ship.authoring.is_none() && ship.author.as_ref().is_none_or(|(known, _)| known != root);
+        if let Some(of) = of {
+            let ship = &mut self.files.card.ship;
+            ship.stale = false;
+            let asked = root.to_path_buf();
+            let there = place.clone();
+            ship.reading = Some(cx.spawn(async move |this, cx| {
+                let (at, kept) = (asked.clone(), of);
+                let (said, settled) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let said = ask(&there, &at, &Do::Status);
+                        let settled = match &said {
+                            Ok(value) => field::<gitops::Status>(value, "status").map(|status| settled_in(&there, &at, &status)).unwrap_or_default(),
+                            Err(_) => Vec::new(),
+                        };
+                        (said, settled)
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| this.ship_read(asked, kept, said, settled, cx));
+            }));
+        }
+        // Who the commit is by: asked once for each project.
+        if ask_author {
+            let asked = root.to_path_buf();
+            self.files.card.ship.authoring = Some(cx.spawn(async move |this, cx| {
+                let at = asked.clone();
+                let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::Author) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    let ship = &mut this.files.card.ship;
+                    ship.authoring = None;
+                    ship.author = Some((asked, said.map(|value| field::<String>(&value, "author").unwrap_or_default())));
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    fn ship_read(&mut self, root: PathBuf, of: Vec<crate::disk::Change>, said: Result<Value, gitops::Error>, settled: Vec<String>, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.reading = None;
+        match said {
+            Ok(value) => {
+                if let Some(status) = field::<gitops::Status>(&value, "status") {
+                    ship.trouble = None;
+                    let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.settled)) != Some((&root, &status, &settled));
+                    ship.read = Some(Read { root, status, at: Instant::now(), of, settled });
+                    if news {
+                        cx.notify();
+                    }
+                }
+            }
+            Err(error) => {
+                if ship.trouble.as_ref() != Some(&error) {
+                    cx.notify();
+                }
+                ship.trouble = Some(error);
+                // What was known of another project is not of this one.
+                if ship.read.as_ref().is_some_and(|read| read.root != root) {
+                    ship.read = None;
+                }
+            }
+        }
+    }
+
+    /// The files were seen to change: what git says of them is asked again.
+    pub(super) fn ship_woke(&mut self) {
+        self.files.card.ship.stale = true;
+    }
+
+    /// Asks GitHub about the pull request of the branch, by the policy of `gitops::watcher`: every 15 seconds while its checks
+    /// run, every 2 minutes otherwise, slower after a failure, and only while the panel is open. Out of the way of the window.
+    pub(super) fn ship_poll(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let branch = self.files.tree.as_ref().and_then(|tree| tree.branch()).map(str::to_string);
+        let shown = self.files.open;
+        let target = self.ship_target();
+        let ship = &mut self.files.card.ship;
+        // Another project, or another branch of it: what was said of the other is not of this one.
+        if ship.prs.root.as_deref() != Some(root) || ship.prs.branch != branch {
+            ship.prs = Prs { root: Some(root.to_path_buf()), branch, ..Prs::default() };
+            ship.chip = false;
+        }
+        let prs = &mut ship.prs;
+        prs.watcher.set_visible(shown);
+        let now = Instant::now();
+        let place = match target {
+            Ok((place, _)) if prs.reading.is_none() && prs.watcher.due(now) => place,
+            _ => return self.ship_arm(cx),
+        };
+        prs.watcher.begin(now);
+        let asked = root.to_path_buf();
+        prs.reading = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::Pr) }).await;
+            let _ = this.update(cx, |this, cx| this.ship_polled(asked, said, cx));
+        }));
+    }
+
+    /// Sets the timer for the next look at the pull request, when it is not due now: the window is not asked to look in between.
+    fn ship_arm(&mut self, cx: &mut Context<Self>) {
+        let prs = &mut self.files.card.ship.prs;
+        if prs.reading.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        let Some(wait) = prs.watcher.next_in(now).filter(|wait| !wait.is_zero()) else { return };
+        let due = now + wait;
+        // Already waiting for about then.
+        if prs.armed.is_some_and(|at| at > now && at <= due + Duration::from_millis(500)) {
+            return;
+        }
+        prs.armed = Some(due);
+        prs.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.card_follow(cx));
+        }));
+    }
+
+    fn ship_polled(&mut self, root: PathBuf, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let prs = &mut self.files.card.ship.prs;
+        prs.reading = None;
+        if prs.root.as_deref() != Some(root.as_path()) {
+            return;
+        }
+        let now = Instant::now();
+        let result = said.map(|value| field::<Option<gitops::Pr>>(&value, "pr").flatten());
+        prs.watcher.record(now, &result);
+        prs.at = Some(now);
+        let news = prs.last.as_ref() != Some(&result);
+        prs.last = Some(result);
+        self.ship_arm(cx);
+        if news {
+            cx.notify();
+        }
+    }
+
+    /// The person asks GitHub again, from the chip.
+    pub(super) fn ship_refresh_pr(&mut self, cx: &mut Context<Self>) {
+        self.files.card.ship.prs.watcher.nudge();
+        if let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
+            self.ship_poll(&root, cx);
+        }
+        cx.notify();
+    }
+
+    /// Makes the places the commit box is typed in, and gives the keyboard back to the pane when what asked for it is over.
+    /// Called with every frame: a window is needed for the first, which a click does not always have.
+    pub(super) fn ship_keep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
+            let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6).placeholder("Message (\u{2318}\u{21b5} commits)"));
+            let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { secondary: true, .. } => this.ship_commit(window, cx),
+                InputEvent::Change => {
+                    // What was said of the last try is not said of this text.
+                    let ship = &mut this.files.card.ship;
+                    if ship.problem.as_ref().is_some_and(|problem| problem.at == Where::Commit) {
+                        ship.problem = None;
+                    }
+                    cx.notify();
+                }
+                _ => {}
+            });
+            let ship = &mut self.files.card.ship;
+            ship.message = Some(message);
+            ship._typing = Some(typing);
+        }
+        // A question that Escape answers is dropped when the keyboard went elsewhere: a click on something else is "no".
+        let ship = &mut self.files.card.ship;
+        if let Some(focus) = ship.focus.clone()
+            && ship.asking()
+            && !focus.is_focused(window)
+            && !ship.chip
+        {
+            ship.discarding = None;
+            ship.force = false;
+            ship.menu = false;
+            cx.notify();
+        }
+        if let Some(focus) = self.files.card.ship.focus.clone()
+            && !self.files.card.ship.asking()
+            && focus.is_focused(window)
+        {
+            self.focus_current(window, cx);
+        }
+    }
+
+    /// Takes the keyboard for a question that Escape answers.
+    fn ship_ask_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        let focus = ship.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        window.focus(&focus, cx);
+    }
+
+    /// Escape, or a click beside: what was asked a second time is not done.
+    pub(super) fn ship_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        if !ship.asking() {
+            return;
+        }
+        ship.discarding = None;
+        ship.force = false;
+        ship.chip = false;
+        ship.menu = false;
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn ship_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" && self.files.card.ship.asking() {
+            cx.stop_propagation();
+            self.ship_cancel(window, cx);
+        }
+    }
+
+    /// What is asked, now, for the project that is shown: one thing at a time. What it did is `ship_did`.
+    pub(super) fn ship_run(&mut self, what: Do, window: &mut Window, cx: &mut Context<Self>) {
+        let (place, root) = match self.ship_target() {
+            Ok(target) => target,
+            Err(why) => {
+                cx.emit(WorkspaceEvent::Tell(why));
+                return;
+            }
+        };
+        let ship = &mut self.files.card.ship;
+        if ship.busy.is_some() {
+            return;
+        }
+        ship.busy = Some(what.doing());
+        ship.problem = None;
+        ship.note = None;
+        ship.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let (at, asked) = (root.clone(), what.clone());
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &asked) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.ship_did(root, what, said, window, cx));
+        }));
+        cx.notify();
+    }
+
+    /// What was asked came back.
+    fn ship_did(&mut self, root: PathBuf, what: Do, said: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.busy = None;
+        ship.work = None;
+        let elsewhere = self.files.tree.as_ref().is_none_or(|tree| tree.root() != root);
+        let ship = &mut self.files.card.ship;
+        let at = match &what {
+            Do::Commit { .. } => Where::Commit,
+            Do::Push { .. } | Do::Force | Do::Pull => Where::Push,
+            _ => Where::List,
+        };
+        match said {
+            Err(error) => {
+                let (words, command) = explain(&error);
+                let output = match (&what, error.output()) {
+                    (Do::Commit { .. }, Some(output)) | (Do::Push { .. }, Some(output)) => Some(output.to_string()),
+                    _ => None,
+                };
+                ship.problem = Some(Problem { at, words, command, output, open: false });
+                // It may have changed what is shown anyway.
+                ship.stale = true;
+                ship.discarding = None;
+                ship.force = false;
+            }
+            Ok(value) => {
+                if let Some(status) = field::<gitops::Status>(&value, "status") {
+                    ship.trouble = None;
+                    let (of, settled) = ship.read.take().map(|read| (read.of, read.settled)).unwrap_or_default();
+                    ship.read = Some(Read { root: root.clone(), status, at: Instant::now(), of, settled });
+                }
+                ship.discarding = None;
+                ship.force = false;
+                match &what {
+                    Do::Commit { message, .. } => {
+                        ship.last_message = Some(message.clone());
+                        ship.amend = false;
+                        ship.stale = true;
+                        if let Some(field) = ship.message.clone() {
+                            field.update(cx, |field, cx| field.set_value("", window, cx));
+                        }
+                    }
+                    Do::Push { .. } | Do::Force => {
+                        let pushed = field::<gitops::Pushed>(&value, "pushed");
+                        ship.note = pushed.map(|pushed| match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
+                            (true, _) => format!("{} is up to date on {}", pushed.branch, pushed.remote),
+                            (false, true) => format!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
+                            (false, false) => format!("Pushed {} to {}", pushed.branch, pushed.remote),
+                        });
+                        ship.stale = true;
+                        // What the checks say is of what was pushed.
+                        ship.prs.watcher.nudge();
+                    }
+                    Do::Pull => {
+                        let pulled = field::<gitops::Pulled>(&value, "pulled");
+                        ship.note = Some(if pulled.is_some_and(|pulled| pulled.up_to_date) { "Already up to date".to_string() } else { "Pulled, as a fast-forward".to_string() });
+                        ship.stale = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if !elsewhere {
+            // A change that is looked at is read again: it may have been put in the index, or taken out of it.
+            self.card_refresh_peek(true, cx);
+            self.card_follow(cx);
+        }
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    // ---- the list ---------------------------------------------------------------------
+
+    /// A file is ticked, or unticked: it is staged, or taken out of the next commit.
+    pub(super) fn ship_tick(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        if row.tickable() {
+            self.ship_run(row.tick(), window, cx);
+        }
+    }
+
+    /// Everything that is changed goes in the next commit. A file that is in conflict does not: `git add -A` would call it
+    /// settled, and it is for the person to say so, so where there are such files the others are named one by one.
+    pub(super) fn ship_stage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let what = match self.files.card.ship.read.as_ref() {
+            Some(read) if read.status.conflicted().next().is_some() => {
+                let paths: Vec<String> = read.status.unstaged().flat_map(|file| file.here()).collect();
+                if paths.is_empty() {
+                    return;
+                }
+                Do::Stage(paths)
+            }
+            _ => Do::StageAll,
+        };
+        self.ship_run(what, window, cx);
+    }
+
+    /// Everything that is staged comes out of the next commit again, the files as they are.
+    pub(super) fn ship_unstage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let what = match self.files.card.ship.read.as_ref() {
+            Some(read) if read.status.conflicted().next().is_some() => {
+                let paths: Vec<String> = read.status.staged().flat_map(|file| file.paths()).collect();
+                if paths.is_empty() {
+                    return;
+                }
+                Do::Unstage(paths)
+            }
+            _ => Do::UnstageAll,
+        };
+        self.ship_run(what, window, cx);
+    }
+
+    /// The first click on Discard turns it into a question; the second, on that same file, does it.
+    pub(super) fn ship_discard(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        if !row.discardable() {
+            return;
+        }
+        if self.files.card.ship.discarding.as_ref() == Some(&row.key()) {
+            self.ship_run(Do::Discard(row.file.here()), window, cx);
+            return;
+        }
+        self.files.card.ship.discarding = Some(row.key());
+        self.ship_ask_focus(window, cx);
+        cx.notify();
+    }
+
+    // ---- the commit -------------------------------------------------------------------
+
+    /// What is written in the commit box.
+    pub(super) fn ship_text(&self, cx: &gpui_kit::App) -> String {
+        self.files.card.ship.message.as_ref().map(|message| message.read(cx).value().to_string()).unwrap_or_default()
+    }
+
+    /// Why the commit does not go, when it does not.
+    pub(super) fn ship_blocked(&self, cx: &gpui_kit::App) -> Option<&'static str> {
+        let ship = &self.files.card.ship;
+        commit_block(ship.staged(), ship.conflicts(), self.ship_text(cx).trim().is_empty(), ship.amend, ship.busy.is_some())
+    }
+
+    /// Commits what is staged, with what is written: ⌘↵ in the box, and the button. The hooks run, and what they say is
+    /// kept when they refuse; nothing goes round them.
+    pub(super) fn ship_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ship_blocked(cx).is_some() {
+            return;
+        }
+        let message = self.ship_text(cx).trim().to_string();
+        let amend = self.files.card.ship.amend;
+        self.ship_run(Do::Commit { message, amend }, window, cx);
+    }
+
+    /// The switch of amending: the message of the last commit is what is written, when nothing is.
+    pub(super) fn ship_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        if ship.read.as_ref().is_some_and(|read| read.status.branch.oid.is_none()) {
+            return;
+        }
+        ship.amend = !ship.amend;
+        let wanted = ship.amend && self.ship_text(cx).trim().is_empty();
+        if wanted && let Ok((place, root)) = self.ship_target() {
+            let at = root.clone();
+            self.files.card.ship.authoring = None;
+            cx.spawn_in(window, async move |this, cx| {
+                let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::LastMessage) }).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(text) = said.ok().and_then(|value| field::<String>(&value, "message")) else { return };
+                    // Only into a box that is still empty, and for the commit that is still the last.
+                    if this.files.card.ship.amend
+                        && this.ship_text(cx).trim().is_empty()
+                        && let Some(message) = this.files.card.ship.message.clone()
+                    {
+                        message.update(cx, |message, cx| message.set_value(text, window, cx));
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// The arrow up in a box with nothing in it brings back the message that was last committed from it.
+    pub(super) fn ship_recall(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.ship_text(cx).is_empty() {
+            return false;
+        }
+        let Some(text) = self.files.card.ship.last_message.clone() else { return false };
+        if let Some(message) = self.files.card.ship.message.clone() {
+            message.update(cx, |message, cx| message.set_value(text, window, cx));
+        }
+        true
+    }
+
+    pub(super) fn ship_open_problem(&mut self, cx: &mut Context<Self>) {
+        if let Some(problem) = self.files.card.ship.problem.as_mut() {
+            problem.open = !problem.open;
+        }
+        cx.notify();
+    }
+
+    // ---- push and pull ------------------------------------------------------------------
+
+    pub(super) fn ship_push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(read) = self.files.card.ship.read.as_ref() else {
+            cx.emit(WorkspaceEvent::Tell("Git has not said where the branch stands yet: try again in a moment".to_string()));
+            return;
+        };
+        let row = push_row(&read.status.branch);
+        if let Some(why) = row.block {
+            cx.emit(WorkspaceEvent::Tell(why.to_string()));
+            return;
+        }
+        self.ship_run(Do::Push { first: row.first }, window, cx);
+    }
+
+    pub(super) fn ship_pull(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ship_run(Do::Pull, window, cx);
+    }
+
+    /// Asks before a push that goes over what the remote has.
+    pub(super) fn ship_force_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.card.ship.force = true;
+        self.files.card.ship.menu = false;
+        self.ship_ask_focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn ship_force(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ship_run(Do::Force, window, cx);
+    }
+
+    /// The "..." of the push row: the one thing in it is the push that goes over what the remote has.
+    pub(super) fn ship_toggle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.menu = !ship.menu;
+        ship.force = false;
+        if ship.menu {
+            self.ship_ask_focus(window, cx);
+        } else {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- one piece of a change ------------------------------------------------------------
+
+    /// Puts one piece of the change that is looked at in the next commit, or takes it out of it.
+    pub(super) fn ship_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
+        let what = match scope {
+            Some(gitops::Scope::Unstaged) => Do::StageHunk { path, head },
+            Some(gitops::Scope::Staged) => Do::UnstageHunk { path, head },
+            None => return,
+        };
+        self.ship_run(what, window, cx);
+    }
+
+    // ---- the pull request -------------------------------------------------------------------
+
+    /// Opens the sheet in which a pull request is made, or says why there cannot be one.
+    pub(super) fn ship_open_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &self.files.card.ship;
+        if ship.sheet.is_some() {
+            return;
+        }
+        let theme = self.theme;
+        let unusable = match ship.pr_error() {
+            Some(error @ (gitops::Error::GhMissing | gitops::Error::GhNotSignedIn | gitops::Error::NoGithubRemote)) => Some(error.clone()),
+            _ => None,
+        };
+        let title = cx.new(|cx| Field::new("Title", theme, 13.0, window, cx));
+        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("What it is, and why (optional)"));
+        let typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
+            if let Some(sheet) = this.files.card.ship.sheet.as_mut()
+                && matches!(sheet.state, SheetState::Failed(_))
+            {
+                sheet.state = SheetState::Ready;
+            }
+            cx.notify();
+        })];
+        let focus = cx.focus_handle();
+        let loading = unusable.is_none();
+        let state = match unusable {
+            Some(error) => SheetState::Unusable(error),
+            None => SheetState::Loading,
+        };
+        self.files.card.ship.chip = false;
+        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing });
+        window.focus(&focus, cx);
+        if loading && let Ok((place, root)) = self.ship_target() {
+            let work = cx.spawn_in(window, async move |this, cx| {
+                let at = root.clone();
+                let (last, branches) = cx
+                    .background_executor()
+                    .spawn(async move { (ask(&place, &at, &Do::LastCommit), ask(&place, &at, &Do::Branches)) })
+                    .await;
+                let _ = this.update_in(cx, |this, window, cx| this.ship_sheet_read(last, branches, window, cx));
+            });
+            if let Some(sheet) = self.files.card.ship.sheet.as_mut() {
+                sheet.work = Some(work);
+            }
+        }
+        cx.notify();
+    }
+
+    fn ship_sheet_read(&mut self, last: Result<Value, gitops::Error>, branches: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.files.card.ship.read.as_ref().and_then(|read| read.status.branch.name.clone());
+        let Some(sheet) = self.files.card.ship.sheet.as_mut() else { return };
+        sheet.work = None;
+        let subject = last.ok().and_then(|value| field::<Vec<gitops::Commit>>(&value, "commits")).and_then(|commits| commits.into_iter().next()).map(|commit| commit.subject);
+        let found = branches.ok().and_then(|value| field::<Vec<gitops::BranchRef>>(&value, "branches")).unwrap_or_default();
+        sheet.bases = bases_of(&found, current.as_deref());
+        sheet.base = 0;
+        if matches!(sheet.state, SheetState::Loading) {
+            sheet.state = SheetState::Ready;
+        }
+        if let Some(subject) = subject {
+            let title = sheet.title.clone();
+            title.update(cx, |title, cx| title.preset(&subject, window, cx));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn ship_close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        // Not while it is being made: the pull request is made whatever the window does.
+        if ship.sheet.as_ref().is_some_and(|sheet| matches!(sheet.state, SheetState::Making)) {
+            return;
+        }
+        if ship.sheet.take().is_some() {
+            probe::forget_named("ship-sheet");
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn ship_sheet_base(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.files.card.ship.sheet.as_mut()
+            && ix < sheet.bases.len()
+        {
+            sheet.base = ix;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn ship_sheet_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.files.card.ship.sheet.as_mut() {
+            sheet.draft = !sheet.draft;
+            cx.notify();
+        }
+    }
+
+    /// Makes the pull request.
+    pub(super) fn ship_make_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok((place, root)) = self.ship_target() else { return };
+        let Some(sheet) = self.files.card.ship.sheet.as_mut() else { return };
+        if !matches!(sheet.state, SheetState::Ready | SheetState::Failed(_)) {
+            return;
+        }
+        let title = sheet.title.read(cx).text().trim().to_string();
+        if title.is_empty() {
+            sheet.state = SheetState::Failed(gitops::Error::EmptyTitle);
+            cx.notify();
+            return;
+        }
+        let body = sheet.body.read(cx).value().to_string();
+        let what = Do::PrCreate { title, body, base: sheet.bases.get(sheet.base).cloned(), draft: sheet.draft };
+        sheet.state = SheetState::Making;
+        sheet.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { ask(&place, &root, &what) }).await;
+            let _ = this.update_in(cx, |this, _, cx| this.ship_pr_made(said, cx));
+        }));
+        cx.notify();
+    }
+
+    fn ship_pr_made(&mut self, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        let state = match said {
+            Ok(value) => SheetState::Made(field::<String>(&value, "url").unwrap_or_default()),
+            Err(gitops::Error::PrExists { url }) => SheetState::Made(url),
+            Err(error) => SheetState::Failed(error),
+        };
+        if matches!(state, SheetState::Made(_)) {
+            // The chip is of this pull request: GitHub is asked at once.
+            ship.prs.watcher.nudge();
+        }
+        if let Some(sheet) = ship.sheet.as_mut() {
+            sheet.work = None;
+            sheet.state = state;
+        }
+        self.ship_refresh_pr(cx);
+    }
+
+    /// Opens an address in the browser (a scripted run only notes it).
+    pub(super) fn ship_open_url(&mut self, url: &str, cx: &mut Context<Self>) {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            crate::links::open(url, cx);
+        }
+    }
+
+    pub(super) fn ship_copy(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(WorkspaceEvent::Tell("Copied".to_string()));
+    }
+
+    pub(super) fn ship_toggle_chip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.chip = !ship.chip;
+        if ship.chip {
+            self.ship_ask_focus(window, cx);
+            // Looked at, so asked again if it has been a while.
+            self.files.card.ship.prs.watcher.nudge();
+            if let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
+                self.ship_poll(&root, cx);
+            }
+        } else {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- the palette ---------------------------------------------------------------------------
+
+    /// "Commit...": the Changes are shown and the keyboard is in the box for the message.
+    pub(super) fn ship_goto_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_open(card::View::Changes, window, cx);
+        self.ship_keep(window, cx);
+        if let Some(message) = self.files.card.ship.message.clone() {
+            let focus = gpui_kit::Focusable::focus_handle(&message, cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// The harness types into what has the keyboard, and the places of this view are among them: the message of a commit and
+    /// the words of a pull request. False when the keyboard is in none of them.
+    pub(super) fn ship_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let ship = &self.files.card.ship;
+        if let Some(sheet) = ship.sheet.as_ref() {
+            let (title, body) = (sheet.title.clone(), sheet.body.clone());
+            if title.read(cx).focus.is_focused(window) {
+                title.update(cx, |title, cx| title.type_text(text, window, cx));
+                return true;
+            }
+            if body.focus_handle(cx).is_focused(window) {
+                body.update(cx, |body, cx| body.replace(text, window, cx));
+                return true;
+            }
+        }
+        if let Some(message) = ship.message.clone()
+            && message.focus_handle(cx).is_focused(window)
+        {
+            message.update(cx, |message, cx| message.replace(text, window, cx));
+            return true;
+        }
+        false
+    }
+
+    /// What the scripted runs read: what the Changes view says and offers, in words.
+    pub(super) fn ship_describe(&self, out: &mut String, cx: &gpui_kit::App) {
+        let ship = &self.files.card.ship;
+        let Some(read) = &ship.read else {
+            match &ship.trouble {
+                Some(error) => out.push_str(&format!("ship: not read: {error}\n")),
+                None => out.push_str("ship: reading\n"),
+            }
+            return;
+        };
+        let status = &read.status;
+        let push = push_row(&status.branch);
+        out.push_str(&format!(
+            "ship: branch {}{}, {}{}\n",
+            push.branch,
+            push.counts.as_ref().map(|counts| format!(" {counts}")).unwrap_or_default(),
+            push.upstream.as_deref().map_or("no upstream".to_string(), |upstream| format!("follows {upstream}")),
+            if status.is_clean() { ", clean" } else { "" },
+        ));
+        for group in Group::ALL {
+            let told: Vec<String> = ship
+                .rows()
+                .iter()
+                .filter(|row| row.group == group)
+                .map(|row| format!("{} {}{}", row.file.path, row.letter(), if row.group == Group::Conflicts { format!(" ({})", row.word()) } else { String::new() }))
+                .collect();
+            if !told.is_empty() {
+                out.push_str(&format!("ship {}: {}: {}\n", group.slug(), told.len(), told.join(", ")));
+            }
+        }
+        let text = self.ship_text(cx);
+        out.push_str(&format!(
+            "ship commit: {}, message {} chars, amend {}, {}\n",
+            staged_said(ship.staged()),
+            text.trim().chars().count(),
+            if ship.amend { "on" } else { "off" },
+            match self.ship_blocked(cx) {
+                Some(why) => format!("blocked: {why}"),
+                None => "ready".to_string(),
+            },
+        ));
+        match &ship.author {
+            Some((_, Ok(who))) => out.push_str(&format!("ship author: {who}\n")),
+            Some((_, Err(error))) => out.push_str(&format!("ship author: not known: {}\n", explain(error).0)),
+            None => {}
+        }
+        out.push_str(&format!(
+            "ship push: {}{}{}\n",
+            match push.block {
+                Some(why) => format!("blocked: {why}"),
+                None if push.first => "ready, the first push sets the upstream".to_string(),
+                None => "ready".to_string(),
+            },
+            if push.pull { ", pull offered" } else { "" },
+            ship.busy.map(|doing| format!(", {doing}")).unwrap_or_default(),
+        ));
+        if let Some(note) = &ship.note {
+            out.push_str(&format!("ship note: {note}\n"));
+        }
+        if let Some(problem) = &ship.problem {
+            out.push_str(&format!(
+                "ship problem: {}{}{}\n",
+                problem.words,
+                problem.command.as_ref().map(|command| format!(" [run: {command}]")).unwrap_or_default(),
+                problem.output.as_ref().map(|output| format!(" [output{}: {}]", if problem.open { " shown" } else { "" }, output.lines().next().unwrap_or(""))).unwrap_or_default(),
+            ));
+        }
+        if let Some(key) = &ship.discarding {
+            out.push_str(&format!("ship discarding: {}\n", key.1));
+        }
+        if ship.force {
+            out.push_str("ship force push: asked\n");
+        }
+        match (ship.pr(), ship.pr_error()) {
+            (Some(pr), _) => out.push_str(&format!("ship pr: {}, chip {}{}\n", pr_said(pr), light_of(pr).word(), if ship.chip { ", open" } else { "" })),
+            (None, Some(error)) => out.push_str(&format!("ship pr: not asked: {}\n", explain(error).0)),
+            (None, None) if ship.prs.last.is_some() => out.push_str("ship pr: none\n"),
+            _ => out.push_str("ship pr: asking\n"),
+        }
+        if let Some(sheet) = &ship.sheet {
+            out.push_str(&format!(
+                "ship sheet: {}, title \"{}\", base {}, draft {}\n",
+                match &sheet.state {
+                    SheetState::Loading => "loading".to_string(),
+                    SheetState::Ready => "ready".to_string(),
+                    SheetState::Unusable(error) => format!("cannot: {}", explain(error).0),
+                    SheetState::Making => "making".to_string(),
+                    SheetState::Made(url) => format!("made {url}"),
+                    SheetState::Failed(error) => format!("failed: {}", explain(error).0),
+                },
+                sheet.title.read(cx).text(),
+                sheet.bases.get(sheet.base).map_or("default", String::as_str),
+                if sheet.draft { "yes" } else { "no" },
+            ));
+        }
+    }
+}
+
+/// The branches that a pull request can go into: the ones the remotes have, by their own names, the usual trunk first and the
+/// branch that is checked out left out, and not more than there is room for.
+pub(super) fn bases_of(branches: &[gitops::BranchRef], current: Option<&str>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for branch in branches.iter().filter(|branch| branch.remote) {
+        let name = branch.switch_name().to_string();
+        if name != "HEAD" && Some(name.as_str()) != current && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let rank = |name: &String| match name.as_str() {
+        "main" => 0,
+        "master" => 1,
+        "develop" | "dev" => 2,
+        _ => 3,
+    };
+    names.sort_by_key(rank);
+    names.truncate(MOST_BASES);
+    names
+}
+
+/// A check in the popover of the chip: its name, and the workflow it is of when that is another word.
+pub(super) fn check_name(check: &Check) -> String {
+    match check.workflow.as_deref() {
+        Some(workflow) if workflow != check.name && !workflow.is_empty() => format!("{workflow} / {}", check.name),
+        _ => check.name.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitops::{Branch, Conflict, File, Kind, Status};
+
+    fn file(path: &str, index: Option<Kind>, worktree: Option<Kind>) -> File {
+        File { path: path.into(), index, worktree, ..File::default() }
+    }
+
+    fn untracked(path: &str) -> File {
+        File { path: path.into(), untracked: true, ..File::default() }
+    }
+
+    fn status(files: Vec<File>) -> Status {
+        Status { files, ..Status::default() }
+    }
+
+    #[test]
+    fn the_list_is_in_groups_conflicts_then_staged_then_changes_then_new_and_a_part_staged_file_is_in_two() {
+        let mut both = File { path: "c.rs".into(), conflict: Some(Conflict::BothModified), ..File::default() };
+        both.index = Some(Kind::Modified);
+        let list = rows(&status(vec![
+            file("a.rs", Some(Kind::Modified), Some(Kind::Modified)),
+            file("b.rs", None, Some(Kind::Deleted)),
+            both,
+            untracked("d.rs"),
+            file("e.rs", Some(Kind::Added), None),
+        ]), &[]);
+        let told: Vec<String> = list.iter().map(|row| format!("{}:{}:{}", row.group.slug(), row.file.path, row.letter())).collect();
+        assert_eq!(
+            told,
+            ["conflicts:c.rs:!", "staged:a.rs:M", "staged:e.rs:A", "changes:a.rs:M", "changes:b.rs:D", "untracked:d.rs:U"],
+            "a file in conflict is in one group only, the part-staged one in two"
+        );
+        assert!(rows(&Status::default(), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_file_in_conflict_can_be_staged_only_when_no_marker_of_the_conflict_is_left_in_it() {
+        let clash = File { path: "c.rs".into(), conflict: Some(Conflict::BothModified), ..File::default() };
+        let list = rows(&status(vec![clash.clone()]), &[]);
+        assert!(!list[0].tickable() && !list[0].stages() && !list[0].discardable() && !list[0].settled);
+        let list = rows(&status(vec![clash]), &["c.rs".to_string()]);
+        assert!(list[0].tickable() && list[0].stages() && !list[0].discardable(), "settled: it is staged to say so, and still never thrown away");
+        assert_eq!(list[0].word(), "no marker left: stage it to settle it");
+        assert_eq!(list[0].tick(), Do::Stage(vec!["c.rs".into()]));
+        assert!(settled_text("one\ntwo\n"));
+        assert!(settled_text("Title\n=======\nbody\n"), "the line between the sides is a heading's underline too");
+        assert!(!settled_text("a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> topic\nd\n"));
+        assert!(!settled_text("a\n>>>>>>> topic\n"), "half of it is not settled");
+    }
+
+    #[test]
+    fn a_rename_and_a_delete_are_told_in_words_and_a_conflict_says_how_the_sides_left_it() {
+        let renamed = Row { group: Group::Staged, file: File { path: "new.rs".into(), from: Some("old.rs".into()), index: Some(Kind::Renamed), ..File::default() }, settled: false };
+        assert_eq!((renamed.letter(), renamed.word().as_str()), ("R", "renamed from old.rs"));
+        let gone = Row { group: Group::Changes, file: file("gone.rs", None, Some(Kind::Deleted)), settled: false };
+        assert_eq!((gone.letter(), gone.word().as_str()), ("D", "deleted"));
+        let added = Row { group: Group::Staged, file: file("a.rs", Some(Kind::Added), None), settled: false };
+        assert_eq!(added.word(), "new");
+        let fresh = Row { group: Group::Untracked, file: untracked("f.rs"), settled: false };
+        assert_eq!((fresh.letter(), fresh.word().as_str()), ("U", "new"));
+        let clash = Row { group: Group::Conflicts, file: File { path: "c".into(), conflict: Some(Conflict::DeletedByThem), ..File::default() }, settled: false };
+        assert_eq!((clash.letter(), clash.word().as_str()), ("!", "deleted by them, changed by you"));
+        // What can be ticked, and what thrown away: never what is in conflict, and never what is staged.
+        assert!(!clash.tickable() && !clash.discardable());
+        assert!(renamed.tickable() && !renamed.discardable() && !renamed.stages());
+        assert!(gone.tickable() && gone.discardable() && gone.stages());
+        assert!(fresh.discardable() && fresh.stages());
+        assert_eq!(renamed.tick(), Do::Unstage(vec!["new.rs".into(), "old.rs".into()]), "a rename is taken out whole");
+        assert_eq!(gone.tick(), Do::Stage(vec!["gone.rs".into()]));
+    }
+
+    #[test]
+    fn a_name_that_begins_with_a_dash_is_given_to_git_as_a_path_and_after_two_dashes() {
+        let dashed = Row { group: Group::Changes, file: file("-x.txt", None, Some(Kind::Modified)), settled: false };
+        assert_eq!(dashed.tick().words(), ["stage", "--", "./-x.txt"]);
+        assert_eq!(Do::Discard(vec!["a b.txt".into()]).words(), ["discard", "--yes", "--", "a b.txt"]);
+        assert_eq!(Do::Commit { message: "one\ntwo".into(), amend: true }.words(), ["commit", "-m", "one\ntwo", "--amend"]);
+        assert_eq!(Do::StageHunk { path: "a.rs".into(), head: "@@ -1,3 +1,4 @@ fn x()".into() }.words(), ["stage-hunk", "--head", "@@ -1,3 +1,4 @@ fn x()", "--", "a.rs"]);
+        assert_eq!(Do::UnstageHunk { path: "a.rs".into(), head: "@@ -1 +1 @@".into() }.words()[0], "unstage-hunk");
+        assert_eq!(Do::Push { first: true }.words(), ["push", "--set-upstream"]);
+        assert_eq!(Do::Force.words(), ["push", "--force-with-lease"]);
+        assert_eq!(
+            Do::PrCreate { title: "T".into(), body: String::new(), base: Some("main".into()), draft: true }.words(),
+            ["pr", "create", "--title", "T", "--body", "", "--base", "main", "--draft"]
+        );
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true }.words(), ["diff", "--staged", "--", "a.rs"]);
+    }
+
+    #[test]
+    fn the_commit_button_says_why_it_does_not_commit_in_the_order_that_matters() {
+        assert_eq!(commit_block(2, 0, false, false, false), None);
+        assert_eq!(commit_block(2, 0, false, false, true), Some("Something is being done: wait for it"));
+        assert_eq!(commit_block(2, 1, false, false, false), Some("Files are in conflict: settle them first"));
+        assert_eq!(commit_block(0, 0, false, false, false), Some("Nothing is staged: tick the files to commit"));
+        assert_eq!(commit_block(1, 0, true, false, false), Some("Write the message first"));
+        // An amend needs no staged file: it may be only the words that change.
+        assert_eq!(commit_block(0, 0, false, true, false), None);
+        assert_eq!(commit_block(0, 0, true, true, false), Some("Write the message first"));
+        assert_eq!((staged_said(0).as_str(), staged_said(1).as_str(), staged_said(12).as_str()), ("nothing staged", "1 file staged", "12 files staged"));
+    }
+
+    fn branch(name: Option<&str>, oid: Option<&str>, upstream: Option<&str>, ahead: usize, behind: usize) -> Branch {
+        Branch { name: name.map(str::to_string), oid: oid.map(str::to_string), upstream: upstream.map(str::to_string), ahead, behind }
+    }
+
+    #[test]
+    fn the_row_of_the_push_says_where_the_branch_stands_and_what_can_be_done() {
+        let ahead = push_row(&branch(Some("feature"), Some("abc"), Some("origin/feature"), 2, 0));
+        assert_eq!((ahead.counts.as_deref(), ahead.first, ahead.block, ahead.pull), (Some("\u{2191}2 \u{2193}0"), false, None, false));
+        let behind = push_row(&branch(Some("feature"), Some("abc"), Some("origin/feature"), 0, 3));
+        assert!(behind.pull && behind.block.is_some(), "behind with nothing to send: pull, and no push");
+        let first = push_row(&branch(Some("feature"), Some("abc"), None, 0, 0));
+        assert!(first.first && first.block.is_none() && first.counts.is_none(), "the first push sets the upstream and is allowed");
+        assert!(push_row(&branch(None, Some("abc"), None, 0, 0)).block.is_some(), "no push from a detached head");
+        assert_eq!(push_row(&branch(None, Some("abc"), None, 0, 0)).branch, "detached HEAD");
+        assert!(push_row(&branch(Some("main"), None, None, 0, 0)).block.is_some(), "nothing to push before the first commit");
+        let diverged = push_row(&branch(Some("feature"), Some("abc"), Some("origin/feature"), 1, 1));
+        assert!(diverged.pull && diverged.block.is_none());
+    }
+
+    #[test]
+    fn what_went_wrong_is_a_sentence_and_the_one_command_that_mends_it() {
+        use gitops::Error;
+        let (words, command) = explain(&Error::NoIdentity);
+        assert!(words.contains("who you are") && command.as_deref().is_some_and(|command| command.contains("user.email")));
+        assert_eq!(explain(&Error::NoRemote).1.as_deref(), Some("git remote add origin URL"));
+        assert_eq!(explain(&Error::GhNotSignedIn).1.as_deref(), Some("gh auth login"));
+        assert_eq!(explain(&Error::GhMissing).1.as_deref(), Some("brew install gh"));
+        assert_eq!(explain(&Error::Auth { output: String::new() }).1.as_deref(), Some("gh auth login"));
+        let (words, command) = explain(&Error::Rejected { output: "[rejected]".into() });
+        assert!(words.contains("pull first") && command.is_none());
+        assert_eq!(explain(&Error::EmptyMessage).0, "the commit message is empty");
+    }
+
+    fn pr(state: gitops::PrState, draft: bool, items: &[(&str, CheckState)]) -> gitops::Pr {
+        let items = items.iter().map(|(name, state)| Check { name: name.to_string(), state: *state, workflow: None, url: None }).collect();
+        gitops::Pr {
+            number: 12,
+            state,
+            url: "https://github.com/o/r/pull/12".into(),
+            title: "Add a thing".into(),
+            draft,
+            mergeable: gitops::Mergeable::Yes,
+            review: None,
+            head: "feature".into(),
+            base: "main".into(),
+            checks: Checks::of(items),
+        }
+    }
+
+    #[test]
+    fn the_chip_is_green_when_the_checks_pass_red_when_one_fails_amber_while_they_run_and_grey_otherwise() {
+        use gitops::PrState::{Closed, Merged, Open};
+        let passed = ("a", CheckState::Passed);
+        assert_eq!(light_of(&pr(Open, false, &[passed])), Light::Green);
+        assert_eq!(light_of(&pr(Open, false, &[passed, ("b", CheckState::Failed), ("c", CheckState::Failed)])), Light::Red);
+        assert_eq!(light_of(&pr(Open, false, &[passed, ("b", CheckState::Pending)])), Light::Amber);
+        assert_eq!(light_of(&pr(Open, false, &[])), Light::Grey);
+        assert_eq!(light_of(&pr(Open, false, &[("x", CheckState::Unknown)])), Light::Grey);
+        // A pull request that is over has nothing to wait for, whatever its checks said.
+        assert_eq!(light_of(&pr(Merged, false, &[passed])), Light::Grey);
+        assert_eq!(light_of(&pr(Closed, false, &[("b", CheckState::Failed)])), Light::Grey);
+        assert_eq!(pr_said(&pr(Open, false, &[passed, ("b", CheckState::Failed), ("c", CheckState::Failed)])), "#12 open, 2 checks failing");
+        assert_eq!(pr_said(&pr(Open, true, &[("b", CheckState::Pending)])), "#12 draft, 1 check running");
+        assert_eq!(pr_said(&pr(Merged, false, &[passed])), "#12 merged, all checks passed");
+        assert_eq!(pr_said(&pr(Open, false, &[])), "#12 open, no checks");
+    }
+
+    #[test]
+    fn the_time_since_github_was_asked_is_said_in_a_few_words() {
+        let secs = Duration::from_secs;
+        assert_eq!(checked_said(None), "not checked yet");
+        assert_eq!(checked_said(Some(secs(2))), "checked just now");
+        assert_eq!(checked_said(Some(secs(40))), "last checked 40 s ago");
+        assert_eq!(checked_said(Some(secs(60))), "last checked 1 min ago");
+        assert_eq!(checked_said(Some(secs(5 * 60 + 59))), "last checked 5 min ago");
+        assert_eq!(checked_said(Some(secs(3 * 3600))), "last checked 3 h ago");
+    }
+
+    #[test]
+    fn a_check_is_named_by_its_workflow_when_that_is_another_word() {
+        let check = |name: &str, workflow: Option<&str>| Check { name: name.into(), state: CheckState::Passed, workflow: workflow.map(str::to_string), url: None };
+        assert_eq!(check_name(&check("build", Some("CI"))), "CI / build");
+        assert_eq!(check_name(&check("build", Some("build"))), "build");
+        assert_eq!(check_name(&check("lint", None)), "lint");
+        assert_eq!(check_word(CheckState::Pending), "running");
+    }
+
+    fn remote_branch(name: &str) -> gitops::BranchRef {
+        gitops::BranchRef { name: name.into(), current: false, remote: true, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0 }
+    }
+
+    #[test]
+    fn a_pull_request_is_offered_the_branches_of_the_remote_with_the_trunk_first_and_not_the_one_that_is_checked_out() {
+        let mut local = remote_branch("feature");
+        local.remote = false;
+        let found = [local, remote_branch("origin/feature"), remote_branch("origin/develop"), remote_branch("origin/main"), remote_branch("upstream/main"), remote_branch("origin/HEAD")];
+        assert_eq!(bases_of(&found, Some("feature")), ["main", "develop"]);
+        assert!(bases_of(&[], None).is_empty());
+        let many: Vec<_> = (0..20).map(|n| remote_branch(&format!("origin/b{n}"))).collect();
+        assert_eq!(bases_of(&many, None).len(), MOST_BASES);
+    }
+
+    #[test]
+    fn what_the_command_line_printed_is_read_as_its_answer_or_its_error() {
+        let ok = decode(0, "{\"ok\":true,\"oid\":\"abc\"}\n", "").unwrap();
+        assert_eq!(field::<String>(&ok, "oid").as_deref(), Some("abc"));
+        let hook = decode(1, "{\"ok\":false,\"error\":{\"kind\":\"hook\",\"output\":\"lint failed\"},\"message\":\"x\"}", "");
+        assert_eq!(hook, Err(gitops::Error::Hook { output: "lint failed".into() }));
+        let none = decode(1, "{\"ok\":false,\"error\":{\"kind\":\"nothing_staged\"},\"message\":\"x\"}", "");
+        assert_eq!(none, Err(gitops::Error::NothingStaged));
+        // What is not JSON is a Cursio that is older, or that said something of its own: its words are kept.
+        let old = decode(2, "", "cursio: unknown option git\n");
+        assert_eq!(old, Err(gitops::Error::Failed { code: Some(2), output: "cursio: unknown option git".into() }));
+        let usage = decode(2, "{\"ok\":false,\"error\":{\"kind\":\"usage\"},\"message\":\"what is to be done?\"}", "");
+        assert_eq!(usage, Err(gitops::Error::Failed { code: Some(2), output: "what is to be done?".into() }));
+    }
+}

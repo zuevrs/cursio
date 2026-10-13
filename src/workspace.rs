@@ -22,6 +22,7 @@ mod rail_agents;
 mod rail_menus;
 mod send;
 mod settings;
+mod ship;
 mod sidebar;
 mod tab_ops;
 mod tasks;
@@ -1040,6 +1041,7 @@ impl Render for Workspace {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);
+        self.ship_keep(window, cx);
         let viewport = window.viewport_size();
         self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // The lines of the files that were there are not, perhaps.
@@ -1051,6 +1053,7 @@ impl Render for Workspace {
         probe::forget_named("change-");
         probe::forget_named("peek-");
         probe::forget_named("review-");
+        probe::forget_named("ship-");
         probe::forget_named("pane-menu-");
         probe::forget_named("pick-");
         probe::forget_named("overview-");

@@ -42,6 +42,10 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The message of a commit and the words of a pull request, when the keyboard is there.
+        if self.ship_type(text, window, cx) {
+            return;
+        }
         let Some(pane) = self.focused_pane() else {
             return;
         };

@@ -9,9 +9,11 @@
 
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, state_block};
-use crate::{asked, diff, limits, sessions};
+use crate::{asked, diff, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
+
+mod ship_view;
 
 /// How many earlier sessions are listed.
 const MOST_EARLIER: usize = 12;
@@ -153,6 +155,8 @@ pub(super) struct Card {
     limiting: Option<Task<()>>,
     /// The list of the changes is folded to its header line (the button there, "Collapse all").
     changes_folded: bool,
+    /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
+    pub(super) ship: ship::Ship,
 }
 
 /// What the agents used lately, and when that was read.
@@ -349,6 +353,9 @@ struct Peek {
     _flash: Option<Task<()>>,
     /// The line a comment is being typed for.
     writing: Option<diff::Comment>,
+    /// Which part of the file is shown: what is staged, or what is not yet. None for the whole change since the last commit
+    /// (a file that is new, a folder, a file in conflict), which has no piece that is staged alone.
+    scope: Option<gitops::Scope>,
 }
 
 #[derive(PartialEq)]
@@ -363,6 +370,9 @@ enum Looked {
 /// either is in a change.
 const NO_CHANGE: &str = "It does not differ from the last commit any more.";
 const EMPTY_FILE: &str = "The file is empty.";
+/// What is said of a part of a change that is all staged, or of which nothing is: no line of either is in a change.
+const ALL_STAGED: &str = "Nothing is left to stage in it.";
+const NONE_STAGED: &str = "Nothing of it is staged any more.";
 
 impl Card {
     /// The comments of the file that is looked at, and the one that is being written, go with their lines (see
@@ -373,7 +383,7 @@ impl Card {
         let nothing = diff::Diff::default();
         let shown = match &peek.state {
             Looked::Shown(shown) => shown,
-            Looked::Said(said) if said == NO_CHANGE || said == EMPTY_FILE => &nothing,
+            Looked::Said(said) if [NO_CHANGE, EMPTY_FILE, ALL_STAGED, NONE_STAGED].contains(&said.as_str()) => &nothing,
             // Not read yet, or not readable: nothing is known of the lines, and no comment is told otherwise.
             _ => return,
         };
@@ -383,6 +393,14 @@ impl Card {
         if let Some(anchor) = peek.writing.as_mut() {
             diff::follow(std::slice::from_mut(anchor), &peek.path, shown);
         }
+    }
+
+    /// The file, the head of the piece at `ix`, and which part of the file is shown: what staging that piece alone needs
+    /// (see `ship_hunk`).
+    pub(in crate::workspace) fn peek_hunk(&self, ix: usize) -> Option<(String, String, Option<gitops::Scope>)> {
+        let peek = self.peek.as_ref()?;
+        let Looked::Shown(shown) = &peek.state else { return None };
+        Some((peek.path.clone(), shown.hunks.get(ix)?.head.clone(), peek.scope))
     }
 }
 
@@ -446,6 +464,40 @@ fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -
             None => Looked::Said(format!("{} did not say.", far.host())),
         },
         Err(why) => Looked::Said(far::explained(&why, far.host())),
+    }
+}
+
+/// Reads one part of a change, where the project is: what of a file is staged, or what is not yet. It is what `cursio git
+/// diff` says, so it is read in the same way on another computer.
+fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scope) -> Looked {
+    let staged = scope == gitops::Scope::Staged;
+    match ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged }) {
+        Ok(value) => {
+            let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
+            if parsed.binary {
+                Looked::Said("It is not text: git says only that it differs.".to_string())
+            } else if parsed.is_empty() {
+                Looked::Said(if staged { NONE_STAGED } else { ALL_STAGED }.to_string())
+            } else {
+                Looked::Shown(parsed)
+            }
+        }
+        Err(error) => Looked::Said(error.to_string()),
+    }
+}
+
+/// Reads a change, or the part of it that `scope` says, where the project is.
+fn look_part(
+    far: Option<&Arc<Far>>,
+    place: Option<&ship::Place>,
+    root: &Path,
+    path: &str,
+    mark: files::Mark,
+    scope: Option<gitops::Scope>,
+) -> Looked {
+    match (scope, place) {
+        (Some(scope), Some(place)) => look_scoped(place, root, path, scope),
+        _ => look_in(far, root, path, mark),
     }
 }
 
@@ -909,7 +961,7 @@ fn two_lines_with(top: gpui_kit::AnyElement, below: String, hidden_on: Option<Sh
 }
 
 /// A small button with words in it: the one that does the thing, or the one that does not.
-fn small_button(id: &'static str, label: impl Into<SharedString>, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+fn small_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .h(px(22.0))
@@ -1003,6 +1055,14 @@ impl Workspace {
         if self.files.open && self.files.card.view == View::Changes {
             self.card_count_changes(&root, false, cx);
         }
+        if self.files.open {
+            // The checks of the pull request, while the panel is there to show them; and what git says of the changes, while
+            // they are what the panel shows.
+            self.ship_poll(&root, cx);
+            if self.files.card.view == View::Changes {
+                self.ship_follow(&root, cx);
+            }
+        }
     }
 
     /// The button of a trouble in reading the earlier sessions: read them again now, not when they are due.
@@ -1019,6 +1079,7 @@ impl Workspace {
         if !std::mem::take(&mut self.files.card.woken) {
             return;
         }
+        self.ship_woke();
         self.card_refresh_peek(true, cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         if let Some(root) = root
@@ -2370,194 +2431,15 @@ impl Workspace {
         self.machine.is_some() || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some()
     }
 
-    pub(super) fn card_changes(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let Some(tree) = self.files.tree.as_ref() else {
-            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
-                .icon(assets::FOLDER)
-                .hint("Open one to see what has changed in it.")
-                .named("state-changes-nofolder")
-                .into_any_element();
-        };
-        let changes = tree.changes();
-        if changes.is_empty() {
-            let (title, hint) = nothing_changed(self.in_repository(tree));
-            return state_block(Phase::Empty, Room::Panel, title, &theme)
-                .icon(assets::GIT_BRANCH)
-                .when_some(hint, |block, hint| block.hint(hint))
-                .named("state-changes-empty")
-                .into_any_element();
-        }
-        let counts = self.counted_now();
-        let total = counts.map(|counted| {
-            changes.iter().filter_map(|change| counted.count_of(change)).fold((0, 0), |(added, removed), count| {
-                (added + count.added, removed + count.removed)
-            })
-        });
-        let summary = format!("{} file{}", changes.len(), if changes.len() == 1 { "" } else { "s" });
-        let folded = self.files.card.changes_folded;
-        // What the change comes to, in one line: how many files, what they came to in lines, and the button that folds the list.
-        let head = div()
-            .flex_none()
-            .h(px(GROUP))
-            .pt(px(4.0))
-            .pl(px(11.0))
-            .pr(px(2.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(div().flex_none().text_size(px(12.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(SharedString::from(summary)))
-            .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
-            .child(div().flex_1())
-            .child(probe::named(
-                small_action(
-                    "changes-fold",
-                    if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP },
-                    if folded { "Expand all" } else { "Collapse all" },
-                    theme,
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.files.card.changes_folded = !this.files.card.changes_folded;
-                    cx.notify();
-                })),
-                || "changes-fold".to_string(),
-            ));
-        let picked = self.files.card.peek.as_ref().map(|peek| peek.path.as_str());
-        let mut list = div()
-            .id("card-changes-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.files.card.scroll_changes)
-            .px(px(6.0))
-            .pb(px(8.0))
-            .flex()
-            .flex_col()
-            .child(head);
-        if let Some(banner) = self.review_banner(cx) {
-            list = list.child(banner);
-        }
-        let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
-        for (ix, change) in changes.iter().enumerate().take(if folded { 0 } else { MOST_LISTED }) {
-            let notes = review.map_or(0, |review| review.comments.iter().filter(|comment| comment.path == change.path).count());
-            list = list.child(self.change_row(ix, change, counts, notes, (picked == Some(change.path.as_str()), width), cx));
-        }
-        if changes.len() > MOST_LISTED && !folded {
-            let more = diff::thousands(changes.len() - MOST_LISTED);
-            list = list.child(said(format!("and {more} more: the list is cut here"), theme));
-        }
-        widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element()
-    }
-
-    fn change_row(
-        &self,
-        ix: usize,
-        change: &crate::disk::Change,
-        counts: Option<&Counted>,
-        notes: usize,
-        place: (bool, f32),
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        // Whether it is the change that is looked at, and how wide the panel is.
-        let (picked, width) = place;
-        let tint = match change.mark {
-            files::Mark::Modified => theme.warn,
-            files::Mark::Added | files::Mark::Untracked => theme.ok,
-            files::Mark::Deleted | files::Mark::Conflict => theme.danger,
-            files::Mark::Renamed => theme.accent,
-        };
-        let plain = change.path.trim_end_matches('/');
-        let slash = if change.path.ends_with('/') { "/" } else { "" };
-        let (folders, name) = match plain.rsplit_once('/') {
-            Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
-            None => (String::new(), format!("{plain}{slash}")),
-        };
-        let count = counts.and_then(|counted| counted.count_of(change));
-        let clicked = change.clone();
-        // The room there is for the folders after the name (what the panel is wide, less what is round the words and what is said
-        // at the end of the row): they are cut from the middle to it, and not at their end, where the folder is.
-        let spent = 120.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 96.0 } else { 0.0 };
-        let folders = middle(&folders, ((width - spent) / 5.6).max(8.0) as usize);
-        let line = row(("change", ix), theme).min_h(px(34.0)).py(px(3.0));
-        let line = if picked { picked_row(line, theme) } else { line };
-        probe::named(
-            line
-                .child(
-                    div()
-                        .size(px(16.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.0))
-                        .bg(tint.opacity(0.16))
-                        .text_size(px(10.0))
-                        .font_weight(gpui_kit::FontWeight::BOLD)
-                        .text_color(tint)
-                        .child(change.mark.letter()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_baseline()
-                        .gap(px(5.0))
-                        .child(
-                            div()
-                                .flex_none()
-                                .max_w_full()
-                                .truncate()
-                                .text_size(px(12.5))
-                                .text_color(theme.text)
-                                .child(SharedString::from(name)),
-                        )
-                        .when(!folders.is_empty(), |line| {
-                            line.child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(11.0))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(folders)),
-                            )
-                        }),
-                )
-                .when(notes > 0, |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .min_w(px(16.0))
-                            .h(px(16.0))
-                            .px(px(4.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(theme.accent.opacity(0.18))
-                            .text_size(px(10.0))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .text_color(theme.accent)
-                            .child(notes.to_string()),
-                    )
-                })
-                .children(counts_text(count, theme))
-                .tooltip(widgets::tip("Look at what changed", Some("It opens over the panes; Esc closes it"), None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.card_peek(clicked.clone(), window, cx);
-                })),
-            move || format!("change-{ix}"),
-        )
-        .into_any_element()
-    }
-
     // ---- looking at a change ----------------------------------------------
 
     /// Opens a change over the panes. It is read where the project is: on another
     /// computer, by the Cursio there. A computer that cannot be asked (it is not
     /// in the config) gets a tab that runs `git diff`, as it did.
-    fn card_peek(&mut self, change: crate::disk::Change, window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// `scope` says which part of the file is read: what is staged, or what is not yet, so that a piece of it can be staged
+    /// or unstaged alone (see `ship_hunk`); none for the whole change.
+    fn card_peek(&mut self, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let root = tree.root().to_path_buf();
         if self.machine.is_some() && self.far.is_none() {
@@ -2566,6 +2448,7 @@ impl Workspace {
             return;
         }
         let far = self.far.clone();
+        let place = self.ship_target().ok().map(|(place, _)| place);
         let (path, mark) = (change.path, change.mark);
         let (state, reading) = if path.ends_with('/') {
             (
@@ -2578,7 +2461,7 @@ impl Workspace {
             let task = cx.spawn(async move |this, cx| {
                 let looked = cx
                     .background_executor()
-                    .spawn(async move { look_in(far.as_ref(), &asked_root, &asked_path, mark) })
+                    .spawn(async move { look_part(far.as_ref(), place.as_ref(), &asked_root, &asked_path, mark, scope) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(peek) = this.files.card.peek.as_mut()
@@ -2607,6 +2490,7 @@ impl Workspace {
             updated: None,
             _flash: None,
             writing: None,
+            scope,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -2623,11 +2507,12 @@ impl Workspace {
     /// A change that is looked at is read again now and then: what an agent writes while it is looked at is
     /// in it. Called with every frame; it does something only when it is time. `seen`: the file was seen to change,
     /// so it is time whenever it was last read.
-    fn card_refresh_peek(&mut self, seen: bool, cx: &mut Context<Self>) {
+    pub(super) fn card_refresh_peek(&mut self, seen: bool, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
         let far = self.far.clone();
+        let place = self.ship_target().ok().map(|(place, _)| place);
         let every = self.safety_net(PEEK_EVERY);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         if peek.again.is_some() || matches!(peek.state, Looked::Reading) {
@@ -2645,10 +2530,13 @@ impl Workspace {
             .as_ref()
             .and_then(|tree| tree.changes().iter().find(|change| change.path == peek.path).map(|change| change.mark))
             .unwrap_or(peek.mark);
-        let (root, path) = (peek.root.clone(), peek.path.clone());
+        let (root, path, scope) = (peek.root.clone(), peek.path.clone(), peek.scope);
         let (kept_root, kept_path) = (root.clone(), path.clone());
         let task = cx.spawn(async move |this, cx| {
-            let looked = cx.background_executor().spawn(async move { look_in(far.as_ref(), &root, &path, mark) }).await;
+            let looked = cx
+                .background_executor()
+                .spawn(async move { look_part(far.as_ref(), place.as_ref(), &root, &path, mark, scope) })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx);
                 this.card_peek_catch_up(cx);
@@ -3175,6 +3063,7 @@ impl Workspace {
                     .child(SharedString::from(hunk.head.clone())),
             )
             .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme))
+            .children(self.ship_hunk_button(ix, cx))
             .child(probe::named(button, move || format!("peek-send-{ix}")))
             .into_any_element()
     }
@@ -3625,6 +3514,7 @@ impl Workspace {
                         out.push_str(&format!("changes state: {}\n", nothing_changed(self.in_repository(tree)).0));
                     }
                 }
+                self.ship_describe(out, cx);
             }
             View::Files => {}
         }
@@ -3660,6 +3550,11 @@ impl Workspace {
                     )
                 }
             });
+            match peek.scope {
+                Some(gitops::Scope::Staged) => out.push_str("peek part: staged\n"),
+                Some(gitops::Scope::Unstaged) => out.push_str("peek part: not staged\n"),
+                None => {}
+            }
         }
     }
 

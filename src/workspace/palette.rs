@@ -339,6 +339,8 @@ impl Workspace {
                     Command::HorizontalTabs => self.vertical(),
                     Command::NewTask => self.machine.is_none(),
                     Command::ArchiveTask => in_task,
+                    // What is done with the changes of the project that is shown.
+                    Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),
