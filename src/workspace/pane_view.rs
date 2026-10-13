@@ -99,14 +99,15 @@ impl Workspace {
                     })),
                 move || format!("pane-split-down-{id}"),
             ))
-            .child(
+            .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| {
+                    move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.close_pane_by_id(id, window, cx);
+                        this.request_close_pane(id, event.click_count() > 1, window, cx);
                     },
                 )),
-            );
+                move || format!("pane-close-{id}"),
+            ));
 
         let drag_label = SharedString::from(heading.clone());
         let header = div()

@@ -19,6 +19,11 @@ pub(super) struct Leaving {
     pub above: Option<u64>,
 }
 
+/// Whether closing a pane is the closing of a pinned tab, which asks: the tab is pinned and this is the pane that is left.
+fn closing_asks(pinned: bool, panes: usize) -> bool {
+    pinned && panes == 1
+}
+
 impl Workspace {
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         self.split_with(axis, None, window, cx);
@@ -46,6 +51,19 @@ impl Workspace {
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
+    }
+
+    /// A pane is asked to be closed, by the button in its header or by the key (not because its program ended: that is
+    /// `close_pane_by_id`). The last pane of a pinned tab is the tab, so closing it asks as closing the tab does.
+    pub(super) fn request_close_pane(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ask = self.tabs.iter().position(|tab| tab.root.contains(id)).filter(|ix| {
+            let tab = &self.tabs[*ix];
+            closing_asks(tab.pinned, tab.root.leaves().len())
+        });
+        match ask {
+            Some(ix) => self.request_close_tab_with(ix, repeated, window, cx),
+            None => self.close_pane_by_id(id, window, cx),
+        }
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -619,5 +637,18 @@ impl Workspace {
             tab.root.set_ratio(&path, ratio);
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_pane_of_a_pinned_tab_asks_before_it_is_closed_and_a_pane_of_a_split_does_not() {
+        assert!(closing_asks(true, 1), "closing it is closing the pinned tab");
+        assert!(!closing_asks(true, 2), "a pane of a split goes, and the tab stays");
+        assert!(!closing_asks(false, 1), "a tab that is not pinned closes at once");
+        assert!(!closing_asks(false, 4));
     }
 }
