@@ -29,6 +29,18 @@ fn branch_chip(id: &'static str, branch: String, theme: Theme) -> Stateful<gpui_
     )
 }
 
+/// How wide and where a side panel's box is drawn when `done` of its `Motion::BASE` opening has gone by: it grows from the
+/// edge of the window it sits on, while the panes under it are resized once to their final place.
+pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> (f32, f32) {
+    let way = widgets::settle(done);
+    let w = (rect.w * way).max(0.0);
+    let x = match side {
+        files_panel::Side::Left => rect.x,
+        files_panel::Side::Right => rect.x + rect.w - w,
+    };
+    (x, w)
+}
+
 impl Workspace {
     /// What the panels call the project of the pane in front: the name of its folder; the computer, on another computer that
     /// has none yet; and `nothing` where there is no folder to show.
@@ -52,6 +64,7 @@ impl Workspace {
             .top(px(rect.y))
             .w(px(rect.w))
             .h(px(rect.h))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
@@ -112,9 +125,20 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
                 || "sessions-close".to_string(),
             ));
-        self.dock_card("sessions", rect)
+        let card = self
+            .dock_card("sessions", rect)
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(window, cx)))
+            .child(div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(window, cx)));
+        widgets::eased(
+            widgets::moves() && !self.files.sessions.resizing,
+            card,
+            "dock-width-sessions",
+            widgets::Motion::BASE,
+            move |card, done| {
+                let (x, w) = eased_dock_box(files_panel::Side::Left, rect, done);
+                card.left(px(x)).w(px(w))
+            },
+        )
     }
 
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two,
@@ -412,7 +436,8 @@ impl Workspace {
                 _ => block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).into_any_element(),
             },
         };
-        self.dock_card("files", rect)
+        let card = self
+            .dock_card("files", rect)
             .child(header)
             .children(search)
             .children(status)
@@ -425,7 +450,17 @@ impl Workspace {
                 |body: gpui_kit::Div, done| body.opacity(done),
             ))
             // The checks of the pull request and the sheet that makes one lie over the panel.
-            .children(self.ship_overlays(rect, cx))
+            .children(self.ship_overlays(rect, cx));
+        widgets::eased(
+            widgets::moves() && !self.files.resizing,
+            card,
+            "dock-width-files",
+            widgets::Motion::BASE,
+            move |card, done| {
+                let (x, w) = eased_dock_box(files_panel::Side::Right, rect, done);
+                card.left(px(x)).w(px(w))
+            },
+        )
     }
 
     /// The edge of a panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
@@ -570,5 +605,19 @@ mod tests {
         assert_eq!(found_said(3, 3, true), "3 files so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(1, 1, true), "1 file so far \u{b7} reading the rest\u{2026}");
         assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
+    }
+
+    #[test]
+    fn side_panel_box_eases_from_its_outer_edge_to_full_width() {
+        let left_rect = Rect { x: 8.0, y: 40.0, w: 240.0, h: 600.0 };
+        assert_eq!(eased_dock_box(files_panel::Side::Left, left_rect, 0.0), (8.0, 0.0));
+        assert_eq!(eased_dock_box(files_panel::Side::Left, left_rect, 1.0), (8.0, 240.0));
+
+        let right_rect = Rect { x: 952.0, y: 40.0, w: 240.0, h: 600.0 };
+        assert_eq!(eased_dock_box(files_panel::Side::Right, right_rect, 0.0), (1192.0, 0.0));
+        assert_eq!(eased_dock_box(files_panel::Side::Right, right_rect, 1.0), (952.0, 240.0));
+        let (mid_x, mid_w) = eased_dock_box(files_panel::Side::Right, right_rect, 0.5);
+        assert!(mid_w > 120.0 && mid_w < 240.0);
+        assert!((mid_x + mid_w - 1192.0).abs() < 1e-3);
     }
 }
