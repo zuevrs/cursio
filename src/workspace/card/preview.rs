@@ -127,7 +127,7 @@ impl Workspace {
     }
 
     /// Opens a file of the project to be read. What is read is read out of the way of the window; until it has come the place says so.
-    pub(super) fn preview_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn preview_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
         let Ok(rel) = path.strip_prefix(&root) else { return };
         let rel = rel.to_string_lossy().into_owned();

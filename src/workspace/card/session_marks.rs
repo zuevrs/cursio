@@ -91,6 +91,7 @@ impl Marks {
     }
 
     /// How many sessions carry a mark.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.marks.len()
     }

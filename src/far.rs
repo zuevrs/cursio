@@ -1362,6 +1362,23 @@ mod tests {
     }
 
     #[test]
+    fn the_far_end_says_what_a_file_looks_like_and_reads_nothing_outside_the_project() {
+        let dir = folder("glance");
+        project(&dir.join("app"));
+        let app = text_of(&dir.join("app"));
+        let told = answer(&Question::Glance { root: app.clone(), path: "src/main.rs".into() });
+        let glance = told.glance.expect("a file of the project has a glance");
+        assert_eq!(glance.size, fs::metadata(dir.join("app/src/main.rs")).unwrap().len());
+        assert!(glance.text.is_some());
+        // A path that is not down from the root is no file of the project.
+        for path in ["../app/Cargo.toml", "/etc/hosts", ""] {
+            let told = answer(&Question::Glance { root: app.clone(), path: path.into() });
+            assert!(told.glance.is_none() && told.error.is_some(), "{path} was read");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn what_tab_offers_comes_from_the_zsh_there() {
         if !complete::available() {
             return;
