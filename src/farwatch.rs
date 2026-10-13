@@ -380,6 +380,11 @@ impl Watch {
         self.rows.iter().filter(|row| row.is_agent() && row.state == Some(AgentState::Waiting)).count()
     }
 
+    /// What an answer can change on the screen, to tell whether one did: the panes, how many asks failed in a row, and why.
+    pub fn news(&self) -> (Vec<Row>, u32, Option<String>) {
+        (self.rows.clone(), self.errors, self.why.clone())
+    }
+
     /// When it is to be asked next, `away` being how long the person has not looked at anything.
     pub fn schedule(&mut self, now: Instant, away: Option<Duration>) {
         self.due = if self.stuck.is_some() { None } else { next_poll(self.busy(), away, self.errors).map(|pause| now + pause) };
