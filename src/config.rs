@@ -298,6 +298,9 @@ pub struct TerminalConfig {
     /// Whether a command that ran for more than ten seconds and ended while the window was not in front is told to the
     /// person, as a notification.
     pub notify_commands: bool,
+    /// How many lines of each pane the session server keeps on disk (the history and the screen, with their styles), so
+    /// that a pane that ended with the server is shown as it was in the pane that replaces it. 0 keeps nothing.
+    pub scrollback_saved: usize,
 }
 
 impl Default for TerminalConfig {
@@ -314,6 +317,7 @@ impl Default for TerminalConfig {
             shell_integration: true,
             command_blocks: true,
             notify_commands: false,
+            scrollback_saved: crate::scrollsave::DEFAULT_LINES,
         }
     }
 }
@@ -1287,6 +1291,7 @@ impl Config {
         config.font.settle();
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
+        config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
         config.window.width = config.window.width.max(560.0);
         config.window.height = config.window.height.max(360.0);
@@ -1471,6 +1476,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # notification ("Command finished: exit 1"). Needs shell_integration. Programs that run in a pane without a command (an
 # agent has its own notifications) are not told of this way.
 # notify_commands = false
+# How many lines of each pane (the history and the screen, with their colours) the
+# session server keeps on disk, in `panes/` in Cursio's folder, readable by you alone.
+# They are shown, as they were, in the pane that takes the place of one that ended
+# with the server (a restart, a crash). Saved once a pane has been quiet for two
+# seconds, and when the server ends; a pane you close leaves nothing. What was
+# printed is in it as it was, so 0 keeps nothing and takes away what was kept.
+# scrollback_saved = 5000
 
 # [window]
 # width = 1180
@@ -2927,5 +2939,14 @@ mod tests {
         let told = Config::parse("[terminal]\nshell_integration = false\ncommand_blocks = false\nnotify_commands = true").unwrap().terminal;
         assert!(!told.shell_integration && !told.command_blocks && told.notify_commands);
         assert_eq!(told.scrollback, 10_000, "the rest of the table is not lost");
+    }
+
+    #[test]
+    fn the_scrollback_that_is_kept_on_disk_is_five_thousand_lines_unless_told_otherwise() {
+        assert_eq!(Config::parse("").unwrap().terminal.scrollback_saved, 5_000);
+        assert_eq!(Config::parse("[terminal]\nscrollback_saved = 0").unwrap().terminal.scrollback_saved, 0);
+        assert_eq!(Config::parse("[terminal]\nscrollback_saved = 20000").unwrap().terminal.scrollback_saved, 20_000);
+        assert_eq!(Config::parse("[terminal]\nscrollback_saved = 99999999").unwrap().terminal.scrollback_saved, crate::scrollsave::MOST_LINES);
+        assert!(TEMPLATE.contains("# scrollback_saved = 5000"));
     }
 }

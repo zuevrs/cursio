@@ -1215,6 +1215,7 @@ mod tests {
             history_at_once: true,
             shell_integration: true,
             tsp: false,
+            revive: None,
         }
     }
 

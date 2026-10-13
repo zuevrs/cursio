@@ -63,6 +63,7 @@ mod schedule;
 mod schedule_cmd;
 mod scheduler;
 mod screen;
+mod scrollsave;
 mod server;
 mod sessions;
 mod sha256;

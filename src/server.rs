@@ -14,6 +14,7 @@ use crate::osc::{self, Heard};
 use crate::outside;
 use crate::procinfo;
 use crate::pty::{self, Size};
+use crate::scrollsave;
 use crate::snapshot;
 use crate::tsp::Tsp;
 use crate::wire::{self, AgentState, Incoming, Launch, PaneInfo, PaneStatus, Reply, Request, Spawn, SubagentNote};
@@ -179,6 +180,9 @@ struct PaneInner {
     tsp: Option<Box<Tsp>>,
     /// The Ask dialog that program has open, as the windows were last told.
     ask: Option<crate::tsp::Ask>,
+    /// When the program last printed, and whether it has since the scrollback was last saved (see `scrollsave`).
+    printed: Instant,
+    unsaved: bool,
 }
 
 /// How many steps of an agent's turn are kept to be shown.
@@ -433,6 +437,8 @@ impl Server {
                 taps: osc::Taps::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
+                printed: Instant::now(),
+                unsaved: false,
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -440,6 +446,21 @@ impl Server {
             watching: AtomicBool::new(false),
         });
         lock(&self.panes).insert(spec.pane, pane.clone());
+        // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are
+        // over: they come before the shell's own output, which is read only from here on.
+        let revived = spec
+            .revive
+            .filter(|_| self.standalone)
+            .and_then(|old| scrollsave::take(&config::data_dir(), old))
+            .map(|saved| scrollsave::replay(&saved));
+        if let Some(bytes) = revived {
+            let mut guard = lock(&pane.inner);
+            let inner = &mut *guard;
+            inner.parser.advance(&mut inner.term, &bytes);
+            if !inner.subscribers.is_empty() {
+                inner.broadcast(Arc::new(wire::output(pane.id, &bytes)));
+            }
+        }
         if let Some(text) = spec.input.clone() {
             // Handed over once the shell is ready for it: typed earlier, it
             // would be echoed twice, raw and then by the shell.
@@ -720,6 +741,10 @@ impl Server {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        // A pane that is closed on purpose leaves no history on disk for anyone to come back to.
+        if self.standalone {
+            scrollsave::remove(&config::data_dir(), id);
+        }
         let running = lock(&pane.inner).exited.is_none();
         if running {
             pty::hang_up(&pane.master, pane.pid);
@@ -741,6 +766,15 @@ impl Server {
     /// Ends every program and, for the standalone server, the process.
     fn shutdown(&self) {
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
+        // What each pane has on its screen is kept before its program is hung up on, for the panes that replace them.
+        if self.standalone {
+            let lines = config::Config::load().0.terminal.scrollback_saved;
+            if lines > 0 {
+                for pane in &panes {
+                    save_pane(pane, lines, None);
+                }
+            }
+        }
         for pane in &panes {
             if lock(&pane.inner).exited.is_none() {
                 pty::hang_up(&pane.master, pane.pid);
@@ -910,6 +944,7 @@ impl Server {
             history_at_once: true,
             shell_integration: crate::config::Config::load().0.terminal.shell_integration,
             tsp,
+            revive: None,
         };
         self.start(None, &spec, name)?;
         if let Some(pane) = self.pane(id) {
@@ -1353,6 +1388,9 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         };
         osc::advance(&mut inner.parser, &mut inner.term, &mut inner.taps, Some(&inner.events), bytes);
         answer(&server, &pane, inner);
+        // The scrollback on disk is out of date now; it is written when the program is quiet (see `save_panes`).
+        inner.printed = Instant::now();
+        inner.unsaved = true;
         for heard in inner.reports.hear(bytes) {
             if let Heard::Report(report) = heard {
                 server.hear_report(&pane, inner, &report);
@@ -1423,6 +1461,70 @@ fn wait_pane(pane: Arc<Pane>, mut child: Child) {
         inner.trail.clear();
         inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
     }
+}
+
+/// How long a pane must be quiet before its scrollback is saved.
+const QUIET_BEFORE_SAVING: Duration = Duration::from_secs(2);
+
+/// Saves the scrollback of a pane when there is something in it that is not on disk and the program has been quiet for
+/// `quiet` (`None`: whatever the program is doing, as the server ends). The text is made with the pane locked and
+/// written with it free again.
+fn save_pane(pane: &Pane, lines: usize, quiet: Option<Duration>) {
+    let saved = {
+        let mut inner = lock(&pane.inner);
+        if !inner.unsaved || quiet.is_some_and(|quiet| inner.printed.elapsed() < quiet) {
+            return;
+        }
+        inner.unsaved = false;
+        snapshot::scrollback(&inner.term, lines).map(|(text, rows)| scrollsave::Saved {
+            cols: inner.size.cols,
+            rows: inner.size.rows,
+            saved_at: scrollsave::now(),
+            lines: rows as u32,
+            text,
+        })
+    };
+    if let Some(saved) = saved {
+        let _ = scrollsave::write(&config::data_dir(), pane.id, &saved);
+    }
+}
+
+/// Keeps the scrollback of each pane on disk while its program is quiet (see `scrollsave`), when the setting
+/// `scrollback_saved` is not 0; when it is, what was kept is taken away. Only for the standalone server: one inside a
+/// window is private to it, nothing of it outlives the window, and nothing of it is written.
+fn start_saving(server: &Arc<Server>) {
+    if !server.standalone {
+        return;
+    }
+    let server = server.clone();
+    std::thread::Builder::new()
+        .name("scrollback saves".into())
+        .spawn(move || {
+            let mut lines = scrollsave::DEFAULT_LINES;
+            let mut asked: Option<Instant> = None;
+            let mut cleared = false;
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                // The setting is looked up every ten seconds.
+                if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
+                    lines = config::Config::load().0.terminal.scrollback_saved;
+                    asked = Some(Instant::now());
+                }
+                if lines == 0 {
+                    if !cleared {
+                        scrollsave::clear(&config::data_dir());
+                        cleared = true;
+                    }
+                    continue;
+                }
+                cleared = false;
+                let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+                for pane in panes {
+                    save_pane(&pane, lines, Some(QUIET_BEFORE_SAVING));
+                }
+            }
+        })
+        .ok();
 }
 
 /// When the ports of a pane were last looked for, and what its program was then: the look is due again when the
@@ -1545,6 +1647,7 @@ pub fn run_daemon() -> std::io::Result<()> {
 
     let server = Server::new(true);
     start_watching(&server);
+    start_saving(&server);
     // The schedules of the config are kept by this server: it is the one that runs when no window is open.
     crate::scheduler::standing();
 
@@ -2083,6 +2186,7 @@ mod tests {
             history_at_once: true,
             shell_integration: true,
             tsp: false,
+            revive: None,
         })
     }
 

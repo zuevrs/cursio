@@ -182,6 +182,8 @@ pub enum Pick {
     ForgetForward(String),
     /// The forward of that name made, or not made, with it left written down.
     ForwardOn(String, bool),
+    /// Whether the session server keeps the last lines of each pane on disk, to show them in the pane that takes its place.
+    ScrollbackSaved(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -212,6 +214,9 @@ impl Pick {
             Pick::TabMenu(on) => one("terminal", "tab_menu", Setting::Bool(*on)),
             Pick::HistoryFile(path) => one("terminal", "history_file", Setting::Text(path.clone())),
             Pick::Scrollback(lines) => one("terminal", "scrollback", Setting::Int(*lines as i64)),
+            Pick::ScrollbackSaved(on) => {
+                one("terminal", "scrollback_saved", Setting::Int(if *on { crate::scrollsave::DEFAULT_LINES as i64 } else { 0 }))
+            }
             Pick::AddProjectRoot(folder) => vec![Change::AddRoot(folder.clone())],
             Pick::ForgetProjectRoot(folder) => vec![Change::RemoveRoot(folder.clone())],
             // On is as a chat, and off is in its own screen: an agent that is a chat unless it is told otherwise
@@ -976,6 +981,17 @@ mod tests {
             assert_eq!(config.terminal.history_file, "", "a path that is taken back is none");
             // The key is set once; in the template, its comment is the other mention.
             assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_switch_for_the_saved_scrollback_writes_the_lines_kept_or_none() {
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let off = apply(start, &Pick::ScrollbackSaved(false).changes()).unwrap();
+            assert_eq!(Config::parse(&off).unwrap().terminal.scrollback_saved, 0, "{off}");
+            let on = apply(&off, &Pick::ScrollbackSaved(true).changes()).unwrap();
+            assert_eq!(Config::parse(&on).unwrap().terminal.scrollback_saved, 5_000, "{on}");
+            assert_eq!(on.lines().filter(|line| line.starts_with("scrollback_saved = ")).count(), 1, "{on}");
         }
     }
 

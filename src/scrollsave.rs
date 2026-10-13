@@ -1,0 +1,479 @@
+//! A pane's scrollback kept on disk, so that a pane that ended with its server (a restart, a crash, the machine going
+//! down) is not an empty screen to the person who comes back: the pane that replaces it shows what the old one had.
+//!
+//! What is written, and where: `panes/<id>.scroll` in the server's state folder (`config::data_dir`), the last
+//! `[terminal] scrollback_saved` lines (5,000 by default, 0 keeps nothing) of the history and the screen, as text with
+//! its colours and styles (the same escape text a window is sent when it comes back to a pane, run by run, see
+//! `snapshot`). The folder is private to the user (mode 0700) and so is each file (0600). What a program printed is
+//! in it as it was printed, passwords that were echoed included: that is why it can be turned off.
+//!
+//! When it is written: by the server, from a thread of its own, once a pane has been quiet for two seconds, and for
+//! every pane when the server ends; never on the path that reads what a program prints. A file is written whole to a
+//! name of its own and moved into place, so that a reader finds the old one or the new one. The files together are kept
+//! under 200 MB: the oldest go first, and so does anything older than a month.
+//!
+//! The file is a header (a name, a version, the size of the screen, how many lines, when) and then pieces of whole
+//! lines, each with its length and a checksum, so that a file that was cut short or damaged gives what is good of it
+//! up to where it stops, and one that is not ours, or of another version, gives nothing.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::Write as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAGIC: &[u8; 8] = b"CURSCROL";
+const VERSION: u32 = 1;
+/// Magic, version, columns, rows, lines, when, and the checksum of those.
+const HEADER: usize = 8 + 4 + 2 + 2 + 4 + 8 + 8;
+/// A piece of the text: its length and its checksum come before it.
+const PIECE_HEAD: usize = 4 + 8;
+/// About how much text goes in a piece. A piece ends at the end of a line.
+const PIECE: usize = 64 * 1024;
+
+/// How many lines are kept when the setting does not say.
+pub const DEFAULT_LINES: usize = 5_000;
+/// The most that `scrollback_saved` may ask for.
+pub const MOST_LINES: usize = 100_000;
+/// How large all the files together may be.
+pub const TOTAL_CAP: u64 = 200 * 1024 * 1024;
+/// How large one file may be: past it the oldest lines are left out.
+pub const FILE_CAP: u64 = 32 * 1024 * 1024;
+/// How long a file is kept without its pane coming back for it.
+pub const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// What a pane had, as it is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub cols: u16,
+    pub rows: u16,
+    /// When it was written, in seconds since 1970.
+    pub saved_at: u64,
+    /// The lines in `text`.
+    pub lines: u32,
+    /// The lines, as text that draws them again: a line ends in `\r\n`, except the last.
+    pub text: Vec<u8>,
+}
+
+/// Where the files of the panes are kept, under the state folder.
+pub fn folder(state: &Path) -> PathBuf {
+    state.join("panes")
+}
+
+/// The file of a pane.
+pub fn path(state: &Path, pane: u32) -> PathBuf {
+    folder(state).join(format!("{pane}.scroll"))
+}
+
+/// The seconds since 1970.
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
+}
+
+/// A checksum (FNV-1a): it says that what was read is what was written, not that nobody changed it.
+fn checksum(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// The pieces of a text: whole lines, `piece` bytes or a little more each.
+fn pieces(text: &[u8], piece: usize) -> Vec<&[u8]> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    let mut at = 0;
+    while at + 1 < text.len() {
+        if text[at] == b'\r' && text[at + 1] == b'\n' {
+            at += 2;
+            if at - from >= piece {
+                found.push(&text[from..at]);
+                from = at;
+            }
+        } else {
+            at += 1;
+        }
+    }
+    if from < text.len() {
+        found.push(&text[from..]);
+    }
+    found
+}
+
+/// How many line ends a text has.
+fn breaks(text: &[u8]) -> usize {
+    text.windows(2).filter(|pair| *pair == b"\r\n").count()
+}
+
+/// How many lines a text has.
+fn count_lines(text: &[u8]) -> u32 {
+    if text.is_empty() { 0 } else { (breaks(text) + 1) as u32 }
+}
+
+/// The bytes of the file, at most `cap` of them: when the text is longer, the oldest pieces are left out.
+pub fn encode(saved: &Saved, cap: u64) -> Vec<u8> {
+    let all = pieces(&saved.text, PIECE);
+    let mut keep = 0;
+    let mut size = HEADER as u64;
+    for piece in all.iter().rev() {
+        let next = size + (PIECE_HEAD + piece.len()) as u64;
+        // The newest piece goes in whatever its size: a pane with one very long line is not left with nothing.
+        if next > cap && keep > 0 {
+            break;
+        }
+        size = next;
+        keep += 1;
+    }
+    let kept = &all[all.len() - keep..];
+    let lines = if kept.is_empty() { 0 } else { (kept.iter().map(|piece| breaks(piece)).sum::<usize>() + 1) as u32 };
+    let mut out = Vec::with_capacity(size as usize);
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&VERSION.to_le_bytes());
+    out.extend_from_slice(&saved.cols.to_le_bytes());
+    out.extend_from_slice(&saved.rows.to_le_bytes());
+    out.extend_from_slice(&lines.to_le_bytes());
+    out.extend_from_slice(&saved.saved_at.to_le_bytes());
+    let head = checksum(&out);
+    out.extend_from_slice(&head.to_le_bytes());
+    for piece in kept {
+        out.extend_from_slice(&(piece.len() as u32).to_le_bytes());
+        out.extend_from_slice(&checksum(piece).to_le_bytes());
+        out.extend_from_slice(piece);
+    }
+    out
+}
+
+/// What a file holds: nothing when it is not ours or is of another version, and as much as is good of it when it was
+/// cut short or damaged further on.
+pub fn decode(bytes: &[u8]) -> Option<Saved> {
+    if bytes.len() < HEADER || &bytes[..8] != MAGIC {
+        return None;
+    }
+    let number = |from: usize, to: usize| -> u64 {
+        let mut word = [0_u8; 8];
+        word[..to - from].copy_from_slice(&bytes[from..to]);
+        u64::from_le_bytes(word)
+    };
+    if number(8, 12) != u64::from(VERSION) || number(28, 36) != checksum(&bytes[..28]) {
+        return None;
+    }
+    let mut text = Vec::new();
+    let mut at = HEADER;
+    while at + PIECE_HEAD <= bytes.len() {
+        let length = number(at, at + 4) as usize;
+        let sum = number(at + 4, at + 12);
+        let from = at + PIECE_HEAD;
+        if from + length > bytes.len() || checksum(&bytes[from..from + length]) != sum {
+            break;
+        }
+        text.extend_from_slice(&bytes[from..from + length]);
+        at = from + length;
+    }
+    Some(Saved {
+        cols: number(12, 14) as u16,
+        rows: number(14, 16) as u16,
+        saved_at: number(20, 28),
+        lines: count_lines(&text),
+        text,
+    })
+}
+
+/// Writes the file of a pane, whole, to a name of its own first and then into place. The files of all panes are kept
+/// under `TOTAL_CAP` afterwards (`prune`).
+pub fn write(state: &Path, pane: u32, saved: &Saved) -> std::io::Result<()> {
+    write_capped(state, pane, saved, FILE_CAP, TOTAL_CAP)
+}
+
+fn write_capped(state: &Path, pane: u32, saved: &Saved, file_cap: u64, total_cap: u64) -> std::io::Result<()> {
+    let folder = folder(state);
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
+    let bytes = encode(saved, file_cap);
+    let target = path(state, pane);
+    let mut name = target.clone().into_os_string();
+    name.push(".part");
+    let part = PathBuf::from(name);
+    let written = (|| -> std::io::Result<()> {
+        let mut file: File = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?;
+        file.write_all(&bytes)?;
+        fs::rename(&part, &target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+    written?;
+    prune(state, total_cap, MAX_AGE, Some(pane));
+    Ok(())
+}
+
+/// What the file of a pane holds, if it is there and is ours.
+pub fn read(state: &Path, pane: u32) -> Option<Saved> {
+    decode(&fs::read(path(state, pane)).ok()?)
+}
+
+/// What the file of a pane holds, and the file is gone: a pane that takes up where an old one left off takes it once.
+pub fn take(state: &Path, pane: u32) -> Option<Saved> {
+    let saved = read(state, pane);
+    remove(state, pane);
+    saved
+}
+
+/// The file of a pane is gone: the pane was closed by the person, and its history is not for anyone to come back to.
+pub fn remove(state: &Path, pane: u32) {
+    let _ = fs::remove_file(path(state, pane));
+}
+
+/// Every file is gone: the setting that keeps them was switched off.
+pub fn clear(state: &Path) {
+    let Ok(entries) = fs::read_dir(folder(state)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.path();
+        if file.extension().is_some_and(|extension| extension == "scroll" || extension == "part") {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+/// Keeps what is kept in bounds: a file that nobody came for in `age` goes, and then the oldest go until the files
+/// together are no more than `cap` bytes. The file of `keep` (the one that was just written) stays.
+pub fn prune(state: &Path, cap: u64, age: Duration, keep: Option<u32>) {
+    let Ok(entries) = fs::read_dir(folder(state)) else {
+        return;
+    };
+    let now = SystemTime::now();
+    let kept = keep.map(|pane| path(state, pane));
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let file = entry.path();
+        let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let modified = meta.modified().unwrap_or(now);
+        // A piece of a write that never ended.
+        if name.ends_with(".part") {
+            if now.duration_since(modified).unwrap_or_default() > Duration::from_secs(60) {
+                let _ = fs::remove_file(&file);
+            }
+            continue;
+        }
+        if !name.ends_with(".scroll") {
+            continue;
+        }
+        if Some(&file) != kept.as_ref() && now.duration_since(modified).unwrap_or_default() > age {
+            let _ = fs::remove_file(&file);
+            continue;
+        }
+        files.push((modified, meta.len(), file));
+    }
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    files.sort_by_key(|(modified, _, _)| *modified);
+    for (_, size, file) in files {
+        if total <= cap {
+            break;
+        }
+        if Some(&file) == kept.as_ref() {
+            continue;
+        }
+        if fs::remove_file(&file).is_ok() {
+            total -= size;
+        }
+    }
+}
+
+/// What a pane that takes up where another ended is sent before its own shell speaks: the lines as they were, and a
+/// word, dim, that they are over.
+pub fn replay(saved: &Saved) -> Vec<u8> {
+    let mut out = b"\x1b[0m".to_vec();
+    out.extend_from_slice(&saved.text);
+    out.extend_from_slice(b"\x1b[0m\r\n\x1b[2;3mThis pane ended; its history is shown as it was.\x1b[0m\r\n");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder_for(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-scrollsave-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn lines(from: usize, to: usize) -> Vec<u8> {
+        (from..to).map(|n| format!("\x1b[32mline {n}\x1b[0m")).collect::<Vec<_>>().join("\r\n").into_bytes()
+    }
+
+    fn saved(text: Vec<u8>) -> Saved {
+        Saved { cols: 80, rows: 24, saved_at: 1_700_000_000, lines: count_lines(&text), text }
+    }
+
+    #[test]
+    fn what_was_written_is_read_back_whole_with_its_styles() {
+        let original = saved(lines(0, 10_000));
+        let bytes = encode(&original, FILE_CAP);
+        assert_eq!(decode(&bytes).as_ref(), Some(&original));
+        // Pieces of a file are whole lines each: more than one for a long text.
+        let all = pieces(&original.text, PIECE);
+        assert!(all.len() > 1);
+        assert!(all[..all.len() - 1].iter().all(|piece| piece.ends_with(b"\r\n")));
+        let nothing = saved(Vec::new());
+        assert_eq!(decode(&encode(&nothing, FILE_CAP)).map(|read| read.text), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_file_that_is_not_ours_or_is_of_another_version_gives_nothing() {
+        let bytes = encode(&saved(lines(0, 100)), FILE_CAP);
+        assert!(decode(b"").is_none());
+        assert!(decode(b"not a scrollback at all, however long it may go on for").is_none());
+        let mut other_version = bytes.clone();
+        other_version[8] = 2;
+        assert!(decode(&other_version).is_none());
+        // A header that was damaged (the size of the screen, here) is not believed.
+        let mut damaged = bytes.clone();
+        damaged[12] ^= 0xff;
+        assert!(decode(&damaged).is_none());
+        // A file that is only a header is a pane with nothing in it.
+        assert_eq!(decode(&bytes[..HEADER]).map(|read| read.lines), Some(0));
+    }
+
+    #[test]
+    fn a_damaged_piece_ends_the_reading_there_and_what_came_before_is_kept() {
+        let original = saved(lines(0, 10_000));
+        let all = pieces(&original.text, PIECE);
+        assert!(all.len() >= 3, "{}", all.len());
+        let bytes = encode(&original, FILE_CAP);
+        // One byte of the second piece is changed.
+        let second = HEADER + PIECE_HEAD + all[0].len() + PIECE_HEAD + 5;
+        let mut damaged = bytes.clone();
+        damaged[second] ^= 0x55;
+        let read = decode(&damaged).unwrap();
+        assert_eq!(read.text, all[0]);
+        assert_eq!(read.lines, count_lines(all[0]));
+    }
+
+    #[test]
+    fn a_file_that_was_cut_short_is_read_as_far_as_it_goes() {
+        let original = saved(lines(0, 10_000));
+        let all = pieces(&original.text, PIECE);
+        let bytes = encode(&original, FILE_CAP);
+        // In the middle of the third piece, and in the middle of the head of the second.
+        let in_third = HEADER + PIECE_HEAD + all[0].len() + PIECE_HEAD + all[1].len() + PIECE_HEAD + 10;
+        let read = decode(&bytes[..in_third]).unwrap();
+        assert_eq!(read.text, [all[0], all[1]].concat());
+        let in_second_head = HEADER + PIECE_HEAD + all[0].len() + 5;
+        assert_eq!(decode(&bytes[..in_second_head]).unwrap().text, all[0]);
+        // Every length gives something or nothing, and never a panic.
+        for length in (0..bytes.len()).step_by(997) {
+            let _ = decode(&bytes[..length]);
+        }
+    }
+
+    #[test]
+    fn a_file_over_its_cap_keeps_the_newest_lines() {
+        let original = saved(lines(0, 20_000));
+        let cap = 100 * 1024;
+        let bytes = encode(&original, cap);
+        assert!(bytes.len() as u64 <= cap, "{} > {cap}", bytes.len());
+        let read = decode(&bytes).unwrap();
+        assert!(read.lines > 1_000 && read.lines < 20_000, "{}", read.lines);
+        assert!(read.text.ends_with(b"line 19999\x1b[0m"));
+        assert!(original.text.ends_with(&read.text));
+        // A single line longer than the cap is kept: a pane is not left with nothing for one long line.
+        let long = saved(vec![b'x'; 300 * 1024]);
+        assert_eq!(decode(&encode(&long, 1024)).unwrap().text.len(), 300 * 1024);
+    }
+
+    #[test]
+    fn the_files_are_private_and_written_whole() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let state = folder_for("private");
+        write(&state, 7, &saved(lines(0, 50))).unwrap();
+        let file = fs::metadata(path(&state, 7)).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(folder(&state)).unwrap().permissions().mode() & 0o777, 0o700);
+        // Nothing of the write is left beside it.
+        let names: Vec<String> = fs::read_dir(folder(&state)).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["7.scroll".to_string()]);
+        assert_eq!(read(&state, 7).unwrap().lines, 50);
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn a_pane_that_takes_up_where_another_ended_takes_its_file_once() {
+        let state = folder_for("take");
+        write(&state, 3, &saved(lines(0, 10))).unwrap();
+        let taken = take(&state, 3).unwrap();
+        assert_eq!(taken.lines, 10);
+        assert!(take(&state, 3).is_none());
+        assert!(!path(&state, 3).exists());
+        let shown = String::from_utf8(replay(&taken)).unwrap();
+        assert!(shown.contains("line 9") && shown.contains("This pane ended; its history is shown as it was."), "{shown:?}");
+        // A pane that was closed leaves nothing.
+        write(&state, 4, &saved(lines(0, 10))).unwrap();
+        remove(&state, 4);
+        assert!(read(&state, 4).is_none());
+        // And a file that is junk is gone when it was asked for, and gives nothing.
+        fs::write(path(&state, 5), b"junk").unwrap();
+        assert!(take(&state, 5).is_none());
+        assert!(!path(&state, 5).exists());
+        // Switched off, nothing is kept.
+        write(&state, 6, &saved(lines(0, 10))).unwrap();
+        write(&state, 8, &saved(lines(0, 10))).unwrap();
+        clear(&state);
+        assert!(read(&state, 6).is_none() && read(&state, 8).is_none());
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn all_the_files_together_stay_under_the_cap_and_the_oldest_go_first() {
+        let state = folder_for("total");
+        fs::create_dir_all(folder(&state)).unwrap();
+        let now = SystemTime::now();
+        // Five files of a kilobyte each, one more day old than the one after it.
+        for pane in 1..=5_u32 {
+            let file = path(&state, pane);
+            fs::write(&file, vec![b'x'; 1024]).unwrap();
+            let age = Duration::from_secs(u64::from(6 - pane) * 86_400);
+            File::options().write(true).open(&file).unwrap().set_modified(now - age).unwrap();
+        }
+        prune(&state, 3 * 1024 + 100, MAX_AGE, None);
+        let mut left: Vec<u32> = (1..=5).filter(|pane| path(&state, *pane).exists()).collect();
+        left.sort();
+        assert_eq!(left, vec![3, 4, 5], "the two oldest go");
+        // The file that was just written stays, whatever its age and the cap say.
+        prune(&state, 10, MAX_AGE, Some(3));
+        assert!(path(&state, 3).exists() && !path(&state, 4).exists() && !path(&state, 5).exists());
+        // And a file that nobody came for in a month goes, cap or no cap.
+        File::options().write(true).open(path(&state, 3)).unwrap().set_modified(now - MAX_AGE - Duration::from_secs(3_600)).unwrap();
+        prune(&state, TOTAL_CAP, MAX_AGE, None);
+        assert!(!path(&state, 3).exists());
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn writing_a_pane_keeps_the_others_in_bounds_and_a_leftover_part_goes() {
+        let state = folder_for("write");
+        for pane in 1..=3_u32 {
+            write_capped(&state, pane, &saved(lines(0, 200)), FILE_CAP, TOTAL_CAP).unwrap();
+        }
+        let size = fs::metadata(path(&state, 1)).unwrap().len();
+        // Room for two of them: writing a fourth takes the oldest away, and leaves the new one.
+        File::options().write(true).open(path(&state, 1)).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3_600)).unwrap();
+        write_capped(&state, 4, &saved(lines(0, 200)), FILE_CAP, size * 3).unwrap();
+        assert!(!path(&state, 1).exists());
+        assert!(path(&state, 4).exists());
+        // A write that was cut off by a crash is cleaned up once it is old.
+        let part = folder(&state).join("9.scroll.part");
+        fs::write(&part, b"x").unwrap();
+        File::options().write(true).open(&part).unwrap().set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
+        prune(&state, TOTAL_CAP, MAX_AGE, None);
+        assert!(!part.exists());
+        let _ = fs::remove_dir_all(&state);
+    }
+}

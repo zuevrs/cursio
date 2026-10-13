@@ -169,7 +169,12 @@ impl Workspace {
                     shown.insert(pane);
                     self.attach_pane(info, window, cx)
                 } else {
-                    self.spawn_pane(cwd.map(PathBuf::from), None, window, cx)
+                    let made = self.spawn_pane(cwd.map(PathBuf::from), None, window, cx);
+                    // What the pane that ended had on its screen is shown in the one that takes its place.
+                    if let Some(taking_over) = self.panes.get(&made) {
+                        taking_over.terminal.update(cx, |terminal, _| terminal.revive = Some(pane));
+                    }
+                    made
                 };
                 if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
                     marked.push((made, mark));

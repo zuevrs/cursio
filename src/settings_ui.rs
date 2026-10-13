@@ -2983,6 +2983,7 @@ impl SettingsView {
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         let notify_commands = self.switch("notify-commands", config.terminal.notify_commands, Pick::NotifyCommands, cx);
+        let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
         let now = config.terminal.scrollback;
         let scrollback = self.stepper(
             "scrollback",
@@ -3034,6 +3035,15 @@ impl SettingsView {
         ]
         .into_iter()
         .chain(self.font_items(window, cx))
+        .chain([
+            Item::Heading("History on disk"),
+            self.row(
+                "Keep each pane\u{2019}s history on disk",
+                "The last 5,000 lines of a pane (with their colours) are saved while it is quiet and when the session server ends, in a folder only you can read, and shown in the pane that takes its place after a restart. What a program printed is in it as it was: turn this off to keep nothing, and what was kept is deleted",
+                "scrollback history save disk persist restore restart crash lines private",
+                kept,
+            ),
+        ])
         .collect()
     }
 
