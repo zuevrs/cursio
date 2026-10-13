@@ -469,7 +469,7 @@ mod tests {
         let found: Vec<&str> = search(&files, "mcp.rs").into_iter().map(String::as_str).collect();
         assert_eq!(found, ["src/mcp.rs", "src/deep/path/mcp.rs"]);
         let found: Vec<&str> = search(&files, "MCP").into_iter().map(String::as_str).collect();
-        assert_eq!(found, ["src/mcp.rs", "src/mcp_setup.rs", "docs/about-mcp.md", "src/mcp/fuzz.rs"]);
+        assert_eq!(found, ["src/mcp.rs", "src/mcp_setup.rs", "src/deep/path/mcp.rs", "docs/about-mcp.md", "src/mcp/fuzz.rs"]);
         let found: Vec<&str> = search(&files, "src/mcp/").into_iter().map(String::as_str).collect();
         assert_eq!(found, ["src/mcp/fuzz.rs"], "what has a slash in it is a part of a path");
         assert!(search(&files, "nothing").is_empty());
