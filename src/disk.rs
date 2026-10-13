@@ -527,6 +527,14 @@ pub fn counts(root: &Path, changes: &[Change]) -> HashMap<String, crate::diff::C
     counts
 }
 
+/// Opens a file to read it without waiting: a named pipe that nobody writes to makes `open(2)` wait for ever, and with it the
+/// background task that asked. `O_NONBLOCK` brings the open back at once (a regular file takes no notice of it); the caller
+/// looks at what it got (`is_file`), so a pipe, also behind a symlink, is not read.
+fn open_nowait(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)
+}
+
 /// A file that git does not know yet, as text: the first `most` bytes of it, and
 /// how many lines they have. Nothing for a file that is not text, or is not
 /// one.
@@ -534,7 +542,7 @@ pub fn new_file(root: &Path, path: &str, most: u64) -> Option<(String, usize)> {
     if !inside(path) {
         return None;
     }
-    let file = std::fs::File::open(root.join(path)).ok()?;
+    let file = open_nowait(&root.join(path)).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -613,7 +621,7 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
     if !inside(path) {
         return Err("That is not a file of the project.".to_string());
     }
-    let file = std::fs::File::open(root.join(path)).map_err(|why| format!("It cannot be read: {why}."))?;
+    let file = open_nowait(&root.join(path)).map_err(|why| format!("It cannot be read: {why}."))?;
     let meta = file.metadata().map_err(|why| format!("It cannot be read: {why}."))?;
     if !meta.is_file() {
         return Err("It is not a file.".to_string());
@@ -1187,6 +1195,25 @@ mod glance_tests {
         }
         assert!(glance(&dir, "sub", GLANCE_BYTES, GLANCE_LINES).is_err());
         assert!(glance(&dir, "missing.txt", GLANCE_BYTES, GLANCE_LINES).unwrap_err().contains("cannot be read"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_named_pipe_is_not_read_and_is_not_waited_for() {
+        let dir = folder("fifo");
+        let name = std::ffi::CString::new(dir.join("pipe").to_str().unwrap()).unwrap();
+        // SAFETY: a valid C string; a named pipe that nobody writes to is made.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        // What git lists as new is a link to a pipe; the files tree lists the pipe itself.
+        std::os::unix::fs::symlink(dir.join("pipe"), dir.join("link")).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let root = dir.clone();
+        std::thread::spawn(move || {
+            let seen = ["pipe", "link"]
+                .map(|path| (glance(&root, path, GLANCE_BYTES, GLANCE_LINES).is_err(), new_file(&root, path, NEW_FILE).is_none()));
+            let _ = done.send(seen);
+        });
+        assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok([(true, true); 2]), "a pipe was waited for");
         let _ = fs::remove_dir_all(&dir);
     }
 }
