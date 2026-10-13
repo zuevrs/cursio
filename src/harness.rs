@@ -12,6 +12,7 @@
 //!                     `cmd` to hold ⌘
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
+//! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
 //! dclick 100 200 [triple]   a double click, or a triple one
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
@@ -1090,6 +1091,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     Err(why) => eprintln!("cursio: wait_for: {why}"),
                 },
+                // A drag that is not let go: pressed at the first point and moved to the second, where it is held while the
+                // steps that follow look at what is shown for something that is carried. `key escape` lets go of it
+                // (nothing moves), and a `click` at a point drops it there.
+                "hold" => {
+                    let at = numbers(rest);
+                    if at.len() >= 4 {
+                        mouse_drag(&window, cx, (at[0], at[1]), (at[2], at[3]), false).await;
+                    }
+                }
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
