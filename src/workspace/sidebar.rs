@@ -20,9 +20,10 @@ const EDGE: f32 = 6.0;
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 
-/// The menu of a tab, open where it was asked for.
+/// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
+/// a `+`), which is no tab's and so does not go when a tab does.
 pub(super) struct TabMenu {
-    tab: u64,
+    tab: Option<u64>,
     /// Where, across the window and down it.
     at: (f32, f32),
     popup: Entity<PopupMenu>,
@@ -178,6 +179,22 @@ fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) ->
     let after = if vertical { "Close Tabs Below" } else { "Close Tabs to the Right" };
     items.push((after, "close-after", TabDo::CloseAfter));
     items
+}
+
+/// What the list of the closed tabs says when there is none to bring back.
+const NONE_CLOSED: &str = "No tab was closed lately";
+
+/// A line of the list of the closed tabs: what the tab was called, and under it where it goes back to and how (`tabs::closed_line`).
+fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .min_h(px(controls::MENU_ROW))
+        .py(px(3.0))
+        .flex()
+        .flex_col()
+        .justify_center()
+        .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(title.to_string())))
+        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(detail.to_string())))
 }
 
 /// How high the row of a tab is: a line, or two when the list is of what the agents do, and the quiet line of what the tab
@@ -864,11 +881,19 @@ impl Workspace {
             .child(eye);
         let foot = div().flex_none().h(px(46.0)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
-                .tooltip(widgets::tip("New tab", None, Some("\u{2318}T".to_string()), theme))
+                .tooltip(widgets::tip("New tab", Some("Right click: the tabs closed lately"), Some("\u{2318}T".to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     let cwd = this.current_directory(cx);
                     this.open_tab(cwd, None, window, cx);
                 }))
+                // The way back for a tab that was closed, with the mouse: the list of them, to pick one from.
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_closed_menu(event.position, window, cx);
+                    }),
+                )
                 // Dropped here, a tab goes to the end.
                 .drag_over::<DraggedTab>(move |style, _, _, _| style.bg(controls::hover_fill(&theme)))
                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
@@ -1087,6 +1112,41 @@ impl Workspace {
             }
             menu
         });
+        self.show_tab_menu(Some(tab), at, popup, window, cx);
+    }
+
+    /// Opens the list of the tabs that were closed lately where it was asked for (a right click on a `+`, in the strip or in the
+    /// sidebar): the same list the palette shows for "Reopen Closed Tab...", the latest first, and a click on a line brings that tab
+    /// back. With none it says so, in a line that does nothing: a menu that does not open would look like a click that was lost.
+    pub(super) fn open_closed_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let home = crate::procinfo::home();
+        let lines: Vec<(String, String)> = self.closed.iter().map(|closed| tabs::closed_line(closed, home.as_deref())).collect();
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
+            if lines.is_empty() {
+                let none = PopupMenuItem::element(move |_, _| {
+                    probe::named(controls::menu_line(NONE_CLOSED, controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
+                });
+                return menu.item(none.disabled(true));
+            }
+            for (index, (title, detail)) in lines.iter().cloned().enumerate() {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(closed_line(&title, &detail, theme), move || format!("closed-menu-{index}")))
+                        .on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| this.closed_menu_do(index, window, cx)).ok();
+                        }),
+                );
+            }
+            menu
+        });
+        self.show_tab_menu(None, at, popup, window, cx);
+    }
+
+    /// Puts a menu that was made in the place of the menu of a tab: the keyboard goes to it, to be given back when it is closed, and
+    /// no other menu of the window stays open beside it.
+    fn show_tab_menu(&mut self, tab: Option<u64>, at: gpui_kit::Point<gpui_kit::Pixels>, popup: Entity<PopupMenu>, window: &mut Window, cx: &mut Context<Self>) {
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_tab_menu(window, cx));
         let focus = popup.focus_handle(cx);
         window.focus(&focus, cx);
@@ -1095,6 +1155,14 @@ impl Workspace {
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;
+        cx.notify();
+    }
+
+    /// A line of the list of the closed tabs was picked: the menu goes, and the tab comes back.
+    fn closed_menu_do(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.reopen_closed_tab(index, window, cx);
         cx.notify();
     }
 
@@ -1145,12 +1213,12 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_tab_menu(window, cx));
         });
-        controls::popup_layer("tab-menu", &menu.popup, menu.at, away)
+        controls::popup_layer(if menu.tab.is_some() { "tab-menu" } else { "closed-menu" }, &menu.popup, menu.at, away)
     }
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.
     pub(super) fn keep_sidebar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar.menu.as_ref().is_some_and(|menu| !self.tabs.iter().any(|tab| tab.id == menu.tab)) {
+        if self.sidebar.menu.as_ref().is_some_and(|menu| menu.tab.is_some_and(|id| !self.tabs.iter().any(|tab| tab.id == id))) {
             self.sidebar.menu = None;
         }
         if self.sidebar.menu.is_none() && self.sidebar.menu_focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
