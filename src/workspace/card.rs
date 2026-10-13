@@ -2207,8 +2207,11 @@ impl Workspace {
             View::Changes => {
                 if let Some(tree) = &self.files.tree {
                     let counts = self.counted_now();
-                    let told: Vec<String> = tree
-                        .changes()
+                    // The rows are numbered (`change-N`) in the order they are drawn, in groups: the line names the files in that order.
+                    let rows = self.files.card.ship.rows();
+                    let mut order: Vec<&crate::disk::Change> = tree.changes().iter().collect();
+                    order.sort_by_key(|change| rows.iter().position(|row| row.file.path == change.path).unwrap_or(usize::MAX));
+                    let told: Vec<String> = order
                         .iter()
                         .map(|change| {
                             let how = match counts.and_then(|counted| counted.count_of(change)) {
