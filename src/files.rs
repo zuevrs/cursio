@@ -525,7 +525,9 @@ fn relative_to(path: &Path, base: &Path) -> Option<PathBuf> {
 /// by `@`, and as a shell is told one, quoted when it has to be.
 pub fn mention(path: &Path, base: &Path, for_agent: bool) -> String {
     let shown = relative_to(path, base).unwrap_or_else(|| path.to_path_buf());
-    let text = shown.to_string_lossy();
+    // A control character in a name would reach the pane as a key (a line break sends the line, Ctrl-C or Esc cuts it, and
+    // quotes do not stop a line editor from seeing it): it is put as U+FFFD, as `to_string_lossy` puts what is not text.
+    let text: String = shown.to_string_lossy().chars().map(|ch| if ch.is_control() { '\u{fffd}' } else { ch }).collect();
     if for_agent {
         // `@name` ends at a space: a name that has one is put in quotes after the `@`.
         if text.contains(char::is_whitespace) { format!("@\"{text}\"") } else { format!("@{text}") }
@@ -755,6 +757,21 @@ mod tests {
         // Not near the folder: the whole path, and it is the whole path where only the disk is shared.
         assert_eq!(mention(Path::new("/etc/hosts"), base, true), "@/etc/hosts");
         assert_eq!(mention(Path::new("/work/app/a.rs"), Path::new("/work/x/y/z/w/v/u"), true), "@/work/app/a.rs");
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_is_put_on_the_line_without_it() {
+        let base = Path::new("/work/app");
+        // The line break, Ctrl-C, Esc, CR and DEL are keys to a line editor; quotes do not hide them from it.
+        let odd = Path::new("/work/app/a\u{3}b\u{1b}c\nd\re\u{7f}f");
+        for for_agent in [false, true] {
+            let said = mention(odd, base, for_agent);
+            assert!(said.chars().all(|ch| !ch.is_control()), "{said:?}");
+            assert!(said.bytes().all(|byte| byte >= 0x20 && byte != 0x7f), "{said:?}");
+            assert_eq!(said.matches('\u{fffd}').count(), 5, "{said:?}");
+        }
+        // A name with a blank and a quote is still quoted as it was.
+        assert_eq!(mention(Path::new("/work/app/it's\u{3}.md"), base, false), "'it'\\''s\u{fffd}.md'");
     }
 
     fn found(files: &[&str], query: &str) -> Vec<String> {
