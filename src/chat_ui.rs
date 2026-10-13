@@ -916,8 +916,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// `Pinned (3)` at the top right of the conversation, which opens the list of the pinned messages: the first line of each, which
-    /// takes the list to it, and a way to let go of it. Nothing while there are no pins.
+    /// `Pinned (3)`, which opens the list of the pinned messages: the first line of each, which takes the list to it, and a way to let
+    /// go of it. It is on a line of its own above the conversation, at the right edge of its column, and not over it: laid on the
+    /// corner it covered the first words of the latest message of the user, which stand right there. The line is there only while
+    /// something is pinned; with no pins nothing is drawn and the conversation has all the room.
     fn pins_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.pins.pins.is_empty() {
             forget_named("chat-pins");
@@ -940,7 +942,18 @@ impl ChatView {
             .child(glyph(assets::PIN, 12.0, dim(theme)))
             .child(SharedString::from(format!("Pinned ({})", self.pins.pins.len())));
         let chip = button.dropdown_menu_with_anchor(Anchor::TopRight, pins_menu(&self.pins, theme, &cx.entity().downgrade()));
-        Some(div().absolute().top(px(S2)).right(px(S4)).child(named(div().flex_none().child(chip), || "chat-pins".to_string())).into_any_element())
+        let chip = named(div().flex_none().child(chip), || "chat-pins".to_string());
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(S4))
+                .pt(px(S2))
+                .child(div().w_full().max_w(px(COLUMN)).flex().justify_end().child(chip))
+                .into_any_element(),
+        )
     }
 
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
@@ -1820,7 +1833,10 @@ impl Render for ChatView {
                         .flex_1()
                         .min_h_0()
                         .relative()
-                        .when(!hides, |this| this.child(rows).children(pins))
+                        .flex()
+                        .flex_col()
+                        // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
+                        .when(!hides, |this| this.children(pins).child(div().flex_1().min_h_0().relative().child(rows)))
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(starting && !covered, |this| this.child(starting_view(&who, theme)))
                         .child(self.states.clone()),
