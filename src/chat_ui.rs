@@ -20,6 +20,7 @@ use crate::assets;
 use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_states::{self, States, Way};
+use crate::highlight;
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
 use crate::theme::{Appearance, Theme, mix};
@@ -38,7 +39,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardEntry, ClipboardItem, Context, Div, Entity, EntityInputHandler as _, EventEmitter, ExternalPaths, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
-    HighlightStyle, StyleRefinement, Subscription, WeakEntity, Window, div, px, relative, rems,
+    HighlightStyle, StyleRefinement, StyledText, Subscription, WeakEntity, Window, div, px, relative, rems,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -2322,7 +2323,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
                 let place = queued.then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(0, |log| log.queue_place(ix))).unwrap_or(0));
                 user_row(text, files, place, ix, theme, view)
             }
-            Item::Said(text) => said_row(text, ix, theme, mono),
+            Item::Said(text) => said_row(text, ix, theme, mono, view, cx),
             Item::Thought(text) => thought_row(text, ix, theme, view, cx),
             Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
@@ -2950,7 +2951,7 @@ fn item_id(list: usize, at: usize) -> usize {
 
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself.
-fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElement {
+fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let parts = blocks(text);
     div()
         .w_full()
@@ -2981,7 +2982,7 @@ fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElem
                     .child(prose_view(("said-quote", id), words, theme))
                     .into_any_element(),
                 Block::List(bullets) => list_view(bullets, id, theme),
-                Block::Code { lang, code } => code_view(&lang, &code, id, theme, mono),
+                Block::Code { lang, code } => code_view(&lang, &code, id, theme, mono, view, cx),
             }
         }))
         .into_any_element()
@@ -3040,14 +3041,213 @@ fn list_view(bullets: Vec<Bullet>, id: usize, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
+// ---- a block of code ---------------------------------------------------------------------------
+
+/// How many lines of a block of code are shown before the way to more, and how many each step of that way adds. A block of fifty
+/// thousand lines is a log that was pasted in: its first lines are what is read and the rest is a click away, so that its row is as
+/// cheap to draw as that of a function.
+const CODE_FIRST: usize = 200;
+const CODE_STEP: usize = 1000;
+/// The most blocks of code whose colours are kept between frames, and the most bytes of text that they hold between them.
+const LIT_BLOCKS: usize = 48;
+const LIT_BYTES: usize = 8 * 1024 * 1024;
+
+/// How many of `total` lines are shown when the person has opened `steps` steps of more.
+fn code_shown(total: usize, steps: usize) -> usize {
+    total.min(CODE_FIRST + steps * CODE_STEP)
+}
+
+/// What the control for more says: how many lines the next step brings.
+fn code_more_words(left: usize) -> String {
+    let next = left.min(CODE_STEP);
+    format!("Show {next} more line{}", if next == 1 { "" } else { "s" })
+}
+
+/// A line of a block of code, ready to be drawn: its text (a tab is four spaces), the colours of its words as runs of that text, and
+/// what the whole line is tinted by when it is a line of a diff that was added or taken away.
+#[derive(Clone)]
+struct CodeLine {
+    text: SharedString,
+    runs: Arc<[(std::ops::Range<usize>, HighlightStyle)]>,
+    tint: Option<gpui_kit::Hsla>,
+}
+
+/// A line of code made ready from its spans. The runs of plain text are left out, so that a block that is not coloured has none.
+fn code_line(text: &str, spans: &[highlight::Span], palette: &highlight::Palette) -> CodeLine {
+    let (shown, map): (SharedString, Option<Vec<usize>>) = if text.is_empty() {
+        (SharedString::from(" "), None)
+    } else if text.contains('\t') {
+        let mut out = String::with_capacity(text.len() + 8);
+        // Where each character of the line begins in the line with its tabs spread (the spans are on those edges).
+        let mut map = vec![0usize; text.len() + 1];
+        for (at, ch) in text.char_indices() {
+            map[at] = out.len();
+            if ch == '\t' {
+                out.push_str("    ");
+            } else {
+                out.push(ch);
+            }
+        }
+        map[text.len()] = out.len();
+        (SharedString::from(out), Some(map))
+    } else {
+        (SharedString::from(text.to_string()), None)
+    };
+    let place = |ix: usize| map.as_ref().map_or(ix, |map| map[ix]);
+    let mut runs = Vec::new();
+    let mut tint = None;
+    for span in spans {
+        if matches!(span.kind, highlight::Kind::Added | highlight::Kind::Removed) {
+            tint = Some(palette.color(span.kind).opacity(0.12));
+        }
+        if !palette.is_text(span.kind) {
+            runs.push((place(span.range.start)..place(span.range.end), HighlightStyle { color: Some(palette.color(span.kind)), ..Default::default() }));
+        }
+    }
+    CodeLine { text: shown, runs: runs.into(), tint }
+}
+
+/// A block of code that was drawn lately, with what was made of its text.
+struct Lit {
+    key: u64,
+    growing: highlight::Growing,
+    palette: highlight::Palette,
+    /// The lines made so far, from the first: the ones that are shown, and not those behind the way to more.
+    lines: Vec<CodeLine>,
+}
+
+thread_local! {
+    /// The blocks of code that were drawn lately, so that a frame that draws a block again makes nothing, and the next frame of a block that
+    /// has a line more (an agent is writing it) makes only that line. The newest is last.
+    static LIT: std::cell::RefCell<Vec<Lit>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `code_view` draws of a block: its lines that are shown, how many there are in all, and the colours.
+struct CodePlan {
+    palette: highlight::Palette,
+    lines: Vec<CodeLine>,
+    total: usize,
+}
+
+/// The lines to draw of a block of code, with their colours. The text is lexed once (the lines that are finished are kept while the
+/// block grows: see `highlight::Growing`), a line is made ready once for the palette that it is drawn in, and only the lines that are
+/// shown are made, so that what this costs does not depend on how long the block is. A block is known by its row, its language and
+/// the beginning of its text, so that two panes do not take each other's.
+fn code_plan(lang: &str, code: &str, id: usize, theme: Theme, steps: usize) -> CodePlan {
+    let palette = highlight::palette(&theme);
+    let language = highlight::Lang::from_fence(lang);
+    let key = {
+        let mut hasher = DefaultHasher::new();
+        (id, lang, &code.as_bytes()[..code.len().min(256)]).hash(&mut hasher);
+        hasher.finish()
+    };
+    LIT.with(|lit| {
+        let mut lit = lit.borrow_mut();
+        let mut one = match lit.iter().position(|one| one.key == key) {
+            Some(at) => lit.remove(at),
+            None => Lit { key, growing: language.map_or_else(highlight::Growing::unlit, highlight::Growing::new), palette, lines: Vec::new() },
+        };
+        one.growing.update(code);
+        if one.palette != palette {
+            one.palette = palette;
+            one.lines.clear();
+        } else {
+            let kept = one.growing.kept();
+            one.lines.truncate(kept);
+        }
+        let total = one.growing.len();
+        let shown = code_shown(total, steps);
+        while one.lines.len() < shown {
+            let (text, spans) = one.growing.line(one.lines.len()).unwrap_or(("", &[]));
+            let line = code_line(text, spans, &palette);
+            one.lines.push(line);
+        }
+        let lines = one.lines[..shown].to_vec();
+        lit.push(one);
+        // The oldest go when there are too many, or they hold too much between them (the newest stays).
+        let mut bytes: usize = lit.iter().map(|one| one.growing.text().len()).sum();
+        while lit.len() > 1 && (lit.len() > LIT_BLOCKS || bytes > LIT_BYTES) {
+            bytes -= lit.remove(0).growing.text().len();
+        }
+        CodePlan { palette, lines, total }
+    })
+}
+
+/// The lines of a plan as elements: a row of a fixed height for each, with the colours of its words, and the tint of a line of a diff.
+fn code_lines(plan: &CodePlan) -> Vec<Div> {
+    plan.lines
+        .iter()
+        .map(|line| {
+            div()
+                .h(px(CODE * 1.55))
+                .when_some(line.tint, |this, tint| this.bg(tint))
+                .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
+        })
+        .collect()
+}
+
 /// A block of code: a head with the language on the left and the way to copy on the right, then the lines, which do not wrap but
-/// scroll along when they are longer than the room. There is no colouring of the words: the code base has no highlighter.
-fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString) -> AnyElement {
+/// scroll along when they are longer than the room. The words are in the colours of `highlight`, and a block of more than `CODE_FIRST`
+/// lines shows that many, with a control under them for more (and for fewer again).
+fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
-    let ground = mix(pane(theme), theme.text, 0.05);
-    let lines = code.lines().map(|line| {
-        div().h(px(CODE * 1.55)).child(SharedString::from(if line.is_empty() { " ".to_string() } else { line.replace('\t', "    ") }))
+    let row = id / 1000;
+    // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
+    let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("code-{id}-{step}"), false)).unwrap_or(false)).count();
+    let plan = code_plan(lang, code, id, theme, steps);
+    let shown = plan.lines.len();
+    let left = plan.total - shown;
+    let more = (left > 0).then(|| {
+        let toggle = view.clone();
+        let key = format!("code-{id}-{}", steps + 1);
+        let control = div()
+            .id(("code-more", id))
+            .flex_none()
+            .px(px(S2))
+            .py(px(S1))
+            .rounded(px(S1))
+            .cursor_pointer()
+            .text_color(legible(theme.accent, theme))
+            .hover(|style| style.bg(theme.pill_hover))
+            .child(SharedString::from(code_more_words(left)))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                let key = key.clone();
+                toggle.update(cx, |this, cx| this.toggle(&key, row, cx)).ok();
+            });
+        named(control, move || format!("chat-code-more-{id}"))
     });
+    let fewer = (steps > 0).then(|| {
+        let toggle = view.clone();
+        let control = div()
+            .id(("code-less", id))
+            .flex_none()
+            .px(px(S2))
+            .py(px(S1))
+            .rounded(px(S1))
+            .cursor_pointer()
+            .text_color(dim)
+            .hover(|style| style.bg(theme.pill_hover))
+            .child("Show fewer lines")
+            .on_click(move |_: &ClickEvent, _, cx| {
+                toggle
+                    .update(cx, |this, cx| {
+                        for step in 1..=steps {
+                            this.toggle(&format!("code-{id}-{step}"), row, cx);
+                        }
+                    })
+                    .ok();
+            });
+        named(control, move || format!("chat-code-less-{id}"))
+    });
+    if more.is_none() {
+        forget_named(&format!("chat-code-more-{id}"));
+    }
+    if fewer.is_none() {
+        forget_named(&format!("chat-code-less-{id}"));
+    }
+    let ground = plan.palette.ground;
+    let text = plan.palette.text;
+    let foot = more.is_some() || fewer.is_some();
     div()
         .w_full()
         .flex()
@@ -3084,11 +3284,27 @@ fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedStrin
                     .py(px(S2))
                     .font_family(mono.clone())
                     .text_size(px(CODE))
-                    .text_color(theme.text)
+                    .text_color(text)
                     .whitespace_nowrap()
-                    .children(lines),
+                    .children(code_lines(&plan)),
             ),
         )
+        .when(foot, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .px(px(S2))
+                    .py(px(S1))
+                    .border_t_1()
+                    .border_color(theme.card_border)
+                    .text_size(px(META))
+                    .children(more)
+                    .children(fewer),
+            )
+        })
         .into_any_element()
 }
 
@@ -4992,5 +5208,153 @@ mod tests {
         assert!((red(over(top.opacity(0.0), ground)) - red(ground)).abs() < 0.001, "all lets through: it is the ground");
         let half = red(over(top.opacity(0.5), ground));
         assert!(red(ground) < half && half < red(top));
+    }
+
+    // ---- the colours of a block of code ----
+
+    #[test]
+    fn a_block_is_filled_with_the_ground_that_its_colours_are_fitted_to() {
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            assert_eq!(highlight::palette(&theme).ground, mix(pane(theme), theme.text, 0.05), "{}", scheme.id);
+        }
+    }
+
+    #[test]
+    fn a_long_block_shows_its_first_lines_and_a_step_of_more_at_a_time() {
+        assert_eq!(code_shown(0, 0), 0);
+        assert_eq!(code_shown(120, 0), 120);
+        assert_eq!(code_shown(250, 0), CODE_FIRST);
+        assert_eq!(code_shown(250, 1), 250);
+        assert_eq!(code_shown(50_000, 0), CODE_FIRST);
+        assert_eq!(code_shown(50_000, 3), CODE_FIRST + 3 * CODE_STEP);
+        assert_eq!(code_more_words(1), "Show 1 more line");
+        assert_eq!(code_more_words(30), "Show 30 more lines");
+        assert_eq!(code_more_words(49_800), format!("Show {CODE_STEP} more lines"));
+    }
+
+    #[test]
+    fn a_line_of_code_is_made_ready_with_the_colours_of_its_words_and_its_tabs_spread() {
+        let theme = Theme::new(Appearance::Dark);
+        let palette = highlight::palette(&theme);
+        let make = |lang, text: &str| code_line(text, &highlight::spans(lang, text), &palette);
+        let words = |line: &CodeLine| -> Vec<String> { line.runs.iter().map(|(range, _)| line.text[range.clone()].to_string()).collect() };
+        let line = make(highlight::Lang::Rust, "\tlet x = \"a\";");
+        assert_eq!(&*line.text, "    let x = \"a\";");
+        assert_eq!(words(&line), ["let", "\"a\""]);
+        assert_eq!(line.runs[0].1.color, Some(palette.keyword));
+        assert_eq!(line.runs[1].1.color, Some(palette.string));
+        assert!(line.tint.is_none());
+        // Characters of more than a byte, and a tab before them, keep the words in their places.
+        let line = make(highlight::Lang::Rust, "\t// \u{65e5}\u{672c} \"\u{e9}\"");
+        assert_eq!(words(&line), ["// \u{65e5}\u{672c} \"\u{e9}\""]);
+        // An empty line is a space, so that it has something to draw, and has no colours.
+        let line = make(highlight::Lang::Rust, "");
+        assert_eq!(&*line.text, " ");
+        assert!(line.runs.is_empty());
+        // A line of a diff that was added or taken away is tinted, and one that was not is not.
+        let added = make(highlight::Lang::Diff, "+new");
+        assert!(added.tint.is_some() && added.runs.len() == 1 && added.runs[0].1.color == Some(palette.added));
+        let removed = make(highlight::Lang::Diff, "-old");
+        assert!(removed.tint.is_some() && removed.runs[0].1.color == Some(palette.removed));
+        let context = make(highlight::Lang::Diff, " same");
+        assert!(context.tint.is_none() && context.runs.is_empty());
+    }
+
+    #[test]
+    fn a_block_that_names_no_language_is_not_coloured_and_is_cut_into_lines_like_the_rest() {
+        let plan = code_plan("mermaid", "graph TD\n  A --> B\n", 10_001, Theme::new(Appearance::Dark), 0);
+        assert_eq!(plan.total, 2);
+        assert!(plan.lines.iter().all(|line| line.runs.is_empty()));
+        assert_eq!(&*plan.lines[1].text, "  A --> B");
+        // Said again with more in it, it is still plain.
+        let plan = code_plan("mermaid", "graph TD\n  A --> B\n  B --> C\n", 10_001, Theme::new(Appearance::Dark), 0);
+        assert_eq!(plan.total, 3);
+        assert!(plan.lines.iter().all(|line| line.runs.is_empty()));
+    }
+
+    #[test]
+    fn a_block_in_a_language_is_coloured_and_follows_the_theme_both_ways() {
+        let (dark, light) = (Theme::new(Appearance::Dark), Theme::new(Appearance::Light));
+        let code = "fn main() { let n = 1; }\n";
+        let colour = |plan: &CodePlan| plan.lines[0].runs[0].1.color;
+        let in_dark = code_plan("rust", code, 20_001, dark, 0);
+        assert_eq!(in_dark.total, 1);
+        assert_eq!(colour(&in_dark), Some(highlight::palette(&dark).keyword));
+        let in_light = code_plan("rust", code, 20_001, light, 0);
+        assert_eq!(colour(&in_light), Some(highlight::palette(&light).keyword));
+        assert_ne!(colour(&in_dark), colour(&in_light));
+        assert_eq!(colour(&code_plan("rust", code, 20_001, dark, 0)), colour(&in_dark));
+    }
+
+    #[test]
+    fn a_block_that_arrives_in_pieces_is_coloured_as_it_would_have_been_whole_and_costs_little() {
+        let theme = Theme::new(Appearance::Dark);
+        let line = "    let value = compute(\"text\", 0x1F, &items[i]); // note\n";
+        let text = line.repeat(2000);
+        let (mut so_far, mut at, mut sizes) = (String::new(), 0, [37usize, 113, 5, 211].iter().cycle());
+        let (started, mut pieces) = (Instant::now(), 0);
+        let mut plan = None;
+        while at < text.len() {
+            let end = (at + sizes.next().unwrap()).min(text.len());
+            so_far.push_str(&text[at..end]);
+            at = end;
+            pieces += 1;
+            // Every line is shown here (two steps of more are open), so each is made as it arrives.
+            plan = Some(code_plan("rust", &so_far, 30_001, theme, 2));
+        }
+        let took = started.elapsed();
+        let plan = plan.unwrap();
+        let whole = code_plan("rust", &text, 30_002, theme, 2);
+        assert_eq!((plan.total, plan.lines.len()), (2000, 2000));
+        for (ix, (said, fresh)) in plan.lines.iter().zip(&whole.lines).enumerate() {
+            let runs = |line: &CodeLine| line.runs.iter().map(|(range, style)| (range.clone(), style.color)).collect::<Vec<_>>();
+            assert_eq!((&said.text, runs(said)), (&fresh.text, runs(fresh)), "line {ix}");
+        }
+        eprintln!("2,000 lines in {pieces} pieces, every line made as it came: {took:?}");
+        assert!(took < Duration::from_secs(3), "{took:?}");
+    }
+
+    #[test]
+    fn a_block_of_fifty_thousand_lines_costs_no_more_to_draw_than_its_first_screens() {
+        let theme = Theme::new(Appearance::Dark);
+        let text = "2026-10-13 04:44:30 INFO request served in 12 ms path=/api/items?id=7\n".repeat(50_000);
+        let started = Instant::now();
+        let plan = code_plan("rust", &text, 40_001, theme, 0);
+        let first = started.elapsed();
+        assert_eq!((plan.total, plan.lines.len()), (50_000, CODE_FIRST));
+        let started = Instant::now();
+        let again = code_plan("rust", &text, 40_001, theme, 0);
+        let second = started.elapsed();
+        let started = Instant::now();
+        let elements = code_lines(&again);
+        let built = started.elapsed();
+        assert_eq!(elements.len(), CODE_FIRST);
+        // One step of more is a thousand lines more, and the rest are still behind the way to more.
+        let started = Instant::now();
+        let more = code_plan("rust", &text, 40_001, theme, 1);
+        let step = started.elapsed();
+        assert_eq!(more.lines.len(), CODE_FIRST + CODE_STEP);
+        eprintln!("50,000 lines: first plan {first:?}, the same again {second:?}, {} elements built in {built:?}, one step of more {step:?}", elements.len());
+        assert!(first < Duration::from_secs(1) && second < Duration::from_millis(250) && built < Duration::from_millis(250) && step < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn the_blocks_that_are_kept_are_bounded_and_the_newest_stays() {
+        let theme = Theme::new(Appearance::Dark);
+        for id in 0..LIT_BLOCKS * 2 {
+            code_plan("rust", &format!("let n = {id};\n"), 50_000 + id, theme, 0);
+        }
+        assert!(LIT.with(|lit| lit.borrow().len()) <= LIT_BLOCKS);
+        // The last one is still there, and said again it is the same block.
+        let plan = code_plan("rust", &format!("let n = {};\n", LIT_BLOCKS * 2 - 1), 50_000 + LIT_BLOCKS * 2 - 1, theme, 0);
+        assert_eq!(plan.total, 1);
+        // Two blocks that are one row of two panes, with the same beginning, do not take each other's lines.
+        let one = code_plan("rust", "let a = 1;\nlet b = 2;\n", 60_001, theme, 0);
+        let other = code_plan("rust", "let a = 1;\nlet c = 3;\nlet d = 4;\n", 60_001, theme, 0);
+        let one_again = code_plan("rust", "let a = 1;\nlet b = 2;\n", 60_001, theme, 0);
+        assert_eq!((one.total, other.total, one_again.total), (2, 3, 2));
+        assert_eq!(&*one_again.lines[1].text, "let b = 2;");
+        assert_eq!(&*other.lines[1].text, "let c = 3;");
     }
 }
