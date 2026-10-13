@@ -249,9 +249,10 @@ impl States {
         if !(log.ready && log.resumed == Some((true, 0)) && said_nothing(log)) {
             return;
         }
+        let who = log.who.clone();
         self.looking = true;
         cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { sessions::has_content_here(product, &cwd, &id) }).await;
+            let found = cx.background_executor().spawn(async move { sessions::has_content_here(product, &who, &cwd, &id) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.looking = false;
                 this.content = Some(found);
