@@ -853,7 +853,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: &'static st
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(theme.text_dim)
         .hover(|style| style.bg(theme.pill_active).text_color(theme.text))
-        .child(glyph(icon, 10.0, theme.text_dim))
+        .child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
         .child(label)
 }
 
@@ -1827,7 +1827,7 @@ impl Workspace {
                             spend.days.len()
                         ))),
                 )
-                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 9.0, theme.text_faint)),
+                .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, controls::ICON_SMALL, theme.text_faint)),
             || "card-usage".to_string(),
         );
         let mut foot = div()
@@ -2139,7 +2139,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
-                .child(glyph(assets::CHAT, 10.0, theme.text_dim))
+                .child(glyph(assets::CHAT, controls::ICON_SMALL, theme.text_dim))
                 .child("Resume as chat"),
         };
         probe::named(
@@ -2190,7 +2190,17 @@ impl Workspace {
         }
         let unsaid = |name: &str| card.unsaid.get(&(name.to_string(), root.to_path_buf()));
         if let Some((name, why)) = by_themselves().find_map(|asker| unsaid(&asker.name).map(|why| (asker.name.as_str(), why))) {
-            notes.push(said(format!("{name}: {why}"), theme).into_any_element());
+            let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
+            notes.push(
+                state_block(Phase::Failed, Room::Panel, format!("{name} did not list its sessions"), &theme)
+                    .hint("Check that it starts in a terminal, then try again.")
+                    .reason(why, mono)
+                    .retry(
+                        format!("sessions-ask-again-{}", probe::slug(name, || "agent".to_string())),
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&again, cx)),
+                    )
+                    .into_any_element(),
+            );
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
             notes.push(self.ask_row(ix, asker, root, cx));
@@ -2282,7 +2292,7 @@ impl Workspace {
                         .justify_center()
                         .rounded(px(7.0))
                         .bg(theme.chip)
-                        .child(glyph(assets::PLUS, 12.0, theme.text_dim)),
+                        .child(glyph(assets::PLUS, controls::ICON, theme.text_dim)),
                 )
                 .child(two_lines("New session".to_string(), below, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_palette(window, cx))),
@@ -2355,6 +2365,11 @@ impl Workspace {
         self.files.card.counted.as_ref().filter(|counted| counted.root == tree.root())
     }
 
+    /// Whether the folder of the tree is in a git repository. On another computer it is not known from here: it is as if it were.
+    fn in_repository(&self, tree: &files::Tree) -> bool {
+        self.machine.is_some() || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some()
+    }
+
     pub(super) fn card_changes(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
@@ -2366,10 +2381,7 @@ impl Workspace {
         };
         let changes = tree.changes();
         if changes.is_empty() {
-            // On another computer it is not known from here whether the folder is in a repository: it is as if it were.
-            let in_repository = self.machine.is_some()
-                || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some();
-            let (title, hint) = nothing_changed(in_repository);
+            let (title, hint) = nothing_changed(self.in_repository(tree));
             return state_block(Phase::Empty, Room::Panel, title, &theme)
                 .icon(assets::GIT_BRANCH)
                 .when_some(hint, |block, hint| block.hint(hint))
@@ -3137,7 +3149,7 @@ impl Workspace {
             .text_size(px(11.5))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(theme.accent)
-            .child(glyph(assets::SEND, 12.0, theme.accent))
+            .child(glyph(assets::SEND, controls::ICON, theme.accent))
             .when(target == Target::Nowhere, |button| button.opacity(0.5))
             .child(SharedString::from(label.to_string()))
             .tooltip(widgets::tip(help, Some(more), None, theme))
@@ -3338,7 +3350,7 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(|style| style.bg(theme.pill_hover))
                             .active(|style| style.bg(theme.pill_active))
-                            .child(glyph(assets::CLOSE, 10.0, theme.text_faint))
+                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_faint))
                             .tooltip(widgets::tip("Take the comment back", None, None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx))),
                         move || format!("peek-comment-x-{ix}"),
@@ -3609,6 +3621,9 @@ impl Workspace {
                         if counts.is_some() { " (counted)" } else { "" },
                         told.join(", ")
                     ));
+                    if tree.changed() == 0 {
+                        out.push_str(&format!("changes state: {}\n", nothing_changed(self.in_repository(tree)).0));
+                    }
                 }
             }
             View::Files => {}

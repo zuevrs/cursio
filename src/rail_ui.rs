@@ -812,7 +812,7 @@ fn helpers_of(agent: &Agent, tone: Hsla, theme: Theme) -> gpui_kit::Div {
             (false, None, None) => "starting".to_string(),
         };
         let mark = if sub.done {
-            glyph(assets::CHECK, 12.0, theme.text_faint).into_any_element()
+            glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element()
         } else {
             div()
                 .size(px(12.0))
@@ -876,7 +876,7 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .text_size(px(11.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.text_dim)
-        .child(glyph(icon, 12.0, theme.text_dim))
+        .child(glyph(icon, crate::controls::ICON, theme.text_dim))
         .child(text)
 }
 
@@ -1095,7 +1095,7 @@ impl Render for CardView {
                     .flex()
                     .items_center()
                     .gap(px(7.0))
-                    .child(glyph(assets::ZAP, 12.0, theme.text_faint))
+                    .child(glyph(assets::ZAP, crate::controls::ICON, theme.text_faint))
                     .child(
                         div()
                             .flex_1()

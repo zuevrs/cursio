@@ -667,7 +667,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.browse(cx));
                     })
-                    .child(glyph(assets::CHEVRON_DOWN, 10.0, theme.text_faint));
+                    .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint));
             }
             if remote {
                 let machines = machines.clone();

@@ -463,7 +463,7 @@ impl Workspace {
                         this.open_tab_menu(id, event.position, window, cx);
                     }),
                 )
-                .child(glyph(assets::MORE, 15.0, theme.text_dim)),
+                .child(glyph(assets::MORE, controls::ICON, theme.text_dim)),
             move || format!("side-more-{ix}"),
         );
         let age = row.held.filter(|_| two).map(model::ago);
@@ -906,7 +906,7 @@ impl Workspace {
                                 .text_color(theme.text_dim)
                                 .child(SharedString::from(count.to_string())),
                         )
-                        .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_faint)),
+                        .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint)),
                     || "tabs-all".to_string(),
                 ))
             })
