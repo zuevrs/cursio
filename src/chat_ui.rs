@@ -2935,6 +2935,19 @@ fn heading_size(level: u8) -> f32 {
     }
 }
 
+/// What tells a part of what the agent said from every other part of the conversation, for the views that keep what they were shown
+/// (a selection, a scroll, the way to copy): the row it is in in the top bits, its place in the row below them, and the low 20 bits
+/// left for the items of a list (`item_id`). (The ids were `row * 1000 + place` with the place cut at 999: the thousandth part of a long
+/// message and the ones after it were one view.)
+fn part_id(row: usize, at: usize) -> usize {
+    (((row as u64 & 0xF_FFFF) << 44) | ((at as u64 & 0xFF_FFFF) << 20)) as usize
+}
+
+/// What tells an item of a list from the others of the list and of the conversation: the id of the list and the place of the item.
+fn item_id(list: usize, at: usize) -> usize {
+    list | (at & 0xF_FFFF)
+}
+
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself.
 fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElement {
@@ -2948,7 +2961,7 @@ fn said_row(text: &str, ix: usize, theme: Theme, mono: &SharedString) -> AnyElem
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
         .children(parts.into_iter().enumerate().map(|(at, block)| {
-            let id = ix * 1000 + at.min(999);
+            let id = part_id(ix, at);
             match block {
                 Block::Prose(words) => prose_view(("said", id), words, theme).into_any_element(),
                 Block::Heading(level, words) => div()
@@ -3022,7 +3035,7 @@ fn list_view(bullets: Vec<Bullet>, id: usize, theme: Theme) -> AnyElement {
                 .gap(px(S1))
                 .pl(px(S2 + bullet.depth as f32 * S4))
                 .child(div().min_w(px(S4)).flex_none().text_color(theme.text_faint).child(SharedString::from(bullet.marker)))
-                .child(div().flex_1().min_w_0().child(prose_view(("said-item", id * 1000 + at.min(999)), bullet.text, theme)))
+                .child(div().flex_1().min_w_0().child(prose_view(("said-item", item_id(id, at)), bullet.text, theme)))
         }))
         .into_any_element()
 }
@@ -4173,6 +4186,25 @@ mod tests {
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_parts_of_what_the_agent_said_are_told_apart_however_many_a_message_has() {
+        // A message of 1,200 paragraphs, a list of 1,200 items in it, and the rows around: no two share an id, as the views keep
+        // their selection by it.
+        let mut parts = std::collections::HashSet::new();
+        let mut items = std::collections::HashSet::new();
+        for row in [0usize, 1, 2, 999, 1000, 4_000] {
+            for at in 0..1_200 {
+                assert!(parts.insert(part_id(row, at)), "part {at} of row {row} has the id of another");
+            }
+        }
+        for row in [3usize, 4] {
+            let list = part_id(row, 5);
+            for at in 0..1_200 {
+                assert!(items.insert(item_id(list, at)), "item {at} of the list at row {row} has the id of another");
+            }
+        }
     }
 
     #[test]
