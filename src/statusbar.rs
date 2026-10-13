@@ -411,6 +411,14 @@ impl StatusItem {
             button.setImage(Some(if attention { &self.marked } else { &self.plain }));
         }
     }
+
+    /// How many agents ask for the user, beside the icon: for a window that comes over full-screen apps, where there is no Dock icon
+    /// to carry the number. None takes it away.
+    pub fn set_count(&self, count: Option<usize>, mtm: MainThreadMarker) {
+        if let Some(button) = self.item.button(mtm) {
+            button.setTitle(&text(&count.map(|count| format!(" {count}")).unwrap_or_default()));
+        }
+    }
 }
 
 impl Drop for StatusItem {

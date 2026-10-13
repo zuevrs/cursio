@@ -220,6 +220,24 @@ impl Ledger {
     fn clear(&mut self) -> Vec<String> {
         self.on_show.drain().map(|(_, name)| name).collect()
     }
+
+    /// An ask is told under its own name: it is on show for its pane from now on, and the notification it takes the place of is
+    /// the one to take away (none, when it is the same).
+    fn raise_ask(&mut self, tag: &str, name: &str) -> Option<String> {
+        self.on_show.insert(tag.to_string(), name.to_string()).filter(|before| before != name)
+    }
+
+    /// Whether this ask is the one on show for its pane.
+    fn shows_ask(&self, tag: &str, name: &str) -> bool {
+        self.on_show.get(tag).is_some_and(|shown| shown == name)
+    }
+
+    /// An ask is not asked any more; whether it was on show.
+    fn lower_ask(&mut self, name: &str) -> bool {
+        let before = self.on_show.len();
+        self.on_show.retain(|_, shown| shown != name);
+        self.on_show.len() != before
+    }
 }
 
 /// Tells the system, and keeps a record.
@@ -232,6 +250,7 @@ pub struct Notifier {
     ledger: Ledger,
     count: usize,
     last: Option<Note>,
+    withdrawn: usize,
 }
 
 impl Notifier {
@@ -243,6 +262,7 @@ impl Notifier {
             ledger: Ledger::new(),
             count: 0,
             last: None,
+            withdrawn: 0,
         }
     }
 
@@ -307,13 +327,69 @@ impl Notifier {
         self.count
     }
 
+    /// How many notifications were taken away because what they told of was answered or withdrawn.
+    pub fn withdrawn(&self) -> usize {
+        self.withdrawn
+    }
+
+    /// Tells the system of an ask under the ask's own name (`waiting::Id`). A new ask is a banner, and the notification of the pane
+    /// that it takes the place of is taken away. The same ask told again, in other words, is an update under the same name, which the
+    /// system shows without a banner and without a sound. Whether anything was told.
+    pub fn ask(&mut self, id: &str, note: Note, fresh: bool, cx: &mut App) -> bool {
+        let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        if fresh {
+            if let Some(before) = self.ledger.raise_ask(&tag, &name)
+                && self.system
+            {
+                cx.dismiss_system_notification(&before);
+            }
+            self.count += 1;
+            self.record_as(note.kind.word(), &note);
+        } else {
+            if !self.ledger.shows_ask(&tag, &name) {
+                return false;
+            }
+            self.record_as("update", &note);
+        }
+        if self.system {
+            cx.show_system_notification(SystemNotification {
+                tag: SharedString::from(name),
+                title: SharedString::from(note.title.clone()),
+                body: SharedString::from(note.body.clone()),
+                actions: Vec::new(),
+            });
+        }
+        self.last = Some(note);
+        true
+    }
+
+    /// An ask is not asked any more (it was answered, or the agent gave it up): what told of it is taken away.
+    pub fn withdraw_ask(&mut self, id: &str, cx: &mut App) {
+        let name = format!("cursio:{id}");
+        if !self.ledger.lower_ask(&name) {
+            return;
+        }
+        self.withdrawn += 1;
+        if let Some((machine, pane)) = untag(&name) {
+            let note = Note { machine, pane, kind: Kind::Waiting, title: id.to_string(), body: String::new() };
+            self.record_as("withdrawn", &note);
+        }
+        if self.system {
+            cx.dismiss_system_notification(&name);
+        }
+    }
+
     fn record(&self, note: &Note) {
+        self.record_as(note.kind.word(), note);
+    }
+
+    fn record_as(&self, word: &str, note: &Note) {
         let Some(path) = &self.log else {
             return;
         };
         let line = format!(
             "{}\t{}\t{}\t{}\t{}\n",
-            note.kind.word(),
+            word,
             note.machine.as_deref().unwrap_or("-"),
             note.pane,
             note.title,
@@ -408,6 +484,26 @@ mod tests {
         assert!(on_show.contains(&b));
         assert!(!on_show.contains(&a), "the one that was taken away is not on show");
         assert!(ledger.clear().is_empty());
+    }
+
+    #[test]
+    fn an_ask_is_on_show_under_its_own_name_and_told_again_it_is_an_update() {
+        let mut ledger = Ledger::starting_at(0);
+        let pane = tag(None, 3);
+        assert_eq!(ledger.raise_ask(&pane, "cursio::3#7"), None);
+        assert!(ledger.shows_ask(&pane, "cursio::3#7"));
+        // Told again, it has the same name: nothing is taken away, and the system takes it for an update.
+        assert_eq!(ledger.raise_ask(&pane, "cursio::3#7"), None);
+        // The next ask of the pane takes its place, and the one before is the one to take away.
+        assert_eq!(ledger.raise_ask(&pane, "cursio::3#9").as_deref(), Some("cursio::3#7"));
+        assert!(!ledger.shows_ask(&pane, "cursio::3#7"));
+        // One that is answered is not on show any more; one that was not on show is not either.
+        assert!(!ledger.lower_ask("cursio::3#7"));
+        assert!(ledger.lower_ask("cursio::3#9"));
+        assert!(!ledger.shows_ask(&pane, "cursio::3#9"));
+        // The name of an ask is a name that tells which pane it is about, as every notification's is.
+        assert_eq!(untag("cursio::3#9"), Some((None, 3)));
+        assert_eq!(untag("cursio:devbox:3#9"), Some((Some("devbox".to_string()), 3)));
     }
 
     #[test]

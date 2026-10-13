@@ -393,6 +393,7 @@ impl Workspace {
                         let kind = if *failed { Kind::Failed } else { Kind::Finished };
                         this.attend(id, kind, None, Some(text.clone()), window, cx)
                     }
+                    TerminalEvent::Asked => cx.notify(),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {

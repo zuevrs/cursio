@@ -677,9 +677,24 @@ pub struct ChatLog {
     /// The agent says that it can fork a session: a message then has a button that begins another session from it (see
     /// `Event::Forkable`). It stays false for an agent that does not say so.
     pub can_fork: bool,
+    /// Where an ask was answered from when it was not here, by the ask's number (see `answered_elsewhere`): the line of its answer says so.
+    pub answered_from: Vec<(u64, String)>,
 }
 
 impl ChatLog {
+    /// Notes that the ask with this number was answered from somewhere else than the chat (the rail), before the program says that it
+    /// was answered: the item that it becomes says where from. Noted once.
+    pub fn answered_elsewhere(&mut self, ask: u64, from: &str) {
+        if !self.answered_from.iter().any(|(id, _)| *id == ask) {
+            self.answered_from.push((ask, from.to_string()));
+        }
+    }
+
+    /// Where the ask with this number was answered from, when it was not here.
+    pub fn answered_from_of(&self, ask: u64) -> Option<&str> {
+        self.answered_from.iter().find(|(id, _)| *id == ask).map(|(_, from)| from.as_str())
+    }
+
     /// The one place that says whether the agent can fork a session: what the program told (`Event::Forkable`) lands here.
     pub fn set_can_fork(&mut self, can: bool) {
         self.can_fork = can;
@@ -1000,7 +1015,11 @@ impl ChatLog {
                     },
                     match &ask.answer {
                         None => String::new(),
-                        Some(answer) => format!(" => {}", answer.label.as_deref().unwrap_or("(none)")),
+                        Some(answer) => format!(
+                            " => {}{}",
+                            answer.label.as_deref().unwrap_or("(none)"),
+                            self.answered_from_of(ask.id).map(|from| format!(" (from {from})")).unwrap_or_default()
+                        ),
                     }
                 ),
                 Item::Footer { how, words, secs } => format!(

@@ -318,7 +318,8 @@ impl Shell {
         let changed = !asks.is_empty() || self.far.watches[at].news() != before;
         for ask in &asks {
             let settings = &self.config.notifications;
-            if settings.enabled && !notify::window_active(window) && !self.linked(name, cx) {
+            // What waits for the user is told by the queue (`sync_asks`, just below): once, under a name that can be taken away again.
+            if ask.kind != notify::Kind::Waiting && settings.enabled && !notify::window_active(window) && !self.linked(name, cx) {
                 self.notifier.deliver(farwatch::note_of(name, ask), cx);
             }
         }

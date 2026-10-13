@@ -36,6 +36,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 mod schedules;
+mod asking;
 mod watching;
 use watching::{FarJob, Watching};
 
@@ -154,6 +155,16 @@ pub struct Shell {
     waiting_hotkey: Option<Hotkey>,
     waiting_problem: Option<String>,
     waiting_jumped: rail::Jumped,
+    /// Everything that waits for the user, once each, however many places say it (see `asking`).
+    asks: crate::waiting::Queue,
+    /// The ask that the answer held on the rail was picked for, and the pane it is of: it goes to that ask, or to none.
+    rail_asked: Option<(rail::Key, crate::waiting::Id)>,
+    /// How many asks the counts were last told of, how many were answered from the rail, and the last answer that was refused.
+    asks_counted: usize,
+    /// What the watched computers asked of the user the last time they could be reached (see `sync_asks`).
+    asks_kept: Vec<crate::waiting::Item>,
+    asks_answered: usize,
+    asks_refused: Option<crate::waiting::Refused>,
     /// The frame, while it is up.
     region: Option<RegionPanel>,
     /// The picture that was taken last, and what was last said of the
@@ -335,6 +346,12 @@ impl Shell {
             waiting_hotkey: None,
             waiting_problem: None,
             waiting_jumped: rail::Jumped::default(),
+            asks: crate::waiting::Queue::default(),
+            rail_asked: None,
+            asks_counted: 0,
+            asks_kept: Vec::new(),
+            asks_answered: 0,
+            asks_refused: None,
             region: None,
             region_last: None,
             region_note: None,
@@ -787,7 +804,12 @@ impl Shell {
             WorkspaceEvent::Quit => self.quit(window, cx),
             WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx),
             WorkspaceEvent::Notify(note) => {
-                self.notifier.deliver(note.clone(), cx);
+                // What an agent in a pane waits for is told from the queue, once for each ask (see `asking`); what is not a pane's (an
+                // agent that runs outside Cursio) and everything else is told as it always was.
+                let asked_in_a_pane = note.kind == notify::Kind::Waiting && !crate::workspace::elsewhere::is_elsewhere(note.pane);
+                if !asked_in_a_pane {
+                    self.notifier.deliver(note.clone(), cx);
+                }
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
@@ -1751,10 +1773,14 @@ impl Shell {
         let away = waiting > 0 && !window.is_window_active();
         #[cfg(target_os = "macos")]
         {
-            let label = away.then(|| waiting.to_string());
+            // The number on the Dock icon is how many agents ask for the user, counted once each (the queue), when the user wants one.
+            let asking = self.asks.count();
+            let label = (self.config.dock_badge() && asking > 0 && !window.is_window_active()).then(|| asking.to_string());
             crate::macos::set_badge(label.as_deref());
             if let (Some(status), Some(mtm)) = (&self.status, objc2::MainThreadMarker::new()) {
                 status.set_attention(away, mtm);
+                // Over full-screen apps there is no Dock icon: the menu bar carries the number.
+                status.set_count((self.over_fullscreen && asking > 0).then_some(asking), mtm);
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -1820,7 +1846,8 @@ impl Shell {
         // The screen of an agent of a computer that is not open is not here: what it asks was read over ssh.
         if self.is_far(key, cx) || agent.is_gone() {
             let menu = (agent.look == Look::Waiting).then(|| self.far_menu_of(key)).flatten();
-            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone(), runs: Vec::new() });
+            let stack = self.stack_of(key);
+            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone(), runs: Vec::new(), stack });
         }
         let screen = self
             .workspace_of(&key.0)
@@ -1832,7 +1859,8 @@ impl Shell {
             .unwrap_or_default();
         let menu = (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten();
         let tail = rail::tail_of(&screen, rail::TAIL);
-        Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone(), runs: Vec::new() })
+        let stack = self.stack_of(key);
+        Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone(), runs: Vec::new(), stack })
     }
 
     /// Puts the rail in order with how things are: who is there, what the
@@ -1843,6 +1871,7 @@ impl Shell {
         let agents = self.rail_entries(cx);
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
+        self.sync_asks(window, cx);
         if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
             // The agent is gone, and so is its card.
             self.rail_card = None;
@@ -2018,7 +2047,8 @@ impl Shell {
             return;
         }
         let agents = self.rail_entries(cx);
-        self.rail_card = rail::next_urgent(&agents, from);
+        // What asks goes first, in the order of the queue; then what failed, as the rail has it.
+        self.rail_card = self.first_asking(from).or_else(|| rail::next_urgent(&agents, from));
     }
 
     /// Answers the question an agent shows with one of its choices, now.
@@ -2042,6 +2072,10 @@ impl Shell {
         }
         let keys = menu::answer(&menu, option);
         if keys.is_empty() {
+            return false;
+        }
+        // The queue takes the answer before it is typed: one that was given a moment ago, or an ask that is gone, is not typed over.
+        if !self.take_ask(key, option, cx) {
             return false;
         }
         workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
@@ -2077,6 +2111,8 @@ impl Shell {
         let hold = self.config.rail.undo;
         self.rail_answers += 1;
         let serial = self.rail_answers;
+        // The ask that this is the answer to is the one that is shown now: a later ask of the same agent is not answered by it.
+        self.rail_asked = self.ask_of(key).map(|ask| (key.clone(), ask));
         if hold <= 0.0 {
             if far {
                 let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
@@ -2102,6 +2138,13 @@ impl Shell {
 
     /// Sends an answer that was held to an agent of a computer that is not open: over ssh, with the card saying so.
     fn send_held_far(&mut self, held: rail::Pending, window: &Window, cx: &mut Context<Self>) {
+        // Through the queue first, as an answer typed into a pane here: a second answer to the same ask is not sent.
+        if !self.take_ask(&held.key, held.option, cx) {
+            if self.rail_card.as_ref() == Some(&held.key) {
+                self.rail_card = None;
+            }
+            return;
+        }
         let job = FarJob::Choose { option: held.option, label: held.label.clone() };
         self.send_far(held, job, true, window, cx);
     }
@@ -2141,6 +2184,7 @@ impl Shell {
         }
         self.rail_pending = None;
         self.rail_pending_task = None;
+        self.rail_asked = None;
     }
 
     /// The inbox key: the card of the agent that wants the user most, with
@@ -2278,8 +2322,15 @@ impl Shell {
                 ));
             }
         }
+        out.push_str(&self.asks_report());
         if let Some(card) = &state.card {
             out.push_str(&format!("card: {} (pane {})\n", card.agent.title(), card.agent.key.1));
+            if let Some((nth, of)) = card.stack.place {
+                out.push_str(&format!("card asks: {nth} of {of}\n"));
+            }
+            for row in &card.stack.others {
+                out.push_str(&format!("stack: {} | {} | {} | pane {}\n", row.kind.word().to_lowercase(), row.who, row.title, row.key.1));
+            }
             match &card.menu {
                 Some(menu) => {
                     out.push_str(&format!(
@@ -2519,8 +2570,9 @@ impl Shell {
             RailEvent::Answer(key, option) => self.answer_later(key, *option, window, cx),
             RailEvent::Undo => self.take_back(),
             RailEvent::Step(by) => {
+                // Along the queue of what waits for the user while the card is of an agent that asks; else, and past its ends, along the rail.
                 let agents = self.rail_entries(cx);
-                if let Some(to) = rail::step(&agents, self.rail_card.as_ref(), *by) {
+                if let Some(to) = self.step_asking(*by).or_else(|| rail::step(&agents, self.rail_card.as_ref(), *by)) {
                     self.rail_card = Some(to);
                 }
             }
@@ -2628,6 +2680,7 @@ impl Shell {
             ));
         }
         out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
+        out.push_str(&format!("withdrawn: {}\nasking: {}\n", self.notifier.withdrawn(), self.asks.count()));
         out
     }
 

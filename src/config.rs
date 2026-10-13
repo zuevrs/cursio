@@ -1242,6 +1242,9 @@ pub struct Config {
     /// Whether the rail's windows ask to be on every Space, which is what they do unless this says `false`
     /// (`rail_everywhere()` is the answer; the file's own word is kept so that a default is not written out).
     pub rail_everywhere: Option<bool>,
+    /// Whether the Dock icon says how many agents ask for the user (the count of the queue of asks), which it does unless this says
+    /// `false` (`dock_badge()` is the answer; the file's own word is kept so that a default is not written out).
+    pub dock_badge: Option<bool>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -1257,6 +1260,11 @@ impl Config {
     /// Whether the rail asks to be on every Space.
     pub fn rail_everywhere(&self) -> bool {
         self.rail_everywhere.unwrap_or(true)
+    }
+
+    /// Whether the Dock icon carries the number of asks that wait for the user.
+    pub fn dock_badge(&self) -> bool {
+        self.dock_badge.unwrap_or(true)
     }
 
     /// The machine called that, however it is written.
@@ -1725,6 +1733,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # over_fullscreen (under [hotkey]) makes Cursio. `cursio rail status` says what the
 # system has of the rail. false keeps it on the Space it was brought forward on only.
 # rail_everywhere = true
+
+# The number on the Dock icon: how many agents ask for you (a permission, a question, a plan, a
+# sign-in), counted once each wherever it is shown, while the window is not in front. false takes
+# the number away. With over_fullscreen, the menu bar icon carries the number instead of the Dock.
+# dock_badge = true
 
 # What "Open in editor" uses, in the head of a file that is read in Cursio (click a file in
 # Files): the name of an app of the Mac, or a program that runs in a terminal tab.
@@ -2274,6 +2287,20 @@ mod tests {
         let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# next_waiting")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(Config::parse(&line).unwrap().next_waiting, "");
         assert_eq!(line.lines().count(), 1);
+    }
+
+    #[test]
+    fn the_dock_carries_the_count_of_asks_unless_the_file_says_it_does_not() {
+        assert!(Config::default().dock_badge());
+        assert!(Config::parse("").unwrap().dock_badge());
+        assert!(!Config::parse("dock_badge = false").unwrap().dock_badge());
+        assert!(Config::parse("dock_badge = true").unwrap().dock_badge());
+        assert!(Config::parse("dock_badge = 3").is_err());
+        // The template says it, at its default, in a line that is read apart from the tables before it.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# dock_badge")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1);
+        assert!(Config::parse(&line).unwrap().dock_badge());
     }
 
     #[test]
