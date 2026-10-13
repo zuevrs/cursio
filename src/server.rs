@@ -1367,6 +1367,8 @@ impl tmuxsrv::Host for Server {
             input: Mutex::new(input_tx),
             drained: AtomicBool::new(true),
             watching: AtomicBool::new(false),
+            // What tmux feeds is a terminal and never a chat, so it has no key to be heard by.
+            chat: None,
         });
         lock(&self.panes).insert(id, pane);
         Some(input_rx)
