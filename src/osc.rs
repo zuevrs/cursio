@@ -16,7 +16,7 @@
 //! pieces cut anywhere, so the scanner remembers where it was.
 
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
-use alacritty_terminal::term::{Config, Osc52, Term};
+use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 
 /// What the emulator is set to, for a terminal that keeps `scrollback` lines: the window's, and the server's, which
@@ -82,6 +82,23 @@ pub enum Tap {
     Cwd(String),
 }
 
+/// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
+/// it begins with a walk up the history to the mark (`marks::command_started` and `command_ended`), which finds nothing
+/// in a history that has no prompt in it, and that walk is made under the terminal's lock: a program that prints a run of
+/// `OSC 133 ; D` (the output of a `cat` of a file somebody made) would be a walk for each one, and stop the window. So a
+/// start and an end are written once for each prompt, and the rest of a run is let by.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Marking {
+    /// A prompt was marked, or none has been by this scanner: a window that is sent the screen has marks that it has not
+    /// seen being made. A start or an end may be written.
+    #[default]
+    Prompted,
+    /// The start was written: the end is left.
+    Started,
+    /// The end was written: nothing is written until the next prompt is marked.
+    Done,
+}
+
 /// A command that a shell said it had finished, for whoever wants to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Finished {
@@ -104,6 +121,10 @@ pub struct Taps {
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
     continuation: bool,
+    /// How far the command at the last marked prompt has been written into its mark (see `Marking`).
+    marking: Marking,
+    /// Whether the marks that were last heard were said on the screen of its own that a program can go to.
+    alt: bool,
     /// Whose marks are heard: those of Cursio's own shell scripts (`true`, they say `cursio` in a parameter) or those of
     /// a shell that had its own, whichever came first. A shell that says its marks twice makes each once.
     origin: Option<bool>,
@@ -277,18 +298,29 @@ pub fn advance<L: EventListener>(
             // Under a held update the bytes have not been acted on yet, and the cursor is not where the prompt ended.
             Tap::PromptEnd { up } => {
                 if parser.sync_bytes_count() == 0 {
+                    same_screen(term, taps);
                     crate::marks::tag(term, up, taps.cwd.as_deref());
+                    taps.marking = Marking::Prompted;
                 }
             }
             Tap::CommandStart => {
                 if parser.sync_bytes_count() == 0 {
+                    same_screen(term, taps);
+                }
+                if parser.sync_bytes_count() == 0 && taps.marking == Marking::Prompted {
                     crate::marks::command_started(term, taps.stamp());
+                    taps.marking = Marking::Started;
                 }
             }
             Tap::CommandEnd { exit } => {
                 if parser.sync_bytes_count() == 0 {
+                    same_screen(term, taps);
                     let ended = taps.stamp();
-                    let started = crate::marks::command_ended(term, exit, ended).and_then(|mark| mark.started);
+                    let started = match taps.marking {
+                        Marking::Done => None,
+                        _ => crate::marks::command_ended(term, exit, ended).and_then(|mark| mark.started),
+                    };
+                    taps.marking = Marking::Done;
                     if taps.finished.len() >= FINISHED_KEPT {
                         taps.finished.remove(0);
                     }
@@ -299,6 +331,16 @@ pub fn advance<L: EventListener>(
         }
     }
     parser.advance(term, &bytes[from..]);
+}
+
+/// A program that goes to a screen of its own (an editor with a terminal in it, which says its marks there) or comes back from it
+/// is at other rows: what was written for the marks of the one is not what the other needs, so the next start or end is written.
+fn same_screen<L: EventListener>(term: &Term<L>, taps: &mut Taps) {
+    let alt = term.mode().contains(TermMode::ALT_SCREEN);
+    if alt != taps.alt {
+        taps.alt = alt;
+        taps.marking = Marking::Prompted;
+    }
 }
 
 const ESC: u8 = 0x1b;
