@@ -20,6 +20,8 @@ pub enum Setting {
     Int(i64),
     Float(f64),
     Text(String),
+    /// A list of words: `["branch", "last"]`.
+    List(Vec<String>),
 }
 
 impl Setting {
@@ -29,6 +31,7 @@ impl Setting {
             Setting::Int(number) => Value::from(*number),
             Setting::Float(number) => Value::from(*number),
             Setting::Text(text) => Value::from(text.as_str()),
+            Setting::List(words) => Value::Array(words.iter().map(|word| Value::from(word.as_str())).collect()),
         }
     }
 }
@@ -153,6 +156,8 @@ pub enum Pick {
     RailOutside(bool),
     /// How the marks of agents are drawn: a quiet tile, the same with the agent's colour on the logo, or a filled disc.
     AgentIcons(config::AgentIcons),
+    /// Which facts a tab says of itself (`tab_facts`).
+    TabFacts(crate::facts::Shown),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -291,6 +296,7 @@ impl Pick {
             }
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
+            Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
             Pick::Tabs(layout) => one(
                 "",
                 "tabs",
@@ -1038,6 +1044,22 @@ mod tests {
             assert!(after.contains("# mine") && after.contains("size = 14") && after.contains("theme = \"dark\""), "{after}");
             assert!(after.lines().any(|line| line == format!("agent_icons = \"{}\"", icons.word())), "{after}");
         }
+    }
+
+    #[test]
+    fn the_facts_a_tab_shows_are_a_list_of_words_at_the_top_and_nothing_else_moves() {
+        use crate::facts::{Fact, Shown};
+        let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
+        let shown = Shown::default().with(Fact::Ports, true);
+        let after = apply(text, &Pick::TabFacts(shown).changes()).unwrap();
+        assert!(after.lines().any(|line| line == "tab_facts = [\"branch\", \"ports\", \"last\"]"), "{after}");
+        assert!(after.contains("# mine") && after.contains("size = 14") && after.contains("theme = \"dark\""), "{after}");
+        assert_eq!(Config::parse(&after).unwrap().tab_facts, shown);
+        // Switched off one by one, to the empty list, which is a choice of its own; and changed again, in place.
+        let none = apply(&after, &Pick::TabFacts(Shown::none()).changes()).unwrap();
+        assert!(none.lines().any(|line| line == "tab_facts = []"), "{none}");
+        assert_eq!(Config::parse(&none).unwrap().tab_facts, Shown::none());
+        assert_eq!(none.matches("tab_facts").count(), 1, "{none}");
     }
 
     #[test]

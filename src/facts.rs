@@ -26,8 +26,9 @@ pub struct Branch {
     pub is_default: bool,
 }
 
-/// How a pull request stands.
+/// How a pull request stands. Nothing builds one yet (see `Facts::pr`): the words are here for what will fill the slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum PrState {
     Open,
     Draft,
@@ -37,6 +38,7 @@ pub enum PrState {
 
 /// What a pull request's checks add up to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Checks {
     Passing,
     Failing,
@@ -156,6 +158,7 @@ impl Shown {
         Shown { branch: false, ports: false, pr: false, last: false }
     }
 
+    #[cfg(test)]
     pub fn all() -> Shown {
         Shown { branch: true, ports: true, pr: true, last: true }
     }
@@ -177,10 +180,6 @@ impl Shown {
             Fact::Last => self.last = on,
         }
         self
-    }
-
-    pub fn any(self) -> bool {
-        Fact::ALL.into_iter().any(|fact| self.has(fact))
     }
 
     /// The words the file has for them, in the order of `Fact::ALL`.
@@ -263,27 +262,6 @@ pub fn cut_middle(text: &str, most: usize) -> String {
             out
         }
     }
-}
-
-/// `text` as wide as `room` at the most, by the width `measure` finds for a piece of it (the window knows what its font
-/// makes of it, and this does not): the most characters that fit, cut at the end, or in the middle.
-pub fn cut_to_width(text: &str, room: f32, middle: bool, measure: impl Fn(&str) -> f32) -> String {
-    if measure(text) <= room {
-        return text.to_string();
-    }
-    let count = text.chars().count();
-    let cut = |most: usize| if middle { cut_middle(text, most) } else { cut_chars(text, most) };
-    // The widest that fits: the width does not fall as characters are added, so a halving finds it.
-    let (mut fits, mut over) = (0, count);
-    while over - fits > 1 {
-        let mid = (fits + over) / 2;
-        if measure(&cut(mid)) <= room {
-            fits = mid;
-        } else {
-            over = mid;
-        }
-    }
-    cut(fits)
 }
 
 /// The ports as a line names them: `:3000 :5173 :8080 +2`.
@@ -728,6 +706,7 @@ pub fn branch_of(head: &Head, status: Option<&Status>, remote_says: Option<&str>
 
 /// How large the system's answer for a socket is (`struct socket_fdinfo` of `<sys/proc_info.h>`): a file's own part (24
 /// bytes) and the socket's (`struct socket_info`, 768).
+#[cfg(test)]
 pub const SOCKET_FDINFO: usize = 792;
 /// Where, in that answer, the kind of the socket is (`soi_kind`), and the part for TCP (`pri_tcp`) begins.
 const SOI_KIND: usize = 24 + 232;
@@ -763,6 +742,7 @@ pub fn tidy_ports(ports: impl IntoIterator<Item = u16>) -> Vec<u16> {
 
 /// The sockets that wait to be connected to, from `/proc/net/tcp` or `tcp6` (Linux): their port, and the inode that a
 /// process's `socket:[inode]` file names.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn parse_proc_net_tcp(text: &str) -> Vec<(u16, u64)> {
     text.lines()
         .skip(1)
@@ -780,6 +760,7 @@ pub fn parse_proc_net_tcp(text: &str) -> Vec<(u16, u64)> {
 }
 
 /// The inode in what a link of `/proc/PID/fd` points at: `socket:[12345]`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn socket_inode(link: &str) -> Option<u64> {
     link.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
 }
@@ -869,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn text_is_cut_by_character_in_the_middle_and_by_width() {
+    fn text_is_cut_by_character_at_the_end_or_in_the_middle() {
         assert_eq!(cut_chars("short", 10), "short");
         assert_eq!(cut_chars("a longer sentence", 8), "a longe\u{2026}");
         assert_eq!(cut_chars("trailing blank here", 9), "trailing\u{2026}");
@@ -878,18 +859,6 @@ mod tests {
         assert_eq!(cut_middle("abcdefghij", 10), "abcdefghij");
         assert_eq!(cut_middle("abcdefghij", 1), "\u{2026}");
         assert_eq!(cut_middle("abcdefghij", 0), "");
-        // A font whose letters are 6 wide, and the `i` and `l` are 3: the width decides, not the count.
-        let measure = |text: &str| text.chars().map(|c| if matches!(c, 'i' | 'l') { 3.0 } else { 6.0 }).sum::<f32>();
-        assert_eq!(cut_to_width("hello", 100.0, false, measure), "hello");
-        let cut = cut_to_width("wwwwwwwwwwwwwwww", 30.0, false, measure);
-        assert!(measure(&cut) <= 30.0 && cut.ends_with('\u{2026}'), "{cut}");
-        assert_eq!(cut.chars().count(), 5);
-        let narrow = cut_to_width("iiiiiiiiiiiiiiii", 30.0, false, measure);
-        assert!(narrow.chars().count() > cut.chars().count(), "narrow letters give more of them: {narrow}");
-        let middle = cut_to_width("feature/login-form", 60.0, true, measure);
-        assert!(measure(&middle) <= 60.0 && middle.contains('\u{2026}') && middle.starts_with("fea"), "{middle}");
-        // Nothing fits in nothing.
-        assert_eq!(cut_to_width("abc", 0.0, false, measure), "");
     }
 
     #[test]
@@ -1010,7 +979,7 @@ mod tests {
         assert!(words(&["branch", "weather"]).unwrap_err().contains("weather"));
         assert_eq!(Shown::default().words(), ["branch", "last"]);
         assert_eq!(Shown::all().words(), ["branch", "ports", "pr", "last"]);
-        assert!(!Shown::none().any() && Shown::default().any());
+        assert!(Shown::none().words().is_empty());
         // Dropping a fact from the facts is what the setting does.
         let some = facts("main", 1, &[3000], Some("x")).only(Shown::default());
         assert_eq!((some.branch.is_some(), some.ports.len(), some.last.is_some()), (true, 0, true));

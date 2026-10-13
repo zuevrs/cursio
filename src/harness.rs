@@ -30,6 +30,7 @@
 //!                     only: the real clipboard is the user's)
 //! describe /tmp/s.txt    the tabs and panes, which one is focused
 //! tabnames /tmp/s.txt    what each tab says of itself, as the strip, the sidebar and the lists draw it
+//! facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
 //! resize 900 600      resize the window (points)
@@ -423,6 +424,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if let Ok(Some(text)) = shell.read_with(cx, |shell, cx| {
                         shell.workspace().map(|workspace| workspace.read(cx).tab_names_report(cx))
                     }) {
+                        let _ = std::fs::write(rest.trim(), text);
+                    }
+                }
+                // What each tab knows about itself.
+                "facts" => {
+                    if let Ok(Some(text)) =
+                        shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).facts_report(cx)))
+                    {
                         let _ = std::fs::write(rest.trim(), text);
                     }
                 }

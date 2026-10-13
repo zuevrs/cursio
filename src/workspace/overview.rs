@@ -531,6 +531,7 @@ impl Workspace {
         let picked = overview.cursor == ix;
         let tab = &self.tabs[ix];
         let (name, folder) = self.tab_label(ix, cx);
+        let caption = self.facts_caption(ix, card_w, cx);
         let picture_h = card_w * PICTURE_RATIO;
         // The panes as they are split, a hairline between them.
         let arts: Vec<Art> = tab
@@ -609,7 +610,21 @@ impl Workspace {
                     // round at the top itself, or its corners would stand out of the card's.
                     .rounded_t(px(CARD_CORNER))
                     .bg(ground)
-                    .child(thumbnail(arts, theme, overview.painted.clone())),
+                    .child(thumbnail(arts, theme, overview.painted.clone()))
+                    // Its branch and its last message, on the bottom of the picture, where a prompt waits.
+                    .when(!caption.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom_0()
+                                .px(px(9.0))
+                                .py(px(3.0))
+                                .bg(theme.overlay.opacity(0.88))
+                                .child(super::tab_facts::facts_line(caption, theme, 11.0)),
+                        )
+                    }),
             )
             .child(
                 div()

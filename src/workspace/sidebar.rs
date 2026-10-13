@@ -9,6 +9,8 @@ use model::Row;
 /// How tall a row is with the second line, and with the title alone.
 const ROW_TWO: f32 = 48.0;
 const ROW_ONE: f32 = 34.0;
+/// What a line of facts under the others adds to a row.
+const ROW_FACTS: f32 = 15.0;
 /// The heading of a project, and the heading of a machine.
 const HEADING: f32 = 28.0;
 const MACHINE: f32 = 32.0;
@@ -340,6 +342,7 @@ impl Workspace {
                     machine: self.machine.clone(),
                     project: self.tab_group(tab).map(Path::to_path_buf),
                     front: ix == self.active,
+                    facts: self.tab_facts(ix, cx),
                     title,
                 }
             })
@@ -380,6 +383,13 @@ impl Workspace {
         let group = SharedString::from(format!("side-row-{id}"));
         let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
         let renaming = field.is_some();
+        // What the tab says of itself goes under what the row says, as a quiet line, when there is something to say.
+        let facts_pieces = if renaming {
+            Vec::new()
+        } else {
+            crate::facts::line(&row.facts, self.config.tab_facts, super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width)))
+        };
+        let with_facts = !facts_pieces.is_empty();
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
         let tone = match row.look {
             rail::Look::Waiting => theme.warn,
@@ -503,8 +513,11 @@ impl Workspace {
                                 .child(SharedString::from(age.unwrap_or_default())),
                         ),
                 )
-            });
-        // A title that is cut says what it is, and how the agent is, when it is rested on.
+            })
+            .when(with_facts, |this| this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0).mr(px(4.0))));
+        // A title that is cut says what it is, and how the agent is, when it is rested on; a tab that knows something about
+        // itself has a card for that instead, which has all of it.
+        let card = (!renaming).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
         let tip = widgets::tip_with(row.title.clone(), row.second.clone(), theme);
         let body = div()
             .id(("side-tab", id))
@@ -513,7 +526,11 @@ impl Workspace {
             .mx(px(SIDE))
             .pl(px(10.0))
             .pr(px(6.0))
-            .h(px(if two { ROW_TWO } else { ROW_ONE }))
+            .h(px(match (two, with_facts) {
+                (false, false) => ROW_ONE,
+                (true, false) | (false, true) => ROW_TWO,
+                (true, true) => ROW_TWO + ROW_FACTS,
+            }))
             .flex_none()
             .flex()
             .items_center()
@@ -558,7 +575,8 @@ impl Workspace {
                 cx.stop_propagation();
                 this.drop_tab_on(carried.id, ix, cx);
             }))
-            .when(!renaming, |this| this.tooltip(tip))
+            .when(!renaming && card.is_none(), |this| this.tooltip(tip))
+            .when_some(card, |this, card| this.hoverable_tooltip(card))
             // The row of a tab that has just begun to ask lights once and fades, as a pane does when the bell rings.
             .children(widgets::lit(
                 widgets::moves(),
