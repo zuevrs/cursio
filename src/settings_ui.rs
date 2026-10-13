@@ -374,6 +374,9 @@ pub struct SettingsView {
     /// were looked for (nothing while they are).
     roots_found: Option<Vec<std::path::PathBuf>>,
     roots_looking: Option<Task<()>>,
+    /// Which of those folders were not folders when they were looked for. The disk is asked where the projects are looked for and
+    /// never where the page is drawn: a folder on a volume that does not answer would hold the window at every frame.
+    roots_missing: Vec<std::path::PathBuf>,
     /// What a program of the palette is called, and what starts it.
     agent_name: Entity<Field>,
     agent_command: Entity<Field>,
@@ -495,6 +498,7 @@ impl SettingsView {
             root_note: None,
             roots_found: None,
             roots_looking: None,
+            roots_missing: Vec::new(),
             agent_name,
             agent_command,
             agent_note: None,
@@ -3507,15 +3511,23 @@ impl SettingsView {
             self.config.project_roots.iter().filter_map(|root| projects::expand_root(root, home.as_deref())).collect();
         if roots.is_empty() {
             self.roots_found = Some(Vec::new());
+            self.roots_missing.clear();
             self.roots_looking = None;
             cx.notify();
             return;
         }
         self.roots_found = None;
         self.roots_looking = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { projects::scan(&roots, home.as_deref()) }).await;
+            let (found, missing) = cx
+                .background_executor()
+                .spawn(async move {
+                    let missing = missing_folders(&roots);
+                    (projects::scan(&roots, home.as_deref()), missing)
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.roots_found = Some(found);
+                this.roots_missing = missing;
                 this.roots_looking = None;
                 cx.notify();
             });
@@ -3576,7 +3588,7 @@ impl SettingsView {
             .enumerate()
             .map(|(ix, (root, folder))| {
                 let forget = root.clone();
-                let there = folder.as_ref().is_some_and(|folder| folder.is_dir());
+                let there = folder.as_ref().is_some_and(|folder| !self.roots_missing.contains(folder));
                 let count = folder.as_ref().and_then(|folder| {
                     self.roots_found.as_ref().map(|found| found.iter().filter(|project| project.starts_with(folder)).count())
                 });
@@ -4572,9 +4584,26 @@ impl Render for SettingsView {
     }
 }
 
+/// Which of the folders are not folders. It asks the disk of each, so it is for a thread that is not the window's.
+fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    folders.iter().filter(|folder| !folder.is_dir()).cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folders_that_are_not_there_are_told_and_a_file_is_not_a_folder() {
+        let dir = std::env::temp_dir().join(format!("cursio-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("code")).unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        let (code, notes, gone) = (dir.join("code"), dir.join("notes.txt"), dir.join("gone"));
+        assert_eq!(missing_folders(&[code.clone(), notes.clone(), gone.clone()]), [notes, gone]);
+        assert!(missing_folders(&[code]).is_empty() && missing_folders(&[]).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_steps_stay_inside_what_is_allowed() {
