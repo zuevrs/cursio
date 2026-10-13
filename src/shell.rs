@@ -1949,7 +1949,11 @@ impl Shell {
             .workspace_of(&key.0)
             .and_then(|workspace| workspace.read(cx).pane_screen_marked(key.1, cx))
             .unwrap_or_default();
-        let menu = (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten();
+        let tsp_menu = self
+            .workspace_of(&key.0)
+            .and_then(|workspace| workspace.read(cx).pane_ask(key.1, cx))
+            .and_then(|ask| ask.menu());
+        let menu = tsp_menu.or_else(|| (agent.look == Look::Waiting).then(|| menu::find(&asked)).flatten());
         let tail = rail::tail_of(&screen, rail::TAIL);
         let stack = self.stack_of(key);
         Some(rail::Card { agent, menu, tail, pending: self.rail_pending.clone(), runs: Vec::new(), stack })
@@ -2155,23 +2159,33 @@ impl Shell {
         let Some(workspace) = self.workspace_of(&key.0) else {
             return false;
         };
+        let tsp_ask = workspace.read(cx).pane_ask(key.1, cx);
         let screen = workspace.read(cx).pane_screen_marked(key.1, cx).unwrap_or_default();
-        let Some(menu) = menu::find(&screen) else {
+        let Some(menu) = tsp_ask.as_ref().and_then(crate::tsp::Ask::menu).or_else(|| menu::find(&screen)) else {
             return false;
         };
         if label.is_some_and(|label| menu.options.get(option).map(String::as_str) != Some(label)) {
             return false;
         }
-        let keys = menu::answer(&menu, option);
+        let keys = match &tsp_ask {
+            Some(ask) => ask.answer(option),
+            None => menu::answer(&menu, option),
+        };
         if keys.is_empty() {
             return false;
         }
+        let stays_open = menu::leaves_it_open(&menu, option);
         // The queue takes the answer before it is typed: one that was given a moment ago, or an ask that is gone, is not typed over.
-        if !self.take_ask(key, option, cx) {
+        // A step that leaves the dialog open (ticking a box, going on to the next page, opening the box for one's own words) is not
+        // the end of the ask: the ask stays in the queue until the choice that sends it.
+        if !stays_open && !self.take_ask(key, option, cx) {
             return false;
         }
+        if stays_open {
+            self.rail_asked = None;
+        }
         workspace.update(cx, |workspace, cx| workspace.press_in(key.1, keys, cx));
-        menu::leaves_it_open(&menu, option)
+        stays_open
     }
 
     /// A choice was picked on the card: it is held for `[rail] undo` seconds,
