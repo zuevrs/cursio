@@ -132,6 +132,7 @@ impl Workspace {
             standings: HashMap::new(),
             looking_there: None,
             asked: Vec::new(),
+            queue_view: HashMap::new(),
             last_find: String::new(),
             overview: None,
             palette: None,

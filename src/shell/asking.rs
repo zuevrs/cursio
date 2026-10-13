@@ -51,9 +51,21 @@ impl Shell {
         items.extend(kept);
         let changes = self.asks.sync(items, Instant::now());
         self.told_asks(&changes, window, cx);
+        self.show_standings(cx);
         if self.asks.count() != self.asks_counted {
             self.asks_counted = self.asks.count();
             self.refresh_attention(window, cx);
+        }
+    }
+
+    /// The dots of the tabs follow the queue: the window of each computer is told how the queue stands with its panes (and draws itself
+    /// again only when that changed).
+    fn show_standings(&mut self, cx: &mut Context<Self>) {
+        let standings = self.asks.standings();
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.set_queue_view(&standings, cx));
+            }
         }
     }
 

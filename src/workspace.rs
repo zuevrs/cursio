@@ -780,6 +780,8 @@ pub struct Workspace {
     /// Panes whose agent said it was at work, and then showed a question on its
     /// screen: to be told of to the user at the next look.
     asked: Vec<PaneId>,
+    /// What the queue of asks says of each pane here (`set_queue_view`): the dots of the tabs follow it.
+    queue_view: HashMap<PaneId, crate::waiting::Standing>,
 
     /// What the find bar looked for last, offered again when it is reopened.
     last_find: String,
