@@ -667,9 +667,9 @@ impl Workspace {
                 // A press of the wheel closes the tab, as it does in a browser.
                 .on_mouse_up(
                     MouseButton::Middle,
-                    cx.listener(move |this, _: &gpui_kit::MouseUpEvent, window, cx| {
+                    cx.listener(move |this, event: &gpui_kit::MouseUpEvent, window, cx| {
                         cx.stop_propagation();
-                        this.request_close_tab(ix, window, cx);
+                        this.request_close_tab_with(ix, event.click_count > 1, window, cx);
                     }),
                 )
             })

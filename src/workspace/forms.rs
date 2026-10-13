@@ -119,13 +119,17 @@ impl Workspace {
     /// it is in (the agent says which: see `Terminal::session`), so what was said is there, and the agent goes on
     /// from it; with no session known, the files it wrote are looked at for it, and where there is none the other form starts anew.
     /// A turn that is going on is broken off, which
-    /// the user is asked once: the same ask again, in a few seconds, does it.
+    /// the user is asked once: the same ask again, once the question could be read and in a few seconds, does it.
     pub(super) fn switch_form(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_form_with(id, false, window, cx);
+    }
+
+    /// The same, for a click that knows whether it is the second of a double click (`repeated`): that one is not the answer.
+    pub(super) fn switch_form_with(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(switch) = self.switch_of(id, cx) else {
             return;
         };
-        if switch.working && !self.switching.is_some_and(|(pane, at)| pane == id && at.elapsed() < SWITCH_CONFIRM) {
-            self.switching = Some((id, Instant::now()));
+        if switch.working && !self.switching.press(id, Instant::now(), repeated) {
             self.say_for(
                 id,
                 format!(
@@ -139,7 +143,7 @@ impl Workspace {
             );
             return;
         }
-        self.switching = None;
+        self.switching.forget();
         // A session that nobody said is looked for by what the agent wrote, so that the other form goes back to it and does not
         // begin another conversation without a word.
         let back = self.back_of(id, &switch, cx);

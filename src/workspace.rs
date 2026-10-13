@@ -34,6 +34,7 @@ mod tab_ops;
 mod tasks;
 mod move_pane;
 mod zoom;
+mod confirm;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -710,9 +711,9 @@ pub struct Workspace {
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
-    closing_pinned: Option<(u64, Instant)>,
+    closing_pinned: confirm::Confirm<u64>,
     /// The project whose tabs were asked to be closed all at once, and when: the same ask again closes them.
-    closing_project: Option<(PathBuf, Instant)>,
+    closing_project: confirm::Confirm<PathBuf>,
     /// What was closed a moment ago and is drawn on its way out; only while motion is wanted (see `tab_ops::Leaving`).
     leaving: Vec<tab_ops::Leaving>,
     /// How wide the free space after the tabs was when last drawn: with the
@@ -744,7 +745,7 @@ pub struct Workspace {
     screen_first: bool,
     /// A pane whose agent is at work was asked to be switched to its other form: the second ask, in time, is
     /// what breaks the turn off.
-    switching: Option<(PaneId, Instant)>,
+    switching: confirm::Confirm<PaneId>,
     persist: bool,
     /// The user picked light or dark with the keyboard, and means it.
     appearance_chosen: bool,
