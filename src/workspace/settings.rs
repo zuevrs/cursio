@@ -177,6 +177,23 @@ impl Workspace {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);
         }
+        if new.font.family != old.font.family
+            || new.font.line_height != old.font.line_height
+            || new.font.ligatures != old.font.ligatures
+            || new.font.weight != old.font.weight
+            || new.font.fallback != old.font.fallback
+        {
+            // Every pane is drawn again in what the settings say now, with no restart.
+            let family = SharedString::from(new.font.family.clone());
+            let look = crate::termfont::Look::of(&new.font, crate::termfont::installed(cx));
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.font_family = family.clone();
+                    view.look = look.clone();
+                    cx.notify();
+                });
+            }
+        }
         if new.terminal.option_as_meta != old.terminal.option_as_meta
             || new.terminal.copy_on_select != old.terminal.copy_on_select
         {

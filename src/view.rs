@@ -152,6 +152,8 @@ pub struct TerminalView {
     pub theme: Theme,
     pub font_size: Pixels,
     pub font_family: SharedString,
+    /// What else of `[font]` the text is drawn with: the height of a line, ligatures, the weight, the fallback families.
+    pub look: crate::termfont::Look,
     pub option_as_meta: bool,
     /// Whether a selection is copied the moment the mouse lets go of it.
     pub copy_on_select: bool,
@@ -226,6 +228,7 @@ impl TerminalView {
             font_family: SharedString::from(
                 std::env::var("CURSIO_FONT").unwrap_or_else(|_| "Menlo".to_string()),
             ),
+            look: crate::termfont::Look::default(),
             option_as_meta: std::env::var("CURSIO_OPTION_AS_META").as_deref() != Ok("0"),
             copy_on_select: true,
             suggest: true,
