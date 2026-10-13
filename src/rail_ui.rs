@@ -85,6 +85,9 @@ pub enum RailEvent {
     ReadRun(Key, u64),
     /// The same entry: every run that can be read is ("Mark all read").
     ReadAllRuns(Key),
+    /// The pointer moved onto a circle while a card is already open: switch the
+    /// open card to this agent without requiring another click.
+    Peek(Key),
 }
 
 /// What the rail's windows show.
@@ -285,8 +288,20 @@ fn wash(tone: Hsla, theme: Theme) -> gpui_kit::Div {
         ))
 }
 
+/// The colour of a limit's bar and arc, from how full it is and whether it is going faster than its time.
+fn limit_tone(part: &crate::limits::Part, theme: &Theme) -> Hsla {
+    if part.percent >= 90 {
+        theme.danger
+    } else if part.percent >= 75 || part.pace == crate::limits::Pace::Over {
+        theme.warn
+    } else {
+        theme.ok
+    }
+}
+
 /// The circle of an agent. A ring says how it is: one that turns for work,
-/// one that breathes for a question, a still one for what is over.
+/// one that breathes for a question, a still one for what is over, and a
+/// radial gauge when the agent has told of its limits.
 fn circle(
     ix: usize,
     agent: &Agent,
@@ -297,43 +312,52 @@ fn circle(
 ) -> Stateful<gpui_kit::Div> {
     let tone = tone(agent.look, &theme);
     let size = DOT as f32;
+    let said = crate::limits::said_for(&agent.name);
+    let primary = said.as_ref().and_then(|said| said.five.as_ref().or(said.week.as_ref()));
     let mut circle = div()
         .id(("agent", ix))
         .relative()
         .size(px(size))
         .flex_none()
         .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.card_focus_border } else { gpui_kit::transparent_black() })
         // The one whose card is open is lifted off the glass, and marked at
         // its edge even when it has no ring of its own to show.
         .when(selected, |this| this.bg(theme.pill_active))
         .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
+        .hover(|style| style.bg(theme.pill_hover).border_color(theme.accent.opacity(0.65)))
         .active(|style| style.bg(theme.pill_active))
-        .child(avatar(agent, size, theme))
-        .when(selected, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(px(size))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.card_focus_border),
-            )
-        });
+        .child(avatar(agent, size, theme));
     let quiet = agent.outside.as_ref().is_some_and(|outside| outside.quiet_secs.is_some());
     match agent.look {
         // One that is at work and has said nothing for long stands still: it may not be working at all.
         Look::Working if quiet => {
-            circle = circle.child(
-                div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(tone.opacity(0.22)),
-            );
+            if let Some(part) = primary {
+                circle = circle.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(px(size))
+                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme))),
+                );
+            } else {
+                circle = circle.child(
+                    div().absolute().top_0().left_0().size(px(size)).rounded_full().border_2().border_color(tone.opacity(0.22)),
+                );
+            }
         }
         Look::Working => {
             circle = circle
-                .child(
-                    div()
+                .child(match primary {
+                    Some(part) => div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(px(size))
+                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme).opacity(0.42))),
+                    None => div()
                         .absolute()
                         .top_0()
                         .left_0()
@@ -341,7 +365,7 @@ fn circle(
                         .rounded_full()
                         .border_2()
                         .border_color(tone.opacity(0.22)),
-                )
+                })
                 .child(
                     gpui_kit::svg()
                         .path(assets::ARC)
@@ -378,7 +402,39 @@ fn circle(
                     .border_color(tone.opacity(0.9)),
             );
         }
-        Look::Idle => {}
+        Look::Idle => {
+            if let Some(part) = primary {
+                circle = circle.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(px(size))
+                        .child(crate::widgets::ring(part.percent, size, limit_tone(part, &theme))),
+                );
+            }
+        }
+    }
+    // A small dot at twelve o'clock when the agent is over pace on its limit, or waiting / finished / failed.
+    let top_dot = if primary.is_some_and(|part| part.pace == crate::limits::Pace::Over) {
+        Some(theme.warn)
+    } else if matches!(agent.look, Look::Waiting | Look::Done | Look::Error) {
+        Some(tone)
+    } else {
+        None
+    };
+    if let Some(dot_color) = top_dot && chip.is_none() {
+        circle = circle.child(
+            div()
+                .absolute()
+                .top(px(-2.0))
+                .left(px(size / 2.0 - 3.5))
+                .size(px(7.0))
+                .rounded_full()
+                .border_1()
+                .border_color(theme.card)
+                .bg(dot_color),
+        );
     }
     // The computer it is on, when that is not this Mac: a few letters on the other corner, for the same pane number
     // and the same program on two computers are two circles that look alike.
@@ -430,6 +486,40 @@ fn circle(
                 .text_color(theme.on_fill)
                 .child(SharedString::from(helpers.min(99).to_string())),
         );
+    } else {
+        // Under the circle, when no helper badge stands there: how much of the primary limit is used (`39%`), or how
+        // long the agent has been at its state (`2m`).
+        let sub = primary
+            .map(|part| (format!("{}%", part.percent), limit_tone(part, &theme)))
+            .or_else(|| (agent.look != Look::Idle && agent.for_secs >= 60).then(|| (rail::brief(agent.for_secs), theme.text_dim)));
+        if let Some((words, color)) = sub {
+            circle = circle.child(
+                div()
+                    .absolute()
+                    .left(px(-4.0))
+                    .right(px(-4.0))
+                    .bottom(px(-5.0))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .h(px(13.0))
+                            .px(px(4.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.card_border)
+                            .bg(theme.card)
+                            .text_size(px(8.5))
+                            .line_height(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(color)
+                            .child(SharedString::from(words)),
+                    ),
+            );
+        }
     }
     circle
 }
@@ -566,9 +656,17 @@ impl Render for Pill {
             let key = agent.key.clone();
             let selected = open.as_ref() == Some(&key);
             let pill = pill.clone();
-            circle(ix, agent, chips[ix].as_deref(), selected, theme, clock).on_click(move |_: &ClickEvent, _, cx| {
-                emit(&pill, RailEvent::Pick(key.clone()), cx)
-            })
+            let hover_pill = pill.clone();
+            let hover_key = key.clone();
+            circle(ix, agent, chips[ix].as_deref(), selected, theme, clock)
+                .on_hover(move |&hovered, _, cx| {
+                    if hovered {
+                        emit(&hover_pill, RailEvent::Peek(hover_key.clone()), cx);
+                    }
+                })
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    emit(&pill, RailEvent::Pick(key.clone()), cx)
+                })
         });
 
         let rest = div()
@@ -605,7 +703,21 @@ impl Render for Pill {
                 }),
             );
 
+        // The edge facing the screen has a crisp docked spine, while the inner side rounds out toward the card.
+        let spine = div()
+            .absolute()
+            .top(px(14.0))
+            .bottom(px(14.0))
+            .w(px(2.0))
+            .rounded_full()
+            .bg(if open.is_some() { theme.accent.opacity(0.45) } else { theme.card_border });
+        let spine = match side {
+            Side::Left => spine.left(px(0.0)),
+            Side::Right => spine.right(px(0.0)),
+        };
+
         let capsule = div()
+            .relative()
             .w(px(PILL_WIDTH as f32))
             .h(px(rail::pill_height(agents.len()) as f32))
             .flex_none()
@@ -617,6 +729,7 @@ impl Render for Pill {
             .border_1()
             .border_color(theme.card_border)
             .bg(theme.card)
+            .child(spine)
             .when(shown > 0, |this| {
                 this.child(
                     div()
@@ -1007,10 +1120,101 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
         .children(button)
 }
 
+/// What the card shows of the agent's limits (`5h` and `7d`), with a bar for each, a dot where it is going faster than
+/// its time, and when it resets.
+fn limits_block(said: &crate::limits::Said, theme: Theme) -> gpui_kit::Div {
+    let gauge = |label: &'static str, part: &crate::limits::Part| {
+        let color = limit_tone(part, &theme);
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .gap(px(5.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .text_size(px(11.0))
+                    .line_height(px(14.0))
+                    .child(div().font_weight(FontWeight::MEDIUM).text_color(theme.text_dim).child(label))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(SharedString::from(format!("{}%", part.percent))),
+                    )
+                    .when(part.pace == crate::limits::Pace::Over, |this| {
+                        this.child(div().flex_none().size(px(5.0)).rounded_full().bg(theme.warn))
+                    })
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(10.5))
+                            .text_color(theme.text_faint)
+                            .child(SharedString::from(part.at.clone())),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(5.0))
+                    .rounded_full()
+                    .bg(theme.text_faint.opacity(0.22))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(part.fill.clamp(0.0, 1.0)))
+                            .rounded_full()
+                            .bg(color),
+                    ),
+            )
+    };
+    div()
+        .h(px(rail::LIMITS as f32))
+        .w_full()
+        .flex_none()
+        .px(px(10.0))
+        .py(px(6.0))
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(theme.card_border)
+        .bg(theme.chip)
+        .when(said.old.is_some(), |this| this.opacity(0.75))
+        .children(said.five.as_ref().map(|part| gauge("5h", part)))
+        .children(said.week.as_ref().map(|part| gauge("7d", part)))
+}
+
+/// The small pointer tab on the side of the card that faces the rail, level with the circle the card opened from.
+fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
+    let beak = div()
+        .absolute()
+        .top(relative(0.5))
+        .mt(px(-8.0))
+        .w(px(6.0))
+        .h(px(16.0))
+        .rounded_full()
+        .border_1()
+        .border_color(theme.card_border)
+        .bg(theme.card);
+    match side {
+        Side::Left => beak.left(px(PAD as f32 - 3.0)),
+        Side::Right => beak.right(px(PAD as f32 - 3.0)),
+    }
+}
+
 impl Render for CardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let theme = state.theme;
+        let side = state.side;
         let mono = state.mono.clone();
         let Some(card) = state.card.clone() else {
             return div().size_full().into_any_element();
@@ -1111,18 +1315,9 @@ impl Render for CardView {
             .flex()
             .flex_col()
             .gap(px(rail::BLOCK as f32));
-        // What is used of the limits of this agent, when it has told: a dim line that opens the body, right under its name.
-        if let Some(line) = crate::limits::line_for(&agent.name) {
-            body = body.child(
-                div()
-                    .h(px(rail::LIMITS as f32))
-                    .flex_none()
-                    .truncate()
-                    .text_size(px(11.5))
-                    .line_height(px(16.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(line)),
-            );
+        // What is used of the limits of this agent, when it has told: a pair of bars right under its name.
+        if let Some(said) = crate::limits::said_for(&agent.name) {
+            body = body.child(limits_block(&said, theme));
         }
         if let Some(silence) = agent.silence {
             body = body.child(silence_note(silence, &key, theme, &pill));
@@ -1542,6 +1737,7 @@ impl Render for CardView {
         };
 
         div()
+            .relative()
             .size_full()
             .p(px(PAD as f32))
             .key_context("RailCard")
@@ -1553,6 +1749,7 @@ impl Render for CardView {
                     this.send(window, cx);
                 }
             }))
+            .child(card_beak(side, theme))
             .child(
                 div()
                     .relative()
@@ -2289,5 +2486,21 @@ mod tests {
         assert!(card_enter_reveals(&schedules.agent.key, true), "Enter on Schedules card reveals even if reply field has text");
         assert!(!card_enter_reveals(&(None, 1), true), "Enter on an agent card sends reply text when field is non-empty");
         assert!(card_enter_reveals(&(None, 1), false), "Enter on an agent card reveals when field is empty");
+    }
+
+    #[test]
+    fn limit_tone_warns_when_over_pace_or_nearly_full() {
+        let theme = Theme::new(crate::theme::Appearance::Dark);
+        let part = |percent: u32, pace: crate::limits::Pace| crate::limits::Part {
+            percent,
+            fill: percent as f32 / 100.0,
+            pace,
+            resets_in: "2h".to_string(),
+            at: "23:00".to_string(),
+        };
+        assert_eq!(limit_tone(&part(39, crate::limits::Pace::On), &theme), theme.ok);
+        assert_eq!(limit_tone(&part(39, crate::limits::Pace::Over), &theme), theme.warn);
+        assert_eq!(limit_tone(&part(80, crate::limits::Pace::Under), &theme), theme.warn);
+        assert_eq!(limit_tone(&part(92, crate::limits::Pace::On), &theme), theme.danger);
     }
 }

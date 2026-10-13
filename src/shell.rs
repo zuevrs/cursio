@@ -2735,6 +2735,14 @@ impl Shell {
                 self.rail_pointer.set(*on);
                 self.rail.set_hovered(*on);
             }
+            RailEvent::Peek(key) => {
+                // When a card is already open and no answer is being held, moving along the circles shows each in turn.
+                if self.rail_card.is_some() && self.rail_card.as_ref() != Some(key) && self.rail_pending.is_none() {
+                    self.rail_card = Some(key.clone());
+                } else {
+                    return;
+                }
+            }
         }
         self.refresh_rail(window, cx);
     }

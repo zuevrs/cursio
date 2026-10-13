@@ -1518,10 +1518,13 @@ impl ChatView {
             let ask_ix = log.items.iter().rposition(|item| matches!(item, Item::Ask(other) if other.id == ask.id));
             let title = ask.title.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
             let step = ask.shape.step.filter(|(_, of)| *of > 1).map(|(at, of)| format!("{at}/{of}"));
-            let warn = legible_on(theme.warn, field_ground(theme), theme);
+            let ground = mix(field_ground(theme), theme.warn, 0.08);
+            let warn = legible_on(theme.warn, ground, theme);
             return Some(
-                pill.cursor_pointer()
-                    .hover(|style| style.bg(mix(field_ground(theme), theme.text, 0.06)))
+                pill.bg(ground)
+                    .border_color(theme.warn.opacity(0.42))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(mix(ground, theme.text, 0.06)))
                     .when_some(ask_ix, |this, ix| {
                         this.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.reveal(ix, cx);
@@ -1533,6 +1536,7 @@ impl ChatView {
                         this.child(div().flex_none().font_family(self.mono.clone()).text_color(dim(theme)).child(SharedString::from(step)))
                     })
                     .child(div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {title}"))))
+                    .child(div().flex_none().child(glyph(assets::CHEVRON_UP, 11.0, warn)))
                     .into_any_element(),
             );
         }
