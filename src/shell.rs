@@ -6,6 +6,7 @@
 use crate::actions::*;
 use crate::config::{Config, MachineConfig, State, SummonStyle, WindowState};
 use crate::config_edit::{self, Pick};
+use crate::farwatch;
 use crate::hotkey::{self, Hotkey};
 use crate::machines::{self, Chip, Known, Machines, MachinesEvent, Status};
 use crate::menu::{self, Press};
@@ -33,6 +34,9 @@ use gpui_kit::{
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
+
+mod watching;
+use watching::{FarJob, Watching};
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -201,6 +205,8 @@ pub struct Shell {
     rail_dragged: Option<Instant>,
     /// How many answers were picked, to tell them apart.
     rail_answers: u64,
+    /// The computers that are watched whether or not they are open: asked now and then, and what they say is on the rail.
+    far: Watching,
     /// The card was brought with the inbox key: when it is answered, the next
     /// agent that wants the user is shown, until there is none.
     rail_inbox: bool,
@@ -358,6 +364,7 @@ impl Shell {
             rail_moving: false,
             rail_dragged: None,
             rail_answers: 0,
+            far: Watching::new(),
             rail_inbox: false,
             settings: None,
             _settings_events: None,
@@ -388,6 +395,7 @@ impl Shell {
         for name in &state.machines {
             shell.open_machine(name, false, window, cx);
         }
+        shell.sync_watches(window, cx);
         shell.refresh_rail(window, cx);
         shell
     }
@@ -513,7 +521,11 @@ impl Shell {
                 };
                 self.machines
                     .update(cx, |machines, cx| machines.set_status(name, Status::Ready, cx));
-                if self.restore_front.as_deref() == Some(name) {
+                // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
+                if let Some(pane) = self.far.take_reveal(name) {
+                    self.select(ix, window, cx);
+                    workspace.update(cx, |workspace, cx| workspace.reveal(pane, window, cx));
+                } else if self.restore_front.as_deref() == Some(name) {
                     self.select(ix, window, cx);
                 } else if in_front {
                     workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
@@ -1051,6 +1063,7 @@ impl Shell {
                 .map(|machine| Known { name: machine.name.clone().into(), host: machine.host.clone().into() })
                 .collect();
             self.machines.update(cx, |machines, cx| machines.set_known(known, cx));
+            self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);
         self.publish_extras(cx);
@@ -1729,7 +1742,7 @@ impl Shell {
         if self.scripted {
             return;
         }
-        let waiting = self.machines.read(cx).waiting();
+        let waiting = self.machines.read(cx).waiting() + self.far_waiting(cx);
         let away = waiting > 0 && !window.is_window_active();
         #[cfg(target_os = "macos")]
         {
@@ -1750,16 +1763,21 @@ impl Shell {
         let mut agents = Vec::new();
         let mut elsewhere = Vec::new();
         for machine in &self.list {
+            // What a computer says over its own session is what it has, unless it is watched and the session is not there:
+            // then it is what it was asked (a workspace that is being reconnected shows what was, which is not to be believed).
+            if machine.spec.is_some() && self.is_polled(&machine.name, cx) {
+                continue;
+            }
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 agents.extend(workspace.read(cx).agents(cx));
                 elsewhere.extend(workspace.read(cx).elsewhere_agents());
             }
         }
-        rail::arrange(&mut agents);
-        // The ones that were started outside Cursio come after all of the panes' (the most pressing of them first).
-        rail::arrange(&mut elsewhere);
-        agents.extend(elsewhere);
-        agents
+        // The computers that are watched and not open: their agents come after those of the ones that are, and an entry
+        // for each that cannot be reached comes last. The ones started outside Cursio come after all of the panes'.
+        let (asked, away) = self.far_agents(cx);
+        agents.extend(asked);
+        farwatch::in_order(agents, elsewhere, away)
     }
 
     /// The workspace of a machine, once it is connected.
@@ -1779,6 +1797,11 @@ impl Shell {
     fn rail_card_of(&self, agents: &[rail::Agent], cx: &App) -> Option<rail::Card> {
         let key = self.rail_card.as_ref()?;
         let agent = agents.iter().find(|agent| &agent.key == key)?.clone();
+        // The screen of an agent of a computer that is not open is not here: what it asks was read over ssh.
+        if self.is_far(key, cx) || agent.is_gone() {
+            let menu = (agent.look == Look::Waiting).then(|| self.far_menu_of(key)).flatten();
+            return Some(rail::Card { agent, menu, tail: Vec::new(), pending: self.rail_pending.clone() });
+        }
         let screen = self
             .workspace_of(&key.0)
             .and_then(|workspace| workspace.read(cx).pane_screen(key.1, cx))
@@ -1798,6 +1821,8 @@ impl Shell {
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
         let agents = self.rail_agents(cx);
+        self.wake_watching(window, cx);
+        self.read_far_menu(&agents, window, cx);
         if self.rail_card.as_ref().is_some_and(|key| !agents.iter().any(|agent| &agent.key == key)) {
             // The agent is gone, and so is its card.
             self.rail_card = None;
@@ -2007,6 +2032,7 @@ impl Shell {
     /// in which the user can take it back, and then it is sent. An answer
     /// that was held before goes now: one at a time is held.
     fn answer_later(&mut self, key: &rail::Key, option: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let far = self.is_far(key, cx);
         let picked = self
             .rail
             .state
@@ -2017,8 +2043,9 @@ impl Shell {
             .and_then(|card| {
                 let menu = card.menu.as_ref()?;
                 // A choice that has no keys (where the cursor is is not known)
-                // cannot be made, and is not held out as if it could.
-                if menu::answer(menu, option).is_empty() {
+                // cannot be made, and is not held out as if it could. What a computer that is not open asks was read
+                // there, and which keys it takes is for that computer to say when it is pressed.
+                if !far && menu::answer(menu, option).is_empty() {
                     return None;
                 }
                 Some((menu.options.get(option)?.clone(), card.agent.title().to_string()))
@@ -2026,37 +2053,54 @@ impl Shell {
         let Some((label, title)) = picked else {
             return;
         };
-        self.send_held(cx);
+        self.send_held(window, cx);
         let hold = self.config.rail.undo;
+        self.rail_answers += 1;
+        let serial = self.rail_answers;
         if hold <= 0.0 {
-            if !self.send_answer(key, option, Some(&label), cx) {
+            if far {
+                let held = rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held };
+                self.send_held_far(held, window, cx);
+            } else if !self.send_answer(key, option, Some(&label), cx) {
                 self.rail_card = None;
                 self.move_on(key, cx);
             }
             return;
         }
-        self.rail_answers += 1;
-        let serial = self.rail_answers;
-        self.rail_pending = Some(rail::Pending { key: key.clone(), title, option, label, hold, serial });
+        self.rail_pending = Some(rail::Pending { key: key.clone(), title, option, label, hold, serial, stage: rail::Stage::Held });
         self.rail_pending_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs_f32(hold)).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Not taken back, and not replaced by another.
-                if this.rail_pending.as_ref().is_some_and(|held| held.serial == serial) {
-                    this.send_held(cx);
+                if this.rail_pending.as_ref().is_some_and(|held| held.serial == serial && held.is_held()) {
+                    this.send_held(window, cx);
                     this.refresh_rail(window, cx);
                 }
             });
         }));
     }
 
+    /// Sends an answer that was held to an agent of a computer that is not open: over ssh, with the card saying so.
+    fn send_held_far(&mut self, held: rail::Pending, window: &Window, cx: &mut Context<Self>) {
+        let job = FarJob::Choose { option: held.option, label: held.label.clone() };
+        self.send_far(held, job, true, window, cx);
+    }
+
     /// Sends the answer that is held, if there is one, without waiting for
     /// the rest of its time.
-    fn send_held(&mut self, cx: &mut Context<Self>) {
+    fn send_held(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.rail_pending_task = None;
+        // One that is on its way to another computer, or that did not get there, is not held: it is not for this to send.
+        if self.rail_pending.as_ref().is_some_and(|held| !held.is_held()) {
+            return;
+        }
         let Some(held) = self.rail_pending.take() else {
             return;
         };
+        if self.is_far(&held.key, cx) {
+            self.send_held_far(held, window, cx);
+            return;
+        }
         // Answered, and the question over: the card of the one that asked has said what it had to. A question that goes on
         // (a box ticked, the next of several) keeps its card, which shows what comes next.
         if self.send_answer(&held.key, held.option, Some(&held.label), cx) {
@@ -2070,6 +2114,11 @@ impl Shell {
 
     /// Takes back the answer that was held: nothing is sent.
     fn take_back(&mut self) {
+        // An answer that is on its way to another computer cannot be taken back: the card goes on saying so until it is
+        // there, or says why it is not.
+        if self.rail_pending.as_ref().is_some_and(|held| held.stage == rail::Stage::Sending) {
+            return;
+        }
         self.rail_pending = None;
         self.rail_pending_task = None;
     }
@@ -2146,12 +2195,13 @@ impl Shell {
             state.agents.len()
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
+        let chips = rail::host_chips(&state.agents);
         for (ix, agent) in state.agents.iter().enumerate() {
             out.push_str(&format!(
                 "{}: {} | {} | {} | machine {} | task {} | activity {} | said {}{}{}\n",
                 ix + 1,
                 agent.title(),
-                agent.look.word(),
+                agent.word(),
                 dash(&agent.place),
                 agent.machine().unwrap_or("-"),
                 dash(&agent.task),
@@ -2162,6 +2212,19 @@ impl Shell {
             ));
             if !agent.mark.is_empty() {
                 out.push_str(&format!("   mark: {}\n", agent.mark.words()));
+            }
+            if let Some(chip) = &chips[ix] {
+                out.push_str(&format!("   chip: {chip}\n"));
+            }
+            if let Some(gone) = &agent.gone {
+                out.push_str(&format!(
+                    "   unreachable: {} | agents {} | waiting {} | why {} | {}\n",
+                    gone.seen_words(),
+                    gone.agents,
+                    gone.waiting,
+                    gone.why.as_deref().unwrap_or("-"),
+                    if gone.stuck { "stuck" } else { "asked again by itself" },
+                ));
             }
             if let Some(outside) = &agent.outside {
                 out.push_str(&format!(
@@ -2212,12 +2275,18 @@ impl Shell {
             }
             if let Some(held) = &card.pending {
                 out.push_str(&format!(
-                    "held: {} to {} (choice {}) for {}s\n",
+                    "held: {} to {} (choice {}) for {}s{}\n",
                     held.label,
                     held.title,
                     held.option + 1,
-                    held.hold
+                    held.hold,
+                    match &held.stage {
+                        rail::Stage::Held => String::new(),
+                        rail::Stage::Sending => " | sending".to_string(),
+                        rail::Stage::Failed(why) => format!(" | failed: {why}"),
+                    }
                 ));
+                out.push_str(&format!("footer: {}\n", held.words(held.key == card.agent.key)));
             }
         } else {
             out.push_str("card: none\n");
@@ -2227,6 +2296,7 @@ impl Shell {
                 out.push_str(&format!("{name} frame: {:.0} {:.0} {:.0} {:.0}\n", frame.x, frame.y, frame.w, frame.h));
             }
         }
+        out.push_str(&self.watching_report(cx));
         out
     }
 
@@ -2286,6 +2356,7 @@ impl Shell {
             "dismiss" => Some(RailEvent::Dismiss),
             "continue" => card.map(RailEvent::Continue),
             "forget" => card.map(RailEvent::Forget),
+            "retry" => card.map(RailEvent::Retry),
             // The pointer comes onto the rail, or goes off it.
             "hover" => Some(RailEvent::Hover(text.trim() != "off")),
             _ => None,
@@ -2323,6 +2394,19 @@ impl Shell {
             | RailEvent::Clear(key)
             | RailEvent::SetUp(key)
                 if crate::workspace::elsewhere::is_elsewhere(key.1) => {}
+            // The entry of a computer that cannot be reached is no pane: it can be asked again, and the computer opened.
+            RailEvent::Retry(key) => {
+                if let Some(name) = &key.0 {
+                    self.ask_soon(name, 0, window, cx);
+                }
+            }
+            RailEvent::Reply(key, _)
+            | RailEvent::Choose(key, _)
+            | RailEvent::Answer(key, _)
+            | RailEvent::Interrupt(key)
+            | RailEvent::Clear(key)
+            | RailEvent::SetUp(key)
+                if key.1 == rail::UNREACHABLE => {}
             RailEvent::Continue(key) => {
                 if crate::workspace::elsewhere::is_elsewhere(key.1)
                     && let Some(workspace) = self.workspace_of(&key.0)
@@ -2353,6 +2437,12 @@ impl Shell {
                 self.rail_card = None;
                 self.reveal_pane(&key.0, key.1, window, cx);
             }
+            // What would be set up is on the other computer, and is not something to do from here.
+            RailEvent::SetUp(key) if self.is_far(key, cx) => {}
+            RailEvent::Reply(key, text) if self.is_far(key, cx) => {
+                // Over ssh, with the card saying so while it is on its way: the card stays until it is there.
+                self.reply_far(key, text, window, cx);
+            }
             RailEvent::Reply(key, text) => {
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
@@ -2361,6 +2451,24 @@ impl Shell {
                 // or on to the next that asks, from the inbox.
                 self.rail_card = None;
                 self.move_on(key, cx);
+            }
+            RailEvent::Choose(key, option) if self.is_far(key, cx) => {
+                let card = self.rail.state.read(cx).card.as_ref().filter(|card| &card.agent.key == key).cloned();
+                if let Some((card, menu)) = card.and_then(|card| card.menu.clone().map(|menu| (card, menu)))
+                    && let Some(label) = menu.options.get(*option)
+                {
+                    self.rail_answers += 1;
+                    let held = rail::Pending {
+                        key: key.clone(),
+                        title: card.agent.title().to_string(),
+                        option: *option,
+                        label: label.clone(),
+                        hold: 0.0,
+                        serial: self.rail_answers,
+                        stage: rail::Stage::Held,
+                    };
+                    self.send_held_far(held, window, cx);
+                }
             }
             RailEvent::Choose(key, option) => {
                 self.send_answer(key, *option, None, cx);
@@ -2373,6 +2481,7 @@ impl Shell {
                     self.rail_card = Some(to);
                 }
             }
+            RailEvent::Interrupt(key) if self.is_far(key, cx) => self.stop_far(key, window, cx),
             RailEvent::Interrupt(key) => {
                 if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| {
@@ -2381,7 +2490,14 @@ impl Shell {
                 }
             }
             RailEvent::Clear(key) => {
-                if let Some(workspace) = self.workspace_of(&key.0) {
+                if self.is_far(key, cx) {
+                    // What a computer that is not open said is looked at here and not there: it is hidden until it changes.
+                    if let Some(watch) =
+                        key.0.as_deref().and_then(|name| self.far.watches.iter_mut().find(|watch| watch.name == name))
+                    {
+                        watch.clear(key.1);
+                    }
+                } else if let Some(workspace) = self.workspace_of(&key.0) {
                     workspace.update(cx, |workspace, cx| workspace.clear_status(key.1, cx));
                 }
                 self.rail_card = None;
@@ -2427,15 +2543,26 @@ impl Shell {
             Some(name) => self.list.iter().position(|slot| &slot.name == name),
         };
         let Some(ix) = ix else {
+            // A computer that is not open (one that is watched, whose agents are on the rail, or whose notification was
+            // clicked): it is opened, and the pane is shown when it is there.
+            if let Some(name) = machine {
+                self.reveal_when_open(name, pane, window, cx);
+            }
             return;
         };
-        self.select(ix, window, cx);
-        if let Slot::Ready { workspace, .. } = &self.list[ix].slot {
-            workspace.update(cx, |workspace, cx| {
-                workspace.reveal(pane, window, cx);
-            });
+        match &self.list[ix].slot {
+            Slot::Ready { workspace, .. } => {
+                let workspace = workspace.clone();
+                self.select(ix, window, cx);
+                workspace.update(cx, |workspace, cx| workspace.reveal(pane, window, cx));
+                self.show(window, cx);
+            }
+            // Still being reached, or not reached: it is the one in front, and the pane is shown once it is connected.
+            _ => {
+                let name = self.list[ix].name.clone();
+                self.reveal_when_open(&name, pane, window, cx);
+            }
         }
-        self.show(window, cx);
     }
 
     /// The tag of the last notification, for tests.
@@ -2455,7 +2582,7 @@ impl Shell {
                 note.body
             ));
         }
-        out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting()));
+        out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
         out
     }
 

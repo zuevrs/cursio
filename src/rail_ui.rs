@@ -75,6 +75,8 @@ pub enum RailEvent {
     Continue(Key),
     /// An agent that runs outside Cursio: send it away until it says something new.
     Forget(Key),
+    /// The entry of a computer that cannot be reached: ask it again now.
+    Retry(Key),
 }
 
 /// What the rail's windows show.
@@ -207,7 +209,13 @@ fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
     let inset = RING + RING_GAP;
     // An agent that runs outside Cursio is a ring and no more: it is not Cursio's, and has no colour of its own to
     // show. One that is at work and has been quiet for long is dimmer still.
-    if let Some(outside) = &agent.outside {
+    // A computer that cannot be reached is the same ring, fainter still: it is no agent, and nothing is known of it.
+    let faint = match (&agent.gone, &agent.outside) {
+        (Some(_), _) => Some(0.4),
+        (None, Some(outside)) => Some(if outside.quiet_secs.is_some() { 0.45 } else { 0.85 }),
+        (None, None) => None,
+    };
+    if let Some(opacity) = faint {
         return div()
             .absolute()
             .top(px(inset))
@@ -222,7 +230,7 @@ fn avatar(agent: &Agent, size: f32, theme: Theme) -> gpui_kit::Div {
             .text_size(px((size - inset * 2.0) * 0.36))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.text_dim)
-            .opacity(if outside.quiet_secs.is_some() { 0.45 } else { 0.85 })
+            .opacity(opacity)
             .child(SharedString::from(agent.monogram()));
     }
     widgets::disc(size - inset * 2.0, agent.tint(), face_of(agent), None, theme)
@@ -271,7 +279,14 @@ fn wash(tone: Hsla, theme: Theme) -> gpui_kit::Div {
 
 /// The circle of an agent. A ring says how it is: one that turns for work,
 /// one that breathes for a question, a still one for what is over.
-fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duration) -> Stateful<gpui_kit::Div> {
+fn circle(
+    ix: usize,
+    agent: &Agent,
+    chip: Option<&str>,
+    selected: bool,
+    theme: Theme,
+    clock: Duration,
+) -> Stateful<gpui_kit::Div> {
     let tone = tone(agent.look, &theme);
     let size = DOT as f32;
     let mut circle = div()
@@ -356,6 +371,31 @@ fn circle(ix: usize, agent: &Agent, selected: bool, theme: Theme, clock: Duratio
             );
         }
         Look::Idle => {}
+    }
+    // The computer it is on, when that is not this Mac: a few letters on the other corner, for the same pane number
+    // and the same program on two computers are two circles that look alike.
+    if let Some(chip) = chip {
+        circle = circle.child(
+            div()
+                .absolute()
+                .left(px(-5.0))
+                .top(px(-4.0))
+                .h(px(14.0))
+                .min_w(px(14.0))
+                .px(px(3.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_2()
+                .border_color(theme.overlay)
+                .bg(theme.text_dim)
+                .text_size(px(8.0))
+                .line_height(px(10.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.overlay)
+                .child(SharedString::from(chip.to_string())),
+        );
     }
     // The helpers it has at work (its subagents): how many, as a number on
     // the corner of its circle.
@@ -513,11 +553,12 @@ impl Render for Pill {
             return root.relative().overflow_hidden().child(notch(&agents, side, theme, clock));
         }
 
+        let chips = rail::host_chips(&agents);
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
             let selected = open.as_ref() == Some(&key);
             let pill = pill.clone();
-            circle(ix, agent, selected, theme, clock).on_click(move |_: &ClickEvent, _, cx| {
+            circle(ix, agent, chips[ix].as_deref(), selected, theme, clock).on_click(move |_: &ClickEvent, _, cx| {
                 emit(&pill, RailEvent::Pick(key.clone()), cx)
             })
         });
@@ -1037,7 +1078,7 @@ impl Render for CardView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tone)
                     .child(div().size(px(6.0)).rounded_full().bg(tone))
-                    .child(agent.look.word()),
+                    .child(agent.word()),
             )
             .child(round_button("rail-card-close", assets::CLOSE, theme, 24.0).on_click({
                 let pill = pill.clone();
@@ -1294,7 +1335,54 @@ impl Render for CardView {
                 }))
                 .child(div().flex_1())
         });
+        // The entry of a computer that cannot be reached has no pane either: it can be asked again, and the computer
+        // can be opened (which says why in its own words, and tries to connect).
+        let gone_footer = agent.gone.as_ref().map(|_| {
+            div()
+                .h(px(FOOTER as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(action("rail-retry", assets::OPEN, "Try again", theme).on_click({
+                    let (pill, key) = (pill.clone(), key.clone());
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Retry(key.clone()), cx)
+                }))
+                .child(action("rail-open", assets::OPEN, "Open computer", theme).on_click({
+                    let (pill, key) = (pill.clone(), key.clone());
+                    move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx)
+                }))
+                .child(div().flex_1())
+        });
+        let outside_footer = outside_footer.or(gone_footer);
         let footer = match &card.pending {
+            // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
+            // not get there it says why, with a way to put the words away.
+            Some(held) if !held.is_held() => {
+                let failed = matches!(held.stage, rail::Stage::Failed(_));
+                div()
+                    .h(px(FOOTER as f32))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .when(failed, |this| {
+                        this.child(action("rail-undo", assets::CHECK, "Dismiss", theme).on_click({
+                            let pill = pill.clone();
+                            move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Undo, cx)
+                        }))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.0))
+                            .line_height(px(14.0))
+                            .text_color(if failed { theme.warn } else { theme.text_dim })
+                            .child(SharedString::from(held.words(held.key == key))),
+                    )
+            }
             // An answer is on its way, and can be taken back until it goes.
             Some(held) => div()
                 .h(px(FOOTER as f32))
@@ -1657,7 +1745,7 @@ impl Host {
         if self.forced && self.show != Show::Never && !agents.is_empty() {
             return true;
         }
-        rail::wanted(self.show, agents.len(), window_in_front, dismissed)
+        rail::wanted(self.show, rail::shown_count(agents), window_in_front, dismissed)
     }
 
     /// Puts what the windows show in order, and the windows with it: opened
@@ -2016,6 +2104,7 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            gone: None,
         }
     }
 

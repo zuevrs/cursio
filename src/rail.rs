@@ -124,6 +124,56 @@ pub struct Agent {
     /// Set for an agent that was not started in a pane of Cursio: where it is, and how it can be gone back to. It has
     /// no pane to answer in, so it has no reply, no Stop and no Open.
     pub outside: Option<Outside>,
+    /// Set for the one entry that stands for a computer that cannot be reached: it is no agent, and has no pane.
+    pub gone: Option<Gone>,
+}
+
+/// The pane number of the entry of a computer that cannot be reached: no pane has it (the panes a window asked for are
+/// counted up from nothing, the ones a server started from 2^20), and it is below the numbers of the agents that run
+/// outside Cursio, which are not to be clicked as panes are.
+pub const UNREACHABLE: u32 = 0x7fff_ffff;
+
+/// What the rail says of a computer that cannot be reached, in place of the agents it had (which may have finished,
+/// may have asked for something, may be where they were: nobody here knows, and a row that says "Needs you" for what
+/// may have been answered an hour ago is worse than none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    /// How long ago it last answered, in seconds; none when it never has since Cursio started.
+    pub last_seen_secs: Option<u64>,
+    /// How many agents it had then, and how many of them waited for the user.
+    pub agents: usize,
+    pub waiting: usize,
+    /// Why, in a line, when ssh said.
+    pub why: Option<String>,
+    /// No waiting mends it: a person has to do something, and Cursio does not try again until it is told to.
+    pub stuck: bool,
+}
+
+impl Gone {
+    /// `last seen 4m ago`, or that it has not been reached.
+    pub fn seen_words(&self) -> String {
+        match self.last_seen_secs {
+            Some(secs) => format!("last seen {} ago", brief(secs)),
+            None => "not reached yet".to_string(),
+        }
+    }
+
+    /// What the card says: what it had, why it is not heard from, and what Cursio does about it.
+    pub fn words(&self) -> String {
+        let had = match (self.agents, self.waiting) {
+            (0, _) => "It had no agents then".to_string(),
+            (1, 0) => "It had 1 agent then".to_string(),
+            (1, _) => "It had 1 agent then, and it waited for you".to_string(),
+            (many, 0) => format!("It had {many} agents then"),
+            (many, waiting) => format!("It had {many} agents then, {waiting} of them waiting for you"),
+        };
+        let seen = if self.last_seen_secs.is_some() { had } else { "Nothing is known of it yet".to_string() };
+        let then = if self.stuck { "Cursio waits for you to put that right" } else { "Cursio asks again by itself" };
+        match &self.why {
+            Some(why) => format!("{seen}. {why}. {then}."),
+            None => format!("{seen}. {then}."),
+        }
+    }
 }
 
 /// What an agent that runs outside Cursio has that one in a pane has not.
@@ -148,6 +198,16 @@ impl Agent {
 
     pub fn machine(&self) -> Option<&str> {
         self.key.0.as_deref()
+    }
+
+    /// The entry that stands for a computer that cannot be reached.
+    pub fn is_gone(&self) -> bool {
+        self.gone.is_some()
+    }
+
+    /// What the circle's state says in words: an entry for a computer that is away is not "Idle".
+    pub fn word(&self) -> &'static str {
+        if self.gone.is_some() { "Unreachable" } else { self.look.word() }
     }
 
     /// What it is called in the rail: its seat, else what it is.
@@ -185,6 +245,62 @@ pub fn monogram(name: &str) -> String {
         (Some(first), Some(second)) => first.chars().take(1).chain(second.chars().take(1)).filter_map(capital).collect(),
         (Some(one), None) => one.chars().take(2).filter_map(capital).collect(),
     }
+}
+
+/// The short words that tell computers apart on the circles of the rail, one for each of `machines` in the order given:
+/// two letters where they are enough (the initials of two words, else the first two letters), more of the name when two
+/// computers would be called the same, and a number after the first three letters when even that is not enough. Always
+/// capitals, as a monogram is, and never more than four letters.
+pub fn host_labels(machines: &[&str]) -> Vec<String> {
+    fn label(name: &str, level: usize) -> String {
+        let parts: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric()).filter(|part| !part.is_empty()).collect();
+        let short: String = if level == 0 && parts.len() >= 2 {
+            parts.iter().take(2).filter_map(|part| part.chars().next()).collect()
+        } else {
+            parts.concat().chars().take(level + 2).collect()
+        };
+        match short.to_uppercase() {
+            capitals if capitals.is_empty() => "?".to_string(),
+            capitals => capitals,
+        }
+    }
+    let unique = |labels: &[String]| labels.iter().enumerate().all(|(at, one)| !labels[..at].contains(one));
+    for level in 0..=2 {
+        let labels: Vec<String> = machines.iter().map(|name| label(name, level)).collect();
+        if unique(&labels) {
+            return labels;
+        }
+    }
+    // The same four letters at the start: told apart by their place in the list.
+    machines
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let first: String = label(name, 1).chars().take(3).collect();
+            format!("{first}{}", at + 1)
+        })
+        .collect()
+}
+
+/// For each agent, the chip that says which computer it is on: none for one on this Mac, and none for the entry of a
+/// computer that cannot be reached (it is the computer itself, and its circle says the name).
+pub fn host_chips(agents: &[Agent]) -> Vec<Option<String>> {
+    let mut machines: Vec<&str> = Vec::new();
+    for agent in agents.iter().filter(|agent| !agent.is_gone()) {
+        if let Some(machine) = agent.machine()
+            && !machines.contains(&machine)
+        {
+            machines.push(machine);
+        }
+    }
+    let labels = host_labels(&machines);
+    agents
+        .iter()
+        .map(|agent| {
+            let machine = agent.machine().filter(|_| !agent.is_gone())?;
+            machines.iter().position(|one| *one == machine).map(|at| labels[at].clone())
+        })
+        .collect()
 }
 
 /// A short while, as a small label says it: `12s`, `3m`, `1h 05m`.
@@ -274,6 +390,13 @@ impl Dismissal {
     }
 }
 
+/// How many of the entries are worth the rail being on the screen for: the entry of a computer that cannot be reached
+/// counts when it stands for agents that were there (the rail would go away with them, and say nothing), and not when
+/// it stands for none (a computer that is off is no reason for a pill to come up; it is shown when something else is).
+pub fn shown_count(agents: &[Agent]) -> usize {
+    agents.iter().filter(|agent| agent.gone.as_ref().is_none_or(|gone| gone.agents > 0)).count()
+}
+
 /// Whether the rail is on the screen.
 pub fn wanted(show: Show, agents: usize, window_in_front: bool, dismissed: bool) -> bool {
     if agents == 0 || dismissed {
@@ -317,13 +440,41 @@ pub struct Pending {
     /// Which answer it is: what moves while it is held starts again with a
     /// new one.
     pub serial: u64,
+    /// How far it has come.
+    pub stage: Stage,
+}
+
+/// How far an answer picked on the card has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Held back, for the user to take it back.
+    Held,
+    /// Said to another computer over ssh, and not answered yet: it cannot be taken back.
+    Sending,
+    /// It did not get there, and it is not kept: the user has seen the question, may have answered it another way, and
+    /// a "yes" that comes later to a permission that has changed is worse than one that never came.
+    Failed(String),
 }
 
 impl Pending {
     /// What the footer says while the answer is held: what is being done, and to whom when that is not the agent the card
     /// is of (`here` says whether it is). A row that ticks something is marked, not sent, and the rows that end a form
-    /// send what was ticked.
+    /// send what was ticked. On its way to another computer it says so, and when it did not get there it says that.
     pub fn words(&self, here: bool) -> String {
+        let on = self.key.0.as_deref().map(|machine| format!(" on {machine}")).unwrap_or_default();
+        match &self.stage {
+            Stage::Held => self.held_words(here),
+            Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
+            Stage::Failed(why) => format!("Not sent to {}{on}: {why}", self.title),
+        }
+    }
+
+    /// Whether it can still be taken back.
+    pub fn is_held(&self) -> bool {
+        self.stage == Stage::Held
+    }
+
+    fn held_words(&self, here: bool) -> String {
         let label = self.label.trim();
         let (said, with) = match crate::menu::tick(label) {
             Some((true, rest)) => (format!("Unmarking \u{201c}{rest}\u{201d}"), "for"),
@@ -666,7 +817,8 @@ pub fn card_height_with(card: &Card, limits: bool) -> f64 {
     let slack = if blocks.is_empty() { 0.0 } else { 4.0 };
     let body = blocks.iter().sum::<f64>() + BLOCK * blocks.len().saturating_sub(1) as f64 + slack;
     // An agent outside Cursio has no pane to answer in: no field to write the answer in.
-    let reply = if agent.outside.is_some() { 0.0 } else { REPLY + SECTION };
+    // Nor has the entry of a computer that cannot be reached.
+    let reply = if agent.outside.is_some() || agent.gone.is_some() { 0.0 } else { REPLY + SECTION };
     let height = PAD * 2.0 + INSET * 2.0 + HEADER + SECTION + body + SECTION + reply + FOOTER;
     height.clamp(200.0, 640.0)
 }
@@ -940,6 +1092,7 @@ mod tests {
             subagents: Vec::new(),
             mark: crate::mark::Mark::default(),
             outside: None,
+            gone: None,
         }
     }
 
@@ -1610,8 +1763,137 @@ mod tests {
     }
 
     #[test]
+    fn computers_are_told_apart_by_the_fewest_letters_that_do() {
+        assert_eq!(host_labels(&["devbox"]), ["DE"]);
+        assert_eq!(host_labels(&["mini", "devbox"]), ["MI", "DE"]);
+        // Two words: their initials.
+        assert_eq!(host_labels(&["dev-a", "dev-b"]), ["DA", "DB"]);
+        assert_eq!(host_labels(&["mac mini", "mac-studio"]), ["MM", "MS"]);
+        // The same two letters: more of the name, in step, so that all are as long as the longest has to be.
+        assert_eq!(host_labels(&["devbox", "devmini"]), ["DEVB", "DEVM"]);
+        assert_eq!(host_labels(&["box1", "box2"]), ["BOX1", "BOX2"]);
+        // The same four letters: the first three, and the place in the list.
+        assert_eq!(host_labels(&["buildfarm1", "buildfarm2"]), ["BUI1", "BUI2"]);
+        // What has no letters has a mark; what is not Latin is capitalised as it is.
+        assert_eq!(host_labels(&["--"]), ["?"]);
+        assert_eq!(host_labels(&["\u{43c}\u{438}\u{43d}\u{438}"]), ["\u{41c}\u{418}"]);
+        assert!(host_labels(&[]).is_empty());
+    }
+
+    #[test]
+    fn only_an_agent_of_another_computer_has_a_chip_and_the_same_name_is_told_apart() {
+        let on = |machine: Option<&str>, pane| Agent { key: (machine.map(str::to_string), pane), ..agent(pane, Look::Working) };
+        let agents = vec![on(None, 1), on(Some("devbox"), 1), on(Some("devmini"), 1), on(Some("devbox"), 2)];
+        // Pane 1 of two computers is the same name, and the same circle: the chips tell them apart.
+        assert_eq!(
+            host_chips(&agents),
+            [None, Some("DEVB".to_string()), Some("DEVM".to_string()), Some("DEVB".to_string())]
+        );
+        assert_ne!(agents[1].key, agents[2].key);
+        // Alone, a computer is two letters.
+        assert_eq!(host_chips(&agents[..2]), [None, Some("DE".to_string())]);
+        // The entry of a computer that cannot be reached is the computer: no chip on it, and none for its sake.
+        let away = Agent {
+            key: (Some("other".to_string()), UNREACHABLE),
+            gone: Some(Gone { last_seen_secs: None, agents: 0, waiting: 0, why: None, stuck: false }),
+            ..agent(0, Look::Idle)
+        };
+        let all = [away, on(Some("devbox"), 1)];
+        assert_eq!(host_chips(&all), [None, Some("DE".to_string())]);
+    }
+
+    #[test]
+    fn what_the_card_says_of_a_computer_that_cannot_be_reached() {
+        let gone = |secs, agents, waiting, why: Option<&str>, stuck| Gone {
+            last_seen_secs: secs,
+            agents,
+            waiting,
+            why: why.map(str::to_string),
+            stuck,
+        };
+        assert_eq!(gone(Some(240), 3, 1, None, false).seen_words(), "last seen 4m ago");
+        assert_eq!(gone(Some(45), 0, 0, None, false).seen_words(), "last seen 45s ago");
+        assert_eq!(gone(None, 0, 0, None, false).seen_words(), "not reached yet");
+        assert_eq!(
+            gone(Some(240), 3, 1, None, false).words(),
+            "It had 3 agents then, 1 of them waiting for you. Cursio asks again by itself."
+        );
+        assert_eq!(gone(Some(10), 1, 1, None, false).words(), "It had 1 agent then, and it waited for you. Cursio asks again by itself.");
+        assert_eq!(gone(Some(10), 1, 0, Some("Connection refused"), false).words(), "It had 1 agent then. Connection refused. Cursio asks again by itself.");
+        // A login that is refused is not asked again until the user has seen to it.
+        assert_eq!(
+            gone(None, 0, 0, Some("needs a login"), true).words(),
+            "Nothing is known of it yet. needs a login. Cursio waits for you to put that right."
+        );
+        // It has no pane and says "Unreachable", not "Idle".
+        let entry = Agent { gone: Some(gone(None, 0, 0, None, false)), ..agent(0, Look::Idle) };
+        assert_eq!(entry.word(), "Unreachable");
+        assert_eq!(agent(1, Look::Idle).word(), "Idle");
+        // And its card has no field for a reply: it is as tall as a card of an agent that has no pane.
+        let card = |agent: Agent| Card { agent, menu: None, tail: Vec::new(), pending: None };
+        assert_eq!(card_height(&card(entry)), card_height(&card(Agent { outside: Some(Outside { host: "ssh".into(), cwd: None, resume: None, quiet_secs: None }), ..agent(0, Look::Idle) })));
+    }
+
+    #[test]
+    fn an_entry_that_says_a_computer_is_gone_is_not_a_place_to_jump_to_nor_something_that_waits() {
+        let away = Agent {
+            key: (Some("devbox".to_string()), UNREACHABLE),
+            gone: Some(Gone { last_seen_secs: Some(5), agents: 2, waiting: 2, why: None, stuck: false }),
+            ..agent(0, Look::Idle)
+        };
+        let agents = [away.clone(), waited(1, Look::Waiting, 30)];
+        assert_eq!(waiting_order(&agents), vec![(None, 1)]);
+        assert_eq!(next_urgent(&agents, &(None, 9)), Some((None, 1)));
+        // Idle: it never turns the rail from the notch into the pill by itself.
+        assert_eq!(Tally::of(&[away]).urgent(), 0);
+    }
+
+    #[test]
+    fn an_answer_on_its_way_to_another_computer_says_so_and_a_failed_one_says_why() {
+        let sent = |stage: Stage| Pending {
+            key: (Some("devbox".to_string()), 4),
+            title: "Claude Code".into(),
+            option: 0,
+            label: "Yes".into(),
+            hold: 2.0,
+            serial: 3,
+            stage,
+        };
+        assert!(sent(Stage::Held).is_held() && !sent(Stage::Sending).is_held());
+        assert_eq!(sent(Stage::Held).words(true), "Sending \u{201c}Yes\u{201d}");
+        assert_eq!(sent(Stage::Sending).words(true), "Sending \u{201c}Yes\u{201d} on devbox\u{2026}");
+        assert_eq!(sent(Stage::Sending).words(false), "Sending \u{201c}Yes\u{201d} to Claude Code on devbox\u{2026}");
+        assert_eq!(
+            sent(Stage::Failed("could not reach devbox".into())).words(true),
+            "Not sent to Claude Code on devbox: could not reach devbox"
+        );
+    }
+
+    #[test]
+    fn the_entry_of_a_computer_is_numbered_like_no_pane_and_like_no_agent_outside_cursio() {
+        const { assert!(UNREACHABLE > crate::wire::LAUNCHED_FROM) };
+        const { assert!(UNREACHABLE < crate::workspace::elsewhere::FIRST) };
+        assert!(!crate::workspace::elsewhere::is_elsewhere(UNREACHABLE));
+    }
+
+    #[test]
+    fn a_computer_that_is_off_is_no_reason_for_the_rail_to_come_up_unless_agents_went_with_it() {
+        let gone = |agents| Agent {
+            key: (Some("devbox".to_string()), UNREACHABLE),
+            gone: Some(Gone { last_seen_secs: Some(5), agents, waiting: 0, why: None, stuck: false }),
+            ..agent(0, Look::Idle)
+        };
+        assert_eq!(shown_count(&[]), 0);
+        assert_eq!(shown_count(&[gone(0)]), 0);
+        assert_eq!(shown_count(&[gone(2)]), 1);
+        assert_eq!(shown_count(&[gone(0), agent(1, Look::Working)]), 2, "shown beside what is there");
+        assert!(!wanted(Show::Always, shown_count(&[gone(0)]), false, false));
+        assert!(wanted(Show::Always, shown_count(&[gone(3)]), false, false));
+    }
+
+    #[test]
     fn the_footer_says_what_is_held_and_for_whom() {
-        let held = |label: &str| Pending { key: (None, 1), title: "omp".into(), option: 0, label: label.into(), hold: 2.0, serial: 1 };
+        let held = |label: &str| Pending { key: (None, 1), title: "omp".into(), option: 0, label: label.into(), hold: 2.0, serial: 1, stage: Stage::Held };
         assert_eq!(held("Yes").words(true), "Sending \u{201c}Yes\u{201d}");
         assert_eq!(held("Yes").words(false), "Sending \u{201c}Yes\u{201d} to omp");
         // A box is marked, or unmarked, and what ends a form sends what was ticked.

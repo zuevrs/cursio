@@ -1,0 +1,511 @@
+//! The shell's side of watching computers (see `farwatch`): the loop that asks them when it is time, what the rail is
+//! given of what they say, who is told of what they ask, and what the rail does to an agent of a computer that is not
+//! open in a window of its own (its answers, replies and stops go over ssh, one command at a time, and the card says
+//! so while they are on their way and says why when they did not get there).
+
+use super::*;
+use crate::farwatch::{self, Watch};
+use crate::remote;
+use std::collections::HashMap;
+use std::sync::mpsc;
+
+/// The longest an ask may take before it is given up on: ssh gives up on a computer that does not answer in about ten
+/// seconds by itself, and on a connection that goes quiet in forty-five; a program there that hangs is not waited for
+/// any longer.
+const LIMIT: Duration = Duration::from_secs(50);
+
+/// What the card of an agent of a computer that is not open asks, read over ssh when the card is open and once for each
+/// thing the agent asks.
+struct FarMenu {
+    /// What the agent said it asked when this was read: another question is another reading.
+    said: String,
+    menu: Option<menu::Menu>,
+}
+
+/// What can be sent to an agent over ssh, from the card.
+pub(super) enum FarJob {
+    /// An option of what it asks, which is read again there first and pressed only when it is the one that was picked.
+    Choose { option: usize, label: String },
+    /// Words typed to it, and Enter.
+    Text(String),
+    /// Esc: stop.
+    Stop,
+}
+
+/// What the shell keeps for the computers it watches.
+pub(super) struct Watching {
+    /// One for every computer of the config that has `watch = true`.
+    pub(super) watches: Vec<Watch>,
+    /// The loop that asks when it is time. It is there while something is waited for, and gone when nothing is: whatever
+    /// can change that (a rail that is put in order, a config that is read) begins it again.
+    task: Option<Task<()>>,
+    /// Which of the watched computers were asked the last time the loop was begun: when that changes, it is begun again.
+    asked_of: Vec<String>,
+    /// The last time the window or the rail was on show: nothing is asked for long after that.
+    shown: Instant,
+    menus: HashMap<rail::Key, FarMenu>,
+    /// A pane to bring to the front when its computer is open.
+    reveal: Option<(String, u32)>,
+    /// How many asks were made, for tests.
+    asks: u32,
+}
+
+impl Watching {
+    pub(super) fn new() -> Watching {
+        Watching {
+            watches: Vec::new(),
+            task: None,
+            asked_of: Vec::new(),
+            shown: Instant::now(),
+            menus: HashMap::new(),
+            reveal: None,
+            asks: 0,
+        }
+    }
+
+    /// The pane that was waiting for its computer to be open, if it is on that one.
+    pub(super) fn take_reveal(&mut self, machine: &str) -> Option<u32> {
+        self.reveal.take_if(|pending| pending.0 == machine).map(|(_, pane)| pane)
+    }
+
+    pub(super) fn wait_to_reveal(&mut self, machine: &str, pane: u32) {
+        self.reveal = Some((machine.to_string(), pane));
+    }
+}
+
+/// Runs Cursio on a computer with `args`, for no longer than `LIMIT`: what it printed, or why it could not be run.
+fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, String> {
+    let (spec, args) = (spec.clone(), args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+    let (told, hear) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = told.send(remote::exec(&spec, &args, false));
+    });
+    match hear.recv_timeout(LIMIT) {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err(format!("no answer in {} s", LIMIT.as_secs())),
+    }
+}
+
+/// The first line of what went wrong, for a place that has room for one: ssh's own words come first, and what to do
+/// about it after them.
+fn first_line(said: &str) -> String {
+    let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it failed without a word");
+    line.chars().take(140).collect()
+}
+
+/// What a command that ended badly said, in a line: the words of Cursio there, without its name in front of them.
+fn why_of(done: &remote::Executed) -> String {
+    let said = if done.stderr.trim().is_empty() { &done.stdout } else { &done.stderr };
+    let line = first_line(said);
+    format!("{} (exit {})", line.strip_prefix("cursio: ").unwrap_or(&line), done.code)
+}
+
+/// `cursio ps --json` there, as rows.
+fn poll(spec: &MachineConfig) -> Result<Vec<farwatch::Row>, String> {
+    let done = far_exec(spec, &["ps", "--json"])?;
+    if done.code != 0 {
+        return Err(why_of(&done));
+    }
+    farwatch::parse(&done.stdout)
+}
+
+/// What is said to an agent, and whether it got there.
+fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), String> {
+    let pane = pane.to_string();
+    let ended = |done: remote::Executed| if done.code == 0 { Ok(()) } else { Err(why_of(&done)) };
+    match job {
+        FarJob::Choose { option, label } => {
+            // What it asks is read again there first: it may have moved on, or been answered at the keyboard, and keys for a
+            // question that is not there would be typed into whatever the agent shows instead.
+            let asked = far_exec(spec, &["answer", &pane])?;
+            if asked.code != 0 {
+                return Err("nothing is being asked there any more".to_string());
+            }
+            let menu = farwatch::menu_of(&asked.stdout).ok_or_else(|| "what it asks cannot be read".to_string())?;
+            if menu.options.get(*option) != Some(label) {
+                return Err("it asks something else now".to_string());
+            }
+            ended(far_exec(spec, &["answer", &pane, &(option + 1).to_string()])?)
+        }
+        FarJob::Text(text) => ended(far_exec(spec, &["send", "--", &pane, text])?),
+        FarJob::Stop => ended(far_exec(spec, &["keys", "--", &pane, "esc"])?),
+    }
+}
+
+impl Shell {
+    // ---- which computers, and who has their agents ------------------------------------------------------------------
+
+    /// Whether the window talks to the computer over its own session: its chip is there and ready. What it says of the
+    /// agents is then the workspace's, and nothing is asked by this.
+    fn linked(&self, name: &str, cx: &App) -> bool {
+        self.machines.read(cx).chips.iter().any(|chip| chip.name.as_ref() == name && chip.status == Status::Ready)
+    }
+
+    /// Whether the agents of a computer are what it is asked, and not what its workspace says: it is watched, and the window
+    /// has no session of its own with it (it is not open, or is being reached, or the link dropped).
+    pub(super) fn is_polled(&self, name: &str, cx: &App) -> bool {
+        self.far.watches.iter().any(|watch| watch.name == name) && !self.linked(name, cx)
+    }
+
+    /// The same for the agent a key names.
+    pub(super) fn is_far(&self, key: &rail::Key, cx: &App) -> bool {
+        key.0.as_deref().is_some_and(|name| self.is_polled(name, cx))
+    }
+
+    /// What the rail has of the computers that are asked: their agents, and the entries of those that cannot be reached.
+    pub(super) fn far_agents(&self, cx: &App) -> (Vec<rail::Agent>, Vec<rail::Agent>) {
+        let now = Instant::now();
+        let (mut agents, mut away) = (Vec::new(), Vec::new());
+        for watch in &self.far.watches {
+            if self.linked(&watch.name, cx) {
+                continue;
+            }
+            agents.extend(watch.agents(now));
+            away.extend(watch.gone(now));
+        }
+        (agents, away)
+    }
+
+    /// How many agents of the computers that are asked wait for the user.
+    pub(super) fn far_waiting(&self, cx: &App) -> usize {
+        self.far.watches.iter().filter(|watch| !self.linked(&watch.name, cx)).map(Watch::waiting).sum()
+    }
+
+    // ---- the config says which ---------------------------------------------------------------------------------------
+
+    /// Puts what is watched in order with the config: a computer that has `watch = true` is asked, and one that had it and has
+    /// not any more is let go of.
+    pub(super) fn sync_watches(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let wanted: Vec<String> =
+            self.config.machines.iter().filter(|machine| machine.watch).map(|machine| machine.name.clone()).collect();
+        self.far.watches.retain(|watch| wanted.contains(&watch.name));
+        for name in wanted {
+            if !self.far.watches.iter().any(|watch| watch.name == name) {
+                self.far.watches.push(Watch::new(&name, now));
+            }
+        }
+        self.far.menus.retain(|key, _| key.0.as_deref().is_some_and(|name| self.far.watches.iter().any(|watch| watch.name == name)));
+        self.far.task = None;
+        self.wake_watching(window, cx);
+    }
+
+    // ---- the loop that asks ----------------------------------------------------------------------------------------
+
+    /// Begins the loop that asks, when there is something to wait for and it is not running. Cheap to call as often as the
+    /// rail is put in order: all it does then is look. What is asked changes when a computer is opened or closed, or its link
+    /// drops or comes back: the loop is begun again then, to ask what has to be asked now.
+    pub(super) fn wake_watching(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.far.watches.is_empty() {
+            self.far.task = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.visible || self.rail.visible() {
+            self.far.shown = now;
+        }
+        let asked_of: Vec<String> =
+            self.far.watches.iter().filter(|watch| !self.linked(&watch.name, cx)).map(|watch| watch.name.clone()).collect();
+        if asked_of != self.far.asked_of {
+            self.far.asked_of = asked_of;
+            self.far.task = None;
+        }
+        // Back after a long time away: what was left unasked is asked now.
+        if now.saturating_duration_since(self.far.shown) < farwatch::AWAY {
+            for watch in &mut self.far.watches {
+                if watch.due.is_none() && !watch.asking && watch.stuck.is_none() {
+                    watch.due = Some(now);
+                }
+            }
+        }
+        if self.far.task.is_some() {
+            return;
+        }
+        // Nothing is to be asked, now or later: no loop. (An answer that is on its way, or a click on "Try again", begins it.)
+        let to_ask = self.far.watches.iter().any(|watch| watch.due.is_some() && !watch.asking && !self.linked(&watch.name, cx));
+        if !to_ask {
+            return;
+        }
+        self.far.task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let wait = this.update_in(cx, |this, window, cx| this.ask_what_is_due(window, cx));
+                match wait {
+                    Ok(Some(wait)) => cx.background_executor().timer(wait).await,
+                    _ => break,
+                }
+            }
+        }));
+    }
+
+    /// Asks the computers that are due, and says how long to wait for the next; none when there is nothing to wait for.
+    fn ask_what_is_due(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
+        let now = Instant::now();
+        if self.visible || self.rail.visible() {
+            self.far.shown = now;
+        }
+        let away = now.saturating_duration_since(self.far.shown);
+        let mut next: Option<Instant> = None;
+        let mut due = Vec::new();
+        for (at, watch) in self.far.watches.iter().enumerate() {
+            if watch.asking || self.linked(&watch.name, cx) {
+                continue;
+            }
+            match watch.due {
+                Some(when) if when <= now => due.push(at),
+                Some(when) => next = Some(next.map_or(when, |soonest| soonest.min(when))),
+                None => {}
+            }
+        }
+        for at in due {
+            if away >= farwatch::AWAY {
+                // Nobody has looked at anything for an hour: not asked, until something is shown again.
+                self.far.watches[at].due = None;
+            } else {
+                self.ask(at, window, cx);
+            }
+        }
+        match next {
+            Some(when) => Some(when.saturating_duration_since(now).max(Duration::from_millis(500))),
+            None => {
+                // Nothing is waited for; the answers that are on their way begin the loop again.
+                if let Some(task) = self.far.task.take() {
+                    task.detach();
+                }
+                None
+            }
+        }
+    }
+
+    /// Asks one computer what panes it has.
+    fn ask(&mut self, at: usize, window: &Window, cx: &mut Context<Self>) {
+        let name = self.far.watches[at].name.clone();
+        let Some(spec) = self.config.machines.iter().find(|machine| machine.name == name).cloned() else {
+            return;
+        };
+        self.far.watches[at].asking = true;
+        self.far.watches[at].due = None;
+        self.far.asks += 1;
+        cx.spawn_in(window, async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { poll(&spec) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.heard(&name, said, window, cx));
+        })
+        .detach();
+    }
+
+    /// A computer answered, or could not: the rail follows, what asks is told once, and the next ask is put off as long as
+    /// it takes.
+    fn heard(&mut self, name: &str, said: Result<Vec<farwatch::Row>, String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.far.watches.iter().position(|watch| watch.name == name) else {
+            return;
+        };
+        let now = Instant::now();
+        let away = now.saturating_duration_since(self.far.shown);
+        let asks = self.far.watches[at].answered(said, now);
+        self.far.watches[at].schedule(now, Some(away));
+        for ask in &asks {
+            let settings = &self.config.notifications;
+            if settings.enabled && !notify::window_active(window) && !self.linked(name, cx) {
+                self.notifier.deliver(farwatch::note_of(name, ask), cx);
+            }
+        }
+        // The loop waits for what is next; this answer may have made that sooner.
+        self.far.task = None;
+        self.wake_watching(window, cx);
+        self.refresh_attention(window, cx);
+        self.refresh_rail(window, cx);
+        cx.notify();
+    }
+
+    /// Ask it again now (the entry of a computer that cannot be reached has a button for that, and so has an answer that was
+    /// sent: what it did shows soon).
+    pub(super) fn ask_soon(&mut self, name: &str, in_secs: u64, window: &Window, cx: &mut Context<Self>) {
+        if let Some(watch) = self.far.watches.iter_mut().find(|watch| watch.name == name) {
+            watch.stuck = None;
+            if !watch.asking {
+                watch.due = Some(Instant::now() + Duration::from_secs(in_secs));
+            }
+            self.far.task = None;
+            self.wake_watching(window, cx);
+        }
+    }
+
+    // ---- the card of an agent that is not open -------------------------------------------------------------------------
+
+    /// What the card of a waiting agent of a computer that is not open asks: read there when the card is open, once for
+    /// each thing it asks.
+    pub(super) fn read_far_menu(&mut self, agents: &[rail::Agent], window: &Window, cx: &mut Context<Self>) {
+        let Some(key) = self.rail_card.clone() else {
+            return;
+        };
+        let Some(agent) = agents.iter().find(|agent| agent.key == key) else {
+            return;
+        };
+        if agent.look != Look::Waiting || !self.is_far(&key, cx) {
+            return;
+        }
+        let said = agent.message.clone().unwrap_or_default();
+        if self.far.menus.get(&key).is_some_and(|have| have.said == said) {
+            return;
+        }
+        let Some(spec) = key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned()
+        else {
+            return;
+        };
+        self.far.menus.insert(key.clone(), FarMenu { said: said.clone(), menu: None });
+        cx.spawn_in(window, async move |this, cx| {
+            let pane = key.1.to_string();
+            let read = cx.background_executor().spawn(async move { far_exec(&spec, &["answer", &pane]) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(have) = this.far.menus.get_mut(&key)
+                    && have.said == said
+                {
+                    have.menu = read.ok().filter(|done| done.code == 0).and_then(|done| farwatch::menu_of(&done.stdout));
+                }
+                this.refresh_rail(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// What the card of an agent of a computer that is not open asks, as it was read.
+    pub(super) fn far_menu_of(&self, key: &rail::Key) -> Option<menu::Menu> {
+        self.far.menus.get(key).and_then(|have| have.menu.clone())
+    }
+
+    // ---- what the card does to an agent of a computer that is not open -----------------------------------------------
+
+    /// What is picked on the card, sent now over ssh. The card says that it is on its way, and when it did not get there it
+    /// says why; it is never kept to be sent later, for a "yes" that arrives after the question changed is worse than none.
+    pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, window: &Window, cx: &mut Context<Self>) {
+        let Some(spec) = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned()
+        else {
+            return;
+        };
+        let (key, serial) = (held.key.clone(), held.serial);
+        self.rail_pending_task = None;
+        self.rail_pending = Some(rail::Pending { stage: rail::Stage::Sending, ..held });
+        cx.spawn_in(window, async move |this, cx| {
+            let pane = key.1;
+            let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, sent, window, cx));
+        })
+        .detach();
+    }
+
+    /// What came of it.
+    fn sent_far(&mut self, key: &rail::Key, serial: u64, close_card: bool, sent: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
+        let mine = self.rail_pending.as_ref().is_some_and(|held| held.serial == serial);
+        match sent {
+            Ok(()) => {
+                if mine {
+                    self.rail_pending = None;
+                }
+                self.far.menus.remove(key);
+                if close_card && self.rail_card.as_ref() == Some(key) {
+                    self.rail_card = None;
+                    self.move_on(key, cx);
+                }
+                // What it did shows soon: the computer is asked about its agents again.
+                if let Some(name) = &key.0 {
+                    self.ask_soon(name, 1, window, cx);
+                }
+            }
+            Err(why) => match self.rail_pending.as_mut().filter(|_| mine) {
+                Some(held) => held.stage = rail::Stage::Failed(first_line(&why)),
+                // Another answer was picked meanwhile, and the card has nothing to show this on: it is said anyway.
+                None => {
+                    let machine = key.0.as_deref().unwrap_or("this computer");
+                    self.notifier.announce("Cursio", &format!("Not sent to {machine}: {}", first_line(&why)), cx);
+                }
+            },
+        }
+        self.refresh_rail(window, cx);
+    }
+
+    /// Words from the card to an agent of a computer that is not open.
+    pub(super) fn reply_far(&mut self, key: &rail::Key, text: &str, window: &Window, cx: &mut Context<Self>) {
+        self.rail_answers += 1;
+        let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
+        let held = rail::Pending {
+            key: key.clone(),
+            title: title.unwrap_or_else(|| "the agent".to_string()),
+            option: 0,
+            label: text.to_string(),
+            hold: 0.0,
+            serial: self.rail_answers,
+            stage: rail::Stage::Sending,
+        };
+        self.send_far(held, FarJob::Text(text.to_string()), true, window, cx);
+    }
+
+    /// Esc to an agent of a computer that is not open.
+    pub(super) fn stop_far(&mut self, key: &rail::Key, window: &Window, cx: &mut Context<Self>) {
+        self.rail_answers += 1;
+        let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
+        let held = rail::Pending {
+            key: key.clone(),
+            title: title.unwrap_or_else(|| "the agent".to_string()),
+            option: 0,
+            label: "Stop".to_string(),
+            hold: 0.0,
+            serial: self.rail_answers,
+            stage: rail::Stage::Sending,
+        };
+        self.send_far(held, FarJob::Stop, false, window, cx);
+    }
+
+    // ---- what a click does to an agent of a computer that is not open ----------------------------------------------
+
+    /// Brings a pane of a computer to the front when the computer is not open: it is opened (the window connects, as it does
+    /// for a chip) and the pane is shown once it is there.
+    pub(super) fn reveal_when_open(&mut self, name: &str, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.config.machines.iter().any(|machine| machine.name == name) {
+            return;
+        }
+        // The entry of a computer that cannot be reached is no pane: it is only opened.
+        if pane != rail::UNREACHABLE {
+            self.far.wait_to_reveal(name, pane);
+        }
+        self.open_machine(name, true, window, cx);
+        self.show(window, cx);
+    }
+
+    // ---- for tests -------------------------------------------------------------------------------------------------------
+
+    /// What is watched, for the report of the rail.
+    pub(super) fn watching_report(&self, cx: &App) -> String {
+        let mut out = String::new();
+        let now = Instant::now();
+        for watch in &self.far.watches {
+            let when = match watch.due {
+                Some(due) if due > now => format!("in {}s", due.saturating_duration_since(now).as_secs()),
+                Some(_) => "now".to_string(),
+                None if watch.asking => "asking".to_string(),
+                None => "never".to_string(),
+            };
+            out.push_str(&format!(
+                "watching: {} | {} | {} | agents {} | errors {} | next {} | cadence {}s\n",
+                watch.name,
+                if self.linked(&watch.name, cx) {
+                    "linked"
+                } else if watch.unreachable() {
+                    "unreachable"
+                } else if watch.heard.is_some() {
+                    "reachable"
+                } else {
+                    "unasked"
+                },
+                if watch.stuck.is_some() { "stuck" } else { "free" },
+                watch.agents(now).len(),
+                watch.errors,
+                when,
+                farwatch::next_poll(watch.busy(), None, 0).map_or(0, |pause| pause.as_secs()),
+            ));
+        }
+        if !self.far.watches.is_empty() {
+            out.push_str(&format!("asks: {}\n", self.far.asks));
+        }
+        out
+    }
+}
