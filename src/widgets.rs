@@ -946,17 +946,23 @@ impl Motion {
     /// One turn of what goes round and one breath of what pulses: a loop, not a transition, and the only duration that repeats.
     pub const PULSE: Duration = Duration::from_millis(900);
 
-    /// `FAST` where motion is wanted, and nothing where it is not.
+    /// `FAST` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
+    /// `lit`; this is for the next one that is written by hand.
+    #[allow(dead_code)]
     pub fn fast() -> Option<Duration> {
         moves().then_some(Self::FAST)
     }
 
-    /// `BASE` where motion is wanted, and nothing where it is not.
+    /// `BASE` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
+    /// `lit`; this is for the next one that is written by hand.
+    #[allow(dead_code)]
     pub fn base() -> Option<Duration> {
         moves().then_some(Self::BASE)
     }
 
-    /// `SLOW` where motion is wanted, and nothing where it is not.
+    /// `SLOW` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
+    /// `lit`; this is for the next one that is written by hand.
+    #[allow(dead_code)]
     pub fn slow() -> Option<Duration> {
         moves().then_some(Self::SLOW)
     }
