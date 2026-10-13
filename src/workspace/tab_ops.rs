@@ -1,4 +1,26 @@
 use super::*;
+use crate::config::ClosedTab;
+
+/// How long a second ask to close a pinned tab is taken as the answer to the first.
+const PIN_CONFIRM: Duration = Duration::from_secs(6);
+
+/// A tab that was closed a moment ago, drawn on its way out: it is gone from the tabs at once, and this is only its
+/// picture, narrowing and fading where it was while the tabs after it come to the gap.
+pub(super) struct Leaving {
+    /// The id of the tab it was: each closing is an animation of its own.
+    pub serial: u64,
+    pub since: Instant,
+    /// What the tab said of itself as it was closed (its mark, its title, how it was).
+    pub row: crate::sidebar::Row,
+    /// How wide its chip was in the strip, and how high its row was in the sidebar.
+    pub width: f32,
+    pub height: f32,
+    /// The tab that came after it in the row (the picture is drawn before that one's chip); none when it was the last.
+    pub next: Option<u64>,
+    /// In the sidebar: the group it was in (whether the pinned one, and the project), and the tab above it there.
+    pub group: (bool, Option<PathBuf>),
+    pub above: Option<u64>,
+}
 
 impl Workspace {
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
@@ -51,6 +73,7 @@ impl Workspace {
                 }
             }
             None => {
+                self.note_closing(ix, cx);
                 self.tabs.remove(ix);
                 if self.tabs.is_empty() {
                     self.drop_pane(id, cx);
@@ -72,6 +95,7 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
+        self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
         for pane in tab.root.leaves() {
             self.drop_pane(pane, cx);
@@ -217,7 +241,8 @@ impl Workspace {
         let order = {
             let projects: Vec<Option<&Path>> =
                 self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
-            tabs::grouped_order(&projects)
+            let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+            tabs::grouped_order_pinned(&pinned, &projects)
         };
         if order.iter().enumerate().all(|(now, was)| now == *was) {
             return;
@@ -237,6 +262,9 @@ impl Workspace {
         let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        // A pinned tab stays among the pinned, and one that is not among the rest.
+        let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let to = tabs::clamp_move(&flags, from, to);
         if tabs::move_item(&mut self.tabs, from, to) {
             self.active = tabs::follow(self.active, from, to);
             self.scroll_to_tab(self.active);
@@ -245,14 +273,35 @@ impl Workspace {
         }
     }
 
-    /// Pins the tab with this id to a project (or lets it go): the project it is grouped under, whatever its
+    /// Pins the tab with this id to the start of the row, as a browser does (or takes it off): a pinned tab stands
+    /// before the others, after the tabs pinned earlier; one that is unpinned goes right after the pinned.
+    pub(super) fn set_pinned(&mut self, id: u64, pinned: bool, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        if self.tabs[from].pinned == pinned {
+            return;
+        }
+        let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let to = if pinned { tabs::place_pinned(&flags, from) } else { tabs::place_unpinned(&flags, from) };
+        self.tabs[from].pinned = pinned;
+        if tabs::move_item(&mut self.tabs, from, to) {
+            self.active = tabs::follow(self.active, from, to);
+        }
+        self.closing_pinned = None;
+        self.scroll_to_tab(self.active);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Keeps the tab with this id with a project (or lets it go): the project it is grouped under, whatever its
     /// shell does.
-    pub(super) fn set_pin(&mut self, id: u64, root: Option<PathBuf>, cx: &mut Context<Self>) {
+    pub(super) fn set_kept_with(&mut self, id: u64, root: Option<PathBuf>, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
             return;
         };
-        if tab.pinned != root {
-            tab.pinned = root;
+        if tab.kept_with != root {
+            tab.kept_with = root;
             self.touch(cx);
             cx.notify();
         }
@@ -268,10 +317,16 @@ impl Workspace {
             let carried = &self.tabs[from];
             let natural = self.tab_project(carried).map(|found| found.root.as_path());
             let target = self.tabs.get(to).and_then(|tab| self.tab_group(tab));
-            tabs::pin_after_drop(carried.pinned.as_deref(), natural, target)
+            // Carried among the other kind of tab (a pinned one among the rest, or the reverse) it only moves: it
+            // cannot stand there, so it does not join that project.
+            if self.tabs.get(to).is_some_and(|other| other.pinned != carried.pinned) {
+                carried.kept_with.clone()
+            } else {
+                tabs::pin_after_drop(carried.kept_with.as_deref(), natural, target)
+            }
         };
         self.move_tab(id, to, cx);
-        self.set_pin(id, pin, cx);
+        self.set_kept_with(id, pin, cx);
     }
 
     /// A tab carried onto the chip of a project's folded tabs: it joins them, after the last of them, pinned to
@@ -284,15 +339,15 @@ impl Workspace {
             let groups: Vec<Option<&Path>> = self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
             let carried = &self.tabs[from];
             let natural = self.tab_project(carried).map(|found| found.root.as_path());
-            (tabs::place_in(&groups, from, root), tabs::pin_after_drop(carried.pinned.as_deref(), natural, Some(root)))
+            (tabs::place_in(&groups, from, root), tabs::pin_after_drop(carried.kept_with.as_deref(), natural, Some(root)))
         };
         self.move_tab(id, at, cx);
-        self.set_pin(id, pin, cx);
+        self.set_kept_with(id, pin, cx);
     }
 
-    /// Pins the tab in front to the project it is grouped under: it stays among that project's tabs when its
+    /// Keeps the tab in front with the project it is grouped under: it stays among that project's tabs when its
     /// shell goes to another folder.
-    pub(super) fn pin_front_tab(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn keep_front_tab(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -300,25 +355,245 @@ impl Workspace {
         match self.tab_group(tab).map(Path::to_path_buf) {
             Some(root) => {
                 let name = projects::name_of(&root);
-                self.set_pin(id, Some(root), cx);
-                self.say_here(format!("Pinned to {name}: it stays among that project's tabs"), false, cx);
+                self.set_kept_with(id, Some(root), cx);
+                self.say_here(format!("Kept with {name}: it stays among that project's tabs"), false, cx);
             }
-            None => self.say_here("This tab is not in a project: there is nothing to pin it to".to_string(), true, cx),
+            None => self.say_here("This tab is not in a project: there is nothing to keep it with".to_string(), true, cx),
         }
     }
 
-    /// Lets the tab in front go of the project it was pinned to: it goes with the project its shell is in.
-    pub(super) fn unpin_front_tab(&mut self, cx: &mut Context<Self>) {
+    /// Lets the tab in front go of the project it was kept with: it goes with the project its shell is in.
+    pub(super) fn let_go_front_tab(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
         let id = tab.id;
-        if tab.pinned.is_none() {
-            self.say_here("This tab is not pinned".to_string(), true, cx);
+        if tab.kept_with.is_none() {
+            self.say_here("This tab is not kept with a project".to_string(), true, cx);
             return;
         }
-        self.set_pin(id, None, cx);
-        self.say_here("Unpinned: it goes with the project its shell is in".to_string(), false, cx);
+        self.set_kept_with(id, None, cx);
+        self.say_here("Let go: it goes with the project its shell is in".to_string(), false, cx);
+    }
+
+    // ---- closing tabs, and bringing one back ------------------------------
+
+    /// A tab is asked to be closed (by a key, the menu or the wheel; not because its program ended). A pinned tab is
+    /// asked about once: the same ask again, in a few seconds, closes it.
+    pub(super) fn request_close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix) else {
+            return;
+        };
+        let id = tab.id;
+        if tab.pinned {
+            let again = self.closing_pinned.is_some_and(|(asked, at)| asked == id && at.elapsed() < PIN_CONFIRM);
+            if !again {
+                self.closing_pinned = Some((id, Instant::now()));
+                self.say_here("Close pinned tab? Close it again to confirm".to_string(), false, cx);
+                return;
+            }
+        }
+        self.closing_pinned = None;
+        self.close_tab_at(ix, window, cx);
+    }
+
+    /// Closes the tabs but the one with this id (or only those after it), as they stand in the strip or in the
+    /// sidebar's list; the pinned ones are left. The one that was kept is the tab in front after.
+    pub(super) fn close_tabs_but(&mut self, keep: u64, after_only: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kept) = self.tabs.iter().position(|tab| tab.id == keep) else {
+            return;
+        };
+        let order = self.listed_tabs(window, cx).unwrap_or_else(|| (0..self.tabs.len()).collect());
+        let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let doomed: Vec<u64> =
+            tabs::to_close(&order, &flags, kept, after_only).into_iter().map(|ix| self.tabs[ix].id).collect();
+        if doomed.is_empty() {
+            self.say_here("There is no tab to close".to_string(), true, cx);
+            return;
+        }
+        for id in doomed {
+            if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
+                self.close_tab_at(ix, window, cx);
+            }
+        }
+        if let Some(ix) = self.tabs.iter().position(|tab| tab.id == keep) {
+            self.select_tab_at(ix, window, cx);
+        }
+    }
+
+    /// Closes the tabs of the project the tab in front is grouped under, the pinned ones left. It says how many and asks
+    /// once, as a pinned tab does: the same ask again, in a few seconds, closes them.
+    pub(super) fn close_project_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.tab_root_at(self.active) else {
+            self.say_here("This tab is not in a project: there are no tabs of it to close".to_string(), true, cx);
+            return;
+        };
+        let doomed: Vec<u64> = {
+            let groups: Vec<Option<&Path>> = self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+            let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+            tabs::of_project(&groups, &pinned, &root).into_iter().map(|ix| self.tabs[ix].id).collect()
+        };
+        let name = projects::name_of(&root);
+        if doomed.is_empty() {
+            self.say_here(format!("The tabs of {name} are pinned: there is none to close"), true, cx);
+            return;
+        }
+        if doomed.len() >= self.tabs.len() {
+            self.say_here(format!("All the tabs are of {name}: closing them would leave none"), true, cx);
+            return;
+        }
+        let again = self.closing_project.as_ref().is_some_and(|(asked, at)| *asked == root && at.elapsed() < PIN_CONFIRM);
+        if !again {
+            self.closing_project = Some((root, Instant::now()));
+            self.say_here(format!("Close the {} tabs of {name}? Do it again to confirm", doomed.len()), false, cx);
+            return;
+        }
+        self.closing_project = None;
+        for id in doomed {
+            if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
+                self.close_tab_at(ix, window, cx);
+            }
+        }
+    }
+
+    /// What the tab at `ix` says of itself, kept as it is closed so that one like it can be brought back: where it
+    /// was, what it was called and marked with, whether it was pinned, and the session of the agent in it when that can
+    /// be gone back to. The program itself is not kept: closing a tab ends it.
+    fn closed_record(&self, ix: usize, cx: &gpui_kit::App) -> Option<ClosedTab> {
+        let tab = self.tabs.get(ix)?;
+        let pane = self.panes.get(&tab.focused)?;
+        let terminal = pane.terminal.read(cx);
+        // Only an agent that said which session it is in, and with an id that can be typed, is gone back to.
+        let resume = self.switch_of(tab.focused, cx).and_then(|switch| {
+            let session = switch.session?;
+            switch.product.resume(&session)?;
+            Some((switch.product, session, switch.from == Form::Chat))
+        });
+        Some(ClosedTab {
+            title: self.tab_label(ix, cx).0,
+            name: tab.name.clone(),
+            mark: pane.mark.text(),
+            pinned: tab.pinned,
+            kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
+            cwd: terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()),
+            agent: resume.as_ref().map(|(product, _, _)| product.key().to_string()),
+            session: resume.as_ref().map(|(_, session, _)| session.clone()),
+            chat: resume.is_some_and(|(_, _, chat)| chat),
+        })
+    }
+
+    /// The tab at `ix` is about to go: it is kept to be reopened, and, where motion is wanted, its picture stays for a
+    /// moment on its way out (see `Leaving`).
+    fn note_closing(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(record) = self.closed_record(ix, cx) {
+            tabs::remember(&mut self.closed, record);
+        }
+        let Some(tab) = self.tabs.get(ix) else {
+            return;
+        };
+        let id = tab.id;
+        let next = self.tabs.get(ix + 1).map(|tab| tab.id);
+        let rows = self.sidebar_rows(cx);
+        let sections = crate::sidebar::sections(&rows, self.sidebar.activity, &[]);
+        let anchor = crate::sidebar::anchor_of(&rows, &sections, ix);
+        // Pictures of tabs that were closed a moment ago and stood before this one, or under it, now stand before the
+        // one after it, or under the one above: they do not jump to the end.
+        for ghost in &mut self.leaving {
+            if ghost.next == Some(id) {
+                ghost.next = next;
+            }
+            if ghost.above == Some(id) {
+                ghost.above = anchor.as_ref().and_then(|(_, _, above)| *above);
+            }
+        }
+        // Nothing for motion that is not wanted, for the overview (which has its own way of going), or for the last tab.
+        if !widgets::moves() || self.overview.is_some() || self.tabs.len() < 2 {
+            return;
+        }
+        let Some(row) = rows.get(ix).cloned() else {
+            return;
+        };
+        // The chips of the pinned tabs are not in the strip that is moved, so a tab is the one it is among the others.
+        let pinned_chips = self.tabs.iter().take_while(|tab| tab.pinned).count();
+        let width = if tab.pinned {
+            tabs::PINNED_WIDTH
+        } else {
+            tabs::slot_of(&self.strip_items(), ix)
+                .and_then(|slot| slot.checked_sub(pinned_chips))
+                .and_then(|slot| self.tab_scroll.bounds_for_item(slot))
+                .map_or(tabs::MIN_WIDTH, |bounds| f32::from(bounds.size.width))
+        };
+        let height = self.side_row_height(&row, cx);
+        let (group, above) = match anchor {
+            Some((pinned, project, above)) => ((pinned, project), above),
+            None => ((tab.pinned, None), None),
+        };
+        self.leaving.retain(|ghost| tabs::is_closing(ghost.since.elapsed()));
+        self.leaving.push(Leaving { serial: id, since: Instant::now(), row, width, height, next, group, above });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(tabs::CLOSING + Duration::from_millis(40)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.leaving.retain(|ghost| tabs::is_closing(ghost.since.elapsed()));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Brings back a tab that was closed: the latest, or the one at `at` in the list of them. A new tab opens in the
+    /// folder it was in, with its name, its mark, its pin and the project it was kept with; one that had an agent
+    /// with a session goes back to that session the way the sessions card does, and any other is a new shell.
+    pub(super) fn reopen_closed_tab(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if at >= self.closed.len() {
+            self.say_here("No tab was closed lately".to_string(), true, cx);
+            return;
+        }
+        let closed = self.closed.remove(at);
+        let cwd = closed.cwd.as_ref().map(PathBuf::from);
+        // A folder that is gone (on this Mac; another computer is not looked at from here) is said, and the tab
+        // is not made in a place that is not there.
+        if self.machine.is_none()
+            && let Some(dir) = cwd.as_ref().filter(|dir| !dir.is_dir())
+        {
+            let shown = projects::shown(dir, crate::procinfo::home().as_deref());
+            self.say_here(format!("{shown} is not there any more."), true, cx);
+            self.touch(cx);
+            cx.notify();
+            return;
+        }
+        let resume = closed
+            .agent
+            .as_deref()
+            .and_then(crate::sessions::Product::named)
+            .zip(closed.session.as_deref())
+            .and_then(|(product, session)| product.resume_pane(session, closed.chat));
+        let input = resume.as_ref().map(|(command, _)| format!("{command}\r"));
+        self.open_tab(cwd, input, window, cx);
+        let id = self.next_tab - 1;
+        let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let focused = self.tabs[ix].focused;
+        self.tabs[ix].name = closed.name.clone();
+        self.tabs[ix].kept_with = closed.kept_with.as_ref().map(PathBuf::from);
+        if let Some(pane) = self.panes.get_mut(&focused) {
+            pane.mark = closed.mark.as_deref().map(Mark::parse).unwrap_or_default();
+        }
+        if let Some((_, session)) = &resume {
+            self.pane_resumes(focused, session, cx);
+        }
+        self.set_pinned(id, closed.pinned, cx);
+        let said = if resume.is_some() {
+            format!("Reopened {} (back in its session)", closed.title)
+        } else {
+            "Reopened (the program was not restored)".to_string()
+        };
+        self.say_here(said, false, cx);
+        self.touch(cx);
+        cx.notify();
     }
 
     // ---- dividers --------------------------------------------------------

@@ -317,6 +317,30 @@ impl Workspace {
         self.show_palette(palette, window, cx);
     }
 
+    /// The tabs that were closed lately, to bring one back: a list of its own, the latest first.
+    pub(super) fn open_closed_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if self.closed.is_empty() {
+            self.say_here("No tab was closed lately".to_string(), true, cx);
+            return;
+        }
+        let home = crate::procinfo::home();
+        let entries: Vec<Entry> = self
+            .closed
+            .iter()
+            .enumerate()
+            .map(|(index, closed)| {
+                let (title, detail) = tabs::closed_line(closed, home.as_deref());
+                Entry::closed(index, &title, &detail)
+            })
+            .collect();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::closed(entries, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -333,6 +357,7 @@ impl Workspace {
         // The layout of the tabs is offered as the other one, and not as what it is. A task is made on this Mac, and
         // can be archived from a tab that is in one that Cursio made.
         let in_task = self.task_here(cx).is_some();
+        let front = self.tabs.get(self.active);
         entries.extend(
             Command::ALL
                 .iter()
@@ -343,6 +368,15 @@ impl Workspace {
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),
+                    // The pin and the project line that fit the tab in front; what needs another tab, or a closed one.
+                    Command::PinTab => !front.is_some_and(|tab| tab.pinned),
+                    Command::UnpinTab => front.is_some_and(|tab| tab.pinned),
+                    Command::KeepWithProject => {
+                        front.is_some_and(|tab| tab.kept_with.is_none() && self.tab_group(tab).is_some())
+                    }
+                    Command::LetGoOfProject => front.is_some_and(|tab| tab.kept_with.is_some()),
+                    Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
+                    Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),
@@ -457,6 +491,7 @@ impl Workspace {
                 self.launch_agent(&agent, alternate, window, cx)
             }
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
+            Choice::Closed(index) => self.reopen_closed_tab(index, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // Written into the config first, and then gone to: the window takes the events in this order.
             Choice::SshHost(name) => {

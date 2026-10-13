@@ -1,6 +1,7 @@
 //! What the row of tabs needs that has nothing to do with a window: putting
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
+use crate::config::ClosedTab;
 use crate::theme::Theme;
 use crate::scale::px;
 use gpui_kit::{
@@ -271,6 +272,145 @@ pub fn title_of(given: Option<&str>, running: (String, Option<String>)) -> (Stri
         Some(name) => (name.to_string(), None),
         None => running,
     }
+}
+
+// ---- pinned tabs ------------------------------------------------------------------------------------------
+
+/// How wide a pinned tab is in the strip: the disc of its agent and a pin, and no name (the name is in its tooltip).
+pub const PINNED_WIDTH: f32 = 44.0;
+
+/// How many tabs at the start of the row are pinned. The pinned tabs stand first, so they are counted up to the
+/// first that is not.
+pub fn pinned_count(pinned: &[bool]) -> usize {
+    pinned.iter().take_while(|pinned| **pinned).count()
+}
+
+/// The tabs with the pinned ones in front, each kind in the order it was in: the old place of each, in the new order.
+/// For a layout that was written by another version or by hand, in which they do not stand so.
+pub fn pinned_first(pinned: &[bool]) -> Vec<usize> {
+    let (front, rest): (Vec<usize>, Vec<usize>) = (0..pinned.len()).partition(|ix| pinned[*ix]);
+    front.into_iter().chain(rest).collect()
+}
+
+/// Where the tab at `ix` goes when it is pinned: after the last of the pinned (the place it is moved to, as
+/// `move_item` has it). One that is pinned stays.
+pub fn place_pinned(pinned: &[bool], ix: usize) -> usize {
+    let front = pinned_count(pinned);
+    if ix < front { ix } else { front }
+}
+
+/// Where the tab at `ix` goes when it is unpinned: first of those that are not pinned. One that is not pinned stays.
+pub fn place_unpinned(pinned: &[bool], ix: usize) -> usize {
+    let front = pinned_count(pinned);
+    if ix < front { front - 1 } else { ix }
+}
+
+/// Where a tab carried from `from` to `to` comes to: a pinned tab stays among the pinned, one that is not among the rest.
+pub fn clamp_move(pinned: &[bool], from: usize, to: usize) -> usize {
+    let front = pinned_count(pinned);
+    let to = if from < front { to.min(front.saturating_sub(1)) } else { to.max(front) };
+    to.min(pinned.len().saturating_sub(1))
+}
+
+/// Where a new tab of `project` goes: after the last tab of that project among those that are not pinned. The pinned
+/// are the first of the row and no new tab is put among them.
+pub fn place_new(pinned: &[bool], projects: &[Option<&Path>], project: Option<&Path>) -> usize {
+    let front = pinned_count(pinned).min(projects.len());
+    front + place_for(&projects[front..], project)
+}
+
+/// The order "Group Tabs by Project" gives: the tabs of one project together within the pinned tabs and within the
+/// rest, and the two never mixed. The old place of each, in the new order.
+pub fn grouped_order_pinned(pinned: &[bool], projects: &[Option<&Path>]) -> Vec<usize> {
+    let front = pinned_first(pinned);
+    let (pinned_ones, rest) = front.split_at(pinned.iter().filter(|pinned| **pinned).count());
+    let together = |part: &[usize]| -> Vec<usize> {
+        let of_each: Vec<Option<&Path>> = part.iter().map(|ix| projects[*ix]).collect();
+        grouped_order(&of_each).into_iter().map(|at| part[at]).collect()
+    };
+    together(pinned_ones).into_iter().chain(together(rest)).collect()
+}
+
+/// The tabs that "Close Other Tabs" (all) or "Close Tabs to the Right" (`after_only`) close: of the tabs as they
+/// stand in `order` (their places), not the one that is kept, not the pinned ones, and for the second only those
+/// that stand after it.
+pub fn to_close(order: &[usize], pinned: &[bool], keep: usize, after_only: bool) -> Vec<usize> {
+    let kept_at = order.iter().position(|ix| *ix == keep);
+    order
+        .iter()
+        .enumerate()
+        .filter(|(at, ix)| **ix != keep && !pinned[**ix] && (!after_only || kept_at.is_some_and(|kept| *at > kept)))
+        .map(|(_, ix)| *ix)
+        .collect()
+}
+
+// ---- closed tabs ------------------------------------------------------------------------------------------
+
+/// How many closed tabs are kept to be brought back.
+pub const CLOSED_KEPT: usize = 10;
+
+/// Adds a tab that was closed to those kept: the latest first, no more than `CLOSED_KEPT` of them.
+pub fn remember(stack: &mut Vec<ClosedTab>, closed: ClosedTab) {
+    stack.insert(0, closed);
+    stack.truncate(CLOSED_KEPT);
+}
+
+/// The tabs that "close the tabs of this project" closes: those grouped under `root`, but not the pinned ones (they are
+/// left, as "Close Other Tabs" leaves them).
+pub fn of_project(groups: &[Option<&Path>], pinned: &[bool], root: &Path) -> Vec<usize> {
+    groups
+        .iter()
+        .zip(pinned)
+        .enumerate()
+        .filter(|(_, (group, pin))| **group == Some(root) && !**pin)
+        .map(|(ix, _)| ix)
+        .collect()
+}
+
+/// What the tooltip of a folded chip says: the names of its tabs, or, when an agent in them asks something of the user, is
+/// at work or stopped with an error, how many of each.
+pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) -> String {
+    if asking + working + failed == 0 {
+        return names.join(", ");
+    }
+    let mut said = vec![format!("{} tabs", names.len())];
+    if asking > 0 {
+        said.push(format!("{asking} ask something of you"));
+    }
+    if working > 0 {
+        said.push(format!("{working} at work"));
+    }
+    if failed > 0 {
+        said.push(format!("{failed} stopped with an error"));
+    }
+    said.join(", ")
+}
+
+/// What a closed tab is listed as: what it said of itself, and where and how bringing it back does it.
+pub fn closed_line(closed: &ClosedTab, home: Option<&Path>) -> (String, String) {
+    let back = if closed.session.is_some() { "goes back to its session" } else { "a new shell" };
+    let place = closed.cwd.as_deref().map(|cwd| crate::projects::shown(Path::new(cwd), home));
+    let mut detail = place.map(|place| format!("{place}, ")).unwrap_or_default();
+    detail.push_str(back);
+    (closed.title.clone(), detail)
+}
+
+// ---- closing --------------------------------------------------------------------------------------------
+
+/// How long a tab that was closed takes to be gone from the strip or the list: it is gone from the row at once, and this is
+/// only how long its picture stays while it narrows.
+pub const CLOSING: std::time::Duration = std::time::Duration::from_millis(160);
+
+/// How much of its size a closing tab has left, and how clear it is, when `done` of `CLOSING` has gone by: it narrows
+/// quickly and fades faster, so that the words are gone before the chip is.
+pub fn closing_look(done: f32) -> (f32, f32) {
+    let left = 1.0 - crate::widgets::settle(done);
+    (left, left * left)
+}
+
+/// Whether a tab that was closed `ago` ago is still on its way out.
+pub fn is_closing(ago: std::time::Duration) -> bool {
+    ago < CLOSING
 }
 
 /// A tab being carried to another place in the row.
@@ -605,5 +745,172 @@ mod tests {
         let named = clean_name(" my tab ");
         assert_eq!(title_of(named.as_deref(), running()).0, "my tab");
         assert_eq!(title_of(clean_name("").as_deref(), running()), running());
+    }
+
+    /// Applies the new order that a function of this file gives to a row of letters.
+    fn in_order(letters: &[char], order: &[usize]) -> String {
+        order.iter().map(|ix| letters[*ix]).collect()
+    }
+
+    #[test]
+    fn pinned_tabs_stand_first_and_a_new_pin_goes_to_the_end_of_them() {
+        let none = [false; 4];
+        assert_eq!(pinned_count(&none), 0);
+        assert_eq!(pinned_count(&[true, true, false, false]), 2);
+        // The first tab that is not pinned ends the run: a pinned tab after it is not counted.
+        assert_eq!(pinned_count(&[true, false, true]), 1);
+        // Pinning the tab at 3 puts it after the pinned two, the others making room; one pinned stays where it is.
+        let flags = [true, true, false, false];
+        let mut letters = vec!['a', 'b', 'c', 'd'];
+        assert_eq!(place_pinned(&flags, 3), 2);
+        assert!(move_item(&mut letters, 3, place_pinned(&flags, 3)));
+        assert_eq!(letters, ['a', 'b', 'd', 'c']);
+        assert_eq!(place_pinned(&flags, 0), 0);
+        assert_eq!(place_pinned(&none, 2), 0, "the first pin of a row goes to its start");
+    }
+
+    #[test]
+    fn an_unpinned_tab_goes_right_after_the_pinned_ones() {
+        let flags = [true, true, true, false, false];
+        let mut letters = vec!['a', 'b', 'c', 'd', 'e'];
+        // Unpinning the first of three: it is the first of those that are not pinned.
+        assert_eq!(place_unpinned(&flags, 0), 2);
+        assert!(move_item(&mut letters, 0, place_unpinned(&flags, 0)));
+        assert_eq!(letters, ['b', 'c', 'a', 'd', 'e']);
+        // The last of the pinned does not move at all; a tab that is not pinned stays.
+        assert_eq!(place_unpinned(&flags, 2), 2);
+        assert_eq!(place_unpinned(&flags, 4), 4);
+    }
+
+    #[test]
+    fn a_tab_carried_stays_among_its_own_kind() {
+        let flags = [true, true, false, false, false];
+        // A pinned tab dropped at the end of the row stays the last of the pinned; one that is not goes no further than them.
+        assert_eq!(clamp_move(&flags, 0, 4), 1);
+        assert_eq!(clamp_move(&flags, 1, 0), 0);
+        assert_eq!(clamp_move(&flags, 3, 0), 2);
+        assert_eq!(clamp_move(&flags, 3, 4), 4);
+        assert_eq!(clamp_move(&flags, 2, 1), 2);
+        // Without a pinned tab, and with nothing but pinned ones, a move is as it was asked.
+        assert_eq!(clamp_move(&[false; 3], 2, 0), 0);
+        assert_eq!(clamp_move(&[true; 3], 0, 2), 2);
+    }
+
+    #[test]
+    fn a_new_tab_is_never_put_among_the_pinned() {
+        let app = Path::new("/p/app");
+        let other = Path::new("/p/other");
+        // Its project has a tab among the pinned only: the place after that one is between two pinned tabs, so the
+        // new tab goes with the rest, at the end.
+        let flags = [true, true, false, false];
+        let projects = [Some(app), Some(other), Some(other), Some(other)];
+        assert_eq!(place_for(&projects, Some(app)), 1);
+        assert_eq!(place_new(&flags, &projects, Some(app)), 4);
+        // Where its project has tabs that are not pinned, after the last of them.
+        assert_eq!(place_new(&flags, &projects, Some(other)), 4);
+        let flags = [true, false, false, false];
+        let projects = [Some(other), Some(app), Some(other), Some(other)];
+        assert_eq!(place_new(&flags, &projects, Some(app)), 2);
+        assert_eq!(place_new(&flags, &projects, None), 4);
+        assert_eq!(place_new(&[false; 4], &projects, Some(app)), 2, "with no pinned tab it is as it was");
+    }
+
+    #[test]
+    fn grouping_by_project_is_done_within_the_pinned_and_within_the_rest() {
+        let (a, b) = (Path::new("/p/a"), Path::new("/p/b"));
+        let letters = ['p', 'q', 'r', 's', 't', 'u'];
+        // Pinned: a, b, a. Rest: b, a, b.
+        let flags = [true, true, true, false, false, false];
+        let projects = [Some(a), Some(b), Some(a), Some(b), Some(a), Some(b)];
+        let order = grouped_order_pinned(&flags, &projects);
+        // The two a of the pinned come together, then the b; the rest likewise, b first; the two kinds not mixed.
+        assert_eq!(in_order(&letters, &order), "prqsut");
+        // With no pinned tab it is the grouping of the whole row.
+        assert_eq!(grouped_order_pinned(&[false; 6], &projects), grouped_order(&projects));
+        // Pinned tabs that stand after others (a layout from another version) are put in front first.
+        let mixed = [false, true, false, true];
+        let none = [None, None, None, None];
+        assert_eq!(grouped_order_pinned(&mixed, &none), vec![1, 3, 0, 2]);
+    }
+
+    #[test]
+    fn the_other_tabs_and_the_ones_to_the_right_are_closed_but_never_the_pinned() {
+        // The row, by place: 0 and 1 are pinned. Tab 3 is kept.
+        let flags = [true, true, false, false, false, false];
+        let order: Vec<usize> = (0..6).collect();
+        assert_eq!(to_close(&order, &flags, 3, false), vec![2, 4, 5]);
+        assert_eq!(to_close(&order, &flags, 3, true), vec![4, 5]);
+        // Keeping a pinned tab closes the others, still not the pinned.
+        assert_eq!(to_close(&order, &flags, 0, false), vec![2, 3, 4, 5]);
+        // In a list that is in another order than the tabs (the sidebar's), "after" is after in the list.
+        let listed = [5, 0, 1, 3, 2, 4];
+        assert_eq!(to_close(&listed, &flags, 3, true), vec![2, 4]);
+        // Nothing to close: the last tab, with nothing after it.
+        assert!(to_close(&order, &flags, 5, true).is_empty());
+        assert!(to_close(&order, &[true; 6], 0, false).is_empty());
+    }
+
+    fn closed(title: &str) -> ClosedTab {
+        ClosedTab { title: title.into(), ..ClosedTab::default() }
+    }
+
+    #[test]
+    fn the_closed_tabs_are_kept_ten_deep_the_latest_first() {
+        let mut stack = Vec::new();
+        for ix in 0..13 {
+            remember(&mut stack, closed(&format!("tab {ix}")));
+        }
+        assert_eq!(stack.len(), CLOSED_KEPT);
+        assert_eq!(stack[0].title, "tab 12");
+        assert_eq!(stack[CLOSED_KEPT - 1].title, "tab 3");
+    }
+
+    #[test]
+    fn a_closed_tab_is_listed_with_where_it_was_and_what_bringing_it_back_does() {
+        let home = Path::new("/Users/me");
+        let plain = ClosedTab { cwd: Some("/Users/me/code/app".into()), ..closed("zsh") };
+        assert_eq!(closed_line(&plain, Some(home)), ("zsh".to_string(), "~/code/app, a new shell".to_string()));
+        let agent = ClosedTab { agent: Some("claude".into()), session: Some("5f2c".into()), ..plain.clone() };
+        assert_eq!(closed_line(&agent, Some(home)).1, "~/code/app, goes back to its session");
+        assert_eq!(closed_line(&closed("x"), None).1, "a new shell", "no folder, nothing said of one");
+    }
+
+    #[test]
+    fn a_closing_tab_narrows_and_fades_to_nothing_with_the_words_going_first() {
+        assert_eq!(closing_look(0.0), (1.0, 1.0));
+        let (width, clear) = closing_look(1.0);
+        assert!(width.abs() < 1e-6 && clear.abs() < 1e-6);
+        let mut before = (1.0, 1.0);
+        for step in 1..=10 {
+            let (width, clear) = closing_look(step as f32 / 10.0);
+            assert!(width <= before.0 && clear <= before.1, "it only goes down");
+            assert!(clear <= width, "the fade is ahead of the narrowing");
+            before = (width, clear);
+        }
+        // Past the end it is still nothing, and before the start still whole.
+        assert_eq!(closing_look(3.0).0, 0.0);
+        assert_eq!(closing_look(-1.0), (1.0, 1.0));
+        assert!(is_closing(std::time::Duration::from_millis(100)));
+        assert!(!is_closing(CLOSING));
+    }
+
+    #[test]
+    fn closing_the_tabs_of_a_project_leaves_the_pinned_and_the_other_projects() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let groups = [Some(a), Some(b), Some(a), None, Some(a)];
+        let pinned = [true, false, false, false, false];
+        assert_eq!(of_project(&groups, &pinned, a), vec![2, 4], "the pinned tab of the project is left");
+        assert_eq!(of_project(&groups, &pinned, b), vec![1]);
+        assert!(of_project(&groups, &pinned, Path::new("/c")).is_empty());
+        assert!(of_project(&[], &[], a).is_empty());
+    }
+
+    #[test]
+    fn the_tip_of_a_folded_chip_names_the_tabs_or_says_what_the_agents_in_them_do() {
+        let names = vec!["alpha".to_string(), "alpha 2".to_string()];
+        assert_eq!(fold_tip(&names, 0, 0, 0), "alpha, alpha 2");
+        assert_eq!(fold_tip(&names, 1, 0, 0), "2 tabs, 1 ask something of you");
+        assert_eq!(fold_tip(&names, 0, 2, 0), "2 tabs, 2 at work");
+        assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 ask something of you, 1 at work, 1 stopped with an error");
     }
 }

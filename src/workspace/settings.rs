@@ -33,7 +33,8 @@ impl Workspace {
                     root: tab.root.to_state(&cwd_of),
                     focused: tab.focused,
                     name: tab.name.clone(),
-                    pinned: tab.pinned.as_ref().map(|root| root.to_string_lossy().into_owned()),
+                    kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
+                    pinned: tab.pinned,
                     marks: tab
                         .root
                         .leaves()
@@ -75,6 +76,7 @@ impl Workspace {
                 open.sort();
                 open
             },
+            closed_tabs: self.closed.clone(),
         }
     }
 

@@ -341,7 +341,8 @@ impl Workspace {
             root: Node::Leaf(pane),
             focused: pane,
             name: info.name.clone(),
-            pinned: None,
+            kept_with: None,
+            pinned: false,
         });
         self.touch(cx);
         cx.notify();

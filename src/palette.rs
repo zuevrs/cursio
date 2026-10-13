@@ -52,9 +52,9 @@ pub enum Command {
     FoldProject,
     /// The tabs of every project that is folded, back in the strip.
     UnfoldProjects,
-    /// The tab in front kept among the tabs of its project, whatever its shell does.
+    /// The tab in front pinned to the start of the row, small, as a browser pins a tab; with the key, a pinned one is unpinned.
     PinTab,
-    /// The tab in front let go of the project it was pinned to.
+    /// The tab in front taken off the start of the row.
     UnpinTab,
     /// A colour and a picture for the agent in the pane in front, to tell it
     /// by in the tabs and the rail.
@@ -154,6 +154,20 @@ pub enum Command {
     SelectBlockOutput,
     /// A file for the person who looks after Cursio to read, made here and sent nowhere: what runs, with the secrets taken out.
     ReportProblem,
+    /// The tab in front kept among the tabs of its project, whatever its shell does.
+    KeepWithProject,
+    /// The tab in front let go of the project it was kept with.
+    LetGoOfProject,
+    /// Every tab but the one in front is closed, the pinned ones left.
+    CloseOtherTabs,
+    /// The tabs after the one in front are closed, the pinned ones left.
+    CloseTabsToTheRight,
+    /// The tab that was closed last is brought back.
+    ReopenClosedTab,
+    /// The tabs that were closed lately, to bring one back.
+    ReopenClosedTabs,
+    /// The tabs of the project the tab in front is in are closed (the pinned ones left), after one ask.
+    CloseProjectTabs,
 }
 
 impl Command {
@@ -169,6 +183,13 @@ impl Command {
         Command::UnfoldProjects,
         Command::PinTab,
         Command::UnpinTab,
+        Command::KeepWithProject,
+        Command::LetGoOfProject,
+        Command::CloseOtherTabs,
+        Command::CloseTabsToTheRight,
+        Command::ReopenClosedTab,
+        Command::ReopenClosedTabs,
+        Command::CloseProjectTabs,
         Command::VerticalTabs,
         Command::HorizontalTabs,
         Command::MarkAgent,
@@ -237,8 +258,15 @@ impl Command {
             Command::GroupTabs => "Group Tabs by Project",
             Command::FoldProject => "Fold This Project's Tabs into One",
             Command::UnfoldProjects => "Unfold the Projects' Tabs",
-            Command::PinTab => "Pin This Tab to Its Project",
-            Command::UnpinTab => "Unpin This Tab",
+            Command::PinTab => "Pin Tab",
+            Command::UnpinTab => "Unpin Tab",
+            Command::KeepWithProject => "Keep Tab with Project",
+            Command::LetGoOfProject => "Let Tab Go of Project",
+            Command::CloseOtherTabs => "Close Other Tabs",
+            Command::CloseTabsToTheRight => "Close Tabs to the Right",
+            Command::ReopenClosedTab => "Reopen Closed Tab",
+            Command::ReopenClosedTabs => "Reopen Closed Tab...",
+            Command::CloseProjectTabs => "Close All Tabs of This Project",
             Command::MarkAgent => "Mark This Agent",
             Command::NextTab => "Next Tab",
             Command::PreviousTab => "Previous Tab",
@@ -312,6 +340,8 @@ impl Command {
             Command::SplitDown => "⇧⌘D",
             Command::ClosePane => "⌘W",
             Command::CloseTab => "⇧⌘W",
+            Command::PinTab | Command::UnpinTab => "⌥⌘P",
+            Command::ReopenClosedTab => "⇧⌘T",
             Command::NextTab => "⇧⌘]",
             Command::PreviousTab => "⇧⌘[",
             Command::NextPane => "⌘]",
@@ -345,8 +375,12 @@ impl Command {
             | Command::GroupTabs
             | Command::FoldProject
             | Command::UnfoldProjects
-            | Command::PinTab
-            | Command::UnpinTab
+            | Command::KeepWithProject
+            | Command::LetGoOfProject
+            | Command::CloseOtherTabs
+            | Command::CloseTabsToTheRight
+            | Command::ReopenClosedTabs
+            | Command::CloseProjectTabs
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -386,6 +420,7 @@ impl Command {
                 | Command::History
                 | Command::FindFile
                 | Command::Projects
+                | Command::ReopenClosedTabs
         )
     }
 
@@ -401,8 +436,15 @@ impl Command {
             Command::GroupTabs => "tabs projects together order sort arrange organise organize colour color workspace group side by side",
             Command::FoldProject => "collapse hide tabs project group one chip fold shrink fewer less clutter many",
             Command::UnfoldProjects => "expand show tabs project group fold collapse open all back",
-            Command::PinTab => "keep stay tab project group fixed lock anchor attach sticky cd away drift moves",
-            Command::UnpinTab => "release unlock detach free tab project group let go loose",
+            Command::PinTab => "pin tab start first left small compact favourite favorite browser stick keep fixed",
+            Command::UnpinTab => "unpin tab release unstick start first left small compact browser",
+            Command::KeepWithProject => "pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves",
+            Command::LetGoOfProject => "unpin release unlock detach free tab project group let go loose",
+            Command::CloseOtherTabs => "close tabs others rest all but except kill remove end",
+            Command::CloseTabsToTheRight => "close tabs after right below following kill remove end",
+            Command::ReopenClosedTab => "undo closed tab restore bring back last recent resume session accident",
+            Command::ReopenClosedTabs => "undo closed tabs list restore bring back recent history resume session",
+            Command::CloseProjectTabs => "close tabs project group all kill remove end folder fold done finish",
             Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
             Command::NextTab => "switch forward",
             Command::PreviousTab => "switch back",
@@ -553,6 +595,8 @@ pub enum Choice {
     Prefix(Narrow),
     /// A computer that ssh knows by this name and Cursio has not been to: it is added to the list, and gone to.
     SshHost(String),
+    /// Bring back the closed tab at this place among the tabs that were closed lately, the latest first.
+    Closed(usize),
 }
 
 impl Choice {
@@ -568,7 +612,7 @@ impl Choice {
             Choice::Session(_) => Kind::Session,
             Choice::File(_) => Kind::File,
             Choice::History(_) => Kind::History,
-            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) => return None,
+            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) => return None,
         })
     }
 
@@ -892,6 +936,20 @@ impl Entry {
         self
     }
 
+    /// A tab that was closed, to be brought back: what it said of itself, and where it was and what bringing it back does.
+    pub fn closed(index: usize, title: &str, detail: &str) -> Entry {
+        Entry {
+            choice: Choice::Closed(index),
+            title: title.to_string(),
+            detail: Some(detail.to_string()),
+            keywords: "reopen closed tab restore undo".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -1040,6 +1098,11 @@ impl Palette {
         let mut palette = Self::build(entries, "Go to a tab", None, None, theme, window, cx);
         palette.tabs = true;
         palette
+    }
+
+    /// A palette of the tabs that were closed lately, the latest first, to bring one back.
+    pub fn closed(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Reopen a closed tab", None, None, theme, window, cx)
     }
 
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
@@ -1646,6 +1709,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::More { narrow, .. } => return format!("palette-more-{}", narrow.slug()),
         Choice::Prefix(narrow) => return format!("palette-prefix-{}", narrow.slug()),
         Choice::Scheme(_) => "scheme",
+        Choice::Closed(_) => "closed",
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -1837,7 +1901,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         // An agent that is known has its own logo.
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) => assets::ZAP,
-        Choice::Tab(_) | Choice::History(_) => assets::PROMPT,
+        Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Rig { .. } | Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
@@ -2281,6 +2345,7 @@ impl Palette {
         };
         let (enter, alt) = match &row.entry.choice {
             Choice::Tab(_) => ("go to", None),
+            Choice::Closed(_) => ("reopen", None),
             Choice::Session(_) => ("resume", Some("split")),
             Choice::File(_) => ("mention", None),
             Choice::History(_) => ("on the line", Some("run")),
@@ -2788,7 +2853,9 @@ mod tests {
     fn the_command_history_is_a_command_with_a_key() {
         assert!(Command::ALL.contains(&Command::History));
         assert_eq!(Command::History.shortcut(), Some("⌘R"));
-        let mut keys: Vec<&str> = Command::ALL.iter().filter_map(|command| command.shortcut()).collect();
+        // Pin Tab and Unpin Tab are one key that toggles: the palette shows one of them at a time.
+        let mut keys: Vec<&str> =
+            Command::ALL.iter().filter(|command| **command != Command::UnpinTab).filter_map(|command| command.shortcut()).collect();
         let count = keys.len();
         keys.sort_unstable();
         keys.dedup();
@@ -2862,10 +2929,16 @@ mod tests {
     #[test]
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
-        assert_eq!(lists.len(), 6);
-        for command in
-            [Command::GoToTab, Command::GoToSession, Command::History, Command::FindFile, Command::Projects, Command::ChangeTheme]
-        {
+        assert_eq!(lists.len(), 7);
+        for command in [
+            Command::GoToTab,
+            Command::GoToSession,
+            Command::History,
+            Command::FindFile,
+            Command::Projects,
+            Command::ChangeTheme,
+            Command::ReopenClosedTabs,
+        ] {
             assert!(lists.contains(&command), "{command:?}");
         }
     }

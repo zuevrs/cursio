@@ -75,6 +75,10 @@ impl Workspace {
             strip_seen: (0.0, 0, false),
             strip_settling: false,
             arrived: None,
+            closed: if persist { state.closed_tabs.iter().take(tabs::CLOSED_KEPT).cloned().collect() } else { Vec::new() },
+            closing_pinned: None,
+            closing_project: None,
+            leaving: Vec::new(),
             spare: Rc::default(),
             files: {
                 let (sessions, files) = files_panel::docks_saved(&state);
@@ -194,10 +198,19 @@ impl Workspace {
                 focused,
                 // A file that was written by hand may have a name that is not one: it is read as a typed one is.
                 name: tab.name.as_deref().and_then(tabs::clean_name),
-                pinned: tab.pinned.as_ref().map(PathBuf::from),
+                kept_with: tab.kept_with.as_ref().map(PathBuf::from),
+                pinned: tab.pinned,
             });
         }
-        self.active = state.active.min(self.tabs.len().saturating_sub(1));
+        // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
+        let front = self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id);
+        let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let order = tabs::pinned_first(&flags);
+        if order.iter().enumerate().any(|(now, was)| now != *was) {
+            let mut old: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
+            self.tabs = order.iter().filter_map(|ix| old[*ix].take()).collect();
+        }
+        self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
 
         // Panes the server runs that no tab shows: each gets one.
         let mut strays: Vec<&PaneInfo> = live
@@ -218,7 +231,8 @@ impl Workspace {
                 root: Node::Leaf(pane),
                 focused: pane,
                 name: info.name.clone(),
-                pinned: None,
+                kept_with: None,
+                pinned: false,
             });
         }
 
@@ -404,7 +418,8 @@ impl Workspace {
         let at = {
             let others: Vec<Option<&Path>> =
                 self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
-            tabs::place_for(&others, project.as_ref().map(|found| found.root.as_path()))
+            let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+            tabs::place_new(&pinned, &others, project.as_ref().map(|found| found.root.as_path()))
         };
         let pane = self.spawn_pane(cwd, input, window, cx);
         // Known from the start, not when the folders are next looked at: its colour is there at once.
@@ -420,7 +435,8 @@ impl Workspace {
                 root: Node::Leaf(pane),
                 focused: pane,
                 name: None,
-                pinned: None,
+                kept_with: None,
+                pinned: false,
             },
         );
         self.active = at;

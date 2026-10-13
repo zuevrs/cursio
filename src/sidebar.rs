@@ -17,6 +17,8 @@ pub const NARROW: f32 = 960.0;
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
 pub const OTHER: &str = "Other";
 pub const THIS_MAC: &str = "This Mac";
+/// What the heading of the pinned tabs says: they are listed first, whatever project each is in.
+pub const PINNED: &str = "Pinned";
 
 /// How wide the sidebar is made when it was dragged to `width` (or never was).
 pub fn clamp_width(width: f32) -> f32 {
@@ -59,6 +61,8 @@ pub struct Row {
     pub front: bool,
     /// What it knows about itself: the branch, the ports, the last thing its agent said (see `facts`).
     pub facts: crate::facts::Facts,
+    /// It is pinned to the start of the row: the list has it with the other pinned tabs, over the projects.
+    pub pinned: bool,
 }
 
 /// A while as the corner of a row says it: `now` for less than a minute, then `3m`, `2h`, `4d`.
@@ -127,6 +131,8 @@ pub struct Group {
     pub rows: Vec<usize>,
     /// Whether its name is said: the tabs that are in no project need no name while they are all there is.
     pub headed: bool,
+    /// The tabs that are pinned to the start of the row, of any projects: the first group of a machine.
+    pub pinned: bool,
 }
 
 /// What one machine has: its tabs, by project.
@@ -161,27 +167,41 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
             if row.machine != machine || (activity && !is_active(row)) {
                 continue;
             }
-            match groups.iter_mut().find(|group| group.project == row.project) {
+            match groups.iter_mut().find(|group| group.pinned == row.pinned && (row.pinned || group.project == row.project)) {
                 Some(group) => group.rows.push(at),
                 None => groups.push(Group {
-                    project: row.project.clone(),
-                    name: row.project.as_deref().map_or_else(|| OTHER.to_string(), crate::projects::name_of),
+                    project: if row.pinned { None } else { row.project.clone() },
+                    name: match (row.pinned, row.project.as_deref()) {
+                        (true, _) => PINNED.to_string(),
+                        (false, project) => project.map_or_else(|| OTHER.to_string(), crate::projects::name_of),
+                    },
                     rows: vec![at],
                     headed: true,
+                    pinned: row.pinned,
                 }),
             }
         }
         if groups.is_empty() {
             continue;
         }
-        // What is in no project is the last of them.
-        groups.sort_by_key(|group| group.project.is_none());
-        if groups.len() == 1 && groups[0].project.is_none() {
+        // The pinned tabs are the first of them; what is in no project is the last.
+        groups.sort_by_key(|group| (!group.pinned, group.project.is_none()));
+        if groups.len() == 1 && groups[0].project.is_none() && !groups[0].pinned {
             groups[0].headed = false;
         }
         sections.push(Section { name: machine_name(machine.as_deref()), machine, groups });
     }
     sections
+}
+
+/// Where the row at place `at` stands in the list: the group it is in (whether the pinned one, and the project) and the
+/// tab of the row above it in that group, none when it is the first. A tab that was closed a moment ago is drawn there.
+pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool, Option<PathBuf>, Option<u64>)> {
+    sections.iter().flat_map(|section| &section.groups).find_map(|group| {
+        let found = group.rows.iter().position(|row| rows[*row].place == at)?;
+        let above = found.checked_sub(1).map(|above| rows[group.rows[above]].tab);
+        Some((group.pinned, group.project.clone(), above))
+    })
 }
 
 #[cfg(test)]
@@ -210,6 +230,7 @@ mod tests {
             project: project.map(PathBuf::from),
             front: false,
             facts: Default::default(),
+            pinned: false,
         }
     }
 
@@ -315,6 +336,60 @@ mod tests {
         assert_eq!(sections[0].groups[1].name, OTHER);
         assert_eq!(sections[0].groups[1].rows, [0, 2]);
         assert!(sections[0].groups[1].headed);
+    }
+
+    #[test]
+    fn the_pinned_tabs_are_the_first_group_whatever_their_projects_and_the_rest_keeps_its_projects() {
+        let mut rows = [
+            row(0, Some("/p/alpha"), None, Look::Idle, 0),
+            row(1, Some("/p/beta"), None, Look::Idle, 0),
+            row(2, None, None, Look::Idle, 0),
+            row(3, Some("/p/alpha"), None, Look::Idle, 0),
+        ];
+        rows[1].pinned = true;
+        rows[2].pinned = true;
+        let got = names(&sections(&rows, false, &[]));
+        // Two pinned tabs of two projects (and none) are one group, in the order of the tabs; alpha is not mixed with it.
+        assert_eq!(
+            got[0].1,
+            [("Pinned".to_string(), vec![1, 2]), ("alpha".to_string(), vec![0, 3])]
+        );
+        // The keys step through the pinned first, as the list shows them.
+        assert_eq!(top_to_bottom(&rows, &sections(&rows, false, &[])), [1, 2, 0, 3]);
+        // With only tabs that are in no project, and one pinned, the rest still says what it is: it is not the pinned.
+        let mut rows = [row(0, None, None, Look::Idle, 0), row(1, None, None, Look::Idle, 0)];
+        rows[0].pinned = true;
+        let got = sections(&rows, false, &[]);
+        assert_eq!(got[0].groups.len(), 2);
+        assert!(got[0].groups[0].pinned && got[0].groups[0].headed);
+        assert!(!got[0].groups[1].pinned && got[0].groups[1].headed);
+        // All pinned: the one group, with its heading.
+        rows[1].pinned = true;
+        let got = sections(&rows, false, &[]);
+        assert_eq!(got[0].groups.len(), 1);
+        assert!(got[0].groups[0].headed);
+        // The eye leaves the pinned shells out like any other.
+        assert!(sections(&rows, true, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_row_knows_its_group_and_the_row_above_it_for_the_picture_of_its_closing() {
+        let mut rows = [
+            row(0, Some("/p/alpha"), None, Look::Idle, 0),
+            row(1, Some("/p/beta"), None, Look::Idle, 0),
+            row(2, Some("/p/alpha"), None, Look::Idle, 0),
+            row(3, None, None, Look::Idle, 0),
+        ];
+        rows[3].pinned = true;
+        let all = sections(&rows, false, &[]);
+        // The first of its group has nothing above it; the second of alpha has the first.
+        assert_eq!(anchor_of(&rows, &all, 0), Some((false, Some(PathBuf::from("/p/alpha")), None)));
+        assert_eq!(anchor_of(&rows, &all, 2), Some((false, Some(PathBuf::from("/p/alpha")), Some(0))));
+        // A pinned row is in the pinned group, whatever its project.
+        assert_eq!(anchor_of(&rows, &all, 3), Some((true, None, None)));
+        // A row the list leaves out has no place in it.
+        let busy = sections(&rows, true, &[]);
+        assert_eq!(anchor_of(&rows, &busy, 1), None);
     }
 
     #[test]
