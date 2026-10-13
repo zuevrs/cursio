@@ -530,12 +530,9 @@ impl Workspace {
             .child(div().flex_1())
             .child(go);
         let mut column = div().flex_none().flex().flex_col().gap(px(6.0)).child(field).child(counter).child(buttons);
-        match &ship.author {
-            Some((_, Err(error))) => {
-                let (words, command) = ship::explain(error);
-                column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));
-            }
-            _ => {}
+        if let Some((_, Err(error))) = &ship.author {
+            let (words, command) = ship::explain(error);
+            column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));
         }
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Commit) {
             column = column.child(self.ship_problem(problem, cx));
@@ -863,7 +860,7 @@ impl Workspace {
             .gap(px(6.0))
             .p(px(8.0))
             .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
+            .bg(theme.overlay)
             .border_1()
             .border_color(theme.card_border)
             .shadow(soft_shadow(theme.card_shadow, 14.0))
@@ -1094,7 +1091,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .occlude()
-                .bg(theme.card)
+                .bg(theme.overlay)
                 .rounded_b(px(CARD_RADIUS))
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
