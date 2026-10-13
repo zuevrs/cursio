@@ -3340,3 +3340,211 @@ fn a_terminal_sign_in_that_was_given_up_on_is_said_with_how_to_do_it_by_hand_and
     assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
     assert_eq!(talk.exit, None);
 }
+
+// ---- omp: what its ACP server says of a session, and what a person can change and see in the chat
+//
+// Written from the source of omp's ACP server (acp-agent.ts of omp 18.6.1: `#buildConfigOptions`, `newSession`, `loadSession`,
+// `setSessionConfigOption`) and of its event mapper (acp-event-mapper.ts: the `todo` tool's result and the flat plan), not recorded.
+
+/// What omp's ACP server answers to `session/new`, `session/load` and `session/resume`: the options (the mode, the model as `provider/id`
+/// with the same words as its description, the thinking levels that the model has after Off and Auto) and the older `modes` too.
+fn omp_session(model: &str, thinking: &str, levels: &[&str], mode: &str) -> Value {
+    let modes = json!([
+        {"id": "default", "name": "Default", "description": "Standard ACP headless mode"},
+        {"id": "plan", "name": "Plan", "description": "Read-only planning mode that drafts a plan to a markdown file before any code changes"},
+    ]);
+    let mut thinking_options = vec![json!({"value": "off", "name": "Off"}), json!({"value": "auto", "name": "Auto", "description": "Auto-detect per prompt"})];
+    thinking_options.extend(levels.iter().map(|level| json!({"value": level, "name": level})));
+    json!({
+        "sessionId": "s1",
+        "configOptions": [
+            {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+             "options": modes.as_array().unwrap().iter().map(|m| json!({"value": m["id"], "name": m["name"], "description": m["description"]})).collect::<Vec<_>>()},
+            {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": [
+                {"value": "anthropic/claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "description": "anthropic/claude-sonnet-4-5"},
+                {"value": "openrouter/anthropic/claude-sonnet-4.5", "name": "Claude Sonnet 4.5", "description": "openrouter/anthropic/claude-sonnet-4.5"},
+                {"value": "openai/gpt-5.2", "name": "GPT-5.2", "description": "openai/gpt-5.2"},
+            ]},
+            {"id": "thinking", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": thinking, "options": thinking_options},
+        ],
+        "modes": {"availableModes": modes, "currentModeId": mode},
+    })
+}
+
+fn omp_capabilities() -> Value {
+    json!({
+        "loadSession": true,
+        "mcpCapabilities": {"http": true, "sse": true},
+        "promptCapabilities": {"embeddedContext": true, "image": true},
+        "sessionCapabilities": {"list": {}, "fork": {}, "resume": {}, "close": {}},
+    })
+}
+
+/// The picked value of the setting with this id, in what was told (which has the settings in it).
+fn picked(told: &[chat::Event], id: &str) -> String {
+    settings_told(told).into_iter().find(|setting| setting.id == id).map(|setting| setting.current).unwrap_or_default()
+}
+
+/// What a window that came now would be told the settings are: the agent says nothing again of what did not change, so what was told
+/// last is asked for by being told everything again.
+fn settings_now(talk: &mut Talk) -> Vec<chat::Setting> {
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    settings_told(&talk.heard())
+}
+
+fn picked_now(talk: &mut Talk, id: &str) -> String {
+    settings_now(talk).into_iter().find(|setting| setting.id == id).map(|setting| setting.current).unwrap_or_default()
+}
+
+#[test]
+fn omps_model_mode_and_thinking_are_what_omp_says_and_each_change_is_asked_the_way_omp_takes_it() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(omp_session("anthropic/claude-sonnet-4-5", "auto", &["minimal", "low", "medium", "high"], "default"));
+    let items = settings_told(&talk.heard());
+    // All three, by what each is for, in omp's order; the older `modes` that come with them are not a second picker.
+    assert_eq!(
+        items.iter().map(|item| (item.id.as_str(), item.category.as_str())).collect::<Vec<_>>(),
+        [("mode", "mode"), ("model", "model"), ("thinking", "thought_level")]
+    );
+    assert_eq!(items.iter().map(|item| item.current_name()).collect::<Vec<_>>(), ["Default", "Claude Sonnet 4.5", "Auto"]);
+    // The same model by two providers has one name: what tells them apart is the description, `provider/id`, which is also the value.
+    let sonnets: Vec<(&str, &str)> =
+        items[1].choices.iter().filter(|choice| choice.name == "Claude Sonnet 4.5").map(|choice| (choice.value.as_str(), choice.note.as_str())).collect();
+    assert_eq!(sonnets, [("anthropic/claude-sonnet-4-5", "anthropic/claude-sonnet-4-5"), ("openrouter/anthropic/claude-sonnet-4.5", "openrouter/anthropic/claude-sonnet-4.5")]);
+    assert_eq!(items[2].choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["off", "auto", "minimal", "low", "medium", "high"]);
+    assert_eq!((items[2].choices[0].name.as_str(), items[2].choices[1].note.as_str()), ("Off", "Auto-detect per prompt"));
+    assert_eq!(items[0].choices[1].note, "Read-only planning mode that drafts a plan to a markdown file before any code changes");
+
+    // The effort is a config option like the other two: there is no `session/set_model` or `set_mode` for omp to be asked.
+    talk.says(chat::Input::Set { id: "thinking".into(), value: "high".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["method"], "session/set_config_option");
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "configId": "thinking", "value": "high"}));
+    assert_eq!(picked(&talk.heard(), "thinking"), "high", "the window is told that it is so at once");
+    let high = omp_session("anthropic/claude-sonnet-4-5", "high", &["minimal", "low", "medium", "high"], "default");
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"].clone(), "result": {"configOptions": high["configOptions"]}}));
+    assert_eq!(picked_now(&mut talk, "thinking"), "high");
+    assert!(talk.plain().contains("thinking: high"), "{}", talk.plain());
+
+    // A model whose value has slashes in it is asked for by that value. A model that does not reason has no levels: omp answers
+    // with the options as they are now, the effort is Off and the list of it is shorter.
+    talk.says(chat::Input::Set { id: "model".into(), value: "openrouter/anthropic/claude-sonnet-4.5".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!(asked["params"], json!({"sessionId": "s1", "configId": "model", "value": "openrouter/anthropic/claude-sonnet-4.5"}));
+    talk.heard();
+    let plain = omp_session("openrouter/anthropic/claude-sonnet-4.5", "off", &[], "default");
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked["id"].clone(), "result": {"configOptions": plain["configOptions"]}}));
+    let items = settings_now(&mut talk);
+    assert_eq!((items[1].current.as_str(), items[2].current.as_str(), items[2].choices.len()), ("openrouter/anthropic/claude-sonnet-4.5", "off", 2), "{items:?}");
+
+    // omp changes the model by itself (it falls back to another when one fails) and says so as an update of the options.
+    talk.update(json!({"sessionUpdate": "config_option_update",
+        "configOptions": omp_session("openai/gpt-5.2", "medium", &["low", "medium", "high"], "default")["configOptions"]}));
+    let items = settings_now(&mut talk);
+    assert_eq!((items[1].current_name(), items[2].current.as_str(), items[2].choices.len()), ("GPT-5.2", "medium", 5), "{items:?}");
+
+    // The mode is asked the same way, and what omp says of it (`current_mode_update`) is the mode.
+    talk.says(chat::Input::Set { id: "mode".into(), value: "plan".into() });
+    let asked = talk.sent.last().unwrap().clone();
+    assert_eq!((asked["method"].as_str(), &asked["params"]), (Some("session/set_config_option"), &json!({"sessionId": "s1", "configId": "mode", "value": "plan"})));
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"}));
+    assert_eq!(picked_now(&mut talk, "mode"), "plan");
+    // omp refuses what it does not have (`Unknown ACP model`): the choice goes back, and it is said.
+    talk.says(chat::Input::Set { id: "model".into(), value: "anthropic/claude-sonnet-4-5".into() });
+    let call = talk.sent.last().unwrap()["id"].clone();
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": call, "error": {"code": -32603, "message": "Internal error", "data": {"details": "Unknown ACP model: anthropic/claude-sonnet-4-5"}}}));
+    let told = talk.heard();
+    assert_eq!(picked(&told, "model"), "openai/gpt-5.2");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("Unknown ACP model"))), "{told:?}");
+    // A window that comes later is told what it all is now.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert_eq!((picked(&again, "model"), picked(&again, "mode"), picked(&again, "thinking")), ("openai/gpt-5.2".into(), "plan".into(), "medium".into()));
+}
+
+#[test]
+fn an_omp_with_nothing_signed_in_offers_no_model_and_the_pickers_it_has_stay() {
+    // `models.length > 0` is what puts the model in the options (acp-agent.ts:1757): signed out, there is none.
+    let mut session = omp_session("", "off", &[], "default");
+    let options = session["configOptions"].as_array_mut().unwrap();
+    options.retain(|option| option["id"] != "model");
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(session);
+    let items = settings_told(&talk.heard());
+    assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["mode", "thinking"]);
+}
+
+#[test]
+fn an_omp_session_that_is_gone_back_to_is_loaded_with_its_pickers_its_commands_and_its_title() {
+    let id = "01a0fb89-997a-7000-8000-0123456789ab";
+    let mut talk = Talk::new(Options { resume: Some(id.into()), ..chatty() });
+    up_with(&mut talk, omp_capabilities());
+    // omp tells both ways of going back; the one that tells what was said is the one that is asked for.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load"]);
+    assert_eq!(talk.sent[1]["params"]["sessionId"], id);
+    // omp replays the session as updates (`#replaySessionHistory`): what the user said, what it thought and said, each tool call.
+    in_session(&mut talk, id, user_said("m1", "plan the parser"));
+    in_session(&mut talk, id, json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "A look first."}}));
+    in_session(&mut talk, id, call("t1", "Read main.rs", "read", "completed"));
+    in_session(&mut talk, id, said("Here it is."));
+    // Its answer has no `sessionId` of its own: the session is the one that was asked for.
+    let mut session = omp_session("anthropic/claude-sonnet-4-5", "high", &["minimal", "low", "medium", "high"], "plan");
+    session.as_object_mut().unwrap().remove("sessionId");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(known), .. } if known == id)), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Resumed { loaded: true, told } if *told >= 4)), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: false, .. } if text == "plan the parser")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "Here it is.")), "{told:?}");
+    // The pickers are what the loaded session is in, and not what a new one would be.
+    assert_eq!((picked(&told, "mode"), picked(&told, "model"), picked(&told, "thinking")), ("plan".into(), "anthropic/claude-sonnet-4-5".into(), "high".into()));
+    // What omp adds after it answered: its commands, and the title that the pane is called by.
+    in_session(&mut talk, id, json!({"sessionUpdate": "available_commands_update", "availableCommands": [{"name": "compact", "description": "Compact the context"}, {"name": "plan", "description": "Plan mode"}]}));
+    in_session(&mut talk, id, json!({"sessionUpdate": "session_info_update", "title": "Plan the parser", "updatedAt": "2026-10-12T10:00:00.000Z"}));
+    let later = talk.heard();
+    assert_eq!(commands_told(&later).map(|items| items.into_iter().map(|command| command.name).collect::<Vec<_>>()), Some(vec!["compact".to_string(), "plan".to_string()]));
+    assert_eq!(titles_of(&talk.screen), ["Plan the parser"], "the pane is called by the session's title");
+    // What is said next goes to that session.
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    let prompt = talk.sent.last().unwrap();
+    assert_eq!((&prompt["method"], &prompt["params"]["sessionId"]), (&json!("session/prompt"), &json!(id)));
+}
+
+#[test]
+fn an_omp_session_that_is_not_there_is_said_with_omps_words_and_not_asked_for_again() {
+    let id = "01a0fb89-997a-7000-8000-0123456789ab";
+    let mut talk = Talk::new(Options { resume: Some(id.into()), ..chatty() });
+    up_with(&mut talk, omp_capabilities());
+    // What omp throws (`ACP session not found`, acp-agent.ts:1249) reaches a client as an internal error with the words in its details.
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "Internal error", "data": {"details": format!("ACP session not found: {id}")}}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/load"], "not asked for again");
+    assert_eq!(talk.exit, None, "the window stays, to say why and to offer the way out");
+    let told = talk.heard();
+    let bad: Vec<&str> = told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: true } => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(bad, [format!("no session: Internal error (ACP session not found: {id})")], "{told:?}");
+    assert_eq!(told.last(), Some(&chat::Event::Over), "{told:?}");
+}
+
+#[test]
+fn omps_usage_comes_when_a_turn_ends_and_the_usage_in_the_answer_to_the_prompt_is_not_the_chip() {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "hello".into(), files: vec![] });
+    let prompt = last_id(&talk);
+    talk.heard();
+    talk.update(said("Hi."));
+    // omp says the context and the cost of the session at the end of a turn, before it answers the prompt; the answer has the tokens
+    // of that turn (`usage`), which are not what is in the context.
+    talk.update(json!({"sessionUpdate": "usage_update", "used": 12345, "size": 200000, "cost": {"amount": 0.0123, "currency": "USD"}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {
+        "stopReason": "end_turn", "usage": {"inputTokens": 1200, "outputTokens": 340, "totalTokens": 1540, "thoughtTokens": 0}}}));
+    let told = talk.heard();
+    let chips: Vec<&chat::Event> = told.iter().filter(|event| matches!(event, chat::Event::Usage { .. })).collect();
+    let chip = chat::Event::Usage { used: 12_345, size: 200_000, cost: Some(chat::Cost { amount: 0.0123, currency: "USD".into() }) };
+    assert_eq!(chips, [&chip], "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Fine, .. })), "{told:?}");
+}
