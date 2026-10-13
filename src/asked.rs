@@ -283,6 +283,24 @@ pub fn load(dir: &Path, machine: Option<&str>, agent: &str, root: &Path) -> Opti
     Some(cache)
 }
 
+/// How many folders up from a pane's folder are looked in for what was asked of a project: the project is the folder or one of
+/// those above it, and none of them is far.
+const MOST_UP: usize = 16;
+
+/// Whether an agent said, when it was last asked, that it has the session `id` and that something was said in it: it listed it
+/// with a title, which an agent makes of what was asked first. It is for the agents that keep their sessions where only they can
+/// read them, where a list is all there is to go by. The one session is looked up by its id in what is kept for the folder `cwd`
+/// and the folders above it (the project was asked about, and a pane may be in a folder of it): a session that was not listed, or
+/// was listed with no title, is not said to have content, which is what was said before there was a lookup.
+pub fn has_content(dir: &Path, agent: &str, cwd: &Path, id: &str) -> bool {
+    let real = cwd.canonicalize().ok();
+    [Some(cwd), real.as_deref()]
+        .into_iter()
+        .flatten()
+        .flat_map(|folder| folder.ancestors().take(MOST_UP))
+        .any(|root| load(dir, None, agent, root).is_some_and(|cache| cache.sessions.iter().any(|said| said.id == id && said.titled().is_some())))
+}
+
 /// Keeps an answer: the file is written whole and put in its place, so that one that is read meanwhile is never half.
 pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     let file = cache_file(dir, cache.machine.as_deref(), &cache.agent, Path::new(&cache.root));
@@ -866,6 +884,35 @@ mod tests {
         });
         assert_eq!(load(&dir, None, "Cursor Agent", root).expect("read back").sessions.len(), 400);
         assert_eq!(std::fs::read_dir(dir.join("asked")).unwrap().count(), 1, "no part is left beside the file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_an_agent_listed_with_a_title_has_content_and_one_it_did_not_list_or_listed_with_none_has_not() {
+        let dir = std::env::temp_dir().join(format!("cursio-asked-content-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = Path::new("/work/app");
+        let kept = Cache {
+            agent: "Cursor Agent".into(),
+            root: "/work/app".into(),
+            machine: None,
+            when: 1_000,
+            sessions: vec![
+                Said { title: Some("Fix the parser".into()), ..said("", "titled", "/work/app", Some(500)) },
+                said("", "untitled", "/work/app", Some(400)),
+                Said { title: Some("   ".into()), ..said("", "blank", "/work/app", None) },
+            ],
+        };
+        assert!(!has_content(&dir, "Cursor Agent", root, "titled"), "nothing is kept yet");
+        save(&dir, &kept).expect("saved");
+        assert!(has_content(&dir, "Cursor Agent", root, "titled"));
+        assert!(!has_content(&dir, "Cursor Agent", root, "untitled"), "listed with no title: nothing says that something was said in it");
+        assert!(!has_content(&dir, "Cursor Agent", root, "blank"), "a title of spaces is none");
+        assert!(!has_content(&dir, "Cursor Agent", root, "not-listed"));
+        // A pane in a folder of the project finds what was asked of the project; another agent's answer and another project's are not looked at.
+        assert!(has_content(&dir, "Cursor Agent", &root.join("src/deep"), "titled"));
+        assert!(!has_content(&dir, "OpenCode", root, "titled"));
+        assert!(!has_content(&dir, "Cursor Agent", Path::new("/work/other"), "titled"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

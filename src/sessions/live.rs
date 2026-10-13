@@ -53,9 +53,21 @@ pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> boo
     listed(product, homes, &roots_of(cwd), Reach::one(id)).iter().any(|past| past.id == id)
 }
 
-/// The same, among the agents of this computer.
-pub fn has_content_here(product: Product, cwd: &Path, id: &str) -> bool {
-    Homes::here().is_some_and(|homes| has_content(product, &homes, cwd, id))
+/// The same, among the agents of this computer. `who` is what the chat list calls the agent.
+pub fn has_content_here(product: Product, who: &str, cwd: &Path, id: &str) -> bool {
+    has_content_of(product, who, Homes::here().as_ref(), &crate::config::data_dir(), cwd, id)
+}
+
+/// The same with the places to look given: the homes of the agents whose files are read, and the folder of what agents said they
+/// had. Cursor Agent and OpenCode keep their sessions where only they can read them, so there is no file of theirs to look into:
+/// for them it is what they said when they were asked (`asked::has_content`). The agents whose files are read are looked into as
+/// they were, and what an agent said of one of them is not what is believed.
+pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &Path, cwd: &Path, id: &str) -> bool {
+    if product.keeps_files() {
+        homes.is_some_and(|homes| has_content(product, homes, cwd, id))
+    } else {
+        crate::asked::has_content(dir, who, cwd, id)
+    }
 }
 
 /// The same, among the agents of this computer.
@@ -261,6 +273,41 @@ mod tests {
         }
         // They are not among the earlier sessions: that is what they are told apart by.
         assert!(earlier(&root, &homes, 10, now).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_cursor_and_opencode_listed_with_a_title_has_content_and_the_agents_whose_files_are_read_are_looked_into_as_before() {
+        let dir = folder("listed");
+        let (now, root, data) = (SystemTime::now(), dir.join("proj"), dir.join("data"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        let said = |id: &str, title: Option<&str>| crate::asked::Said {
+            agent: String::new(),
+            id: id.into(),
+            cwd: cwd.into(),
+            title: title.map(str::to_string),
+            at: Some(500),
+        };
+        let keep = |agent: &str, sessions: Vec<crate::asked::Said>| {
+            crate::asked::save(&data, &crate::asked::Cache { agent: agent.into(), root: cwd.into(), machine: None, when: 1_000, sessions }).unwrap();
+        };
+        keep("Cursor Agent", vec![said("c-titled", Some("Fix the parser")), said("c-untitled", None)]);
+        keep("OpenCode", vec![said("o-titled", Some("Add a flag")), said("o-untitled", None)]);
+        // What Claude Code listed is not what is believed of it: its files are.
+        keep("Claude Code", vec![said("listed-only", Some("Said to be there"))]);
+        claude_file(&homes, &root, "in-a-file", cwd, "something was asked", 3600, now);
+        let has = |product, who: &str, id: &str| has_content_of(product, who, Some(&homes), &data, &root, id);
+        assert!(has(Product::Cursor, "Cursor Agent", "c-titled"), "listed with a title");
+        assert!(!has(Product::Cursor, "Cursor Agent", "c-untitled"), "listed without one");
+        assert!(!has(Product::Cursor, "Cursor Agent", "not-listed"), "not listed: as before");
+        assert!(has(Product::OpenCode, "OpenCode", "o-titled"));
+        assert!(!has(Product::OpenCode, "OpenCode", "o-untitled") && !has(Product::OpenCode, "OpenCode", "c-titled"));
+        assert!(!has(Product::Cursor, "OpenCode", "c-titled"), "the answer of the agent that was asked, and no other's");
+        // A product that reads files: its file says, and a list in the store does not.
+        assert!(has(Product::Claude, "Claude Code", "in-a-file"));
+        assert!(!has(Product::Claude, "Claude Code", "listed-only"));
+        assert!(!has_content_of(Product::Claude, "Claude Code", None, &data, &root, "in-a-file"), "no home to look in, no answer");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
