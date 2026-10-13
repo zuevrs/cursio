@@ -816,7 +816,28 @@ pub fn parse_status(said: &[u8]) -> Status {
 /// What has changed in a project, in the index and in the folder, and which branch it is on.
 pub fn status(root: &Path) -> Result<Status, Error> {
     let ran = git_ok(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
-    Ok(parse_status(&ran.stdout))
+    Ok(status_of(&ran.stdout, ran.cut))
+}
+
+/// What `parse_status` makes of the output of git's status, which is `cut` when it was more than is kept. The entry that the cut
+/// was in has lost its end, and a path with its end gone is another path (one that a stage or a discard would then name): it is
+/// left out, with the from-path that a cut between a rename and its origin leaves it without, and is counted in `more`.
+fn status_of(said: &[u8], cut: bool) -> Status {
+    if !cut {
+        return parse_status(said);
+    }
+    // Each entry ends at a zero: what is after the last one is the part that was cut.
+    let whole = said.iter().rposition(|byte| *byte == 0).map_or(0, |at| at + 1);
+    let mut whole = &said[..whole];
+    // The entry of a rename is followed by where it was from: one that is last has lost it.
+    if let Some(last) = whole.strip_suffix(b"\0").map(|rest| rest.rsplit(|byte| *byte == 0).next().unwrap_or(rest))
+        && last.starts_with(b"2 ")
+    {
+        whole = &whole[..whole.len() - last.len() - 1];
+    }
+    let mut status = parse_status(whole);
+    status.more += 1;
+    status
 }
 
 // ---- staging ---------------------------------------------------------------------
@@ -1851,6 +1872,29 @@ mod tests {
         // An end that is no signal's is as it was.
         let ran = ended("exit 3");
         assert_eq!((ran.code, ran.signal, ran.said().as_str()), (Some(3), None, ""));
+    }
+
+    #[test]
+    fn a_status_that_was_cut_does_not_keep_the_entry_the_cut_was_in() {
+        let paths = |status: &Status| status.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>();
+        let said = b"# branch.head main\0? a.txt\0? dir/a long name with spaces.txt\0";
+        // Whole, it is all there.
+        let whole = status_of(said, false);
+        assert_eq!((paths(&whole), whole.more), (vec!["a.txt".to_string(), "dir/a long name with spaces.txt".to_string()], 0));
+        // Cut in the middle of the last: a path with its end gone is another path, and is not one that a stage would be given.
+        let cut = status_of(&said[..said.len() - 16], true);
+        assert_eq!((paths(&cut), cut.more), (vec!["a.txt".to_string()], 1), "{cut:?}");
+        // Cut where an entry ends: nothing of it is lost, and there is still more.
+        let at_end = status_of(&said[..said.len() - "? dir/a long name with spaces.txt\0".len()], true);
+        assert_eq!((paths(&at_end), at_end.more), (vec!["a.txt".to_string()], 1));
+        // A rename whose origin is the part that is gone has lost it, and is not kept as a file that was not renamed.
+        let renamed = b"# branch.head main\0? a.txt\x002 R. N... 100644 100644 100644 1111111 2222222 R100 new name.txt\0";
+        let cut = status_of(renamed, true);
+        assert_eq!((paths(&cut), cut.more), (vec!["a.txt".to_string()], 1), "{cut:?}");
+        // A rename that came whole is kept.
+        let whole = status_of(b"2 R. N... 100644 100644 100644 1111111 2222222 R100 new name.txt\0old name.txt\0? z", true);
+        assert_eq!(whole.files.len(), 1);
+        assert_eq!(whole.files[0].from.as_deref(), Some("old name.txt"));
     }
 
     #[test]
