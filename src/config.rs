@@ -147,11 +147,80 @@ impl<'de> Deserialize<'de> for ThemeChoice {
     }
 }
 
+/// A word in the log about what the file says that was put right. The log is the window's: the server on another
+/// computer has none, and keeps the words to itself.
+macro_rules! note {
+    ($($arg:tt)*) => {{
+        #[cfg(feature = "gui")]
+        log::warn!($($arg)*);
+        #[cfg(not(feature = "gui"))]
+        {
+            let _ = format_args!($($arg)*);
+        }
+    }};
+}
+
+/// How heavy the text of the panes is drawn. A family that has no face of the weight is drawn in its regular one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontWeight {
+    Light,
+    #[default]
+    Regular,
+    Medium,
+}
+
+impl FontWeight {
+    /// The weight a word names, in any case; what is not a weight is none.
+    pub fn from_word(word: &str) -> Option<FontWeight> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "light" => Some(FontWeight::Light),
+            "regular" | "normal" => Some(FontWeight::Regular),
+            "medium" => Some(FontWeight::Medium),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            FontWeight::Light => "light",
+            FontWeight::Regular => "regular",
+            FontWeight::Medium => "medium",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FontWeight {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        Ok(FontWeight::from_word(&word).unwrap_or_else(|| {
+            note!("config: font.weight {word:?} is not light, regular or medium; regular is used");
+            FontWeight::Regular
+        }))
+    }
+}
+
+/// The least and the most `font.line_height` may be.
+pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
+/// The most families `font.fallback` may name.
+pub const MOST_FALLBACKS: usize = 16;
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FontConfig {
     pub family: String,
     pub size: f32,
+    /// The families a glyph that the main font lacks is drawn from, in order (symbols of Nerd Fonts, say). Left out, it
+    /// is the Nerd Font symbols that are installed; `[]` is none. Names that are not installed are skipped. Emoji and
+    /// CJK come from the system's own list, which follows this one.
+    pub fallback: Option<Vec<String>>,
+    /// Whether the programming ligatures of the font (`->` `!=` `===`) are formed. Left out, it follows the family:
+    /// on for the ones that are made for them (JetBrains Mono, Fira Code ...), off for the rest.
+    pub ligatures: Option<bool>,
+    /// The height of a line as a multiple of what the panes have always used (1.32 of the font size): 1.0 moves nothing.
+    pub line_height: f32,
+    /// light, regular or medium.
+    pub weight: FontWeight,
 }
 
 impl Default for FontConfig {
@@ -159,6 +228,37 @@ impl Default for FontConfig {
         FontConfig {
             family: "Menlo".to_string(),
             size: 13.0,
+            fallback: None,
+            ligatures: None,
+            line_height: 1.0,
+            weight: FontWeight::Regular,
+        }
+    }
+}
+
+impl FontConfig {
+    /// What is wrong with the file's words is put right here, and said once in the log: a number that is not a number
+    /// or is out of its range, a list that is too long or has a name twice.
+    fn settle(&mut self) {
+        self.size = self.size.clamp(6.0, 72.0);
+        if !self.line_height.is_finite() {
+            note!("config: font.line_height {} is not a number; 1.0 is used", self.line_height);
+            self.line_height = 1.0;
+        } else if !(LINE_HEIGHTS.0..=LINE_HEIGHTS.1).contains(&self.line_height) {
+            let clamped = self.line_height.clamp(LINE_HEIGHTS.0, LINE_HEIGHTS.1);
+            note!("config: font.line_height {} is outside {} to {}; {clamped} is used", self.line_height, LINE_HEIGHTS.0, LINE_HEIGHTS.1);
+            self.line_height = clamped;
+        }
+        if let Some(names) = self.fallback.as_mut() {
+            let mut seen = std::collections::HashSet::new();
+            names.retain_mut(|name| {
+                *name = name.trim().to_string();
+                !name.is_empty() && !name.contains(char::is_control) && seen.insert(name.to_lowercase())
+            });
+            if names.len() > MOST_FALLBACKS {
+                note!("config: font.fallback names {} families; the first {MOST_FALLBACKS} are used", names.len());
+                names.truncate(MOST_FALLBACKS);
+            }
         }
     }
 }
@@ -1131,7 +1231,7 @@ impl Config {
 
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
         let mut config: Config = toml::from_str(text)?;
-        config.font.size = config.font.size.clamp(6.0, 72.0);
+        config.font.settle();
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
@@ -1243,6 +1343,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # [font]
 # family = "Menlo"
 # size = 13
+# Where a glyph that the family lacks is drawn from, in order: the symbols of the Nerd Fonts (the powerline arrows
+# and the icons of prompts and file lists). Left out, it is the Nerd Font symbols that are installed; [] is none.
+# A name that is not installed is skipped. Emoji and CJK come from the system's own list, which follows this one.
+# fallback = ["Symbols Nerd Font Mono", "Symbols Nerd Font"]
+# Whether the ligatures of programming fonts are formed: -> => != === >= and the like. Left out, it follows the
+# family: on for JetBrains Mono, Fira Code, Cascadia Code, Iosevka and their kind, off for Menlo and the rest.
+# A ligature is never formed across a change of colour or style, nor at the cursor.
+# ligatures = false
+# The height of a line, as a multiple of what the panes have always used (1.32 times the size): 0.9 to 1.6.
+# line_height = 1.0
+# light, regular or medium; a family that has no face of that weight is drawn regular.
+# weight = "regular"
 
 # [terminal]
 # Lines of history kept above the screen.
@@ -1870,6 +1982,37 @@ mod tests {
         assert_eq!(config.terminal.scrollback, 100_000);
         assert!(!config.terminal.option_as_meta);
         assert_eq!(config.agents[0].command, "my-agent --flag");
+    }
+
+    #[test]
+    fn the_font_of_an_empty_config_is_what_the_panes_have_always_had() {
+        let font = Config::parse("").unwrap().font;
+        assert_eq!(font, FontConfig::default());
+        assert_eq!((font.family.as_str(), font.size, font.line_height), ("Menlo", 13.0, 1.0));
+        assert_eq!((font.fallback, font.ligatures, font.weight), (None, None, FontWeight::Regular));
+    }
+
+    #[test]
+    fn the_font_words_are_read_clamped_and_cleaned() {
+        let font = |text: &str| Config::parse(&format!("[font]\n{text}")).unwrap().font;
+        let set = font("line_height = 1.25\nligatures = true\nweight = \"Light\"\nfallback = [\" Symbols Nerd Font Mono \", \"symbols nerd font mono\", \"\", \"Apple Color Emoji\"]");
+        assert_eq!((set.line_height, set.ligatures, set.weight), (1.25, Some(true), FontWeight::Light));
+        assert_eq!(set.fallback, Some(vec!["Symbols Nerd Font Mono".to_string(), "Apple Color Emoji".to_string()]));
+        // Out of range is held in it; a thing that is no number is the old line; a word that is no weight is regular.
+        assert_eq!(font("line_height = 0.1").line_height, LINE_HEIGHTS.0);
+        assert_eq!(font("line_height = 9").line_height, LINE_HEIGHTS.1);
+        assert_eq!(font("line_height = nan").line_height, 1.0);
+        assert_eq!(font("weight = \"bold\"").weight, FontWeight::Regular);
+        assert_eq!(font("weight = \"MEDIUM\"").weight, FontWeight::Medium);
+        // None at all is `[]`; left out is not said.
+        assert_eq!(font("fallback = []").fallback, Some(Vec::new()));
+        assert_eq!(font("size = 13").fallback, None);
+        // Too many names keep the first of them.
+        let many: Vec<String> = (0..40).map(|n| format!("\"F{n}\"")).collect();
+        let kept = font(&format!("fallback = [{}]", many.join(", "))).fallback.unwrap();
+        assert_eq!((kept.len(), kept[0].as_str()), (MOST_FALLBACKS, "F0"));
+        // A word that is not a thing it knows is a mistake that is told, as for any other key.
+        assert!(Config::parse("[font]\nligatures = \"yes\"").is_err());
     }
 
     #[test]

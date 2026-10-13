@@ -164,6 +164,14 @@ pub enum Pick {
     Density(config::Density),
     /// A command that ran for a while in a pane is told when it is over, with the status the shell gave it.
     NotifyCommands(bool),
+    /// The families a glyph that the font lacks is drawn from, in order; none is none.
+    FontFallback(Vec<String>),
+    /// Whether the ligatures of the font are formed.
+    FontLigatures(bool),
+    /// The height of a line, as a multiple of what the panes have always used.
+    FontLineHeight(f32),
+    /// How heavy the text of the panes is.
+    FontWeight(config::FontWeight),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -182,6 +190,10 @@ impl Pick {
             Pick::FontSize(size) if size.fract() == 0.0 => one("font", "size", Setting::Int(*size as i64)),
             Pick::FontSize(size) => one("font", "size", Setting::Float(tidy(*size))),
             Pick::FontFamily(name) => one("font", "family", Setting::Text(name.clone())),
+            Pick::FontFallback(names) => one("font", "fallback", Setting::List(names.clone())),
+            Pick::FontLigatures(on) => one("font", "ligatures", Setting::Bool(*on)),
+            Pick::FontLineHeight(height) => one("font", "line_height", Setting::Float(tidy(*height))),
+            Pick::FontWeight(weight) => one("font", "weight", Setting::Text(weight.word().to_string())),
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
@@ -903,6 +915,32 @@ mod tests {
             assert_eq!(config.terminal.history_file, "", "a path that is taken back is none");
             // The key is set once; in the template, its comment is the other mention.
             assert_eq!(text.matches("copy_on_select").count(), if start == config::TEMPLATE { 2 } else { 1 }, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_font_picks_are_keys_of_the_font_table_and_are_read_back() {
+        for start in [config::TEMPLATE, SAMPLE, ""] {
+            let mut text = start.to_string();
+            for pick in [
+                Pick::FontFallback(vec!["Symbols Nerd Font Mono".to_string(), "Apple Color Emoji".to_string()]),
+                Pick::FontLigatures(true),
+                Pick::FontLineHeight(1.15),
+                Pick::FontWeight(config::FontWeight::Light),
+            ] {
+                text = apply(&text, &pick.changes()).unwrap();
+            }
+            let font = Config::parse(&text).unwrap().font;
+            assert_eq!(font.fallback, Some(vec!["Symbols Nerd Font Mono".to_string(), "Apple Color Emoji".to_string()]), "{text}");
+            assert_eq!((font.ligatures, font.line_height, font.weight), (Some(true), 1.15, config::FontWeight::Light), "{text}");
+            // Each is one key, and the others of the table are as they were.
+            for key in ["fallback", "ligatures", "line_height", "weight"] {
+                assert_eq!(text.lines().filter(|line| line.starts_with(&format!("{key} = "))).count(), 1, "{key} in {text}");
+            }
+            assert_eq!(font.size, Config::parse(start).unwrap().font.size);
+            // None at all is `[]`, which is not the same as leaving it out.
+            let none = apply(&text, &Pick::FontFallback(Vec::new()).changes()).unwrap();
+            assert_eq!(Config::parse(&none).unwrap().font.fallback, Some(Vec::new()), "{none}");
         }
     }
 

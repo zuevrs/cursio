@@ -176,6 +176,8 @@ mod tabs;
 #[cfg(feature = "gui")]
 mod terminal;
 #[cfg(feature = "gui")]
+mod termfont;
+#[cfg(feature = "gui")]
 mod theme;
 #[cfg(feature = "gui")]
 mod thumb;
