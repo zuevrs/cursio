@@ -15,6 +15,8 @@ pub const VERSION: u32 = 2;
 
 /// A frame bigger than this is a bug or an attack, not a terminal.
 const MAX_FRAME: usize = 512 << 20;
+/// What is made room for at once when a frame says how long it is.
+const READ_AHEAD: usize = 1 << 20;
 
 const CONTROL: u8 = 0;
 const INPUT: u8 = 1;
@@ -515,8 +517,13 @@ pub fn read_raw(reader: &mut impl Read) -> io::Result<Raw> {
     if len > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
     }
-    let mut payload = vec![0_u8; len];
-    reader.read_exact(&mut payload)?;
+    // What the header says the frame holds is not believed until it has come: the buffer follows the bytes that arrive, so
+    // that a length of 500 MiB with nothing behind it costs what was sent and not the 500 MiB.
+    let mut payload = Vec::with_capacity(len.min(READ_AHEAD));
+    reader.by_ref().take(len as u64).read_to_end(&mut payload)?;
+    if payload.len() < len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     Ok(Raw {
         kind: header[0],
         payload,
@@ -1012,6 +1019,38 @@ mod tests {
         // Not cut in the middle of a character.
         let wide = "\u{4e16}".repeat(300);
         assert_eq!(tidy_message(&wide).unwrap().chars().count(), MAX_MESSAGE);
+    }
+
+    #[test]
+    fn a_length_is_not_believed_until_the_bytes_have_come() {
+        // A frame that says it has the most there may be, with a few bytes behind it: the reader is never asked for more than
+        // the buffer has grown to, and the frame is a cut one.
+        struct Spy {
+            sent: Vec<u8>,
+            at: usize,
+            most_asked: usize,
+        }
+        impl Read for Spy {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.most_asked = self.most_asked.max(buf.len());
+                let n = buf.len().min(self.sent.len() - self.at);
+                buf[..n].copy_from_slice(&self.sent[self.at..self.at + n]);
+                self.at += n;
+                Ok(n)
+            }
+        }
+        let mut sent = vec![OUTPUT];
+        sent.extend_from_slice(&(MAX_FRAME as u32).to_le_bytes());
+        sent.extend_from_slice(b"a few bytes");
+        let mut spy = Spy { sent, at: 0, most_asked: 0 };
+        let error = read_raw(&mut spy).err().expect("a cut frame is no frame");
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(spy.most_asked <= 8 << 20, "the reader was asked for {} bytes at once", spy.most_asked);
+        // A big frame that does come whole is read whole.
+        let big = vec![7_u8; 3 << 20];
+        let frame = output(5, &big);
+        let Outgoing::Output { pane, data } = read_raw(&mut &frame[..]).unwrap().into_outgoing().unwrap() else { panic!("not output") };
+        assert_eq!((pane, data.len(), data.iter().all(|byte| *byte == 7)), (5, big.len(), true));
     }
 
     #[test]

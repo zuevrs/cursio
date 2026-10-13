@@ -1809,19 +1809,29 @@ impl Working {
     }
 }
 
+/// The longest line that is taken from a client: a call is as large as the text in it, and what is more than this is refused.
+const MOST_LINE: usize = 16 << 20;
+
 /// Serves until the input ends. A request for a tool is worked on while the
 /// next ones are read, so that a long wait does not stop the rest (a ping, or
 /// being told to stop).
 pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Write + Send>, grace: Duration) {
     let out = Arc::new(Out { to: Mutex::new(output), log: Log::from_env() });
     let working = Arc::new(Working::default());
-    let mut line = String::new();
+    let mut bytes = Vec::new();
     loop {
-        line.clear();
-        match input.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+        match crate::far::read_line_capped(&mut input, &mut bytes, MOST_LINE) {
+            Ok(crate::far::LineRead::End) | Err(_) => break,
+            // What is past the bound is let go of as it is read: a client that never ends a line does not fill the memory.
+            Ok(crate::far::LineRead::Long) => {
+                let said = format!("that line is longer than {} MiB: it was not read", MOST_LINE >> 20);
+                out.say(&failure(&Value::Null, -32600, &said));
+                continue;
+            }
+            Ok(crate::far::LineRead::Line) => {}
         }
+        // A line that is not UTF-8 is a line that is not JSON, which is answered; it is not the end of the conversation.
+        let line = String::from_utf8_lossy(&bytes);
         let text = line.trim();
         if text.is_empty() {
             continue;
@@ -1928,6 +1938,9 @@ impl Runner for NoRunner {
         Outcome { code: -1, out: String::new(), err: String::new(), end: End::Unstarted("not here".to_string()) }
     }
 }
+
+#[cfg(test)]
+mod fuzz;
 
 #[cfg(test)]
 mod tests {

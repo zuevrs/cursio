@@ -18,6 +18,8 @@ mod auth;
 mod cli;
 mod dialect;
 mod engine;
+#[cfg(test)]
+mod fuzz;
 mod list;
 mod options;
 #[cfg(test)]

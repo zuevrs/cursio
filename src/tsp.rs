@@ -43,6 +43,9 @@ const CREDITS: u32 = 2;
 const JOINED_LIMIT: usize = 24 << 20;
 /// What a surface may hold, as the protocol says.
 const MAX_NODES: usize = 200_000;
+/// The longest text that a node may hold: an append is a copy of what is there, and a program that goes on appending would fill
+/// the memory of the window, a frame at a time.
+const MAX_TEXT: usize = 8 << 20;
 const MAX_DEPTH: usize = 64;
 
 /// The role of the overlay that is omp's Ask dialog.
@@ -410,6 +413,10 @@ impl Surface {
                 let text = op.get(3).and_then(Value::as_str).ok_or("text without text")?;
                 let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
                 let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
+                let size = if how == "append" { held.len().saturating_add(text.len()) } else { text.len() };
+                if size > MAX_TEXT {
+                    return Err(format!("a text of more than {MAX_TEXT} bytes"));
+                }
                 let next = if how == "append" { format!("{held}{text}") } else { text.to_string() };
                 node.props.insert("text".into(), Value::String(next));
                 Ok(())
@@ -421,6 +428,9 @@ impl Surface {
                 let text = op.get(4).and_then(Value::as_str).ok_or("splice without text")?;
                 let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
                 let held: Vec<u16> = node.props.get("text").and_then(Value::as_str).unwrap_or("").encode_utf16().collect();
+                if held.len().saturating_add(text.len()) > MAX_TEXT {
+                    return Err(format!("a text of more than {MAX_TEXT} bytes"));
+                }
                 let from = at.min(held.len());
                 let to = from.saturating_add(del).min(held.len());
                 let mut next = held[..from].to_vec();

@@ -1365,6 +1365,9 @@ pub fn ago(now: SystemTime, then: SystemTime) -> String {
 }
 
 #[cfg(test)]
+mod fuzz;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

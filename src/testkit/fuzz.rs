@@ -1,0 +1,392 @@
+//! Tests only: what the readers of a stranger's bytes do with what a stranger might write (`mutate`). The scanner of terminal
+//! output for notifications, the one for the messages of omp's windows (the Tern Surface Protocol), the frames of the session
+//! server's socket and the config file. Each is given `INPUTS` inputs with a seed of its own, and may not panic, may not take
+//! more than 200 ms for one, and keeps to what its own assertions say (what comes out of a cut input, how much comes out of how
+//! little). The readers that are private to their module have their own `fuzz` module beside them.
+
+use super::mutate::{self, INPUTS, Rng, within};
+use crate::config::Config;
+use crate::osc::{Heard, REPORT_LIMIT, Scanner};
+use crate::pty::Size;
+use crate::tsp::{Filter, Piece, STRING_LIMIT, Tsp};
+use crate::wire::{self, Reply, Request};
+use serde_json::Value;
+
+const TEN_MB: usize = 10 << 20;
+
+fn corpus(items: &[&str]) -> Vec<Vec<u8>> {
+    items.iter().map(|item| item.as_bytes().to_vec()).collect()
+}
+
+// ---- the scanner of output (osc) ------------------------------------------------------------------------------------------
+
+/// What a program may say in its output, and how many things the scanner hears in it.
+const OSC_FRAMES: &[(&str, usize)] = &[
+    ("\x1b]9;Build finished\x07", 1),
+    ("\x1b]9;Build finished\x1b\\", 1),
+    ("\x1b]777;notify;Title;Body text\x07", 1),
+    ("\x1b]99;i=1:d=0:p=title;Hello\x1b\\\x1b]99;i=1:p=body;World\x1b\\", 1),
+    ("\x1b]777;notify;warp://cli-agent;{\"v\":1,\"event\":\"stop\",\"summary\":\"done\"}\x07", 1),
+    ("\x1b]7700;{\"t\":\"said\",\"text\":\"hi\"}\x07", 1),
+    ("\x1b]0;a window title\x07", 0),
+    ("\x1b]9;4;3;50\x07", 0),
+    ("text \x1b[31mred\x1b[0m \x1b]8;;https://example.com\x07link\x1b]8;;\x07\r\n", 0),
+];
+
+fn scanners() -> [(usize, fn() -> Scanner); 2] {
+    [(4096, Scanner::default), (REPORT_LIMIT, || Scanner::with_limit(REPORT_LIMIT))]
+}
+
+#[test]
+fn a_notification_that_is_cut_anywhere_says_nothing_until_it_ends() {
+    for (frame, count) in OSC_FRAMES {
+        let frame = frame.as_bytes();
+        for (_, scanner) in scanners() {
+            assert_eq!(scanner().hear(frame).len(), *count, "{}", mutate::show(frame));
+            for cut in 0..frame.len() {
+                let heard = scanner().hear(&frame[..cut]);
+                assert!(heard.is_empty(), "cut at {cut} of {}: {heard:?}", mutate::show(frame));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_scanner_of_output_is_given_what_a_stranger_might_print() {
+    let frames: Vec<Vec<u8>> = OSC_FRAMES.iter().map(|(frame, _)| frame.as_bytes().to_vec()).collect();
+    let mut rng = Rng::new(0x05c1);
+    mutate::run("osc", &frames, INPUTS, 0x05c, |input| {
+        for (limit, scanner) in scanners() {
+            let whole = scanner().hear(input);
+            // However the pipe cut the output, the same was heard.
+            let mut cut = scanner();
+            let again: Vec<Heard> = mutate::pieces(&mut rng, input).into_iter().flat_map(|part| cut.hear(part)).collect();
+            assert_eq!(again, whole, "cut in pieces");
+            // What was heard in the start of the output is the start of what was heard in it all: nothing from a cut command.
+            let part = scanner().hear(&input[..rng.below(input.len() + 1)]);
+            assert!(whole.starts_with(&part), "a cut input said what the whole does not: {part:?}");
+            for heard in &whole {
+                match heard {
+                    Heard::Notice(notice) => {
+                        assert!(notice.title.as_ref().is_none_or(|title| title.chars().count() <= 80), "{notice:?}");
+                        assert!(notice.body.chars().count() <= 240, "{notice:?}");
+                    }
+                    // A command that is not UTF-8 is read as text with a replacement for each byte, which is three bytes.
+                    Heard::Report(text) | Heard::Chat(text) => assert!(text.len() <= 3 * limit, "{} bytes", text.len()),
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn what_never_ends_is_a_scan_and_costs_no_more() {
+    let endless = [b"\x1b]9;".as_slice(), &vec![b'a'; TEN_MB]].concat();
+    for (what, input) in [
+        ("a command of 10 MB that has no end", endless),
+        ("10 MB of escapes", vec![0x1b; TEN_MB]),
+        ("10 MB of text with no escape", vec![b'x'; TEN_MB]),
+        ("10 MB of NUL", vec![0; TEN_MB]),
+    ] {
+        for (_, scanner) in scanners() {
+            let heard = within(what, 5, || scanner().hear(&input));
+            assert!(heard.is_empty(), "{what}: {} things heard", heard.len());
+        }
+    }
+    // A flood of short ones is heard one by one, and as many as there are.
+    let flood = b"\x1b]9;x\x07".repeat(150_000);
+    assert_eq!(within("a flood of notices", 5, || Scanner::default().hear(&flood)).len(), 150_000);
+}
+
+// ---- the messages of omp's windows (tsp) ---------------------------------------------------------------------------------
+
+const SIZE: Size = Size { cols: 60, rows: 12, cell_w: 8, cell_h: 17 };
+
+fn apc(verb: char, body: &str) -> String {
+    format!("\x1b_tsp;{verb};{body}\x1b\\")
+}
+
+fn tsp_corpus() -> Vec<Vec<u8>> {
+    let open = apc('o', r#"{"id":"s:1","mode":"inline","title":"omp","role":"omp.session"}"#);
+    let main = apc(
+        'f',
+        r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col","c":[{"id":"t","k":"text","p":{"text":"hello ✓"}},{"id":"e","k":"edit","p":{"text":"typing","cursor":3}}]}]]}"#,
+    );
+    let more = apc(
+        'f',
+        r#"{"sf":"s:1","s":2,"ops":[["text","t","append"," more"],["set","e",{"cursor":2}],["splice","t",1,2,"xy"],["del","e"]]}"#,
+    );
+    let chunked = format!(
+        "\x1b_tsp;f;c=7;m=1;{{\"sf\":\"s:1\",\"s\":3,\x1b\\\x1b_tsp;f;c=7;\"ops\":[[\"text\",\"t\",\"replace\",\"done\"]]}}\x1b\\"
+    );
+    let bell = "\x1b_tsp;q;{\"q\":\"hello\"}\x07";
+    let mut items = vec![open, main, more, chunked, bell.to_string()];
+    items.push(apc('x', r#"{"id":"s:1"}"#));
+    items.push("\x1b_Gf=100,a=T;AAAA\x1b\\plain \x1b[31mred\x1b[0m\r\n".to_string());
+    items.push(format!("{}{}{}", apc('o', r#"{"id":"s:2","mode":"screen"}"#), "text between", apc('x', r#"{"id":"s:2"}"#)));
+    items.into_iter().map(String::into_bytes).collect()
+}
+
+/// What a pane prints that is not for the emulator, with the bytes that were held back put together the way a pipe cuts them.
+fn flat(pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    for piece in pieces {
+        match (out.last_mut(), piece) {
+            (Some(Piece::Bytes(last)), Piece::Bytes(more)) => last.extend(more),
+            (_, piece) => out.push(piece),
+        }
+    }
+    out
+}
+
+/// How many events the program is told in `reply`, or what is wrong with it: every one is a message of the protocol with a body
+/// in JSON, and nothing else is in it.
+fn events_in(reply: &[u8]) -> Result<usize, String> {
+    let text = String::from_utf8_lossy(reply);
+    let mut count = 0;
+    for part in text.split("\x1b\\").filter(|part| !part.is_empty()) {
+        let body = part.strip_prefix("\x1b_tsp;").ok_or_else(|| format!("not a message: {}", mutate::show(part.as_bytes())))?;
+        let json = body.get(2..).ok_or("a message that has no body")?;
+        serde_json::from_str::<Value>(json).map_err(|error| format!("{error}: {}", mutate::show(part.as_bytes())))?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+#[test]
+fn a_message_that_is_cut_anywhere_is_not_heard_until_it_ends() {
+    for frame in tsp_corpus().iter().filter(|frame| frame.starts_with(b"\x1b_tsp;")) {
+        let heard = |bytes: &[u8]| flat(Filter::default().feed(bytes)).into_iter().filter(|piece| matches!(piece, Piece::Message(_))).count();
+        assert!(heard(frame) >= 1, "{}", mutate::show(frame));
+        for cut in 0..frame.len() {
+            // Not the whole of it is a message, and what there is of it is held, not handed to the emulator as text.
+            let pieces = Filter::default().feed(&frame[..cut]);
+            let said = pieces.iter().filter(|piece| matches!(piece, Piece::Message(_))).count();
+            let whole_messages = heard(frame);
+            assert!(said < whole_messages, "cut at {cut}: {said} of {whole_messages} messages in {}", mutate::show(frame));
+            assert!(
+                !pieces.iter().any(|piece| matches!(piece, Piece::Bytes(bytes) if bytes.windows(4).any(|w| w == b"tsp;"))),
+                "cut at {cut}: the start of a message went to the emulator: {pieces:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_filter_of_messages_is_given_what_a_program_might_print() {
+    let mut rng = Rng::new(0x75b1);
+    mutate::run("tsp filter", &tsp_corpus(), INPUTS, 0x75b, |input| {
+        let whole = flat(Filter::default().feed(input));
+        let mut cut = Filter::default();
+        let again = flat(mutate::pieces(&mut rng, input).into_iter().flat_map(|part| cut.feed(part)).collect());
+        assert_eq!(again, whole, "cut in pieces");
+        let bytes: usize = whole.iter().map(|piece| if let Piece::Bytes(bytes) = piece { bytes.len() } else { 0 }).sum();
+        assert!(bytes <= input.len(), "{bytes} bytes for the emulator out of {}", input.len());
+        for piece in &whole {
+            if let Piece::Message(message) = piece {
+                assert!(message.body.len() <= STRING_LIMIT, "a message of {} bytes", message.body.len());
+            }
+        }
+        if !input.contains(&0x1b) {
+            let expected = if input.is_empty() { vec![] } else { vec![Piece::Bytes(input.to_vec())] };
+            assert_eq!(whole, expected, "text with no escape in it is passed on as it is");
+        }
+    });
+}
+
+#[test]
+fn a_pane_that_speaks_the_protocol_is_given_what_a_program_might_say() {
+    let mut rng = Rng::new(0x75b2);
+    mutate::run("tsp engine", &tsp_corpus(), INPUTS, 0x75e, |input| {
+        let mut tsp = Tsp::new(SIZE, true);
+        let fed = tsp.feed(input);
+        assert!(fed.clean.len() <= input.len(), "{} bytes for the emulator out of {}", fed.clean.len(), input.len());
+        events_in(&fed.reply).unwrap_or_else(|why| panic!("a reply that is no message: {why}"));
+        assert!(fed.reply.len() <= 32 * input.len() + 4096, "{} bytes of reply to {} bytes", fed.reply.len(), input.len());
+        // What it kept can be drawn, asked about and drawn again at another size.
+        let _ = tsp.paint();
+        let _ = tsp.ask();
+        let _ = tsp.resize(Size { cols: 20, rows: 5, ..SIZE });
+        let _ = tsp.paint();
+        // The same bytes in pieces leave the emulator the same text.
+        let mut pieces = Tsp::new(SIZE, true);
+        let clean: Vec<u8> = mutate::pieces(&mut rng, input).into_iter().flat_map(|part| pieces.feed(part).clean).collect();
+        assert_eq!(clean, fed.clean, "cut in pieces");
+    });
+}
+
+#[test]
+fn a_message_in_pieces_that_never_ends_is_dropped_at_a_size_and_not_kept() {
+    let piece = format!("\x1b_tsp;f;c=1;m=1;{}\x1b\\", "a".repeat(STRING_LIMIT - 64));
+    let mut tsp = Tsp::new(SIZE, true);
+    let mut told = String::new();
+    // 30 MiB, which is more than may be joined (24 MiB): somewhere it is dropped, and the program is told.
+    within("30 MiB in pieces", 20, || {
+        for _ in 0..(30 << 20) / STRING_LIMIT {
+            told.push_str(&String::from_utf8_lossy(&tsp.feed(piece.as_bytes()).reply));
+        }
+    });
+    assert!(told.contains("dropped") && told.contains("over"), "the program was not told: {}", mutate::show(told.as_bytes()));
+}
+
+#[test]
+fn what_is_appended_to_a_text_for_ever_is_refused_at_a_size() {
+    let open = apc('o', r#"{"id":"s:1","mode":"inline","title":"omp","role":"omp.session"}"#);
+    let main = apc('f', r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col","c":[{"id":"t","k":"text","p":{"text":""}}]}]]}"#);
+    let mut tsp = Tsp::new(SIZE, true);
+    tsp.feed(open.as_bytes());
+    tsp.feed(main.as_bytes());
+    // 100 appends of 200 KB is 20 MB in one text, which each append copies whole. A program that goes on is told no at some size.
+    let text = "x".repeat(200_000);
+    let append = |s: u32| apc('f', &format!(r#"{{"sf":"s:1","s":{s},"ops":[["text","t","append","{text}"]]}}"#));
+    let mut refused = None;
+    within("100 appends of 200 KB", 25, || {
+        for s in 2..102 {
+            let reply = String::from_utf8_lossy(&tsp.feed(append(s).as_bytes()).reply).into_owned();
+            if reply.contains("\"error\"") && refused.is_none() {
+                refused = Some((s, reply));
+            }
+        }
+    });
+    let (at, said) = refused.expect("a text of 20 MB was taken whole");
+    assert!(at < 80, "refused only at append {at}: {said}");
+}
+
+// ---- the frames of the session server's socket (wire) --------------------------------------------------------------------
+
+fn wire_corpus() -> Vec<Vec<u8>> {
+    vec![
+        wire::control(&Request::Hello { version: wire::VERSION, outside: true }),
+        wire::control(&Request::Say { pane: 3, text: "ls -la\n".into(), enter: true }),
+        wire::control(&Request::Keys { pane: 3, keys: vec!["ctrl-c".into(), "enter".into()] }),
+        wire::control(&Request::Attach { pane: 3, cols: 80, rows: 24, cell_w: 8, cell_h: 17 }),
+        wire::control(&Reply::Text { pane: 3, text: "screen text".into() }),
+        wire::control(&Reply::Error { pane: Some(1), message: "no such pane".into() }),
+        wire::control(&Reply::Ok),
+        wire::input(1, b"typed \x1b[A"),
+        wire::output(2, b"\x1b[31mred\x1b[0m output"),
+        wire::snapshot(3, 80, 24, b"the whole screen"),
+    ]
+}
+
+/// Frames read from `bytes` until one is not whole, each looked into as the other side would; how many there were.
+fn read_all(mut bytes: &[u8]) -> usize {
+    let mut frames = 0;
+    while let Ok(raw) = wire::read_raw(&mut bytes) {
+        frames += 1;
+        let _ = if frames % 2 == 0 { raw.into_incoming().map(drop) } else { raw.into_outgoing().map(drop) };
+    }
+    frames
+}
+
+#[test]
+fn a_frame_that_is_cut_anywhere_is_no_frame() {
+    for frame in wire_corpus() {
+        assert!(wire::read_raw(&mut &frame[..]).is_ok());
+        for cut in 0..frame.len() {
+            let error = wire::read_raw(&mut &frame[..cut]).err().unwrap_or_else(|| panic!("a frame of {cut} of {} bytes", frame.len()));
+            assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof, "cut at {cut}: {error}");
+        }
+    }
+}
+
+#[test]
+fn the_reader_of_frames_is_given_what_a_stranger_might_send() {
+    let mut corpus = wire_corpus();
+    corpus.push(wire_corpus().concat());
+    mutate::run("wire frames", &corpus, INPUTS, 0x817e, |input| {
+        let frames = read_all(input);
+        assert!(frames * 5 <= input.len(), "{frames} frames out of {} bytes", input.len());
+    });
+}
+
+#[test]
+fn a_frame_that_says_it_is_huge_costs_what_was_sent() {
+    // Every length there is, and a few bytes behind it.
+    for len in [0_u32, 1, 1 << 20, 100 << 20, 512 << 20, (512 << 20) + 1, u32::MAX] {
+        for kind in 0..5_u8 {
+            let mut frame = vec![kind];
+            frame.extend(len.to_le_bytes());
+            frame.extend(b"abc");
+            within("a frame that says it is huge", 1, || assert!(read_all(&frame) <= 1));
+        }
+    }
+}
+
+// ---- the config file (config) -----------------------------------------------------------------------------------------
+
+/// The template with every setting turned on: what a config that was written by someone who has read all of it looks like.
+fn everything_on() -> String {
+    crate::config::TEMPLATE
+        .lines()
+        .map(|line| line.strip_prefix("# ").filter(|rest| rest.starts_with('[') || rest.contains(" = ")).unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn config_corpus() -> Vec<Vec<u8>> {
+    let mut items = corpus(&[
+        "theme = \"dark\"\nchat_tools = \"panes\"\nclipboard_osc52 = \"off\"\n[font]\nsize = 13.5\n[terminal]\nscrollback = 5000\n\
+         option_as_meta = false\n[[agents]]\nname = \"Mine\"\ncommand = \"my-agent --flag\"\n[tools]\nset = \"look\"\n",
+        "[[machine]]\nname = \"box\"\nhost = \"box.example.com\"\nuser = \"me\"\n[[schedule]]\nname = \"nightly\"\nwhen = \"weekdays 02:00\"\n\
+         command = \"sh -c true\"\non_overlap = \"skip\"\nmax_minutes = 90\n[rail]\nshow = \"never\"\nside = \"left\"\nundo = 2.5\n",
+        "project_roots = [\"~/code\", \"/srv\"]\nagent_programs = [\"claude\", \"codex\"]\nacp_agents = [\"A\", \"B\"]\n[window]\nwidth = 900\n\
+         height = 600\n[hotkey]\nheight = 0.5\n[voice]\nmode = \"hold\"\n",
+    ]);
+    items.push(everything_on().into_bytes());
+    items
+}
+
+/// Reads `text` as a config, and uses what comes out the way the window does.
+fn read_config(text: &str) {
+    match Config::parse(text) {
+        Ok(config) => {
+            let _ = config.machine_names();
+            let _ = config.machine("box");
+            let _ = config.rail.undo;
+            assert!(config.terminal.scrollback <= 100_000 && (6.0..=72.0).contains(&config.font.size), "what is clamped");
+            assert!(config.project_roots.len() <= 16 && config.acp_agents.len() <= 64, "what is capped");
+        }
+        Err(error) => {
+            let said = Config::mistake_in(text, &error);
+            assert!(said.starts_with("line "), "{said}");
+        }
+    }
+}
+
+#[test]
+fn the_template_with_everything_turned_on_is_a_config() {
+    let text = everything_on();
+    Config::parse(&text).unwrap_or_else(|error| panic!("{}", Config::mistake_in(&text, &error)));
+}
+
+#[test]
+fn the_reader_of_the_config_is_given_what_a_person_might_write() {
+    mutate::run("config", &config_corpus(), INPUTS, 0xc0f16, |input| read_config(&String::from_utf8_lossy(input)));
+}
+
+#[test]
+fn a_config_that_is_deep_or_long_is_refused_or_read_and_does_not_end_the_program() {
+    // On a thread of the size of the one the window reads it on.
+    let case = |what: &'static str, build: fn() -> String| (what, build);
+    let cases = [
+        case("deep arrays", || "a = ".to_string() + &"[".repeat(100_000)),
+        case("deep inline tables", || "a = ".to_string() + &"{b = ".repeat(50_000)),
+        case("20,000 tables of tables", || (0..20_000).map(|n| format!("[a{n}.b.c]\n")).collect()),
+        case("a line of 10 MB", || format!("theme = \"{}\"", "x".repeat(TEN_MB))),
+        case("a string with no end", || format!("theme = \"{}", "y".repeat(TEN_MB))),
+        case("a number with no end", || format!("a = {}", "9".repeat(TEN_MB))),
+        case("100,000 machines", || "[[machine]]\nname = \"m\"\nhost = \"h\"\n".repeat(100_000)),
+        case("100,000 keys", || (0..100_000).map(|n| format!("k{n} = {n}\n")).collect()),
+    ];
+    for (what, build) in cases {
+        let text = build();
+        let handle = std::thread::Builder::new().name(what.into()).stack_size(8 << 20).spawn(move || {
+            let begun = std::time::Instant::now();
+            read_config(&text);
+            begun.elapsed()
+        });
+        let took = handle.unwrap().join().unwrap_or_else(|_| panic!("{what}: it panicked"));
+        assert!(took < mutate::LIMIT * 10, "{what}: {took:?}");
+    }
+}
