@@ -34,7 +34,8 @@ const CWD_LONGEST: usize = 400;
 pub struct Mark {
     /// The row the prompt ends on, where the command is typed.
     pub line: Line,
-    /// How many rows above that it began (a prompt of two lines: one).
+    /// How many lines above that it began (a prompt of two lines: one): the lines the shell fed, which is the rows only
+    /// until the text is reflowed to another width (see `cmdblocks`, which finds the row).
     pub up: u16,
     /// The column it ended at, which is where the command begins on its row.
     pub column: u16,
@@ -51,11 +52,6 @@ impl Mark {
     /// A mark on this row, that says nothing yet.
     pub fn new(line: Line) -> Mark {
         Mark { line, up: 0, column: 0, started: None, ended: None, exit: None, cwd: None }
-    }
-
-    /// The row the prompt began on.
-    pub fn start(&self) -> Line {
-        Line(self.line.0 - i32::from(self.up))
     }
 
     /// What the cell says, as the hyperlink's id.
@@ -295,7 +291,7 @@ mod tests {
         // Each is on the row where the command was typed, and the prompt began on the row above.
         for mark in &found {
             assert!(shell.row(mark.line).starts_with('$'), "{:?}", shell.row(mark.line));
-            assert_eq!(shell.row(mark.start()), "~/proj main");
+            assert_eq!(shell.row(Line(mark.line.0 - i32::from(mark.up))), "~/proj main");
         }
         // Not drawn any different: it is a link that nothing opens.
         #[cfg(feature = "gui")]

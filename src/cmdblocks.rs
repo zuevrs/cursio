@@ -31,6 +31,8 @@ pub trait Rows {
     fn blank_from(&self, line: Line, column: usize) -> bool;
     /// The last row there is.
     fn bottom(&self) -> Line;
+    /// The first row there is, the oldest one the history still has.
+    fn top(&self) -> Line;
 
     /// Nothing is written in the row.
     fn blank(&self, line: Line) -> bool {
@@ -50,6 +52,49 @@ impl Rows for Grid<Cell> {
     fn bottom(&self) -> Line {
         self.bottommost_line()
     }
+
+    fn top(&self) -> Line {
+        self.topmost_line()
+    }
+}
+
+/// The row a prompt began on. The mark counts the lines the shell fed from the first one of the prompt to the one the
+/// command is typed on, and not the rows they were on when it said so: a line that is longer than the window is wide is
+/// more than one row, and the same line is more rows in a narrower window than it was and fewer in a wider one. So this
+/// goes up that many lines from the one the command is on, and a line is a row with the rows above it that run into it.
+fn prompt_start(rows: &impl Rows, mark: &Mark) -> Line {
+    let top = rows.top();
+    let mut start = mark.line;
+    for line in 0..=mark.up {
+        if line > 0 {
+            if start <= top {
+                break;
+            }
+            start = Line(start.0 - 1);
+        }
+        while start > top && rows.wraps(Line(start.0 - 1)) {
+            start = Line(start.0 - 1);
+        }
+    }
+    start
+}
+
+/// Where each of these prompts began, the oldest first. A prompt cannot begin at or above the row the one before it was
+/// typed on, which a mark that says odd things (a prompt of more lines than there are rows between them) would otherwise say.
+fn starts(rows: &impl Rows, found: &[Mark]) -> Vec<Line> {
+    let mut starts: Vec<Line> = Vec::with_capacity(found.len());
+    let mut before: Option<Line> = None;
+    for mark in found {
+        let mut start = prompt_start(rows, mark);
+        if let Some(before) = before
+            && start <= before
+        {
+            start = Line(before.0 + 1);
+        }
+        starts.push(Line(start.0.min(mark.line.0)));
+        before = Some(mark.line);
+    }
+    starts
 }
 
 /// One command, as the shell said it: where it was typed, what it printed, how it ended.
@@ -131,21 +176,7 @@ impl Blocks {
 
     /// The blocks that these marks, the oldest first, make over these rows.
     pub fn build(rows: &impl Rows, found: &[Mark]) -> Blocks {
-        // A prompt cannot begin at or above the row the one before it was typed on, which a longer prompt than the
-        // width now allows (after a reflow) would otherwise say.
-        let mut starts: Vec<Line> = Vec::with_capacity(found.len());
-        let mut before: Option<Line> = None;
-        for mark in found {
-            let mut start = mark.start();
-            if let Some(before) = before
-                && start <= before
-            {
-                start = Line(before.0 + 1);
-            }
-            starts.push(Line(start.0.min(mark.line.0)));
-            before = Some(mark.line);
-        }
-
+        let starts = starts(rows, found);
         let mut list = Vec::new();
         for (at, mark) in found.iter().enumerate() {
             let next = starts.get(at + 1).copied();
@@ -265,9 +296,10 @@ pub fn ticks<T: EventListener>(term: &Term<T>, top: Line, bottom: Line) -> Vec<T
     let grid = term.grid();
     let reach = Line((bottom.0 + REACH).min(grid.bottommost_line().0));
     let found = marks::scan(grid, top, reach);
+    let starts = starts(grid, &found);
     let mut ticks = Vec::new();
     for (at, mark) in found.iter().enumerate() {
-        let start = mark.start();
+        let start = starts[at];
         if start < top || start > bottom {
             continue;
         }
@@ -617,6 +649,25 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_drawn_in_a_window_too_narrow_for_its_lines_begins_on_the_row_of_its_first_line() {
+        // The shell counts the lines it fed, and a line of eleven letters is two rows in eight columns: the first row of
+        // the prompt is not the row above the one the command is on, in this window or in a wider one.
+        let mut shell = Shell::new(8, 12, 200);
+        shell.run("echo long", "one\r\n", 0, 1, 2);
+        shell.run("true", "two\r\n", 0, 3, 4);
+        shell.prompt("");
+        for columns in [8, 40, 100, 8] {
+            shell.term.resize(Size(columns, 12));
+            let blocks = shell.blocks();
+            assert_eq!(blocks.len(), 2, "{columns} columns");
+            assert_eq!(blocks.list[0].output_text(&shell.term).as_deref(), Some("one"), "{columns} columns");
+            assert_eq!(blocks.list[1].output_text(&shell.term).as_deref(), Some("two"), "{columns} columns");
+            assert!(blocks.list[0].end_line() < blocks.list[1].prompt_line, "{columns} columns");
+            assert_eq!(shell.row(blocks.list[1].prompt_line).chars().next(), Some('~'), "{columns} columns");
+        }
+    }
+
+    #[test]
     fn a_command_that_wrapped_is_not_part_of_its_output_and_is_read_whole() {
         let mut shell = Shell::new(20, 30, 100);
         let long = "x".repeat(30);
@@ -750,6 +801,9 @@ mod tests {
         }
         fn bottom(&self) -> Line {
             Line(self.0 - 1)
+        }
+        fn top(&self) -> Line {
+            Line(-1_000_000)
         }
     }
 
