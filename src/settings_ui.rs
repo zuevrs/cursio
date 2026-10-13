@@ -72,6 +72,8 @@ pub enum SettingsEvent {
     StartChat(String),
     /// A tab is to be opened with this line typed into its shell and not run (how to install an agent), and the settings put away.
     TypeInNewTab(String),
+    /// The dialog that brings another terminal's settings along is asked for, over the settings.
+    Import,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -3071,6 +3073,16 @@ impl SettingsView {
                 "What a tab says of itself under its name and on its card: the branch with how many files changed, the ports its programs listen on, and the last thing its agent said",
                 "tab details facts branch git dirty ports localhost server last message agent said sidebar overview",
                 details,
+            ),
+            self.row(
+                "Import",
+                "Bring along the font, colours, scrollback and Option key of Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. Nothing is read until you choose which, and the config is copied first",
+                "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal",
+                named(
+                    widgets::button("import-terminal", "Import from another terminal\u{2026}", Kind::Secondary, self.theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),
+                    || "import-terminal".to_string(),
+                ),
             ),
         ]
     }

@@ -1,7 +1,13 @@
 //! Colours: one set for the window chrome and one for the terminal text. There are named looks of them (`schemes`),
 //! each of a light or a dark family: `Appearance` says which family the window is in, and a `Scheme` which look.
 
+// The built-in looks are in `theme/schemes.rs`. What the rest of the program calls `theme::schemes` is `theme/catalog.rs`:
+// those, and after them the ones that were made of another terminal's colours (`custom`).
+#[path = "theme/schemes.rs"]
+mod builtin;
+#[path = "theme/catalog.rs"]
 pub mod schemes;
+pub mod custom;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};

@@ -43,6 +43,7 @@ mod handoff;
 mod highlight;
 mod history;
 mod hooks;
+mod import;
 mod install;
 mod library;
 mod library_cmd;
@@ -137,6 +138,8 @@ mod harness;
 mod hotkey;
 #[cfg(feature = "gui")]
 mod hud;
+#[cfg(feature = "gui")]
+mod import_ui;
 #[cfg(feature = "gui")]
 mod keys;
 #[cfg(feature = "gui")]
@@ -335,6 +338,16 @@ usage: cursio                 open the window
                               version, your config without its keys and passwords,
                               what doctor says, the end of the logs, the names and
                               states of the panes (nothing is sent; cursio report --help)
+       cursio import [--from ghostty|wezterm|iterm|alacritty|terminal] [--file PATH] [--dry-run] [--json] [--undo]
+                              bring along what you set up in another terminal: its font and
+                              size, its colours (as a look of Cursio's own, called
+                              \"Imported: ...\"), how much it keeps above the screen and its
+                              Option key; what is left behind is listed, with the reason. With
+                              no --from it says which terminals left settings here, and reads
+                              none; --dry-run reads one and writes nothing; --file reads that
+                              file (a .itermcolors, a Ghostty theme, an Alacritty colour
+                              file); --undo puts the config back as it was before the last
+                              import (a copy, config.toml.cursio-backup-TIME, is made first)
 ";
 
 const HELP_TAIL: &str = "\
@@ -413,6 +426,7 @@ fn main() {
         }
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
+        Some("import") => std::process::exit(import::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }

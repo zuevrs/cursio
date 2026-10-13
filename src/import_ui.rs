@@ -1,0 +1,593 @@
+//! The dialog that brings another terminal's settings along. It lists the terminals that left settings on this Mac (by their
+//! files being there: nothing is opened for that), and reads one only when a click says so, in the background. What it
+//! shows is what would come along, what would be left behind and why, and anything worth a look first (the text cannot be
+//! read on its own background). Import writes through the same writer as the Settings window, after copying the config
+//! to a file of its own, and Undo import puts it back. What is read and written is `import.rs`, which has no window.
+
+use crate::assets;
+use crate::import::{self, Found, Imported, Palette, Source};
+use crate::probe::{self, named};
+use crate::theme::Theme;
+use crate::widgets::{self, Kind};
+use crate::workspace::round_button;
+use futures::StreamExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    ClickEvent, Context, Div, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, div, px,
+};
+use std::path::PathBuf;
+
+/// What the dialog asks of the window.
+pub enum ImportEvent {
+    /// It is to be put away.
+    Close,
+    /// An import was written, or taken back: the config and the looks are to be read again.
+    Changed,
+}
+
+impl EventEmitter<ImportEvent> for ImportView {}
+
+const WIDTH: f32 = 600.0;
+
+/// What was read of one terminal.
+struct Read {
+    source: Source,
+    path: PathBuf,
+    result: Result<Imported, String>,
+}
+
+/// What the last click on Import or Undo import did.
+enum Outcome {
+    Imported(Vec<String>),
+    Undone(String),
+    Failed(String),
+}
+
+pub struct ImportView {
+    focus: FocusHandle,
+    theme: Theme,
+    /// The terminals that left settings, by their files being there.
+    found: Vec<Found>,
+    /// The terminal that is being read now.
+    reading: Option<Source>,
+    /// How many reads were asked for: an answer that is not of the last one is not wanted any more.
+    asked: u64,
+    read: Option<Read>,
+    outcome: Option<Outcome>,
+    /// Whether there is an import to take back.
+    undoable: bool,
+    scroll: ScrollHandle,
+}
+
+/// The end of a long path, the part that says where it is.
+fn tail(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    if count <= most {
+        return text.to_string();
+    }
+    let end: String = text.chars().skip(count - (most - 1)).collect();
+    format!("\u{2026}{end}")
+}
+
+impl ImportView {
+    pub fn new(found: Vec<Found>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let view = ImportView {
+            focus: cx.focus_handle(),
+            theme,
+            found,
+            reading: None,
+            asked: 0,
+            read: None,
+            outcome: None,
+            undoable: import::can_undo(),
+            scroll: ScrollHandle::new(),
+        };
+        window.focus(&view.focus, cx);
+        view
+    }
+
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        if self.theme != theme {
+            self.theme = theme;
+            cx.notify();
+        }
+    }
+
+    pub fn take_keyboard(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// Reads the settings of this terminal, in the background (a program may be asked to turn a file into text, and the
+    /// window does not wait for it). Only a terminal that was found can be read, and only from where it was found.
+    pub fn read_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        let Some(found) = self.found.iter().find(|found| found.source == source).cloned() else {
+            return;
+        };
+        self.asked += 1;
+        let asked = self.asked;
+        self.reading = Some(source);
+        self.outcome = None;
+        let (tell, mut told) = futures::channel::mpsc::unbounded();
+        let (path, home) = (found.path.clone(), crate::procinfo::home().unwrap_or_default());
+        std::thread::spawn(move || {
+            let _ = tell.unbounded_send(import::load(source, &path, &home));
+        });
+        let path = found.path;
+        cx.spawn(async move |this, cx| {
+            if let Some(result) = told.next().await {
+                let _ = this.update(cx, |this, cx| this.heard(asked, Read { source, path, result }, cx));
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn heard(&mut self, asked: u64, read: Read, cx: &mut Context<Self>) {
+        if asked != self.asked {
+            return;
+        }
+        self.reading = None;
+        self.read = Some(read);
+        // What is shown is read from its top.
+        self.scroll = ScrollHandle::new();
+        cx.notify();
+    }
+
+    /// Whether Import has something to write: what was read has something that comes along, and was not written yet.
+    fn can_import(&self) -> bool {
+        !matches!(self.outcome, Some(Outcome::Imported(_)))
+            && self.reading.is_none()
+            && matches!(&self.read, Some(Read { result: Ok(imported), .. }) if !imported.is_empty())
+    }
+
+    fn apply(&mut self, cx: &mut Context<Self>) {
+        if !self.can_import() {
+            return;
+        }
+        let Some(Read { result: Ok(imported), .. }) = &self.read else {
+            return;
+        };
+        match import::apply(imported) {
+            Ok(applied) => {
+                let mut lines = vec![format!("Written to {}.", crate::install::shown(&applied.config))];
+                match &applied.backup {
+                    Some(backup) => lines.push(format!("The config as it was is kept in {}.", crate::install::shown(backup))),
+                    None => lines.push("There was no config before this one, so there is no copy to keep.".to_string()),
+                }
+                if applied.scheme_id.is_some() {
+                    lines.push(format!("The colours are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
+                }
+                self.outcome = Some(Outcome::Imported(lines));
+                self.undoable = true;
+                cx.emit(ImportEvent::Changed);
+            }
+            Err(problem) => self.outcome = Some(Outcome::Failed(problem)),
+        }
+        cx.notify();
+    }
+
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        if !self.undoable {
+            return;
+        }
+        match import::undo() {
+            Ok(said) => {
+                self.outcome = Some(Outcome::Undone(said));
+                self.undoable = import::can_undo();
+                cx.emit(ImportEvent::Changed);
+            }
+            Err(problem) => {
+                self.outcome = Some(Outcome::Failed(problem));
+                self.undoable = import::can_undo();
+            }
+        }
+        cx.notify();
+    }
+
+    /// What the dialog says, for tests.
+    pub fn describe(&self) -> String {
+        let mut out = String::from("import: open\n");
+        if self.found.is_empty() {
+            out.push_str("  found: nothing\n");
+        }
+        for found in &self.found {
+            out.push_str(&format!("  found: {} ({})\n", found.source.word(), crate::install::shown(&found.path)));
+        }
+        if let Some(source) = self.reading {
+            out.push_str(&format!("  reading: {}\n", source.word()));
+        }
+        if let Some(read) = &self.read {
+            out.push_str(&format!("  read: {} ({})\n", read.source.word(), crate::install::shown(&read.path)));
+            match &read.result {
+                Err(problem) => out.push_str(&format!("    problem: {problem}\n")),
+                Ok(imported) => {
+                    for (label, value) in imported.comes() {
+                        out.push_str(&format!("    comes: {label}: {value}\n"));
+                    }
+                    if imported.comes().is_empty() {
+                        out.push_str("    comes: nothing\n");
+                    }
+                    for skipped in &imported.skipped {
+                        out.push_str(&format!("    left: {}: {}\n", skipped.what, skipped.why));
+                    }
+                    for note in &imported.keybinds_note {
+                        out.push_str(&format!("    left: {note}\n"));
+                    }
+                    for note in &imported.notes {
+                        out.push_str(&format!("    note: {note}\n"));
+                    }
+                    for warning in &imported.warnings {
+                        out.push_str(&format!("    warning: {warning}\n"));
+                    }
+                }
+            }
+        }
+        match &self.outcome {
+            Some(Outcome::Imported(lines)) => {
+                for line in lines {
+                    out.push_str(&format!("  imported: {line}\n"));
+                }
+            }
+            Some(Outcome::Undone(said)) => out.push_str(&format!("  undone: {said}\n")),
+            Some(Outcome::Failed(problem)) => out.push_str(&format!("  failed: {problem}\n")),
+            None => {}
+        }
+        out.push_str(&format!("  import: {}\n", if self.can_import() { "can be done" } else { "not offered" }));
+        out.push_str(&format!("  undo: {}\n", if self.undoable { "can be done" } else { "nothing to undo" }));
+        out
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "escape" => {
+                cx.emit(ImportEvent::Close);
+                cx.stop_propagation();
+            }
+            "enter" => {
+                self.apply(cx);
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+
+    // ---- the pieces ----------------------------------------------------------
+
+    fn section(&self, title: impl Into<SharedString>) -> Div {
+        div()
+            .flex_none()
+            .pt(px(14.0))
+            .pb(px(2.0))
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(self.theme.text_dim)
+            .child(SharedString::from(title.into().to_uppercase()))
+    }
+
+    fn note(&self, text: impl Into<SharedString>, color: gpui_kit::Hsla) -> Div {
+        div().flex_none().py(px(3.0)).text_size(px(12.0)).text_color(color).child(text.into())
+    }
+
+    fn rule(&self) -> Div {
+        div().flex_none().h(px(1.0)).bg(self.theme.card_border)
+    }
+
+    fn body(&self) -> Stateful<Div> {
+        div()
+            .id("import-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(28.0))
+            .pb(px(12.0))
+            .flex()
+            .flex_col()
+    }
+
+    /// A line of what comes along: what it is, and what it will be.
+    fn line(&self, label: &'static str, value: String) -> Div {
+        div()
+            .flex_none()
+            .py(px(3.0))
+            .flex()
+            .items_start()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(112.0))
+                    .text_size(px(12.5))
+                    .text_color(self.theme.text_dim)
+                    .child(label),
+            )
+            .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(self.theme.text).child(SharedString::from(value)))
+    }
+
+    /// The colours as they will look: the background and the text, then the 16 of ANSI.
+    fn swatches(&self, palette: &Palette) -> Div {
+        let theme = self.theme;
+        let square = |colour: import::Rgb| {
+            let packed = (u32::from(colour[0]) << 16) | (u32::from(colour[1]) << 8) | u32::from(colour[2]);
+            div()
+                .flex_none()
+                .size(px(18.0))
+                .rounded(px(4.0))
+                .border_1()
+                .border_color(theme.card_border)
+                .bg(gpui_kit::rgb(packed))
+        };
+        div()
+            .flex_none()
+            .py(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(square(palette.bg))
+            .child(square(palette.fg))
+            .child(div().w(px(10.0)))
+            .children(palette.ansi.iter().map(|colour| square(*colour)))
+    }
+
+    /// One terminal that left settings: what it is, where, and the click that reads them.
+    fn source_row(&self, ix: usize, found: &Found, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let source = found.source;
+        let read = self.read.as_ref().is_some_and(|read| read.source == source);
+        let label = if self.reading == Some(source) {
+            "Reading\u{2026}"
+        } else if read {
+            "Read again"
+        } else {
+            "Read"
+        };
+        div()
+            .flex_none()
+            .min_h(px(44.0))
+            .py(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(source.title()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme.text_dim)
+                            .child(SharedString::from(tail(&crate::install::shown(&found.path), 60))),
+                    ),
+            )
+            .child(named(
+                widgets::button(("import-read", ix), label, if read { Kind::Quiet } else { Kind::Secondary }, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.read_source(source, cx))),
+                move || format!("import-read-{}", source.word()),
+            ))
+    }
+
+    /// What was read: what would come, what would not, and what is worth a look.
+    fn read_section(&self, read: &Read) -> Div {
+        let theme = self.theme;
+        let mut column = div().flex_none().flex().flex_col();
+        column = column.child(self.section(format!("From {}", read.source.title())));
+        match &read.result {
+            Err(problem) => column.child(self.note(problem.clone(), theme.danger)),
+            Ok(imported) => {
+                let comes = imported.comes();
+                if comes.is_empty() {
+                    column = column.child(self.note("Nothing in it comes along: the file has none of what Cursio can take.", theme.text_dim));
+                }
+                for (label, value) in comes {
+                    column = column.child(self.line(label, value));
+                }
+                if let Some(palette) = &imported.colours {
+                    column = column.child(self.swatches(palette));
+                }
+                for warning in &imported.warnings {
+                    column = column.child(self.note(format!("Look first: {warning}"), theme.warn));
+                }
+                if !imported.skipped.is_empty() || !imported.keybinds_note.is_empty() {
+                    column = column.child(self.section("Left behind"));
+                    for skipped in &imported.skipped {
+                        column = column.child(
+                            div()
+                                .flex_none()
+                                .py(px(3.0))
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(skipped.what.clone())))
+                                .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(skipped.why.clone()))),
+                        );
+                    }
+                    for note in &imported.keybinds_note {
+                        column = column.child(self.note(note.clone(), theme.text_dim));
+                    }
+                }
+                for note in &imported.notes {
+                    column = column.child(self.note(format!("Note: {note}"), theme.text_dim));
+                }
+                column
+            }
+        }
+    }
+
+    fn outcome_section(&self) -> Option<Div> {
+        let theme = self.theme;
+        let outcome = self.outcome.as_ref()?;
+        let mut column = div().flex_none().flex().flex_col();
+        match outcome {
+            Outcome::Imported(lines) => {
+                column = column.child(self.section("Done"));
+                for line in lines {
+                    column = column.child(self.note(line.clone(), theme.text));
+                }
+                column = column.child(self.note("Undo import puts the config back as it was.", theme.text_dim));
+            }
+            Outcome::Undone(said) => {
+                column = column.child(self.section("Undone")).child(self.note(said.clone(), theme.text));
+            }
+            Outcome::Failed(problem) => {
+                column = column.child(self.section("It did not work")).child(self.note(problem.clone(), theme.danger));
+            }
+        }
+        Some(column)
+    }
+}
+
+impl Focusable for ImportView {
+    fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for ImportView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        probe::forget();
+        let theme = self.theme;
+        let viewport = window.viewport_size();
+        let height = (f32::from(viewport.height) * 0.9).min(720.0);
+        let mut sources = Vec::new();
+        for (ix, found) in self.found.iter().enumerate() {
+            if !sources.is_empty() {
+                sources.push(self.rule());
+            }
+            sources.push(self.source_row(ix, found, cx));
+        }
+        let none = self.found.is_empty();
+        let intro = if none {
+            "No settings of another terminal were found on this Mac (Cursio looked for the files of Ghostty, WezTerm, iTerm2, \
+             Alacritty and Terminal.app). A file kept somewhere else can be read with cursio import --from NAME --file PATH."
+        } else {
+            "These terminals left settings on this Mac. Cursio has read none of them: Read opens that one file and shows what \
+             would come along. Nothing is changed until you press Import."
+        };
+        let body = self
+            .body()
+            .child(self.note(intro, theme.text_dim))
+            .children(sources)
+            .when_some(self.read.as_ref(), |body, read| body.child(self.read_section(read)))
+            .when_some(self.outcome_section(), |body, outcome| body.child(outcome));
+        let can_import = self.can_import();
+        let imported_now = matches!(self.outcome, Some(Outcome::Imported(_)));
+        div()
+            .id("import")
+            .key_context("Import")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px((f32::from(viewport.height) * 0.05).max(24.0)))
+            .bg(theme.scrim)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            .child(
+                widgets::card(theme)
+                    .w(px(WIDTH))
+                    .max_w(gpui_kit::relative(0.94))
+                    .max_h(px(height))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        window.focus(&this.focus, cx);
+                        cx.stop_propagation();
+                    }))
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(28.0))
+                            .pt(px(22.0))
+                            .pb(px(12.0))
+                            .flex()
+                            .items_start()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .text_color(theme.text_dim)
+                                            .child("SETTINGS \u{b7} APPEARANCE"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(21.0))
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .text_color(theme.text)
+                                            .child("Import from another terminal"),
+                                    ),
+                            )
+                            .child(named(
+                                round_button("import-x", assets::CLOSE, theme, 28.0)
+                                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ImportEvent::Close))),
+                                || "import-x".to_string(),
+                            )),
+                    )
+                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
+                    .child(widgets::scrolling(body, &self.scroll))
+                    .child(div().h(px(1.0)).flex_none().bg(theme.overlay_border))
+                    .child(
+                        div()
+                            .h(px(56.0))
+                            .flex_none()
+                            .px(px(28.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_dim)
+                                    .child("The config is copied first"),
+                            )
+                            .when(self.undoable, |footer| {
+                                footer.child(named(
+                                    widgets::button("import-undo", "Undo import", Kind::Quiet, theme)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx))),
+                                    || "import-undo".to_string(),
+                                ))
+                            })
+                            .child(named(
+                                widgets::button(
+                                    "import-close",
+                                    if imported_now { "Done" } else { "Close" },
+                                    if imported_now || !can_import { Kind::Primary } else { Kind::Quiet },
+                                    theme,
+                                )
+                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ImportEvent::Close))),
+                                || "import-close".to_string(),
+                            ))
+                            .when(can_import, |footer| {
+                                footer.child(named(
+                                    widgets::button("import-apply", "Import", Kind::Primary, theme)
+                                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.apply(cx))),
+                                    || "import-apply".to_string(),
+                                ))
+                            }),
+                    ),
+            )
+    }
+}

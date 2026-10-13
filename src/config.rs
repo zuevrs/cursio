@@ -114,7 +114,14 @@ impl ThemeChoice {
             // The two first looks, and what they were called when they were the only two.
             "dark" | "cursio-dark" => ThemeChoice::Dark,
             "light" | "cursio-light" => ThemeChoice::Light,
-            other => SCHEME_IDS.iter().copied().find(|id| *id == other).map_or(ThemeChoice::Auto, ThemeChoice::Scheme),
+            // A look that came from another terminal (`cursio import`) is by an id of its own kind: whether its file is
+            // still there is for the window to find out, which falls back to the system's look when it is not.
+            other => SCHEME_IDS
+                .iter()
+                .copied()
+                .find(|id| *id == other)
+                .or_else(|| crate::import::intern(other))
+                .map_or(ThemeChoice::Auto, ThemeChoice::Scheme),
         }
     }
 
@@ -1448,7 +1455,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # look for the whole window, as "Change Theme..." in the palette lists them:
 # solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, nord, dracula,
 # tokyo-night, catppuccin-mocha, catppuccin-latte, one-dark, rose-pine,
-# everforest-dark, kanagawa, ayu-mirage. An id that is not known is "auto".
+# everforest-dark, kanagawa, ayu-mirage. A look that came from another terminal
+# (`cursio import`) is "imported-" and its name, with a file in the folder
+# `schemes` beside this one. An id that is not known is "auto".
 # theme = "auto"
 
 # Whether the desktop shows faintly through the window, blurred (macOS).

@@ -1,0 +1,340 @@
+//! Ghostty: `key = value` lines, some keys repeated (`palette`, `font-family`, `keybind`), `#` comments on lines of their own.
+//! A `theme` names a file in one of Ghostty's theme folders; it is read when it is there, and what the config says itself
+//! is laid over it.
+
+use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
+use std::path::{Path, PathBuf};
+
+/// The folders a theme is looked for in, the person's own first.
+pub fn theme_places(home: &Path, xdg: Option<&Path>, config_file: &Path) -> Vec<PathBuf> {
+    let config = xdg.map_or_else(|| home.join(".config"), Path::to_path_buf);
+    let mut places = vec![config.join("ghostty/themes"), home.join("Library/Application Support/com.mitchellh.ghostty/themes")];
+    // Next to the file that was named, when it is somewhere else.
+    if let Some(folder) = config_file.parent() {
+        places.push(folder.join("themes"));
+    }
+    places.push(PathBuf::from("/Applications/Ghostty.app/Contents/Resources/ghostty/themes"));
+    places
+}
+
+/// The text of the theme of that name, from the first folder that has it. A name is a file name, and nothing that goes up
+/// or into another folder.
+pub fn find_theme(places: &[PathBuf], name: &str) -> Option<String> {
+    if name.is_empty() || name.len() > 100 || name.contains(['/', '\\', '\0']) || name.starts_with('.') {
+        return None;
+    }
+    places.iter().find_map(|folder| {
+        let bytes = super::read_limited(&folder.join(name), 64 * 1024).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
+
+/// A line as its key and value, with the quotes off the value.
+fn pair(line: &str) -> Option<(String, String)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') || line.len() > MOST_LINE {
+        return None;
+    }
+    let (key, value) = line.split_once('=')?;
+    let value = value.trim();
+    let value = match value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+        Some(inner) => inner.replace("\\\"", "\"").replace("\\\\", "\\"),
+        None => value.to_string(),
+    };
+    Some((key.trim().to_ascii_lowercase(), value))
+}
+
+/// Takes a colour key of a config or a theme into `colours`. Whether the key was one.
+fn colour_key(colours: &mut Colours, key: &str, value: &str, unread: &mut usize) -> bool {
+    let target = match key {
+        "background" => &mut colours.bg,
+        "foreground" => &mut colours.fg,
+        "cursor-color" => &mut colours.cursor,
+        "selection-background" => &mut colours.selection_bg,
+        "selection-foreground" => &mut colours.selection_fg,
+        "palette" => {
+            // `N=#rrggbb`: the 16 of ANSI are used, the rest of the 256 are not.
+            if let Some((index, shade)) = value.split_once('=')
+                && let Ok(index) = index.trim().parse::<usize>()
+            {
+                match (colours.ansi.get_mut(index), colour(shade)) {
+                    (Some(slot), Some(shade)) => *slot = Some(shade),
+                    (None, _) if index < 256 => *unread += 1,
+                    (Some(_), None) => *unread += 1,
+                    _ => {}
+                }
+            }
+            return true;
+        }
+        _ => return false,
+    };
+    match colour(value) {
+        Some(shade) => *target = Some(shade),
+        None => *unread += 1,
+    }
+    true
+}
+
+/// The theme a `theme` value names: `nord`, or `light:a,dark:b` (the dark one is used).
+fn theme_name(value: &str) -> String {
+    let mut chosen = value.trim();
+    for part in value.split(',') {
+        if let Some(dark) = part.trim().strip_prefix("dark:") {
+            chosen = dark.trim();
+        }
+    }
+    if let Some(only) = chosen.strip_prefix("light:") {
+        chosen = only.trim();
+    }
+    chosen.to_string()
+}
+
+pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
+    let mut out = Imported::new(Source::Ghostty);
+    let mut own = Colours::default();
+    let mut families: Vec<String> = Vec::new();
+    let mut theme_wanted: Option<String> = None;
+    let mut keybinds = 0usize;
+    let mut unread_colours = 0usize;
+    let mut others: Vec<String> = Vec::new();
+    let mut font_size = None;
+    for (at, line) in text.lines().enumerate() {
+        if at >= MOST_LINES {
+            out.skip("the rest of the file", format!("it is longer than {MOST_LINES} lines, and only those are read"));
+            break;
+        }
+        let Some((key, value)) = pair(line) else { continue };
+        if colour_key(&mut own, &key, &value, &mut unread_colours) {
+            continue;
+        }
+        match key.as_str() {
+            "font-family" => {
+                // An empty value begins the list again.
+                if value.is_empty() {
+                    families.clear();
+                } else {
+                    families.push(value);
+                }
+            }
+            "font-size" => font_size = value.parse::<f32>().ok().or(font_size),
+            "theme" => theme_wanted = Some(theme_name(&value)).filter(|name| !name.is_empty()),
+            "scrollback-limit" => {
+                if let Ok(bytes) = value.parse::<usize>() {
+                    // Ghostty counts the bytes of the history, and Cursio its lines: about a thousand bytes to a line.
+                    out.set_scrollback(bytes / 1000);
+                    out.notes.push(format!("Ghostty keeps {bytes} bytes of history; that is taken as about {} lines", bytes / 1000));
+                }
+            }
+            "macos-option-as-alt" => match value.to_ascii_lowercase().as_str() {
+                "true" => out.option_as_meta = Some(true),
+                "left" | "right" => {
+                    out.option_as_meta = Some(true);
+                    out.notes.push(format!("Ghostty makes only the {value} Option key a Meta key; in Cursio both are"));
+                }
+                "false" => out.option_as_meta = Some(false),
+                _ => {}
+            },
+            "copy-on-select" => match value.to_ascii_lowercase().as_str() {
+                "true" | "clipboard" => out.copy_on_select = Some(true),
+                "false" => out.copy_on_select = Some(false),
+                _ => {}
+            },
+            "cursor-style" => out.cursor_style = Some(value).filter(|style| !style.is_empty()),
+            "command" => out.shell = Some(value).filter(|command| !command.is_empty()),
+            "working-directory" => out.working_dir = Some(value).filter(|dir| !dir.is_empty()),
+            "background-opacity" => out.opacity = value.parse::<f32>().ok().filter(|opacity| opacity.is_finite()),
+            "keybind" => keybinds += 1,
+            other => {
+                if !others.iter().any(|name| name == other) {
+                    others.push(other.to_string());
+                }
+            }
+        }
+    }
+    if let Some(family) = families.first() {
+        out.set_font(family, font_size);
+        if families.len() > 1 {
+            out.skip(
+                format!("{} more font families", families.len() - 1),
+                "Cursio draws a glyph that the font lacks from the families of font.fallback in config.toml (Nerd Font symbols are found by themselves)",
+            );
+        }
+    } else if font_size.is_some() {
+        out.set_font("", font_size);
+    }
+    // The theme is what is under: what the config says is laid over it.
+    if let Some(name) = &theme_wanted {
+        match theme(name) {
+            Some(text) => {
+                let mut base = Colours::default();
+                let mut ignored = 0;
+                for line in text.lines().take(MOST_LINES) {
+                    if let Some((key, value)) = pair(line) {
+                        colour_key(&mut base, &key, &value, &mut ignored);
+                    }
+                }
+                own.under(&base);
+                out.palette_name = Some(name.clone());
+            }
+            None => out.skip(
+                format!("theme \"{name}\""),
+                "it is not in a theme folder of this Mac (Ghostty's own come with its app), so only its name is known; the colours the config itself names are used",
+            ),
+        }
+    }
+    if unread_colours > 0 {
+        out.skip(format!("{unread_colours} colours"), "a colour in a form that is not #rrggbb, or one of the 256 of the palette past the first 16");
+    }
+    out.set_colours(own);
+    if keybinds > 0 {
+        out.keybinds_note.push(format!("{keybinds} key bindings (`keybind`): Cursio's keys are in Settings, Shortcuts"));
+    }
+    if !others.is_empty() {
+        let shown: Vec<&str> = others.iter().take(8).map(String::as_str).collect();
+        out.skip(
+            format!("{} other settings", others.len()),
+            format!("Cursio has no place for them ({}{})", shown.join(", "), if others.len() > 8 { ", ..." } else { "" }),
+        );
+    }
+    out.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TYPICAL: &str = "# my ghostty
+font-family = \"JetBrains Mono\"
+font-family = Symbols Nerd Font
+font-size = 14
+theme = nord
+background = #101010
+palette = 1=#ff0000
+palette = 2=0x00ff00
+palette = 200=#123456
+scrollback-limit = 50000000
+macos-option-as-alt = left
+copy-on-select = clipboard
+cursor-style = bar
+background-opacity = 0.9
+keybind = cmd+t=new_tab
+keybind = cmd+w=close_surface
+window-padding-x = 8
+shell-integration = zsh
+";
+
+    const NORD: &str = "palette = 0=#3b4252\npalette = 4=#81a1c1\nbackground = #2e3440\nforeground = #d8dee9\nselection-background = #434c5e\ncursor-color = #d8dee9\n";
+
+    fn themes(name: &str) -> Option<String> {
+        (name == "nord").then(|| NORD.to_string())
+    }
+
+    #[test]
+    fn a_typical_config_comes_with_its_theme_under_what_it_says() {
+        let imported = parse(TYPICAL, &themes);
+        assert_eq!(imported.font_family.as_deref(), Some("JetBrains Mono"));
+        assert_eq!(imported.font_size, Some(14.0));
+        assert_eq!(imported.scrollback, Some(50_000));
+        assert_eq!(imported.option_as_meta, Some(true));
+        assert_eq!(imported.copy_on_select, Some(true));
+        assert_eq!(imported.palette_name.as_deref(), Some("nord"));
+        let palette = imported.colours.as_ref().unwrap();
+        assert_eq!(palette.bg, [0x10, 0x10, 0x10], "the config's own background is over the theme's");
+        assert_eq!(palette.fg, [0xd8, 0xde, 0xe9], "the theme's text");
+        assert_eq!(palette.ansi[0], [0x3b, 0x42, 0x52]);
+        assert_eq!(palette.ansi[1], [0xff, 0, 0]);
+        assert_eq!(palette.ansi[2], [0, 0xff, 0]);
+        assert_eq!(palette.selection_bg, Some([0x43, 0x4c, 0x5e]));
+        assert_eq!(imported.keybinds_note.len(), 1);
+        assert!(imported.keybinds_note[0].starts_with("2 key bindings"));
+        let skipped: Vec<&str> = imported.skipped.iter().map(|skipped| skipped.what.as_str()).collect();
+        assert!(skipped.iter().any(|what| what.starts_with("cursor style")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("1 more font families")), "{skipped:?}");
+        assert!(skipped.iter().any(|what| what.starts_with("2 other settings")), "{skipped:?}");
+        assert!(skipped.contains(&"1 colours"), "the palette entry 200 is past the 16: {skipped:?}");
+    }
+
+    #[test]
+    fn a_theme_that_is_not_found_is_only_a_name() {
+        let imported = parse("theme = Catppuccin Mocha\nfont-size = 12\n", &|_| None);
+        assert!(imported.colours.is_none());
+        assert_eq!(imported.font_size, Some(12.0));
+        assert!(imported.skipped.iter().any(|skipped| skipped.what.contains("Catppuccin Mocha")), "{:?}", imported.skipped);
+        // Two themes for the two looks of the system: the dark one.
+        assert_eq!(theme_name("light:Day,dark:Night"), "Night");
+        assert_eq!(theme_name("light:Day"), "Day");
+        assert_eq!(theme_name("nord"), "nord");
+    }
+
+    #[test]
+    fn a_minimal_config_brings_what_it_has() {
+        let imported = parse("font-size = 9", &|_| None);
+        assert_eq!(imported.font_size, Some(9.0));
+        assert!(imported.font_family.is_none() && imported.colours.is_none());
+        assert!(!imported.is_empty());
+        let none = parse("", &|_| None);
+        assert!(none.is_empty());
+        let only_colours = parse("background = 000000\nforeground = ffffff\n", &|_| None);
+        assert!(only_colours.colours.is_some());
+        // 16 ANSI colours were not said.
+        assert!(only_colours.notes.iter().any(|note| note.starts_with("16 of the colours")), "{:?}", only_colours.notes);
+    }
+
+    #[test]
+    fn a_family_list_that_is_emptied_begins_again() {
+        let imported = parse("font-family = A\nfont-family = \"\"\nfont-family = B\n", &|_| None);
+        assert_eq!(imported.font_family.as_deref(), Some("B"));
+        assert!(imported.skipped.is_empty(), "{:?}", imported.skipped);
+    }
+
+    #[test]
+    fn a_hostile_file_is_read_as_far_as_it_is_sane() {
+        // Huge: only the lines up to the limit are read.
+        let mut huge = String::new();
+        for _ in 0..(MOST_LINES + 500) {
+            huge.push_str("keybind = a=b\n");
+        }
+        huge.push_str("font-size = 40\n");
+        let imported = parse(&huge, &|_| None);
+        assert!(imported.font_size.is_none(), "after the limit nothing is read");
+        assert!(imported.skipped.iter().any(|skipped| skipped.what == "the rest of the file"));
+        // A line that is very long, binary rubbish, and a size that is not a size.
+        let rubbish = format!("{}\n\u{0}\u{1}\u{2}=\u{3}\nfont-size = banana\nfont-size = -4\nscrollback-limit = 99999999999999999999999\nbackground = {}\n", "a".repeat(100_000), "#".repeat(10_000));
+        let imported = parse(&rubbish, &|_| None);
+        assert!(imported.font_size.is_none() && imported.scrollback.is_none());
+        // A size outside what Cursio takes is clamped and said.
+        let imported = parse("font-family = X\nfont-size = 500\n", &|_| None);
+        assert_eq!(imported.font_size, Some(72.0));
+        assert!(imported.notes.iter().any(|note| note.contains("outside")), "{:?}", imported.notes);
+        // A line with only an equals sign, a key with no value, quotes that never close.
+        let _ = parse("=\n=====\nfont-family\nfont-family = \"unclosed\n", &|_| None);
+        // A control character in a family name does not get into the config.
+        let imported = parse("font-family = \"Mono\u{7}space\"\n", &|_| None);
+        assert_eq!(imported.font_family.as_deref(), Some("Monospace"));
+    }
+
+    #[test]
+    fn a_theme_is_found_by_a_name_and_never_a_path() {
+        let dir = super::super::tests::folder("ghostty-themes");
+        std::fs::write(dir.join("nord"), NORD).unwrap();
+        std::fs::write(dir.join("secret"), "background = #000000").unwrap();
+        let places = vec![dir.clone()];
+        assert!(find_theme(&places, "nord").is_some());
+        assert!(find_theme(&places, "none").is_none());
+        for bad in ["../nord", "a/../nord", "/etc/passwd", ".hidden", "", "nord\0", &"x".repeat(200)] {
+            assert!(find_theme(&places, bad).is_none(), "{bad:?}");
+        }
+        let home = dir.join("home");
+        let places = theme_places(&home, None, &home.join(".config/ghostty/config"));
+        assert!(places[0].ends_with(".config/ghostty/themes"));
+    }
+
+    #[test]
+    fn a_theme_file_alone_is_colours_only() {
+        let imported = parse(NORD, &|_| None);
+        assert!(imported.colours.is_some());
+        assert!(imported.font_family.is_none() && imported.scrollback.is_none());
+        assert_eq!(imported.colours.unwrap().ansi[4], [0x81, 0xa1, 0xc1]);
+    }
+}
