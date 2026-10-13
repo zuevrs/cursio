@@ -86,11 +86,13 @@ impl Stat {
 }
 
 /// Receives a file on its input under a name of its own beside the place it goes to, counts it against `size`, and only then
-/// renames it there. What is half made is removed whatever happens.
+/// renames it there. What is half made is removed whatever happens. The name is made by `mktemp` (a file that is new, private
+/// to its owner and never a link): a name worked out from the process number could be guessed by another user of a shared
+/// folder, who would make a link of it to a file of the person's, and `cat >` would write through it.
 pub fn receive_script(path: &str, size: u64) -> String {
     format!(
         "set -e; p={}; {RESOLVE} \
-         d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); tmp=\"$d/.$b.cursio-part-$$\"; \
+         d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); tmp=$(mktemp \"$d/.$b.cursio-part-XXXXXX\"); \
          trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
          cat > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
@@ -695,6 +697,26 @@ mod tests {
         assert_eq!(outcome, Err(Failure::Cancelled));
         assert_eq!(world.left(), ["here:big.bin", "there:inbox/down.bin"], "no half of it is left here");
         assert!(Failure::Cancelled.words().contains("Nothing was left"));
+    }
+
+    #[test]
+    fn the_part_of_a_file_that_is_sent_has_a_name_nobody_can_guess_and_the_file_that_lands_is_private() {
+        let world = World::new("private");
+        std::fs::write(world.here("key.txt"), b"secret").unwrap();
+        let victim = world.there("inbox/victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        let over = world.over();
+        let plan = prepare_send(&over, "me@devbox", &world.here("key.txt"), "~/inbox/key.txt").unwrap();
+        // No process number in a name: another user of the folder could make a link at it, ahead of time.
+        let script = receive_script(&plan.to, 6);
+        assert!(script.contains("mktemp \"$d/.$b.cursio-part-XXXXXX\"") && !script.contains("part-$$"), "{script}");
+        // The stand-in runs it here, with the umask of whoever runs the test: the file is private all the same.
+        send(&over, "me@devbox", &plan, &NOT, &mut |_| {}).unwrap();
+        let landed = std::fs::metadata(world.there("inbox/key.txt")).unwrap();
+        assert_eq!(landed.permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(world.there("inbox/key.txt")).unwrap(), b"secret");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert_eq!(world.left(), ["here:key.txt", "there:inbox/key.txt", "there:inbox/victim"], "no part of it is left");
     }
 
     #[test]
