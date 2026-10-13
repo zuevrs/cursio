@@ -656,7 +656,7 @@ mod tests {
         forget(Agent::Pi);
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = Mutex::new(tx);
-        probe_in_background(&[row.clone()], move |found| {
+        probe_in_background(std::slice::from_ref(&row), move |found| {
             let _ = sender.lock().unwrap().send(found);
         });
         let mut told = Vec::new();

@@ -262,7 +262,7 @@ fn zsh() -> String {
             later.extend(list);
         }
         text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
-        text.push_str(&format!("                compadd -- {}\n", words(&verb.flags.iter().copied().collect::<Vec<_>>())));
+        text.push_str(&format!("                compadd -- {}\n", words(verb.flags)));
         if !verb.then.is_empty() {
             let mut first: Vec<&str> = verb.then.to_vec();
             first.extend(&later);
