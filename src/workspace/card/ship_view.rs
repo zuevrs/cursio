@@ -38,6 +38,16 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
         .when(on, |tick| tick.child(glyph(assets::CHECK, 11.0, gpui_kit::white())))
 }
 
+/// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
+/// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
+fn empty_changes(in_repository: bool, theme: Theme) -> StateBlock {
+    let (title, hint) = nothing_changed(in_repository);
+    state_block(Phase::Empty, Room::Panel, title, &theme)
+        .icon(assets::GIT_BRANCH)
+        .when_some(hint, |block, hint| block.hint(hint))
+        .named("state-changes-empty")
+}
+
 /// A line of what went wrong or what is to be known, in a soft box of the colour of a warning.
 fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
     let tint = if bad { theme.danger } else { theme.warn };
@@ -81,19 +91,21 @@ impl Workspace {
     pub(in crate::workspace) fn card_changes(&self, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
-            return said("There is no folder to show.", theme).into_any_element();
+            return state_block(Phase::Empty, Room::Panel, "No folder is open", &theme)
+                .icon(assets::FOLDER)
+                .hint("Open one to see what has changed in it.")
+                .named("state-changes-nofolder")
+                .into_any_element();
         };
         let ship = &self.files.card.ship;
         match &ship.trouble {
-            Some(gitops::Error::NotARepo) => return said("This folder is not in a git repository.", theme).into_any_element(),
+            Some(gitops::Error::NotARepo) => return empty_changes(false, theme).into_any_element(),
             Some(gitops::Error::NoGit) => return said("git is not installed on this computer.", theme).into_any_element(),
             _ => {}
         }
         let list = match &ship.read {
             Some(_) => self.ship_list(width, cx),
-            None if tree.changes().is_empty() && ship.trouble.is_none() => {
-                said("Nothing has changed since the last commit.", theme).into_any_element()
-            }
+            None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
             None => match &ship.trouble {
                 Some(error) => said(format!("Git could not say what has changed: {error}"), theme).into_any_element(),
                 None => said("Reading what has changed\u{2026}", theme).into_any_element(),
@@ -170,7 +182,7 @@ impl Workspace {
             list = list.child(banner);
         }
         if rows.is_empty() {
-            list = list.child(said("Nothing has changed since the last commit.", theme));
+            list = list.child(empty_changes(self.in_repository(tree), theme));
             return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
