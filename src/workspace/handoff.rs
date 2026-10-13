@@ -273,7 +273,12 @@ impl Workspace {
         let words = format!("Handed off to {}", target.label);
         let note = source.pane.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.clone()).filter(|terminal| terminal.read(cx).chat().is_some());
         match note {
-            Some(terminal) => terminal.read(cx).send_chat(&chat::Input::Note { text: words }),
+            Some(terminal) => {
+                // A chat that cannot be told now (its link is down, or it is signing in) gets the line in the window's own words instead.
+                if !terminal.read(cx).send_chat(&chat::Input::Note { text: words.clone() }) {
+                    cx.emit(WorkspaceEvent::Tell(words));
+                }
+            }
             None => cx.emit(WorkspaceEvent::Tell(words)),
         }
         cx.notify();

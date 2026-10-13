@@ -3885,6 +3885,9 @@ fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_so_once_and_quietly_and_
         .is_some_and(|git| std::process::Command::new(git).args(["rev-parse", "--is-inside-work-tree"]).current_dir(&dir).output().is_ok_and(|done| done.status.success()));
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(notes, if in_a_repository { 0 } else { 1 }, "said {notes} times");
+}
+
+#[test]
 fn a_session_to_fork_is_named_on_the_command_line_and_is_not_one_to_go_back_to() {
     let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
     let options = parse_args(&words("--fork 0f5c-12ab_9 -- agent"), false, false, 80).unwrap();
