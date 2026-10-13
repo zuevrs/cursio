@@ -770,7 +770,7 @@ impl Shell {
             WorkspaceEvent::ComputerDo(machine, what) => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {
-                    settings.update(cx, |settings, cx| settings.show_computer(machine, *what, window, cx));
+                    settings.update(cx, |settings, cx| settings.show_computer(machine, what.clone(), window, cx));
                 }
             }
             WorkspaceEvent::Upload(machine, files, folder) => self.upload_dropped(machine, files, folder, cx),

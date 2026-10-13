@@ -815,10 +815,12 @@ pub struct StateBlock {
     reason: Option<(SharedString, SharedString)>,
     action: Option<(SharedString, &'static str, OnAction)>,
     name: Option<SharedString>,
+    /// A second way out, under the first.
+    also: Option<(SharedString, &'static str, OnAction)>,
 }
 
 pub fn state_block(phase: Phase, room: Room, title: impl Into<SharedString>, theme: &Theme) -> StateBlock {
-    StateBlock { phase, room, theme: *theme, title: title.into(), icon: None, hint: None, reason: None, action: None, name: None }
+    StateBlock { phase, room, theme: *theme, title: title.into(), icon: None, hint: None, reason: None, action: None, name: None, also: None }
 }
 
 /// The reason of a failure as one line: its first line with words, cut where a line should end.
@@ -868,6 +870,18 @@ impl StateBlock {
         self.action(name, RETRY, on_click)
     }
 
+    /// A second button under the first, for a failure that has two ways out (the Cursio on the other computer is older: update
+    /// it there, or try again).
+    pub fn also(
+        mut self,
+        name: impl Into<SharedString>,
+        label: &'static str,
+        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.also = Some((name.into(), label, Box::new(on_click)));
+        self
+    }
+
     /// The whole block known to the scripted runs by this name.
     pub fn named(mut self, name: impl Into<SharedString>) -> Self {
         self.name = Some(name.into());
@@ -897,14 +911,22 @@ impl RenderOnce for StateBlock {
             Phase::Empty => self.icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),
         };
         let (title_size, hint_size) = if page { (13.0, 12.0) } else { (12.0, 11.5) };
-        let action = self.action.map(|(name, label, on_click)| {
-            let known = name.to_string();
-            crate::probe::named(
-                widgets::button(ElementId::from(name), label, widgets::Kind::Secondary, theme)
-                    .on_click(move |event, window, cx| on_click(event, window, cx)),
-                move || known,
-            )
-        });
+        let button = |slot: Option<(SharedString, &'static str, OnAction)>| {
+            slot.map(|(name, label, on_click)| {
+                let known = name.to_string();
+                crate::probe::named(
+                    widgets::button(ElementId::from(name), label, widgets::Kind::Secondary, theme)
+                        .on_click(move |event, window, cx| on_click(event, window, cx)),
+                    move || known,
+                )
+            })
+        };
+        // One button is as it always was; two stand one over the other, each as wide as the one would be.
+        let buttons = match (button(self.action), button(self.also)) {
+            (Some(first), Some(second)) => Some(div().pt(px(XS)).flex().flex_col().gap(px(SM)).child(first).child(second)),
+            (Some(only), None) | (None, Some(only)) => Some(div().pt(px(XS)).child(only)),
+            (None, None) => None,
+        };
         let words = div()
             .flex()
             .flex_col()
@@ -928,7 +950,7 @@ impl RenderOnce for StateBlock {
                     .text_color(theme.text_faint)
                     .child(why)
             }))
-            .children(action.map(|button| div().pt(px(XS)).child(button)));
+            .children(buttons);
         let block = if page {
             div()
                 .flex_1()

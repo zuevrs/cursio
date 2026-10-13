@@ -650,6 +650,8 @@ enum FilesDo {
     Edit(&'static str),
     CopyPath,
     CopyRelative,
+    /// A file of another computer, fetched to this Mac: the sheet that fetches is shown, with the file in it.
+    Download,
 }
 
 pub struct Workspace {
@@ -1326,6 +1328,10 @@ mod tests {
         // A folder on another computer has no Finder in its menu; one on this Mac has.
         assert_eq!(keys(true, true, false, &Who::Nobody), ["mention", "tab", "copy", "copy-relative"]);
         assert_eq!(keys(true, false, false, &Who::Nobody), ["mention", "tab", "show", "copy", "copy-relative"]);
+        // A file on another computer can be downloaded, and one on this Mac has nothing to download.
+        assert_eq!(keys(false, true, false, &Who::Nobody), ["mention", "download", "copy", "copy-relative"]);
+        assert!(!keys(false, false, false, &Who::Nobody).contains(&"download".to_string()));
+        assert!(!keys(true, true, false, &Who::Nobody).contains(&"download".to_string()));
         // A file that git says changed can be shown as it changed; a folder cannot.
         assert!(keys(false, true, true, &Who::Nobody).contains(&"diff".to_string()));
         assert!(!keys(true, false, true, &Who::Nobody).contains(&"diff".to_string()));

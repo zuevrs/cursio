@@ -287,10 +287,20 @@ impl Workspace {
                 Some(machine) => format!("Could not read the files on {machine}"),
                 None => "Could not read the files".to_string(),
             };
-            block(Phase::Failed, title)
-                .hint("Check that the computer is on and that ssh reaches it.")
-                .reason(trouble, mono.clone())
-                .retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
+            let failed = block(Phase::Failed, title).reason(trouble, mono.clone());
+            if self.machine.is_some() && crate::far::is_older(trouble) {
+                // It answered: it is the Cursio there that is older, and no asking again mends that. Putting this one there does.
+                failed
+                    .hint("The computer answers, but it needs this build of Cursio to show its files.")
+                    .action("files-update-there", "Update there", cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.computer_do(crate::settings_ui::Computing::Update, cx)
+                    }))
+                    .also("files-try-again", controls::RETRY, cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
+            } else {
+                failed
+                    .hint("Check that the computer is on and that ssh reaches it.")
+                    .retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)))
+            }
         });
         let body = match tree {
             _ if view == card::View::Changes => self.card_changes(rect.w, cx),

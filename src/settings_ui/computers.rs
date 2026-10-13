@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What is to be done to a computer when something outside the settings asks for it (the palette, a banner).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Computing {
     /// This build of Cursio put on it.
     Update,
@@ -20,6 +20,8 @@ pub enum Computing {
     Send,
     /// A file fetched from it: the form is shown.
     Fetch,
+    /// A file of it that was picked in the files of a project there, fetched: the form is shown, with the file in it.
+    Download(String),
 }
 
 /// The part of a computer's row that is open under it.
@@ -518,6 +520,17 @@ impl SettingsView {
                 let field = if what == Computing::Send { &self.computers.path_here } else { &self.computers.path_there };
                 let focus = field.read(cx).focus.clone();
                 window.focus(&focus, cx);
+            }
+            Computing::Download(file) => {
+                // The file is where it is on that computer; where it goes here is the person's to say (the Downloads folder when
+                // it is left empty), so the keyboard is in that field.
+                self.open_block(name, Block::Files, window, cx);
+                self.computers.moving = None;
+                self.computers.path_here.update(cx, |field, cx| field.clear(window, cx));
+                self.computers.path_there.update(cx, |field, cx| field.preset(&file, window, cx));
+                let focus = self.computers.path_here.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                cx.notify();
             }
         }
     }

@@ -170,9 +170,11 @@ impl Workspace {
             items.push(item("Show what changed", "diff", FilesDo::Diff));
         }
         if far {
-            // What is on another computer is not for the Finder or the apps of this Mac.
+            // What is on another computer is not for the Finder or the apps of this Mac: a file of it is brought here first.
             if dir {
                 items.push(item("Open a tab here", "tab", FilesDo::Tab));
+            } else {
+                items.push(item("Download\u{2026}", "download", FilesDo::Download));
             }
         } else if dir {
             items.push(item("Open a tab here", "tab", FilesDo::Tab));
@@ -215,6 +217,8 @@ impl Workspace {
                     self.say(id, "Copied".to_string(), false, cx);
                 }
             }
+            // The settings are where the computers are, and the sheet that sends and fetches files is theirs.
+            FilesDo::Download => self.computer_do(crate::settings_ui::Computing::Download(path.to_string_lossy().into_owned()), cx),
         }
         cx.notify();
     }
