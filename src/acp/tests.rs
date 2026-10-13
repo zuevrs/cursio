@@ -3712,8 +3712,9 @@ fn the_todo_list_that_an_omp_session_had_is_there_when_it_is_gone_back_to() {
 
 #[test]
 fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept_for_one_that_comes_late() {
-    // Words are a byte each as JSON, a quote is two and an escape is six: the same length of each is a different size to take.
-    for (what, unit, count) in [("words", "y", 3usize << 20), ("quotes", "\"", 1 << 20), ("escapes", "\u{1b}", 1 << 20)] {
+    // Words are a byte each as JSON, a quote is two, and a line end, a tab and a backslash are two as well (the engine takes the other
+    // control characters out of what an agent says): the same length of each is a different size to take.
+    for (what, unit, count) in [("words", "y", 3usize << 20), ("quotes", "\"", 1 << 20), ("mixed", "a\n\"\t\\", 400_000)] {
         let long = unit.repeat(count);
         let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
         talk.up();
@@ -3751,4 +3752,9 @@ fn a_long_message_is_told_live_in_events_that_a_window_takes_whole_as_it_is_kept
     let told = talk.heard();
     assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
     assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with("xxxx") && text.ends_with('\u{2026}'))), "the message is shown, cut");
+    // A control character is six bytes as JSON, and the cut is made by that size too.
+    talk.says(chat::Input::Say { text: "\u{1}".repeat(100 << 10), files: vec![] });
+    let told = talk.heard();
+    assert!(told.iter().all(|event| chat::event_command(event).len() < crate::osc::REPORT_LIMIT), "{:?}", told.iter().map(|event| chat::event_command(event).len()).max());
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, .. } if text.starts_with('\u{1}') && text.ends_with('\u{2026}'))), "the message is shown, cut: {told:?}");
 }
