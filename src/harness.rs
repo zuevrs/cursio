@@ -11,7 +11,8 @@
 //! click 400 300       a left click at window coordinates (points); add
 //!                     `cmd` to hold ⌘
 //! rclick 400 300      a right click at window coordinates (points)
-//! drag 100 200 300 200
+//! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
+//! dclick 100 200 [triple]   a double click, or a triple one
 //! scroll 400 300 -5   wheel at a point; positive is up
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
 //! ctl theme-1         click the control that has this name (an offscreen build;
@@ -86,6 +87,10 @@
 //! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build)
 //! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
 //!                     asks, a key is not to answer blind: `if Update available => key esc`)
+//! ime TEXT [CURSOR]   what an input method does while a word is made up: TEXT is shown at the cursor of the
+//!                     pane in front, underlined (nothing is typed yet); a last word that is a number is where
+//!                     the caret is in it, in UTF-16 units. `describe` lists it as `[composing: ...]`
+//! commit TEXT         what it does when the word is chosen: TEXT is typed into the program, once
 //! quit
 //! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `chat`,
 //!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
@@ -235,6 +240,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let p = point(px(at[0]), px(at[1]));
                         mouse_press_release(&window, cx, p, 1, Modifiers::none()).await;
                         mouse_press_release(&window, cx, p, 2, Modifiers::none()).await;
+                        if rest.split_whitespace().any(|word| word == "triple") {
+                            mouse_press_release(&window, cx, p, 3, Modifiers::none()).await;
+                        }
                     }
                 }
                 "mods" => {
@@ -252,6 +260,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "drag" => {
                     let at = numbers(rest);
                     if at.len() >= 4 {
+                        let held = held_keys(rest);
                         let from = point(px(at[0]), px(at[1]));
                         let to = point(px(at[2]), px(at[3]));
                         let _ = window.update(cx, |_, window, cx| {
@@ -259,7 +268,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 PlatformInput::MouseDown(MouseDownEvent {
                                     button: MouseButton::Left,
                                     position: from,
-                                    modifiers: Modifiers::none(),
+                                    modifiers: held,
                                     click_count: 1,
                                     first_mouse: false,
                                 }),
@@ -277,7 +286,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                     PlatformInput::MouseMove(MouseMoveEvent {
                                         position,
                                         pressed_button: Some(MouseButton::Left),
-                                        modifiers: Modifiers::none(),
+                                        modifiers: held,
                                     }),
                                     cx,
                                 );
@@ -289,7 +298,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 PlatformInput::MouseUp(MouseUpEvent {
                                     button: MouseButton::Left,
                                     position: to,
-                                    modifiers: Modifiers::none(),
+                                    modifiers: held,
                                     click_count: 1,
                                 }),
                                 cx,
@@ -1024,6 +1033,27 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| match cx.build_action(name, None) {
                         Ok(action) => window.dispatch_action(action, cx),
                         Err(error) => eprintln!("cursio: no action {name}: {error}"),
+                    });
+                }
+                "ime" => {
+                    let (text, caret) = match rest.rsplit_once(' ') {
+                        Some((text, caret)) if !text.trim().is_empty() && caret.parse::<usize>().is_ok() => {
+                            (unescape(text), caret.parse::<usize>().ok())
+                        }
+                        _ => (unescape(rest), None),
+                    };
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.compose_text(&text, caret, window, cx));
+                        }
+                    });
+                }
+                "commit" => {
+                    let text = unescape(rest);
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.commit_text(&text, window, cx));
+                        }
                     });
                 }
                 "quit" => {

@@ -549,6 +549,8 @@ impl Workspace {
                 pane.hidden_since = None;
                 pane.terminal.update(cx, |terminal, _| terminal.restore());
             } else {
+                // What an input method was composing in a pane that went out of sight is over.
+                pane.view.update(cx, |view, cx| view.end_composition(cx));
                 let since = *pane.hidden_since.get_or_insert(now);
                 if now.duration_since(since) >= after {
                     let_go |= pane.terminal.update(cx, |terminal, _| terminal.lighten());

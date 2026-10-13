@@ -67,6 +67,29 @@ fn emulator(scrollback: usize) -> Config {
     crate::osc::emulator(scrollback, Osc52::OnlyCopy)
 }
 
+/// What copying the selection puts on the clipboard, or nothing when nothing is selected. Rows that a program coloured
+/// by filling them with blanks end without them, and a line that only wrapped is not broken in two (the emulator joins
+/// those: a soft wrap is not a newline).
+fn selected_text<T: alacritty_terminal::event::EventListener>(term: &Term<T>) -> Option<String> {
+    term.selection_to_string().map(|text| without_trailing_blanks(&text)).filter(|text| !text.is_empty())
+}
+
+/// The text with the blanks at the end of each line that is followed by another one taken off. The last line is as it
+/// is: what ends there was selected to its end by the person.
+fn without_trailing_blanks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        if lines.peek().is_some() {
+            out.push_str(line.trim_end_matches([' ', '\t']));
+            out.push('\n');
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 /// What a paste is typed as. A program that asked for brackets (mode 2004) is told where the paste begins and ends,
 /// and what is pasted cannot end it early: an Escape in the text, which could close the brackets and go on typing
 /// commands (leaving out `ESC [ 201 ~` once is not enough: one inside another is whole again), is left out, and so is
@@ -875,8 +898,27 @@ impl Terminal {
         }
     }
 
+    /// Takes the selection on to `point`, as a click with Shift does, and says whether there was a selection to take.
+    pub fn extend_selection(&self, point: Point, side: Side) -> bool {
+        match self.term.lock().selection.as_mut() {
+            Some(selection) => {
+                selection.update(point, side);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn selection_text(&self) -> Option<String> {
-        self.term.lock().selection_to_string().filter(|s| !s.is_empty())
+        selected_text(&self.term.lock())
+    }
+
+    /// Brings a pane that was scrolled back down to the live screen, as typing does.
+    pub fn show_live_screen(&self) {
+        let mut term = self.term.lock();
+        if term.grid().display_offset() != 0 {
+            term.scroll_display(Scroll::Bottom);
+        }
     }
 
     pub fn select_all(&self) {
@@ -1130,6 +1172,157 @@ mod tests {
         let item = clipboard_write(ClipboardOsc52::Write, "copied".to_string()).expect("allowed");
         assert_eq!(item.text().as_deref(), Some("copied"));
         assert!(clipboard_write(ClipboardOsc52::Off, "copied".to_string()).is_none());
+    }
+
+    fn at(line: i32, column: usize) -> Point {
+        Point::new(Line(line), Column(column))
+    }
+
+    /// What the selection copies, as the pane hands it to the clipboard.
+    fn copy(term: &Term<Quiet>) -> String {
+        selected_text(term).unwrap_or_default()
+    }
+
+    /// A drag from one cell to another, with the kind of selection the click or the modifier asked for.
+    fn drag(term: &mut Term<Quiet>, kind: SelectionType, from: (Point, Side), to: (Point, Side)) {
+        let mut selection = Selection::new(kind, from.0, from.1);
+        selection.update(to.0, to.1);
+        term.selection = Some(selection);
+    }
+
+    /// What a double click at `column` of a row copies.
+    fn double_click(term: &mut Term<Quiet>, row: i32, text: &str, within: &str) -> String {
+        let column = text.find(within).unwrap_or_else(|| panic!("{within} is not in {text}")) + within.len() / 2;
+        term.selection = Some(Selection::new(SelectionType::Semantic, at(row, column), Side::Left));
+        copy(term)
+    }
+
+    #[test]
+    fn a_double_click_takes_a_word_a_path_or_a_url_whole_and_stops_at_quotes_and_brackets() {
+        let rows = [
+            "cd ~/src/cursio-dev/lib.rs:12:5 now",
+            "say \"quoted word\" and 'single' (in parens) [or brackets]",
+            "see https://example.com/a/b?x=1&y=2#top, then",
+            "KEY=value;other and a_b-c.d",
+        ];
+        let mut term = Term::new(emulator(100), &GridSize { cols: 80, rows: 10 }, Quiet);
+        feed(&mut term, rows.join("\r\n").as_bytes());
+        assert_eq!(double_click(&mut term, 0, rows[0], "cursio-dev"), "~/src/cursio-dev/lib.rs:12:5");
+        assert_eq!(double_click(&mut term, 0, rows[0], "now"), "now");
+        assert_eq!(double_click(&mut term, 1, rows[1], "quoted"), "quoted");
+        assert_eq!(double_click(&mut term, 1, rows[1], "single"), "single");
+        assert_eq!(double_click(&mut term, 1, rows[1], "parens"), "parens");
+        assert_eq!(double_click(&mut term, 1, rows[1], "brackets"), "brackets");
+        // A URL is one word, and what follows it (a comma) is not part of it.
+        assert_eq!(double_click(&mut term, 2, rows[2], "example"), "https://example.com/a/b?x=1&y=2#top");
+        // A semicolon ends a word, and the characters of a name do not.
+        assert_eq!(double_click(&mut term, 3, rows[3], "value"), "KEY=value");
+        assert_eq!(double_click(&mut term, 3, rows[3], "a_b"), "a_b-c.d");
+    }
+
+    #[test]
+    fn a_triple_click_takes_the_whole_line_through_the_rows_it_wrapped_over() {
+        let mut term = terminal(100);
+        let long: String = (0..100).map(|n| char::from(b'a' + (n % 26) as u8)).collect();
+        feed(&mut term, format!("{long}\r\nnext line\r\n").as_bytes());
+        // The line takes up three rows of 40 columns: a click on the second one is on all of it.
+        term.selection = Some(Selection::new(SelectionType::Lines, at(1, 5), Side::Left));
+        assert_eq!(copy(&term), format!("{long}\n"));
+        // And the line after it is its own.
+        term.selection = Some(Selection::new(SelectionType::Lines, at(3, 0), Side::Left));
+        assert_eq!(copy(&term), "next line\n");
+    }
+
+    #[test]
+    fn a_drag_over_rows_that_wrapped_copies_them_as_the_one_line_they_are() {
+        let mut term = terminal(100);
+        let long: String = (0..90).map(|n| char::from(b'a' + (n % 26) as u8)).collect();
+        feed(&mut term, format!("{long}\r\nsecond\r\n").as_bytes());
+        drag(&mut term, SelectionType::Simple, (at(0, 30), Side::Left), (at(3, 5), Side::Right));
+        assert_eq!(copy(&term), format!("{}\nsecond", &long[30..]));
+    }
+
+    #[test]
+    fn a_shift_click_takes_the_selection_on_from_where_it_began() {
+        let mut term = terminal(100);
+        feed(&mut term, b"one two three four\r\n");
+        term.selection = Some(Selection::new(SelectionType::Simple, at(0, 4), Side::Left));
+        term.selection.as_mut().unwrap().update(at(0, 6), Side::Right);
+        assert_eq!(copy(&term), "two");
+        // As `Terminal::extend_selection` does: the far end moves, the anchor stays, in either direction.
+        term.selection.as_mut().unwrap().update(at(0, 12), Side::Right);
+        assert_eq!(copy(&term), "two three");
+        term.selection.as_mut().unwrap().update(at(0, 0), Side::Left);
+        assert_eq!(copy(&term), "one ");
+    }
+
+    #[test]
+    fn a_selection_stays_on_its_text_while_output_scrolls_the_screen_and_the_text_into_the_history() {
+        let mut term = terminal(1_000);
+        feed(&mut term, b"one\r\ntwo\r\nthree\r\n");
+        drag(&mut term, SelectionType::Simple, (at(1, 0), Side::Left), (at(1, 2), Side::Right));
+        assert_eq!(copy(&term), "two");
+        print(&mut term, 0, 30);
+        assert_eq!(copy(&term), "two");
+        print(&mut term, 0, 300);
+        assert_eq!(copy(&term), "two");
+        assert!(term.history_size() > 300);
+    }
+
+    #[test]
+    fn an_alt_drag_takes_a_rectangle_and_nothing_of_the_rest_of_each_row() {
+        let mut term = terminal(100);
+        feed(&mut term, b"abcdef\r\nghijkl\r\nmnopqr\r\n");
+        drag(&mut term, SelectionType::Block, (at(0, 1), Side::Left), (at(2, 3), Side::Right));
+        assert_eq!(copy(&term), "bcd\nhij\nnop");
+        // The other way, from the bottom right to the top left, is the same rectangle.
+        drag(&mut term, SelectionType::Block, (at(2, 3), Side::Right), (at(0, 1), Side::Left));
+        assert_eq!(copy(&term), "bcd\nhij\nnop");
+    }
+
+    #[test]
+    fn a_wide_character_or_an_emoji_is_copied_whole_from_either_of_its_cells() {
+        let mut term = terminal(100);
+        // Columns: a 0, b 1, 世 2-3, 界 4-5, c 6, d 7, the emoji 8-9, e 10.
+        feed(&mut term, "ab\u{4e16}\u{754c}cd\u{1f600}e\r\n".as_bytes());
+        let cells = |term: &mut Term<Quiet>, from: usize, to: usize| {
+            drag(term, SelectionType::Simple, (at(0, from), Side::Left), (at(0, to), Side::Right));
+            copy(term)
+        };
+        assert_eq!(cells(&mut term, 2, 2), "\u{4e16}");
+        assert_eq!(cells(&mut term, 3, 3), "\u{4e16}");
+        assert_eq!(cells(&mut term, 3, 4), "\u{4e16}\u{754c}");
+        assert_eq!(cells(&mut term, 1, 2), "b\u{4e16}");
+        assert_eq!(cells(&mut term, 7, 8), "d\u{1f600}");
+        assert_eq!(cells(&mut term, 9, 10), "\u{1f600}e");
+        assert_eq!(cells(&mut term, 0, 10), "ab\u{4e16}\u{754c}cd\u{1f600}e");
+    }
+
+    #[test]
+    fn copying_leaves_off_the_blanks_that_end_a_row_and_keeps_what_was_wrapped_together() {
+        let mut term = terminal(100);
+        // A coloured bar: the program fills the rest of the row with blanks, and the next row is typed with some.
+        feed(&mut term, b"\x1b[44mstatus\x1b[K\x1b[0m\r\nplain     \r\n\x1b[7mlast\x1b[K\x1b[0m\r\n");
+        drag(&mut term, SelectionType::Simple, (at(0, 0), Side::Left), (at(2, 39), Side::Right));
+        assert_eq!(copy(&term), "status\nplain\nlast");
+        // Nothing selected is nothing to copy, and a click that did not move selects nothing.
+        term.selection = None;
+        assert_eq!(selected_text(&term), None);
+        term.selection = Some(Selection::new(SelectionType::Simple, at(0, 2), Side::Left));
+        assert_eq!(selected_text(&term), None);
+        // The blanks at the end of a line are taken off wherever the text was cut (a tab is one as well).
+        assert_eq!(without_trailing_blanks("a  \nb \t\n\nc  "), "a\nb\n\nc  ");
+        assert_eq!(without_trailing_blanks("no newline "), "no newline ");
+    }
+
+    #[test]
+    fn what_ends_a_word_leaves_out_what_a_path_or_a_url_is_made_of() {
+        for kept in "/.-_~+@%:?&=#!$*\\^".chars() {
+            assert!(!crate::osc::WORD_ENDS.contains(kept), "{kept} is part of a word");
+        }
+        for ends in " \t()[]{}<>\"',;`|\u{2502}".chars() {
+            assert!(crate::osc::WORD_ENDS.contains(ends), "{ends:?} ends a word");
+        }
     }
 
     #[test]

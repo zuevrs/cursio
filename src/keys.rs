@@ -163,6 +163,9 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
     let (Some(typed), None) = (chars.next(), chars.next()) else {
         return None;
     };
+    if m.alt && is_dead(ks) {
+        return None;
+    }
     let alt = m.alt && option_as_meta;
     let ch = if m.control || m.alt { latin_for_cyrillic(typed).unwrap_or(typed) } else { typed };
     let modified = m.control || alt || m.platform;
@@ -205,6 +208,18 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
         });
     Some(sequence(&number, mods, event, text.as_deref(), 'u'))
 }
+
+/// Whether the key is a dead key, one that types an accent for the letter that comes next (Option-E, Option-U, Option-I,
+/// Option-N and Option-` on the US layout). The system names the accent as what the key makes. Such a key goes to the
+/// input method to wait for its letter, also where Option is meant to be Meta: taking it for Meta would send `ESC e`
+/// and no accented letter could ever be typed. The keys that make a character of their own (Option-B is "∫") stay Meta.
+fn is_dead(ks: &Keystroke) -> bool {
+    ks.key_char.as_deref().and_then(single).is_some_and(|accent| DEAD_ACCENTS.contains(accent))
+}
+
+/// The accents a dead key types by itself: acute, circumflex, tilde, diaeresis, grave, breve, dot, ring, double acute,
+/// ogonek, caron, cedilla and macron.
+const DEAD_ACCENTS: &str = "\u{b4}\u{2c6}\u{2dc}\u{a8}`\u{2d8}\u{2d9}\u{2da}\u{2dd}\u{2db}\u{2c7}\u{b8}\u{af}";
 
 /// The one character of a text, if it is one.
 fn single(text: &str) -> Option<char> {
@@ -321,7 +336,7 @@ fn legacy(ks: &Keystroke, mode: TermMode, option_as_meta: bool) -> Option<Vec<u8
         });
     }
 
-    if m.alt && option_as_meta {
+    if m.alt && option_as_meta && !is_dead(ks) {
         let ch = if m.shift { ch.to_ascii_uppercase() } else { ch };
         let mut out = vec![0x1b];
         out.extend(ch.to_string().into_bytes());
@@ -426,6 +441,30 @@ mod tests {
     fn control_letters_become_control_codes() {
         assert_eq!(enc("ctrl-c", TermMode::NONE).unwrap(), vec![3]);
         assert_eq!(enc("ctrl-alt-a", TermMode::NONE).unwrap(), vec![0x1b, 1]);
+    }
+
+    #[test]
+    fn a_dead_key_is_left_to_the_input_method_also_where_option_is_meta() {
+        let typing = |source: &str, text: &str| {
+            let mut keystroke = Keystroke::parse(source).unwrap();
+            keystroke.key_char = Some(text.to_string());
+            keystroke
+        };
+        // Option-E, -U, -I, -N and -` on the US layout wait for the letter that goes under the accent.
+        for (source, accent) in [("alt-e", "\u{b4}"), ("alt-u", "\u{a8}"), ("alt-i", "\u{2c6}"), ("alt-n", "\u{2dc}"), ("alt-`", "`")] {
+            assert!(encode(&typing(source, accent), TermMode::NONE, true).is_none(), "{source}");
+            assert!(encode(&typing(source, accent), TermMode::NONE, false).is_none(), "{source}");
+        }
+        // A key that makes a character of its own is Meta as ever.
+        assert_eq!(encode(&typing("alt-b", "\u{222b}"), TermMode::NONE, true).unwrap(), b"\x1bb");
+        assert_eq!(encode(&typing("alt-f", "\u{192}"), TermMode::NONE, true).unwrap(), b"\x1bf");
+        // And a keystroke the platform gave no text for is Meta too.
+        assert_eq!(enc("alt-e", TermMode::NONE).unwrap(), b"\x1be");
+        // A program that asked for the kitty protocol is told no more of a dead key than one that did not: the letter
+        // that comes of it is text.
+        let kitty_on = TermMode::KITTY_KEYBOARD_PROTOCOL | TermMode::DISAMBIGUATE_ESC_CODES;
+        assert!(encode(&typing("alt-e", "\u{b4}"), kitty_on, true).is_none());
+        assert_eq!(encode(&typing("alt-b", "\u{222b}"), kitty_on, true).unwrap(), b"\x1b[98;3u");
     }
 
     #[test]
