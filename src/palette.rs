@@ -2537,7 +2537,9 @@ mod tests {
     #[test]
     fn showing_the_rail_over_full_screen_apps_is_found_by_the_words_for_it_and_says_what_it_costs() {
         assert_eq!(Command::RailOverFullScreen.title(), "Show the Rail Over Full-Screen Apps");
-        assert_eq!(Command::ALL.last(), Some(&Command::RailOverFullScreen));
+        // At the end of the list, after what was there (what came later is after it).
+        let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
+        assert!(at(Command::RailOverFullScreen) > at(Command::NextWaiting));
         assert!(Command::RailOverFullScreen.shortcut().is_none() && !Command::RailOverFullScreen.opens_a_list());
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         for query in ["rail over full", "full screen", "dock", "spaces"] {
