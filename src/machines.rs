@@ -569,6 +569,52 @@ pub fn ssh_hosts() -> Vec<SshHost> {
     hosts_from(config.as_deref(), known.as_deref(), home.as_deref(), &text_of_file)
 }
 
+/// What `ssh_hosts` found the last time it was read, kept. The files are in `~/.ssh`, and a home on a network volume that has
+/// stopped answering would hold the window for as long as it takes to read them, so the window never reads them where it draws:
+/// it asks for what was kept (`get`, which reads nothing), and a thread that is not the window's reads them again (`refresh_with`).
+pub struct KeptHosts {
+    hosts: std::sync::Mutex<Vec<SshHost>>,
+    /// A read is on its way: another is not started beside it.
+    reading: std::sync::atomic::AtomicBool,
+}
+
+impl KeptHosts {
+    pub const fn new() -> KeptHosts {
+        KeptHosts { hosts: std::sync::Mutex::new(Vec::new()), reading: std::sync::atomic::AtomicBool::new(false) }
+    }
+
+    /// What was read last: nothing before the first read is done.
+    pub fn get(&self) -> Vec<SshHost> {
+        self.hosts.lock().map(|hosts| hosts.clone()).unwrap_or_default()
+    }
+
+    /// Reads them with `read` and keeps what it found; not when another read is on its way.
+    pub fn refresh_with(&self, read: impl FnOnce() -> Vec<SshHost>) {
+        use std::sync::atomic::Ordering;
+        if self.reading.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let found = read();
+        if let Ok(mut hosts) = self.hosts.lock() {
+            *hosts = found;
+        }
+        self.reading.store(false, Ordering::Release);
+    }
+}
+
+static KEPT_HOSTS: KeptHosts = KeptHosts::new();
+
+/// The computers that ssh names, as they were last read (see `KeptHosts`): for the window to ask where it draws.
+pub fn ssh_hosts_kept() -> Vec<SshHost> {
+    KEPT_HOSTS.get()
+}
+
+/// Reads the files of ssh again, and gives what is kept after it. For a thread that is not the window's.
+pub fn read_ssh_hosts() -> Vec<SshHost> {
+    KEPT_HOSTS.refresh_with(ssh_hosts);
+    KEPT_HOSTS.get()
+}
+
 /// `ssh_hosts` for the files it is given and the way it reads them, which a test counts. At most `MOST_READS` of `Include`s
 /// and the files they name are spent in one call: the rest of a config that is a mesh of them is not read.
 fn hosts_from(
@@ -813,6 +859,37 @@ mod tests {
         assert_eq!(machines.active, 0);
         assert!(!machines.chips[0].is_remote());
         assert_eq!(machines.unopened().count(), 1);
+    }
+
+    #[test]
+    fn the_names_ssh_knows_are_kept_and_asking_for_them_reads_nothing() {
+        let kept = KeptHosts::new();
+        let reads = std::cell::Cell::new(0);
+        let read = |names: &[&str]| {
+            reads.set(reads.get() + 1);
+            names.iter().map(|name| SshHost::named(name, Found::KnownHosts)).collect::<Vec<_>>()
+        };
+        // Before the first read there is nothing, and asking again and again reads nothing.
+        for _ in 0..50 {
+            assert!(kept.get().is_empty());
+        }
+        assert_eq!(reads.get(), 0);
+        kept.refresh_with(|| read(&["macmini", "devbox"]));
+        assert_eq!(reads.get(), 1);
+        for _ in 0..50 {
+            assert_eq!(names(&kept.get()), ["macmini", "devbox"]);
+        }
+        assert_eq!(reads.get(), 1, "asking is not reading");
+        // A read that is asked for while another is on its way is not made.
+        kept.refresh_with(|| {
+            kept.refresh_with(|| read(&["inner"]));
+            read(&["outer"])
+        });
+        assert_eq!(reads.get(), 2, "of the two, one was made");
+        assert_eq!(names(&kept.get()), ["outer"]);
+        // And the one after it is made, for the first has ended.
+        kept.refresh_with(|| read(&["again"]));
+        assert_eq!(names(&kept.get()), ["again"]);
     }
 
     #[test]
