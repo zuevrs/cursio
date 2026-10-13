@@ -1,0 +1,753 @@
+//! "Report a problem": a file of what is needed to look into one, with the secrets taken out, for the person to read and to
+//! send themselves if they want to. Nothing here is sent anywhere, and nothing is read from an agent's own folders or
+//! transcripts: only what Cursio keeps (its config, its log), what `cursio doctor` says, and the names and states of panes.
+//!
+//! `redact` is what takes the secrets out of every text that goes in. It knows the shapes of the keys that the big services
+//! hand out, `Bearer` tokens, passwords in URLs, and fields whose names say that what they hold is a secret.
+
+use crate::{config, doctor, server, wire};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// What stands in the place of what was taken out.
+const GONE: &str = "<removed>";
+
+// ---- taking secrets out ---------------------------------------------------------------------
+
+/// Whether a word has the shape of a key that a service hands out (`sk-ant-...`, `ghp_...`, `AKIA...`).
+fn is_key_shape(word: &str) -> bool {
+    let alnum = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric());
+    let urlsafe = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
+    let after = |prefix: &str, least: usize, fits: &dyn Fn(&str) -> bool| {
+        word.strip_prefix(prefix).is_some_and(|rest| rest.len() >= least && fits(rest))
+    };
+    after("sk-", 20, &urlsafe)
+        || ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].iter().any(|prefix| after(prefix, 20, &alnum))
+        || after("github_pat_", 20, &urlsafe)
+        || after("glpat-", 16, &urlsafe)
+        || ["xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-"].iter().any(|prefix| after(prefix, 10, &urlsafe))
+        || (word.len() == 20
+            && (word.starts_with("AKIA") || word.starts_with("ASIA"))
+            && word.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit()))
+        || after("AIza", 35, &urlsafe)
+        || after("npm_", 30, &alnum)
+        || after("hf_", 30, &alnum)
+        || after("xai-", 20, &urlsafe)
+        || after("pplx-", 20, &urlsafe)
+        || after("gsk_", 20, &alnum)
+        || ["sk_live_", "sk_test_", "rk_live_", "pk_live_"].iter().any(|prefix| after(prefix, 16, &alnum))
+}
+
+/// A JSON web token: three parts of base64, the first of which begins `eyJ`.
+fn is_jwt(word: &str) -> bool {
+    let parts: Vec<&str> = word.split('.').collect();
+    parts.len() == 3
+        && parts[0].starts_with("eyJ")
+        && parts.iter().all(|part| part.len() >= 4 && part.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '='))
+}
+
+/// Whether a value is hex, long enough that it can only be a key or a hash of one.
+fn is_long_hex(value: &str) -> bool {
+    value.len() >= 20 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+/// A value that is no word of any language: long, and of the letters and digits (and few others) that keys are made of.
+fn is_opaque(value: &str) -> bool {
+    is_long_hex(value)
+        || (value.len() >= 32
+            && value.chars().all(|ch| ch.is_ascii_alphanumeric() || "+/=_-".contains(ch))
+            && value.chars().any(|ch| ch.is_ascii_digit())
+            && value.chars().any(|ch| ch.is_ascii_alphabetic()))
+}
+
+fn is_number_or_flag(value: &str) -> bool {
+    matches!(value, "true" | "false") || (!value.is_empty() && value.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
+}
+
+/// What a name says of the value that goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Name {
+    /// Whatever it holds is a secret (`password`, `api_key`, `client_token`).
+    Secret,
+    /// A key, which may be a secret or a shortcut (`key = "ctrl-alt-c"` is Cursio's own): only what looks like one is taken.
+    Key,
+    Plain,
+}
+
+fn name_kind(name: &str) -> Name {
+    let lower = name.to_ascii_lowercase().replace(['-', '.'], "_");
+    let parts: Vec<&str> = lower.split('_').filter(|part| !part.is_empty()).collect();
+    const SECRET: [&str; 15] = [
+        "token", "secret", "password", "passwd", "pwd", "passphrase", "credential", "credentials", "apikey", "auth",
+        "authorization", "bearer", "cookie", "cookies", "pat",
+    ];
+    if parts.iter().any(|part| SECRET.contains(part)) {
+        return Name::Secret;
+    }
+    match parts.as_slice() {
+        [.., kind, "key"] if ["api", "access", "private", "license", "encryption", "signing", "master"].contains(kind) => Name::Secret,
+        [.., "key"] => Name::Key,
+        _ => Name::Plain,
+    }
+}
+
+fn is_name_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')
+}
+
+/// The pairs of a name and a value (`name = "value"`, `"name": "value"`, `NAME=value`, `--name value`) whose name says that the
+/// value is a secret, or that are a key with a value that looks like one: the value is taken out, and its quotes stay.
+fn mask_pairs(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        if !is_name_char(chars[at]) || (at > 0 && is_name_char(chars[at - 1])) {
+            out.push(chars[at]);
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < chars.len() && is_name_char(chars[at]) {
+            at += 1;
+        }
+        let name: String = chars[start..at].iter().collect();
+        out.extend(&chars[start..at]);
+        let flag = name.starts_with("--");
+        // The name may be closed by a quote (JSON), and followed by spaces.
+        let mut look = at;
+        if look < chars.len() && (chars[look] == '"' || chars[look] == '\'') {
+            look += 1;
+        }
+        while look < chars.len() && (chars[look] == ' ' || chars[look] == '\t') {
+            look += 1;
+        }
+        let Some(&sign) = chars.get(look) else { continue };
+        let by_space = flag && look > at && !matches!(sign, '=' | ':');
+        let url_scheme = sign == ':' && chars.get(look + 1) == Some(&'/') && chars.get(look + 2) == Some(&'/');
+        if !(sign == '=' || sign == ':' || by_space) || url_scheme || (sign == '=' && chars.get(look + 1) == Some(&'=')) {
+            continue;
+        }
+        let kind = name_kind(&name);
+        if kind == Name::Plain {
+            continue;
+        }
+        // Everything up to the value is kept as it was.
+        let mut value_at = if by_space { look } else { look + 1 };
+        while value_at < chars.len() && (chars[value_at] == ' ' || chars[value_at] == '\t') {
+            value_at += 1;
+        }
+        let Some(&first) = chars.get(value_at) else { continue };
+        let (inner_start, inner_end, quoted) = if first == '"' || first == '\'' {
+            let mut end = value_at + 1;
+            while end < chars.len() && chars[end] != first && chars[end] != '\n' {
+                end += if chars[end] == '\\' { 2 } else { 1 };
+            }
+            (value_at + 1, end.min(chars.len()), true)
+        } else {
+            let mut end = value_at;
+            let lower = name.to_ascii_lowercase();
+            // An `Authorization` header holds a scheme and then the secret: the line is the value (up to a quote).
+            let stops: &[char] = if lower == "authorization" { &['\n', '"', '\''] } else { &[' ', '\t', '\n', ',', '}', ']', ';', ')', '&', '"', '\''] };
+            while end < chars.len() && !stops.contains(&chars[end]) {
+                end += 1;
+            }
+            (value_at, end, false)
+        };
+        let value: String = chars[inner_start..inner_end].iter().collect();
+        let value_trimmed = value.trim();
+        let secret = !value_trimmed.is_empty()
+            && value_trimmed != GONE
+            && !is_number_or_flag(value_trimmed)
+            && match kind {
+                Name::Secret => true,
+                Name::Key => is_opaque(value_trimmed),
+                Name::Plain => false,
+            };
+        if !secret || (by_space && value_trimmed.starts_with('-')) {
+            continue;
+        }
+        out.extend(&chars[at..inner_start]);
+        if name.eq_ignore_ascii_case("authorization") && !quoted {
+            // `Bearer abc`: the scheme says how it is to be read, and stays.
+            match value_trimmed.split_once(' ') {
+                Some((scheme, _)) => out.push_str(&format!("{scheme} {GONE}")),
+                None => out.push_str(GONE),
+            }
+        } else {
+            out.push_str(GONE);
+        }
+        at = inner_end;
+    }
+    out
+}
+
+/// The password (or the token) in the address of a place: `ssh://user:pass@host`, `https://ghp_...@github.com`.
+fn mask_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(found) = rest.find("://") {
+        let (before, after) = rest.split_at(found + 3);
+        out.push_str(before);
+        let end = after
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '"' | '\'' | ')' | '>' | ']' | '`'))
+            .unwrap_or(after.len());
+        let authority = &after[..end];
+        let scheme_ok = before[..before.len() - 3].chars().next_back().is_some_and(|ch| ch.is_ascii_alphabetic());
+        match authority.rfind('@').filter(|_| scheme_ok) {
+            Some(at) => {
+                let (user, host) = authority.split_at(at);
+                match user.split_once(':') {
+                    Some((name, _)) => out.push_str(&format!("{name}:{GONE}{host}")),
+                    None if is_key_shape(user) || is_opaque(user) => out.push_str(&format!("{GONE}{host}")),
+                    None => out.push_str(authority),
+                }
+            }
+            None => out.push_str(authority),
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A `Bearer` token wherever it is written.
+fn mask_bearer(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("bearer ") {
+        let word_start = from + found;
+        let value_at = word_start + "bearer ".len();
+        let before_ok = text[..word_start].chars().next_back().is_none_or(|ch| !ch.is_ascii_alphanumeric());
+        let len = text[value_at..]
+            .find(|ch: char| !(ch.is_ascii_alphanumeric() || "._~+/=-".contains(ch)))
+            .unwrap_or(text.len() - value_at);
+        from = value_at;
+        if before_ok && len >= 8 && &text[value_at..value_at + len] != GONE {
+            out.push_str(&text[done..value_at]);
+            out.push_str(GONE);
+            done = value_at + len;
+            from = done;
+        }
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// Keys of the known shapes and web tokens, wherever they stand.
+fn mask_shapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        if word.is_empty() {
+            return;
+        }
+        // A full stop that ends a sentence is not part of a key.
+        let trimmed = word.trim_end_matches(['.', '-', '_']);
+        let tail = &word[trimmed.len()..];
+        if is_key_shape(trimmed) || is_jwt(trimmed) {
+            out.push_str(GONE);
+            out.push_str(tail);
+        } else if trimmed.contains('.') && trimmed.split('.').any(is_key_shape) {
+            // A key that has a name or a full stop stuck to it.
+            let kept: Vec<&str> = trimmed.split('.').map(|part| if is_key_shape(part) { GONE } else { part }).collect();
+            out.push_str(&kept.join("."));
+            out.push_str(tail);
+        } else {
+            out.push_str(word);
+        }
+        word.clear();
+    };
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+            word.push(ch);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+/// A private key in the file format of OpenSSH and TLS, whole.
+fn mask_private_keys(text: &str) -> String {
+    const BEGIN: &str = "-----BEGIN ";
+    const END: &str = "-----END ";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(begin) = rest.find(BEGIN) {
+        let after = &rest[begin + BEGIN.len()..];
+        let private = after.find("-----").is_some_and(|end| after[..end].contains("PRIVATE KEY"));
+        if !private {
+            out.push_str(&rest[..begin + BEGIN.len()]);
+            rest = after;
+            continue;
+        }
+        out.push_str(&rest[..begin]);
+        out.push_str("<removed: private key>");
+        // The key ends where its END line does; one that is cut off takes the rest.
+        rest = match after.find(END) {
+            Some(end) => {
+                let tail = &after[end + END.len()..];
+                tail.find("-----").map_or("", |close| &tail[close + 5..])
+            }
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The text with the secrets in it taken out.
+pub fn redact(text: &str) -> String {
+    mask_shapes(&mask_pairs(&mask_urls(&mask_bearer(&mask_private_keys(text)))))
+}
+
+// ---- what goes in ----------------------------------------------------------------------------
+
+/// What is gathered, before it is written: a name and the text of each file.
+pub struct Parts {
+    pub files: Vec<(String, String)>,
+}
+
+/// The report that was made: where it is, and what is in it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    pub path: PathBuf,
+    /// The names of the files in it, as they are inside.
+    pub files: Vec<String>,
+    /// Whether it is one zip file (and not a folder, which is what there is when `zip` is not on this Mac).
+    pub zipped: bool,
+}
+
+const README: &str = "This is a report from Cursio, made by `cursio report` (or Report a Problem, in the palette).
+Nothing was sent anywhere: it is a file on this computer, and it goes where you send it.
+
+In it:
+  about.txt    the version and build of Cursio, and the system
+  config.toml  your config, with keys, tokens, passwords and addresses with passwords taken out
+  doctor.txt   what `cursio doctor` says is set up and what is not
+  panes.txt    the panes of the session server: their numbers, names, programs and states
+  logs/        the end of Cursio's own logs
+
+Not in it: anything from the folders or transcripts of your agents, what the panes show,
+or your environment. Taking secrets out works by shape and by name, and cannot be perfect:
+read it before you send it.
+";
+
+/// A stamp for a file name, in UTC, from seconds since 1970: `20261013T014500Z`.
+pub fn stamp(unix: u64) -> String {
+    let (days, secs) = ((unix / 86_400) as i64, unix % 86_400);
+    let (year, month, day) = crate::zone::civil_from_days(days);
+    format!("{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// The last `most` bytes of a file, from the start of a line, as text.
+fn tail_of(path: &Path, most: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let skip = len.saturating_sub(most);
+    file.seek(SeekFrom::Start(skip)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    // What is cut at the front is a part of a line: it goes.
+    Some(if skip > 0 { text.split_once('\n').map_or(String::new(), |(_, rest)| rest.to_string()) } else { text })
+}
+
+/// The most of each log that is kept.
+const LOG_BYTES: u64 = 64 * 1024;
+
+/// What a command prints, trimmed; empty where it cannot be run.
+fn say(program: &str, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|done| String::from_utf8_lossy(&done.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn about(unix: u64) -> String {
+    let system = {
+        let version = say("/usr/bin/sw_vers", &["-productVersion"]);
+        let kernel = say("uname", &["-srm"]);
+        if version.is_empty() { kernel } else { format!("macOS {version} ({kernel})") }
+    };
+    format!(
+        "cursio {}\nbuild {}\nsystem {system}\nwindow {}\nmade {} (UTC)\n",
+        env!("CARGO_PKG_VERSION"),
+        crate::BUILD,
+        if cfg!(feature = "gui") { "yes" } else { "no (the session server only)" },
+        stamp(unix)
+    )
+}
+
+/// The panes of the session server: number, name, program, size, whether it ended, and the state an agent in it said it was
+/// in. What an agent said (the message) and what the pane shows are not here.
+fn panes() -> String {
+    match server::ask(wire::Request::List) {
+        Ok(Some(wire::Reply::Panes(panes))) if !panes.is_empty() => {
+            let mut text = String::from("number\tname\tprogram\tsize\tended\tstate\n");
+            for pane in panes {
+                text.push_str(&format!(
+                    "{}\t{}\t{}\t{}x{}\t{}\t{}\n",
+                    pane.id,
+                    pane.name.as_deref().unwrap_or("-"),
+                    pane.process,
+                    pane.cols,
+                    pane.rows,
+                    pane.exited.map_or("no".to_string(), |code| format!("exit {code}")),
+                    pane.status.as_ref().map_or("-", |status| status.state.word()),
+                ));
+            }
+            text
+        }
+        Ok(Some(wire::Reply::Panes(_))) => "the session server has no panes\n".to_string(),
+        Ok(_) => "the session server did not say\n".to_string(),
+        Err(error) => format!("no session server is running ({error})\n"),
+    }
+}
+
+/// The logs that Cursio keeps in its own folder, each as its end: a name and a text.
+fn logs() -> Vec<(String, String)> {
+    let mut found: Vec<PathBuf> = vec![config::log_path()];
+    if let Ok(entries) = std::fs::read_dir(config::data_dir()) {
+        let mut others: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "log") && *path != config::log_path())
+            .collect();
+        others.sort();
+        found.extend(others);
+    }
+    found
+        .into_iter()
+        .filter_map(|path| {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some((format!("logs/{name}"), tail_of(&path, LOG_BYTES)?))
+        })
+        .collect()
+}
+
+/// What is looked into, gathered from this computer. Slow: `cursio doctor` starts the person's shell to find their agents.
+pub fn gather(unix: u64) -> Parts {
+    let config = config::config_path();
+    let config_text = match std::fs::read_to_string(&config) {
+        Ok(text) => text,
+        Err(_) => format!("# no config file at {}: the defaults are used\n", config.display()),
+    };
+    let mut files = vec![
+        ("README.txt".to_string(), README.to_string()),
+        ("about.txt".to_string(), about(unix)),
+        ("config.toml".to_string(), config_text),
+        ("doctor.txt".to_string(), doctor::render(&doctor::lines(&doctor::gather(false))).0),
+        ("panes.txt".to_string(), panes()),
+    ];
+    files.extend(logs());
+    Parts { files }
+}
+
+/// Writes the parts, redacted, as a folder in `out` and makes a zip of it when `zip` can; the folder goes when the zip is
+/// there. The report is where it says.
+pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Report, String> {
+    let folder = out.join(stem);
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut names = Vec::new();
+    for (name, text) in &parts.files {
+        let path = folder.join(name);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        }
+        std::fs::write(&path, redact(text)).map_err(|error| format!("{}: {error}", path.display()))?;
+        names.push(name.clone());
+    }
+    let archive = out.join(format!("{stem}.zip"));
+    let zipped = use_zip
+        && Command::new("zip")
+            .current_dir(out)
+            .args(["-q", "-r", "-X"])
+            .arg(&archive)
+            .arg(stem)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success() && archive.exists());
+    if zipped {
+        let _ = std::fs::remove_dir_all(&folder);
+        Ok(Report { path: archive, files: names, zipped: true })
+    } else {
+        let _ = std::fs::remove_file(&archive);
+        Ok(Report { path: folder, files: names, zipped: false })
+    }
+}
+
+/// The report of this computer now, in `out` (the folder `reports` of Cursio's own, when none is said).
+pub fn make(out: Option<&Path>) -> Result<Report, String> {
+    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let out = out.map(Path::to_path_buf).unwrap_or_else(|| config::data_dir().join("reports"));
+    std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    write(&out, &format!("cursio-report-{}", stamp(unix)), &gather(unix), true)
+}
+
+/// One line for the person, of what is in the report and what was done with it.
+pub fn explain(report: &Report) -> String {
+    format!(
+        "Report saved as {}: the version, your config without its secrets, what doctor says, the end of the logs and the \
+         names and states of panes. Nothing was sent: it is yours to send.",
+        report.path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    )
+}
+
+pub const USAGE: &str = "usage: cursio report [--out DIR]
+       writes a file of what is needed to look into a problem: the version and build,
+       your config with keys, tokens and passwords taken out, what `cursio doctor` says,
+       the end of the logs, and the names and states of the panes (nothing from your
+       agents' folders, and not what a pane shows). It is a zip in Cursio's `reports`
+       folder (or in DIR), or a folder when `zip` is missing. Nothing is sent anywhere
+";
+
+/// The files of a folder, as names inside it, in order.
+fn names_in(folder: &Path) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, into: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(base, &path, into);
+            } else if let Ok(name) = path.strip_prefix(base) {
+                into.push(name.display().to_string());
+            }
+        }
+    }
+    let mut names = Vec::new();
+    walk(folder, folder, &mut names);
+    names.sort();
+    names
+}
+
+/// `cursio report`.
+pub fn command(args: &[String]) -> i32 {
+    let mut out: Option<PathBuf> = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return 0;
+            }
+            "--out" => match rest.next() {
+                Some(dir) => out = Some(PathBuf::from(dir)),
+                None => {
+                    eprintln!("cursio: report: --out needs a folder\n{USAGE}");
+                    return 2;
+                }
+            },
+            other => {
+                eprintln!("cursio: report: {other}?\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    match make(out.as_deref()) {
+        Ok(report) => {
+            println!("cursio: report written to {}", report.path.display());
+            println!("in it:");
+            let shown = if report.zipped { report.files.clone() } else { names_in(&report.path) };
+            for name in shown {
+                println!("  {name}");
+            }
+            println!("Secrets were taken out as far as they can be recognised: read it before you send it. Nothing was sent.");
+            0
+        }
+        Err(error) => {
+            eprintln!("cursio: report: {error}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-report-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // None of these is a real key: each is the shape of one, with letters that mean nothing.
+    const ANTHROPIC: &str = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_bbbbbbbbbbbbbbbbbbbb";
+    const OPENAI: &str = "sk-proj-1234567890abcdefghijklmnopqrstuvwx";
+    const GITHUB: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+    const AWS: &str = "AKIAABCDEFGHIJKLMNOP";
+    const GOOGLE: &str = "AIzaSyA-123456789abcdefghijklmnopqrstuvw";
+    const HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    #[test]
+    fn the_keys_of_the_known_shapes_are_taken_out_wherever_they_stand() {
+        for key in [ANTHROPIC, OPENAI, GITHUB, AWS, GOOGLE, "github_pat_11ABCDEFG0abcdefghijklmnop_qrstuvwxyz", "glpat-abcdefghij0123456789",
+            "xoxb-1234567890-abcdefghij", "npm_0123456789abcdefghijklmnopqrstuvwxyz", "hf_abcdefghijklmnopqrstuvwxyzABCDEFGH", "xai-abcdefghijklmnopqrstuvwx",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk"] {
+            let said = format!("the key is {key} and that is that");
+            let clean = redact(&said);
+            assert_eq!(clean, format!("the key is {GONE} and that is that"), "{key}");
+            // Said at the end of a sentence, in quotes, after an equals sign, or in a path.
+            assert!(!redact(&format!("it was {key}.")).contains(key));
+            assert!(!redact(&format!("\"{key}\"")).contains(key));
+            assert!(!redact(&format!("x/{key}/y")).contains(key));
+        }
+    }
+
+    #[test]
+    fn what_only_looks_a_little_like_a_key_stays() {
+        for text in ["sk-learn is a package", "the task-runner and the risk-assessment", "ghp_short", "AKIA is a prefix", "see hf_ and npm_ for more",
+            "a-very-long-hyphenated-word-that-is-just-prose-and-nothing-else", "version 1.2.3 of 2026-10-13", "/Users/me/projects/cursio/src/report.rs",
+            "AKIAabcdefghijklmnop", "eyJ.not.a.token"] {
+            assert_eq!(redact(text), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_bearer_token_and_an_authorization_header_are_taken_out_and_their_scheme_stays() {
+        assert_eq!(redact("curl -H 'Authorization: Bearer abcdef0123456789'"), "curl -H 'Authorization: Bearer <removed>'");
+        assert_eq!(redact("Authorization: Basic dXNlcjpwYXNz"), "Authorization: Basic <removed>");
+        assert_eq!(redact("got bearer abcdef0123456789xyz back"), "got bearer <removed> back");
+        assert_eq!(redact("authorization: token abc123"), "authorization: token <removed>");
+        // A word that follows "bearer" and is short is a word.
+        assert_eq!(redact("the bearer of bad news"), "the bearer of bad news");
+    }
+
+    #[test]
+    fn a_password_in_an_address_is_taken_out_and_the_user_stays() {
+        assert_eq!(redact("ssh://me:hunter2@devbox/work"), "ssh://me:<removed>@devbox/work");
+        assert_eq!(redact("remote https://me:p%40ss@git.example.com/a/b.git ok"), "remote https://me:<removed>@git.example.com/a/b.git ok");
+        assert_eq!(redact(&format!("https://{GITHUB}@github.com/a/b.git")), "https://<removed>@github.com/a/b.git");
+        assert_eq!(redact("origin  ssh://git@github.com/a/b (fetch)"), "origin  ssh://git@github.com/a/b (fetch)");
+        assert_eq!(redact("http://localhost:8080/path?x=1"), "http://localhost:8080/path?x=1");
+        assert_eq!(redact("host = \"ssh://me:secret@devbox\""), "host = \"ssh://me:<removed>@devbox\"");
+    }
+
+    #[test]
+    fn a_field_whose_name_says_it_is_a_secret_loses_its_value_and_keeps_its_quotes() {
+        assert_eq!(redact("api_key = \"abc123\""), "api_key = \"<removed>\"");
+        assert_eq!(redact("token = 'x y z'"), "token = '<removed>'");
+        assert_eq!(redact("password: hunter2"), "password: <removed>");
+        assert_eq!(redact("{\"client_secret\": \"s3cr3t\", \"name\": \"ok\"}"), "{\"client_secret\": \"<removed>\", \"name\": \"ok\"}");
+        assert_eq!(redact("OPENAI_API_KEY=sk"), "OPENAI_API_KEY=<removed>");
+        assert_eq!(redact("env = { ANTHROPIC_API_KEY = \"x\", MODEL = \"opus\" }"), "env = { ANTHROPIC_API_KEY = \"<removed>\", MODEL = \"opus\" }");
+        assert_eq!(redact("run --api-key abc123 --model opus"), "run --api-key <removed> --model opus");
+        assert_eq!(redact("run --token=abc123 --model opus"), "run --token=<removed> --model opus");
+        assert_eq!(redact("GET /x?user=me&token=abc&page=2"), "GET /x?user=me&token=<removed>&page=2");
+        // What is not a secret stays: counts, flags, empty fields, shortcuts, other words that hold "auth".
+        for text in ["max_tokens = 4096", "token_budget = 12.5", "password = \"\"", "use_token = true", "author = \"Someone\"", "key = \"ctrl-alt-c\"",
+            "hotkey = \"cmd-shift-space\"", "tokenizer = \"bpe\"", "checksum = \"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\""] {
+            assert_eq!(redact(text), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_key_with_a_long_opaque_value_is_taken_out_and_a_shortcut_is_not() {
+        assert_eq!(redact(&format!("key = \"{HEX}\"")), "key = \"<removed>\"");
+        assert_eq!(redact(&format!("access_key: {HEX}")), "access_key: <removed>");
+        assert_eq!(redact("signing_key = \"short\""), "signing_key = \"<removed>\"");
+        assert_eq!(redact("[rail]\nkey = \"ctrl-alt-i\"\n"), "[rail]\nkey = \"ctrl-alt-i\"\n");
+        assert_eq!(redact("some_key = \"a normal sentence about the thing\""), "some_key = \"a normal sentence about the thing\"");
+    }
+
+    #[test]
+    fn a_private_key_is_taken_out_whole() {
+        let text = "before\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nAAAA\n-----END OPENSSH PRIVATE KEY-----\nafter\n";
+        assert_eq!(redact(text), "before\n<removed: private key>\nafter\n");
+        let public = "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----\n";
+        assert_eq!(redact(public), public);
+    }
+
+    #[test]
+    fn taking_them_out_twice_is_taking_them_out_once() {
+        let text = format!("api_key = \"{ANTHROPIC}\"\nssh://me:pw@h\nAuthorization: Bearer abcdef0123456789\nkey {GITHUB} {HEX}\n[a]\nmax_tokens = 3\n");
+        let once = redact(&text);
+        assert_eq!(redact(&once), once);
+        for secret in [ANTHROPIC, GITHUB, "abcdef0123456789", ":pw@"] {
+            assert!(!once.contains(secret), "{secret} in {once}");
+        }
+        assert!(once.contains("max_tokens = 3"));
+    }
+
+    #[test]
+    fn a_stamp_is_the_time_in_utc_as_a_file_name_can_have_it() {
+        assert_eq!(stamp(0), "19700101T000000Z");
+        assert_eq!(stamp(1_791_856_000), "20261013T014640Z");
+        assert_eq!(stamp(951_782_400 + 86_399), "20000229T235959Z");
+    }
+
+    #[test]
+    fn the_end_of_a_log_is_kept_from_the_start_of_a_line() {
+        let dir = temp("tail");
+        let log = dir.join("x.log");
+        let lines: Vec<String> = (0..2000).map(|n| format!("line {n}")).collect();
+        std::fs::write(&log, lines.join("\n")).unwrap();
+        let tail = tail_of(&log, 100).unwrap();
+        assert!(tail.len() <= 100 && tail.ends_with("line 1999") && tail.starts_with("line 1"), "{tail}");
+        assert!(tail.lines().all(|line| line.starts_with("line ")), "no half line: {tail}");
+        // A file that fits is whole; one that is not there is nothing.
+        std::fs::write(&log, "a\nb").unwrap();
+        assert_eq!(tail_of(&log, 100).unwrap(), "a\nb");
+        assert_eq!(tail_of(&dir.join("none.log"), 100), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn parts() -> Parts {
+        Parts {
+            files: vec![
+                ("README.txt".to_string(), README.to_string()),
+                ("config.toml".to_string(), format!("theme = \"dark\"\n[[machine]]\nhost = \"ssh://me:hunter2@devbox\"\napi_key = \"{ANTHROPIC}\"\n")),
+                ("logs/server.log".to_string(), format!("started\nusing {GITHUB}\n")),
+            ],
+        }
+    }
+
+    #[test]
+    fn every_file_of_a_report_is_written_with_the_secrets_out() {
+        let out = temp("write");
+        let report = write(&out, "cursio-report-test", &parts(), false).unwrap();
+        assert!(!report.zipped && report.path == out.join("cursio-report-test"));
+        assert_eq!(report.files, ["README.txt", "config.toml", "logs/server.log"]);
+        assert_eq!(names_in(&report.path), ["README.txt", "config.toml", "logs/server.log"]);
+        let all: String = report.files.iter().map(|name| std::fs::read_to_string(report.path.join(name)).unwrap()).collect();
+        for secret in [ANTHROPIC, GITHUB, "hunter2"] {
+            assert!(!all.contains(secret), "{secret}");
+        }
+        assert!(all.contains("theme = \"dark\"") && all.contains("started") && all.contains("ssh://me:<removed>@devbox"), "{all}");
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn a_report_is_a_zip_where_there_is_zip_and_says_what_is_in_it() {
+        let out = temp("zip");
+        let report = write(&out, "cursio-report-test", &parts(), true).unwrap();
+        if !report.zipped {
+            eprintln!("SKIPPED: no zip here, so a folder it is");
+            assert!(report.path.is_dir());
+            let _ = std::fs::remove_dir_all(out);
+            return;
+        }
+        assert_eq!(report.path, out.join("cursio-report-test.zip"));
+        assert!(!out.join("cursio-report-test").exists(), "the folder goes when the zip is there");
+        let listing = say("unzip", &["-Z1", &report.path.display().to_string()]);
+        if !listing.is_empty() {
+            assert!(listing.contains("cursio-report-test/config.toml") && listing.contains("cursio-report-test/logs/server.log"), "{listing}");
+            let config = say("unzip", &["-p", &report.path.display().to_string(), "cursio-report-test/config.toml"]);
+            assert!(!config.contains(ANTHROPIC) && config.contains("theme = \"dark\""), "{config}");
+        }
+        assert!(explain(&report).contains("cursio-report-test.zip") && explain(&report).contains("Nothing was sent"));
+        let _ = std::fs::remove_dir_all(out);
+    }
+}

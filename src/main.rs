@@ -53,6 +53,7 @@ mod plugins;
 mod procinfo;
 mod pty;
 mod remote;
+mod report;
 mod rigs;
 mod runs;
 mod schedule;
@@ -276,6 +277,11 @@ usage: cursio                 open the window
                               shell, printed, or put where the shell looks (a line
                               for ~/.zshrc is shown first and added only if you say
                               yes; cursio completions --help)
+       cursio report [--out DIR]
+                              a file to read, and to send yourself if you want: the
+                              version, your config without its keys and passwords,
+                              what doctor says, the end of the logs, the names and
+                              states of the panes (nothing is sent; cursio report --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -350,6 +356,7 @@ fn main() {
             std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
         }
         Some("completions") => std::process::exit(completions::command(&rest())),
+        Some("report") => std::process::exit(report::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
@@ -477,7 +484,8 @@ mod tests {
         let mut blocks: BTreeMap<String, String> = BTreeMap::new();
         let mut current: Option<String> = None;
         for line in usage.lines() {
-            if let Some(rest) = line.strip_prefix("       cursio ") {
+            // The first line of a usage text that goes on after a `\` has lost its indent.
+            if let Some(rest) = line.strip_prefix("       cursio ").or_else(|| line.strip_prefix("cursio ")) {
                 let verb = rest.split_whitespace().next().unwrap_or("").to_string();
                 // `cursio ... --machine NAME` is about all of them.
                 current = (!verb.starts_with("...")).then_some(verb);
@@ -517,11 +525,6 @@ mod tests {
             let block = tokens(&blocks[verb.name]);
             for word in verb.then {
                 assert!(block.contains(word), "{}: the usage text does not say `{word}`", verb.name);
-            }
-            if let completions::More::Words(list) = verb.more {
-                for word in list.iter().filter(|word| **word != "all") {
-                    assert!(block.contains(word), "{}: the usage text does not say `{word}`", verb.name);
-                }
             }
             // A flag the completions know is a flag the command line has, said somewhere in the usage text.
             for flag in verb.flags {

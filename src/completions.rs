@@ -69,6 +69,7 @@ pub const VERBS: &[Verb] = &[
     verb("statusline", "what Claude Code's status line runs", &[], &[], More::Nothing),
     verb("acp", "talk with an agent that speaks the Agent Client Protocol", &[], &["--approve", "--prompt", "--once", "--help"], More::Paths),
     verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
+    verb("report", "a file of what is needed to look into a problem, with the secrets out", &[], &["--out", "--help"], More::Paths),
     verb("browser", "a browser of its own for agents", &["open", "snapshot", "click", "type", "shot"], &["--help"], More::Nothing),
     verb(
         "mcp",
@@ -133,7 +134,7 @@ pub const VERBS: &[Verb] = &[
         "completions",
         "a completion script for zsh, bash or fish, or put in place",
         &["zsh", "bash", "fish", "install"],
-        &["--yes", "--dir"],
+        &["--yes", "--dir", "--help"],
         More::Nothing,
     ),
 ];
@@ -363,7 +364,9 @@ fn under(home: &Path, path: &str) -> String {
 /// Homebrew's `site-functions` where it is in the `fpath` and theirs. None when there is no such folder.
 pub fn zsh_folder(home: &Path, fpath: &[PathBuf], writable: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     let mine = fpath.iter().find(|dir| dir.starts_with(home) && writable(dir));
-    let brews = || fpath.iter().find(|dir| dir.ends_with("share/zsh/site-functions") && writable(dir));
+    // /usr/share is the system's own, never a place to put things, writable by chance or not.
+    let brews =
+        || fpath.iter().find(|dir| dir.ends_with("share/zsh/site-functions") && !dir.starts_with("/usr/share") && writable(dir));
     mine.or_else(brews).cloned()
 }
 
@@ -730,7 +733,8 @@ mod tests {
         );
         let done = std::process::Command::new("bash").arg("-c").arg(line).output().ok()?;
         let _ = std::fs::remove_dir_all(dir);
-        Some(String::from_utf8_lossy(&done.stdout).lines().map(str::to_string).collect())
+        // An empty COMPREPLY still prints its one empty line.
+        Some(String::from_utf8_lossy(&done.stdout).lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
     }
 
     #[test]
