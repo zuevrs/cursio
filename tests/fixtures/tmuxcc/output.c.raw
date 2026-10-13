@@ -1,0 +1,31 @@
+%begin 1791889936 285 0
+%end 1791889936 285 0
+%session-changed $0 main
+%output %0 sh-3.2$ 
+%window-renamed @0 bash
+%begin 1791889937 291 1
+%end 1791889937 291 1
+%output %0 printf '\134033[31mred\134033[0m \134344\134270\134226 \134360\134237\134230\134200 back\134\134slash\134tta \015b\134007\134n'\015\012\033[31mred\033[0m 世 😀 back\134slash\011tab\007\015\012sh-3.2$ 
+%begin 1791889937 293 1
+%end 1791889937 293 1
+%output %0 pri
+%output %0 ntf '\134033
+%output %0 ]0;a t
+%output %0 i
+%output %0 tl
+%output %0 e\134
+%output %0 00
+%output %0 7
+%output %0 \1340
+%output %0 33]
+%output %0 52
+%output %0 ;
+%output %0 c;
+%output %0 a
+%output %0 G
+%output %0 k=
+%output %0 \1340
+%output %0 0
+%output %0 7'\015\012
+%output %0 \033]0;a title\007\033]52;c;aGk=\007sh-3.2$ 
+%exit

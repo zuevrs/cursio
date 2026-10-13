@@ -1,0 +1,7 @@
+%begin 1791889759 285 0
+%end 1791889759 285 0
+%session-changed $0 main
+%output %0 sh-3.2$ 
+%window-renamed @0 bash
+%sessions-changed
+%exit
