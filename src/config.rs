@@ -789,6 +789,46 @@ pub struct MachineConfig {
     pub ssh_args: Vec<String>,
 }
 
+/// A port of another computer made a port of this one over ssh, for as long as that computer is open: one `[[forward]]`
+/// each. What is left out of the file is what Cursio says: the port is the same on both sides, and the forward is on.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct ForwardConfig {
+    /// What the entry is called in the file, and by the settings: the computer and the port here (`devbox:3000`).
+    #[serde(default)]
+    pub name: String,
+    /// The `name` of the `[[machine]]` whose port it is.
+    pub machine: String,
+    /// The port on this Mac that is listened on (1024 or more), and the one there that it leads to.
+    #[serde(deserialize_with = "port_number")]
+    pub local: u16,
+    #[serde(default, deserialize_with = "port_number")]
+    pub remote: u16,
+    /// What it is for, shown beside it.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Whether it is made. One that is off stays written down.
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+/// A port, written as a number or as a string of digits: from 1 to 65535, or the config is not read (and says so).
+fn port_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Number {
+        Int(i64),
+        Text(String),
+    }
+    let number = match Number::deserialize(deserializer)? {
+        Number::Int(number) => Some(number),
+        Number::Text(text) => text.trim().parse::<i64>().ok(),
+    };
+    number
+        .and_then(|number| u16::try_from(number).ok())
+        .filter(|number| *number != 0)
+        .ok_or_else(|| serde::de::Error::custom("a port is a number from 1 to 65535"))
+}
+
 /// One agent of a rig: a named pane that starts a program in a folder.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct SeatConfig {
@@ -1143,6 +1183,9 @@ pub struct Config {
     /// the ones that are only a name and a place; the rest is for the file.
     #[serde(rename = "machine")]
     pub machines: Vec<MachineConfig>,
+    /// Ports of those computers made ports of this one, one `[[forward]]` each (the settings add and take them out).
+    #[serde(rename = "forward")]
+    pub forwards: Vec<ForwardConfig>,
     /// Groups of agents started together, one `[[rig]]` each.
     #[serde(rename = "rig")]
     pub rigs: Vec<RigConfig>,
@@ -1185,6 +1228,12 @@ impl Config {
     pub fn machine(&self, name: &str) -> Option<&MachineConfig> {
         let name = name.trim();
         self.machines.iter().find(|machine| machine.name.trim().eq_ignore_ascii_case(name))
+    }
+
+    /// The forwards of the computer called that, in the order they are written.
+    pub fn forwards_of(&self, machine: &str) -> Vec<&ForwardConfig> {
+        let machine = machine.trim();
+        self.forwards.iter().filter(|forward| forward.machine.eq_ignore_ascii_case(machine)).collect()
     }
 
     /// What the machines are called, for a message.
@@ -1287,6 +1336,19 @@ impl Config {
             !machine.name.trim().is_empty()
                 && !machine.host.trim().is_empty()
                 && seen.insert(machine.name.trim().to_string())
+        });
+        // A forward needs a computer, two ports that are ports, and a port here that no other forward has.
+        let mut ports = std::collections::HashSet::new();
+        config.forwards.retain_mut(|forward| {
+            forward.machine = forward.machine.trim().to_string();
+            if forward.remote == 0 {
+                forward.remote = forward.local;
+            }
+            forward.label = forward.label.take().map(|label| label.trim().to_string()).filter(|label| !label.is_empty());
+            if forward.name.trim().is_empty() {
+                forward.name = format!("{}:{}", forward.machine, forward.local);
+            }
+            !forward.machine.is_empty() && forward.local != 0 && forward.remote != 0 && ports.insert(forward.local)
         });
         // A rig and a seat are told apart by their names, which end up in the
         // name of a pane.
@@ -1651,6 +1713,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # host = "me@devbox.example.com"
 # command = "~/bin/cursio"
 # ssh_args = ["-p", "2222"]
+#
+# A port of that computer made a port of this one (over its own ssh, which is ended with the computer's tab), so
+# that http://localhost:3000 here is what listens on 3000 there. `local` is 1024 or more; `remote` is the same
+# when it is left out; a forward that is turned off stays written down and is not made.
+#
+# [[forward]]
+# machine = "devbox"
+# local = 3000
+# remote = 3000
+# label = "web"
 
 # Rigs: agents that are started together with `cursio rig up review`, and ended
 # together with `cursio rig down review`. Every seat is a pane called
@@ -2135,6 +2207,9 @@ mod tests {
         let own = Config::parse(&checkpoints).unwrap();
         assert!(!own.checkpoints && !defaults.checkpoints);
         assert_eq!((own.checkpoints_max_files, own.checkpoints_max_mib), (Some(50_000), Some(2048)));
+        assert_eq!(config.forwards.len(), 1);
+        assert_eq!((config.forwards[0].machine.as_str(), config.forwards[0].local, config.forwards[0].remote), ("devbox", 3000, 3000));
+        assert_eq!(config.forwards[0].name, "devbox:3000");
         assert_eq!(config.machines.len(), 1);
         assert_eq!(config.machines[0].name, "devbox");
         assert_eq!(config.machines[0].ssh_args, ["-p", "2222"]);

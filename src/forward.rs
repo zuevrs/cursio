@@ -1,0 +1,652 @@
+//! A port of another computer, made a port of this one.
+//!
+//! One `ssh -N -L 127.0.0.1:A:127.0.0.1:B host` for each forward, a child that this program owns: it is started when
+//! the computer is opened, ended when the computer is let go of, and made again, after a pause, when it ends by itself
+//! (a network that dropped, a computer that restarted). Nothing but two numbers that were checked and the host (with
+//! the options that every connection to that computer has, `ssh_args`) goes into what ssh is given: the label and the
+//! rest of a forward in the config never reach a command line.
+//!
+//! The state of every forward is kept here, where the window that shows it (the settings) and the one that makes it
+//! (the computer's workspace) both can ask. It is told by looking, not by being told: a forward is listening when its
+//! port here is taken (by the ssh that was started for it), which costs the program on the other side nothing.
+
+use crate::config::{ForwardConfig, MachineConfig};
+use crate::remote;
+use std::io::Read as _;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// The least port that a person can listen on without more rights: a forward to a lower port here is refused.
+pub const LEAST_LOCAL: u16 = 1024;
+/// How often a forward that was started is looked at.
+const LOOK: Duration = Duration::from_millis(60);
+/// The pause before the first try again; each next one is twice as long, up to 30 times this.
+const UNIT: Duration = Duration::from_secs(1);
+/// How much of what ssh complained about is kept.
+const KEEP: usize = 2000;
+
+/// A number that is a port: 1 to 65535.
+pub fn port(number: u32) -> Option<u16> {
+    u16::try_from(number).ok().filter(|port| *port != 0)
+}
+
+/// The ports a person typed: `3000` (the same port on both sides) or `3000:8080` (this Mac's, then the other's).
+pub fn parse_ports(text: &str) -> Result<(u16, u16), String> {
+    let one = |word: &str| -> Result<u16, String> {
+        let word = word.trim();
+        if word.is_empty() || !word.chars().all(|c| c.is_ascii_digit()) {
+            return Err(format!("{word:?} is not a port: a port is a number from 1 to 65535"));
+        }
+        word.parse::<u32>().ok().and_then(port).ok_or_else(|| format!("{word} is not a port: a port is a number from 1 to 65535"))
+    };
+    let (local, remote) = match text.trim().split_once(':') {
+        Some((local, remote)) => (one(local)?, one(remote)?),
+        None => {
+            let same = one(text)?;
+            (same, same)
+        }
+    };
+    if local < LEAST_LOCAL {
+        return Err(format!("Port {local} here is one that only the administrator may listen on: use {LEAST_LOCAL} or more (as 8080:{remote})."));
+    }
+    Ok((local, remote))
+}
+
+/// Whether a port of this Mac can be listened on: it is bound and let go, and nothing answers on it (a program that
+/// listens on every address does not stop a bind to one of them on a Mac). Why not, in words.
+pub fn local_free(port: u16) -> Result<(), String> {
+    let in_use = || format!("Port {port} is in use on this Mac: choose another, or end what listens on it.");
+    if port < LEAST_LOCAL {
+        return Err(format!("Port {port} is one that only the administrator may listen on: use {LEAST_LOCAL} or more."));
+    }
+    match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+        Ok(listener) => drop(listener),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(in_use()),
+        Err(error) => return Err(format!("Port {port} cannot be listened on here: {error}")),
+    }
+    if TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(200)).is_ok() {
+        return Err(in_use());
+    }
+    Ok(())
+}
+
+/// Whether something has the port: what ssh does once it listens.
+fn taken(port: u16) -> bool {
+    matches!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)), Err(error) if error.kind() == std::io::ErrorKind::AddrInUse)
+}
+
+/// The arguments for ssh. The user's own options for that computer come first, as in every connection to it; then what
+/// makes it a forward and nothing else (it must end if the port cannot be had, and be its own connection, not a
+/// request to one that ssh keeps for reuse, which could not be ended by ending this one); then the host, after `--`.
+pub fn args(machine: &MachineConfig, local: u16, remote: u16) -> Vec<String> {
+    let mut args = machine.ssh_args.clone();
+    for option in [
+        "BatchMode=yes",
+        "ConnectTimeout=10",
+        "ServerAliveInterval=15",
+        "ServerAliveCountMax=3",
+        "ExitOnForwardFailure=yes",
+        "ControlMaster=no",
+        "ControlPath=none",
+        "LogLevel=ERROR",
+    ] {
+        args.push("-o".to_string());
+        args.push(option.to_string());
+    }
+    for word in ["-N", "-T", "-L"] {
+        args.push(word.to_string());
+    }
+    args.push(format!("127.0.0.1:{local}:127.0.0.1:{remote}"));
+    args.push("--".to_string());
+    args.push(machine.host.clone());
+    args
+}
+
+/// Where a browser goes to see what is at the other end.
+pub fn link(local: u16) -> String {
+    format!("http://localhost:{local}")
+}
+
+/// How a forward stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// ssh was started, and does not hold the port yet.
+    Starting,
+    /// The port here is held by ssh.
+    Listening,
+    /// It ended by itself, and is started again after a pause: what was said.
+    Lost(String),
+    /// It cannot be made, and trying again would only say the same: why. It is made again when it is asked for.
+    Failed(String),
+    /// It was ended (by the person, or with the computer).
+    Ended,
+}
+
+impl State {
+    /// A word for it.
+    pub fn word(&self) -> &'static str {
+        match self {
+            State::Starting => "starting",
+            State::Listening => "listening",
+            State::Lost(_) => "lost, trying again",
+            State::Failed(_) => "failed",
+            State::Ended => "ended",
+        }
+    }
+
+    /// What was said of why, when something was.
+    pub fn why(&self) -> Option<&str> {
+        match self {
+            State::Lost(why) | State::Failed(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+/// One forward that is being made: what stops it, what wakes it, and how it stands.
+struct Run {
+    machine: String,
+    local: u16,
+    remote: u16,
+    state: Mutex<State>,
+    stop: AtomicBool,
+    /// Whether it was asked to try again now.
+    rung: Mutex<bool>,
+    bell: Condvar,
+}
+
+impl Run {
+    fn set(&self, state: State) {
+        *self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = state;
+    }
+
+    fn state(&self) -> State {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    fn end(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.bell.notify_all();
+    }
+
+    fn ring(&self) {
+        *self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        self.bell.notify_all();
+    }
+
+    /// Waits for as long as `pause` (for ever, when it is none) unless it is asked to try now. False when it was ended.
+    fn wait(&self, pause: Option<Duration>) -> bool {
+        let deadline = pause.map(|pause| Instant::now() + pause);
+        let mut rung = self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if self.stopped() {
+                return false;
+            }
+            if std::mem::take(&mut *rung) {
+                return true;
+            }
+            let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+            if left == Some(Duration::ZERO) {
+                return true;
+            }
+            let slice = left.map_or(Duration::from_secs(1), |left| left.min(Duration::from_secs(1)));
+            rung = self.bell.wait_timeout(rung, slice).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        }
+    }
+}
+
+/// The pause after the `failures`th time in a row: 1, 2, 4 ... 30 units.
+fn pause(failures: u32, unit: Duration) -> Duration {
+    unit * (1u32 << failures.saturating_sub(1).min(5)).min(30)
+}
+
+/// The last of what ssh said, for a line.
+fn last_said(said: &str) -> String {
+    said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("ssh ended without saying why").chars().take(200).collect()
+}
+
+fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) {
+    let mut failures = 0u32;
+    loop {
+        if run.stopped() {
+            break;
+        }
+        // A port here that is taken is for a person to see to: asking again at once would be told the same.
+        if let Err(why) = free_soon(run) {
+            run.set(State::Failed(why));
+            if !run.wait(None) {
+                break;
+            }
+            continue;
+        }
+        run.set(State::Starting);
+        let mut command = Command::new(program);
+        command.args(args(machine, run.local, run.remote)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                run.set(State::Failed(format!("cannot run {program}: {error}")));
+                if !run.wait(None) {
+                    break;
+                }
+                continue;
+            }
+        };
+        let said = Arc::new(Mutex::new(String::new()));
+        let (done, drained) = mpsc::channel::<()>();
+        if let Some(mut stderr) = child.stderr.take() {
+            let said = said.clone();
+            std::thread::spawn(move || {
+                let mut chunk = [0_u8; 512];
+                while let Ok(read) = stderr.read(&mut chunk) {
+                    if read == 0 {
+                        break;
+                    }
+                    let mut said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if said.len() < KEEP {
+                        said.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                    }
+                }
+                let _ = done.send(());
+            });
+        }
+        let began = Instant::now();
+        let mut listened = false;
+        loop {
+            if run.stopped() {
+                reap(&mut child);
+                run.set(State::Ended);
+                return;
+            }
+            match child.try_wait() {
+                Ok(None) => {}
+                // It ended, or cannot be asked about: either way it is not there.
+                Ok(Some(_)) | Err(_) => break,
+            }
+            if !listened && taken(run.local) {
+                listened = true;
+                run.set(State::Listening);
+            }
+            std::thread::sleep(LOOK);
+        }
+        let _ = drained.recv_timeout(Duration::from_millis(500));
+        let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let lower = said.to_lowercase();
+        if remote::needs_of(&said).is_some() {
+            run.set(State::Failed(remote::explain(&said, &machine.host)));
+            if !run.wait(None) {
+                break;
+            }
+        } else if lower.contains("address already in use") || lower.contains("cannot listen") || lower.contains("forwarding failed") {
+            run.set(State::Failed(format!("{} {}", local_free(run.local).err().unwrap_or_else(|| format!("Port {} could not be listened on.", run.local)), last_said(&said))));
+            if !run.wait(None) {
+                break;
+            }
+        } else {
+            // It was up for a good while: the next loss is a new one.
+            if listened && began.elapsed() > Duration::from_secs(10) {
+                failures = 0;
+            }
+            failures += 1;
+            run.set(State::Lost(last_said(&said)));
+            if !run.wait(Some(pause(failures, unit))) {
+                break;
+            }
+        }
+    }
+    run.set(State::Ended);
+}
+
+/// Whether the port here can be had, after a moment for the ssh of a forward that was just ended or changed to let go of
+/// it (the new one is started while the old one is on its way out).
+fn free_soon(run: &Run) -> Result<(), String> {
+    let mut answer = local_free(run.local);
+    for _ in 0..20 {
+        if answer.is_ok() || run.stopped() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        answer = local_free(run.local);
+    }
+    answer
+}
+
+/// Ends a child and waits for it, so that none is left as a ghost.
+fn reap(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn runs() -> &'static Mutex<Vec<Arc<Run>>> {
+    static RUNS: OnceLock<Mutex<Vec<Arc<Run>>>> = OnceLock::new();
+    RUNS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn same(machine: &str, other: &str) -> bool {
+    machine.trim().eq_ignore_ascii_case(other.trim())
+}
+
+/// Makes the forwards of a computer be the ones that are on: those that are on and not running are started, those that
+/// are running and are off or not written any more are ended, and one whose port there was changed is made again. A
+/// forward that failed stays as it is until `retry`.
+pub fn sync(machine: &MachineConfig, forwards: &[ForwardConfig]) {
+    sync_with(&remote::program(), UNIT, machine, forwards);
+}
+
+fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &[ForwardConfig]) {
+    let wanted: Vec<&ForwardConfig> = forwards.iter().filter(|forward| forward.on && same(&forward.machine, &machine.name)).collect();
+    let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for run in runs.iter().filter(|run| same(&run.machine, &machine.name) && !run.stopped()) {
+        if !wanted.iter().any(|forward| forward.local == run.local && forward.remote == run.remote) {
+            run.end();
+        }
+    }
+    // What is ended is not kept: it has nothing more to say.
+    runs.retain(|run| !(run.stopped() && run.state() == State::Ended));
+    for forward in wanted {
+        if runs.iter().any(|run| same(&run.machine, &machine.name) && run.local == forward.local && !run.stopped()) {
+            continue;
+        }
+        let run = Arc::new(Run {
+            machine: machine.name.trim().to_string(),
+            local: forward.local,
+            remote: forward.remote,
+            state: Mutex::new(State::Starting),
+            stop: AtomicBool::new(false),
+            rung: Mutex::new(false),
+            bell: Condvar::new(),
+        });
+        runs.push(run.clone());
+        let (program, machine) = (program.to_string(), machine.clone());
+        std::thread::Builder::new()
+            .name(format!("forward {}", run.local))
+            .spawn(move || supervise(&run, &program, &machine, unit))
+            .ok();
+    }
+}
+
+/// Ends the forwards of a computer: it is let go of.
+pub fn stop_machine(machine: &str) {
+    for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().filter(|run| same(&run.machine, machine)) {
+        run.end();
+    }
+}
+
+/// Ends every forward there is: the program is quitting, and an ssh that is left would hold its port for nobody.
+pub fn stop_all() {
+    for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+        run.end();
+    }
+}
+
+/// Asks the forwards of a computer that gave up to try again now: the computer was opened again, or its Try again was
+/// pressed.
+pub fn retry_machine(machine: &str) {
+    for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+        if same(&run.machine, machine) && !run.stopped() && matches!(run.state(), State::Failed(_)) {
+            run.ring();
+        }
+    }
+}
+
+/// How a forward stands, when it is being made (or was, and is not forgotten).
+pub fn state(machine: &str, local: u16) -> Option<State> {
+    runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .find(|run| same(&run.machine, machine) && run.local == local && !run.stopped())
+        .map(|run| run.state())
+}
+
+/// Asks a forward that failed to try again now.
+pub fn retry(machine: &str, local: u16) {
+    for run in runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter() {
+        if same(&run.machine, machine) && run.local == local && !run.stopped() {
+            run.ring();
+        }
+    }
+}
+
+/// One line for each forward that is being made, for a test that reads the window.
+pub fn describe(machine: &str) -> String {
+    let mut lines: Vec<(u16, String)> = runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .filter(|run| same(&run.machine, machine) && !run.stopped())
+        .map(|run| {
+            let state = run.state();
+            (run.local, format!("{} -> {}: {}{}", run.local, run.remote, state.word(), state.why().map(|why| format!(" ({why})")).unwrap_or_default()))
+        })
+        .collect();
+    lines.sort();
+    lines.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("; ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn machine(name: &str) -> MachineConfig {
+        MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new() }
+    }
+
+    fn forward(machine: &str, local: u16, remote: u16, on: bool) -> ForwardConfig {
+        ForwardConfig { name: format!("{machine}:{local}"), machine: machine.into(), local, remote, label: Some("a label; rm -rf /".into()), on }
+    }
+
+    /// A port of this Mac that is free now.
+    fn free_port() -> u16 {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    /// A stand-in for ssh, in a folder of its own. It writes how many times it was started to `count`.
+    struct Standin {
+        dir: std::path::PathBuf,
+        program: String,
+    }
+
+    impl Standin {
+        fn new(name: &str, body: &str) -> Standin {
+            let dir = std::env::temp_dir().join(format!("cursio-forward-test-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let program = dir.join("ssh");
+            let script = format!("#!/bin/sh\necho x >> '{d}/count'\necho \"$$\" > '{d}/pid'\necho \"$@\" > '{d}/args'\n{body}\n", d = dir.display());
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Standin { program: program.to_string_lossy().into_owned(), dir }
+        }
+
+        fn started(&self) -> usize {
+            std::fs::read_to_string(self.dir.join("count")).map(|text| text.lines().count()).unwrap_or(0)
+        }
+
+        fn pid(&self) -> i32 {
+            std::fs::read_to_string(self.dir.join("pid")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+        }
+    }
+
+    impl Drop for Standin {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Waits for something to be so, for a few seconds.
+    fn until(what: &str, mut so: impl FnMut() -> bool) {
+        let began = Instant::now();
+        while !so() {
+            assert!(began.elapsed() < Duration::from_secs(8), "waited for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 only asks whether the process is there.
+        pid > 0 && unsafe { libc::kill(pid, 0) } == 0
+    }
+
+    #[test]
+    fn what_a_person_types_for_a_forward_is_one_port_or_two_and_the_one_here_is_not_a_low_one() {
+        assert_eq!(parse_ports("3000"), Ok((3000, 3000)));
+        assert_eq!(parse_ports(" 8080:80 "), Ok((8080, 80)));
+        assert_eq!(parse_ports("3000:3000"), Ok((3000, 3000)));
+        for not in ["", " ", "0", "65536", "-1", "3000:", ":80", "3000:0", "3e3", "http://x", "3000;ls", "3000 4000", "1:2:3", "٣٠٠٠"] {
+            assert!(parse_ports(not).is_err(), "{not:?}");
+        }
+        // A port that only the administrator may listen on is refused here, where it is a port of this Mac.
+        let error = parse_ports("80").unwrap_err();
+        assert!(error.contains("administrator") && error.contains("8080:80"), "{error}");
+        assert_eq!(parse_ports("8080:80"), Ok((8080, 80)));
+        assert_eq!((port(0), port(1), port(65535), port(65536)), (None, Some(1), Some(65535), None));
+    }
+
+    #[test]
+    fn a_port_here_is_free_until_something_holds_it_and_is_told_so() {
+        let port = free_port();
+        assert_eq!(local_free(port), Ok(()));
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let error = local_free(port).unwrap_err();
+        assert!(error.contains(&port.to_string()) && error.contains("in use"), "{error}");
+        assert!(taken(port));
+        drop(held);
+        assert_eq!(local_free(port), Ok(()));
+        assert!(!taken(port));
+        assert!(local_free(80).unwrap_err().contains("administrator"));
+    }
+
+    #[test]
+    fn what_ssh_is_given_is_two_numbers_and_the_host_and_never_what_the_config_says_of_the_forward() {
+        let mut devbox = machine("devbox");
+        let args = args(&devbox, 3000, 8080);
+        assert_eq!(
+            args.join(" "),
+            "-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+             -o ControlMaster=no -o ControlPath=none -o LogLevel=ERROR -N -T -L 127.0.0.1:3000:127.0.0.1:8080 -- me@devbox.example.com"
+        );
+        // The options the person gave for that computer come first, as in every connection to it, and the host last.
+        devbox.ssh_args = vec!["-p".into(), "2222".into()];
+        let args = super::args(&devbox, 3000, 3000);
+        assert_eq!(&args[..2], ["-p", "2222"]);
+        assert_eq!(args.last().map(String::as_str), Some("me@devbox.example.com"));
+        assert_eq!(args[args.len() - 2], "--");
+        // The only words that come from a forward are the two numbers, in one argument.
+        assert_eq!(args.iter().filter(|word| word.contains("3000")).count(), 1);
+        assert_eq!(link(3000), "http://localhost:3000");
+    }
+
+    #[test]
+    fn a_forward_is_listening_when_its_port_is_held_and_ends_with_the_computer() {
+        let standin = Standin::new("listen", "exec sleep 600");
+        let (local, name) = (free_port(), "fwd-listen");
+        sync_with(&standin.program, UNIT, &machine(name), &[forward(name, local, 8080, true)]);
+        until("it to start", || standin.started() == 1);
+        assert_eq!(state(name, local), Some(State::Starting));
+        // What ssh would have done: it holds the port.
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, local)).unwrap();
+        until("it to be listening", || state(name, local) == Some(State::Listening));
+        assert!(describe(name).contains(&format!("{local} -> 8080: listening")), "{}", describe(name));
+        let said = std::fs::read_to_string(standin.dir.join("args")).unwrap();
+        assert!(said.contains(&format!("-L 127.0.0.1:{local}:127.0.0.1:8080 -- me@devbox.example.com")), "{said}");
+        assert!(!said.contains("rm -rf"), "the label of the forward is not for ssh: {said}");
+        let pid = standin.pid();
+        assert!(alive(pid));
+        // The computer is let go of: the forward ends, and ssh with it.
+        stop_machine(name);
+        until("ssh to be gone", || !alive(pid));
+        assert_eq!(state(name, local), None);
+        drop(held);
+    }
+
+    #[test]
+    fn a_port_that_is_taken_fails_once_and_is_made_when_it_is_asked_for_again() {
+        let standin = Standin::new("taken", "echo 'bind [127.0.0.1]:1: Address already in use' >&2; exit 255");
+        let (local, name) = (free_port(), "fwd-taken");
+        // Something holds the port: ssh is not even started.
+        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, local)).unwrap();
+        sync_with(&standin.program, Duration::from_millis(10), &machine(name), &[forward(name, local, local, true)]);
+        until("it to fail", || matches!(state(name, local), Some(State::Failed(_))));
+        let why = state(name, local).unwrap().why().unwrap().to_string();
+        assert!(why.contains("in use") && why.contains(&local.to_string()), "{why}");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(standin.started(), 0, "it does not try what it knows will say no");
+        // The port is let go of, and the person asks again.
+        drop(held);
+        retry(name, local);
+        until("ssh to be started", || standin.started() == 1);
+        // It says the port is in use after all (another program was quicker): failed, and not tried at once again.
+        until("it to fail again", || matches!(state(name, local), Some(State::Failed(_))));
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(standin.started(), 1);
+        stop_machine(name);
+    }
+
+    #[test]
+    fn a_login_that_is_refused_is_failed_with_what_to_do_and_not_asked_again_and_again() {
+        let standin = Standin::new("login", "echo 'me@devbox: Permission denied (publickey).' >&2; exit 255");
+        let (local, name) = (free_port(), "fwd-login");
+        sync_with(&standin.program, Duration::from_millis(10), &machine(name), &[forward(name, local, local, true)]);
+        until("it to fail", || matches!(state(name, local), Some(State::Failed(_))));
+        assert!(state(name, local).unwrap().why().unwrap().contains("ssh-copy-id"));
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(standin.started(), 1);
+        stop_machine(name);
+    }
+
+    #[test]
+    fn a_forward_whose_ssh_ends_by_itself_is_made_again_after_a_pause_that_grows() {
+        let standin = Standin::new("lost", "echo 'Connection reset by peer' >&2; exit 255");
+        let (local, name) = (free_port(), "fwd-lost");
+        sync_with(&standin.program, Duration::from_millis(15), &machine(name), &[forward(name, local, local, true)]);
+        until("three tries", || standin.started() >= 3);
+        let state = state(name, local).unwrap();
+        assert!(matches!(&state, State::Lost(why) if why.contains("Connection reset")) || state == State::Starting, "{state:?}");
+        stop_machine(name);
+        until("it to end", || super::state(name, local).is_none());
+        let after = standin.started();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(standin.started(), after, "none is started once it is ended");
+        assert_eq!((pause(1, UNIT), pause(2, UNIT), pause(3, UNIT), pause(6, UNIT), pause(40, UNIT)), (UNIT, UNIT * 2, UNIT * 4, UNIT * 30, UNIT * 30));
+    }
+
+    #[test]
+    fn the_forwards_that_are_on_are_the_ones_that_run_and_a_change_is_taken_up() {
+        let standin = Standin::new("sync", "exec sleep 600");
+        let name = "fwd-sync";
+        let (a, b, c) = (free_port(), free_port(), free_port());
+        let devbox = machine(name);
+        let all = vec![forward(name, a, a, true), forward(name, b, b, false), forward("another", c, c, true)];
+        sync_with(&standin.program, UNIT, &devbox, &all);
+        until("the one that is on", || standin.started() == 1);
+        assert!(state(name, a).is_some());
+        assert_eq!(state(name, b), None, "a forward that is off is not made");
+        assert_eq!(state(name, c), None, "nor is that of another computer");
+        // Asked again with the same, it is not made twice.
+        sync_with(&standin.program, UNIT, &devbox, &all);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(standin.started(), 1);
+        // The other is switched on and the first is taken out of the file.
+        let now = vec![forward(name, b, b, true)];
+        sync_with(&standin.program, UNIT, &devbox, &now);
+        until("the first to end and the other to start", || state(name, a).is_none() && standin.started() == 2);
+        assert!(state(name, b).is_some());
+        // Its port there is changed: it is made again with the new one.
+        sync_with(&standin.program, UNIT, &devbox, &[forward(name, b, 9999, true)]);
+        until("it to be made again", || standin.started() == 3);
+        assert!(std::fs::read_to_string(standin.dir.join("args")).unwrap().contains(&format!("127.0.0.1:{b}:127.0.0.1:9999")));
+        stop_machine(name);
+        until("none to run", || describe(name).is_empty());
+    }
+}

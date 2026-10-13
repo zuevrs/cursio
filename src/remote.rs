@@ -17,6 +17,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,10 +30,12 @@ const KEEP: usize = 4000;
 const LAST_WORDS: Duration = Duration::from_millis(500);
 /// How much a login may print before the line that matters.
 const BANNER: usize = 256 * 1024;
+/// A stop flag that is never set: for what nobody gives up on.
+static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// The program that speaks ssh: `ssh`, or what `CURSIO_SSH` says (tests use a
 /// stand-in for it).
-fn program() -> String {
+pub fn program() -> String {
     std::env::var("CURSIO_SSH")
         .ok()
         .filter(|program| !program.trim().is_empty())
@@ -40,7 +43,7 @@ fn program() -> String {
 }
 
 /// Text made safe to be one word of a POSIX shell.
-fn quote(text: &str) -> String {
+pub fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
@@ -60,13 +63,15 @@ pub fn remote_command_with(command: Option<&str>, args: &[String]) -> String {
 }
 
 fn remote_script(command: Option<&str>, words: &str) -> String {
-    let cursio = command
-        .map(str::trim)
-        .filter(|command| !command.is_empty())
-        .unwrap_or("cursio");
+    // A place that the config gives is run as it is. Without one, the build that an update made current (see
+    // `remote_update`) is run when there is one, and otherwise `cursio` is looked for on the PATH, as it always was.
+    let start = match command.map(str::trim).filter(|command| !command.is_empty()) {
+        Some(command) => format!("exec {command}{words}"),
+        None => format!("c=\"$HOME/{}\"; [ -x \"$c\" ] || c=cursio; exec \"$c\"{words}", crate::remote_update::CURRENT),
+    };
     let script = format!(
         "PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; \
-         export PATH; exec {cursio}{words}"
+         export PATH; {start}"
     );
     format!("sh -c {}", quote(&script))
 }
@@ -286,7 +291,7 @@ pub fn build_there(machine: &MachineConfig) -> Option<Build> {
 const THERE_DIR: &str = "$HOME/.local/bin";
 
 /// What `uname -sm` says on a computer of this kind.
-fn own_platform() -> String {
+pub fn own_platform() -> String {
     let os = match std::env::consts::OS {
         "macos" => "Darwin",
         "linux" => "Linux",
@@ -342,7 +347,7 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    let printed = print_of(child, most, MOST_EXEC_ERR).map_err(|error| format!("cannot wait for {program}: {error}"))?;
+    let printed = print_of(child, most, MOST_EXEC_ERR, &NEVER).map_err(|error| format!("cannot wait for {program}: {error}"))?;
     if printed.too_long {
         return Err(too_long_words(&machine.host, most));
     }
@@ -370,9 +375,9 @@ struct Printed {
 }
 
 /// Waits for the program, and for what it prints on the outputs that are piped: at most `most_out` bytes on the one and
-/// `most_err` on the other. At more than that it is ended and what it printed is let go of, so that a far end that prints for
+/// `most_err` on the other (`stop` set ends it). At more than that it is ended and what it printed is let go of, so that a far end that prints for
 /// ever costs a bounded buffer, and is not waited for (it would never end, and a pipe that is read is one it can go on filling).
-fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize) -> io::Result<Printed> {
+fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize, stop: &AtomicBool) -> io::Result<Printed> {
     let (over_tx, over) = mpsc::channel::<()>();
     let reading = |pipe: Option<Box<dyn Read + Send>>, most: usize| {
         let over_tx = over_tx.clone();
@@ -395,6 +400,10 @@ fn print_of(mut child: std::process::Child, most_out: usize, most_err: usize) ->
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
+        }
+        // Whoever feeds or reads it has given up (a copy that was cancelled): it is ended, and what it said is what was said.
+        if stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
         }
         match over.recv_timeout(Duration::from_millis(25)) {
             Ok(()) => {
@@ -456,7 +465,7 @@ fn history_with(program: &str, machine: &MachineConfig, limit: u64) -> Result<(S
 /// What the programs made for a kind of computer are called, from what
 /// `uname -sm` says on it. Only Linux has any: they are built to need nothing
 /// of the system, and so run on whichever Linux is there.
-fn kind_of(platform: &str) -> Option<&'static str> {
+pub fn kind_of(platform: &str) -> Option<&'static str> {
     let mut words = platform.split_whitespace();
     match (words.next(), words.next(), words.next()) {
         (Some("Linux"), Some("x86_64" | "amd64"), None) => Some("linux-x86_64"),
@@ -468,7 +477,7 @@ fn kind_of(platform: &str) -> Option<&'static str> {
 /// Where the programs made for other kinds of computer are looked for: where
 /// `CURSIO_HELPERS` says, then in the app (`Cursio.app/Contents/Resources/remote`,
 /// which is where `bundle.sh` puts them), then next to this program.
-fn helper_dirs(exe: &Path) -> Vec<PathBuf> {
+pub fn helper_dirs(exe: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(dir) = std::env::var_os("CURSIO_HELPERS").filter(|dir| !dir.is_empty()) {
         dirs.push(PathBuf::from(dir));
@@ -612,7 +621,7 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
     let child = command
         .spawn()
         .map_err(|error| io::Error::new(error.kind(), format!("cannot run {program}: {error}")))?;
-    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR)?;
+    let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER)?;
     if printed.too_long {
         return Err(io::Error::other(too_long_words(&machine.host, MOST_EXEC_OUT)));
     }
@@ -624,6 +633,128 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
         return Err(io::Error::other(explain(&stderr, &machine.host)));
     }
     Ok(Executed { code, stdout, stderr })
+}
+
+/// What is asked of another computer by what puts a file there, brings one here, and keeps Cursio up to date on it: one
+/// small thing, so that a test answers in the computer's place and says what it was asked. Each call is a connection of
+/// its own, and runs a small `sh` script there (see `quote` for what goes in one).
+pub trait Ssh {
+    /// Runs the script, and says what it printed and how it ended. An `Err` is a connection that could not be made or
+    /// kept, in the words of `explain`; a script that ends with a code of its own is an `Ok`.
+    fn run(&self, script: &str) -> Result<Executed, String>;
+    /// The same, with all of `body` as the script's input: how a file is put there. A `body` that fails ends it.
+    fn put(&self, script: &str, body: &mut dyn Read) -> Result<Executed, String>;
+    /// The same, with what the script prints written to `sink` as it comes and not kept: how a file is brought here. A
+    /// `sink` that fails ends it.
+    fn get(&self, script: &str, sink: &mut dyn io::Write) -> Result<Executed, String>;
+}
+
+/// ssh, with the options that every connection to that computer has, and the program that stands for it in a test.
+pub struct Over {
+    program: String,
+    machine: MachineConfig,
+}
+
+/// Asks of this computer by ssh.
+pub fn over(machine: &MachineConfig) -> Over {
+    Over { program: program(), machine: machine.clone() }
+}
+
+#[cfg(test)]
+impl Over {
+    /// A stand-in for ssh, in a test.
+    pub fn standing_in(program: &str, machine: &MachineConfig) -> Over {
+        Over { program: program.to_string(), machine: machine.clone() }
+    }
+}
+
+impl Over {
+    fn start(&self, script: &str, input: Stdio, output: Stdio) -> Result<Child, String> {
+        ssh_command(&self.program, ssh_args_to_run(&self.machine, format!("sh -c {}", quote(script))))
+            .stdin(input)
+            .stdout(output)
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("cannot run {}: {error}", self.program))
+    }
+
+    /// What a program that ran there printed and ended with, as the trait says it. ssh ends with 255 when it could not
+    /// do what it was asked, whatever the script is.
+    fn ended(&self, printed: io::Result<Printed>, most: usize) -> Result<Executed, String> {
+        let printed = printed.map_err(|error| format!("cannot wait for {}: {error}", self.program))?;
+        if printed.too_long {
+            return Err(too_long_words(&self.machine.host, most));
+        }
+        let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
+        match printed.status.code() {
+            Some(255) | None => Err(explain(&stderr, &self.machine.host)),
+            Some(code) => Ok(Executed { code, stdout, stderr }),
+        }
+    }
+}
+
+impl Ssh for Over {
+    fn run(&self, script: &str) -> Result<Executed, String> {
+        let child = self.start(script, Stdio::null(), Stdio::piped())?;
+        let printed = print_of(child, MOST_SMALL, MOST_EXEC_ERR, &NEVER);
+        self.ended(printed, MOST_SMALL)
+    }
+
+    fn put(&self, script: &str, body: &mut dyn Read) -> Result<Executed, String> {
+        let mut child = self.start(script, Stdio::piped(), Stdio::piped())?;
+        let stdin = child.stdin.take();
+        let stop = AtomicBool::new(false);
+        let (copied, printed) = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| print_of(child, MOST_SMALL, MOST_EXEC_ERR, &stop));
+            let copied = match stdin {
+                Some(mut stdin) => io::copy(body, &mut stdin).map(drop),
+                None => Ok(()),
+            };
+            // Its input is closed here, which is how the far end is told the file is over (or that it broke off: what came
+            // short is not kept there). It is given a moment to end by itself, and ended if it does not.
+            if copied.is_err() {
+                let began = std::time::Instant::now();
+                while !waiting.is_finished() && began.elapsed() < Duration::from_secs(3) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                stop.store(true, Ordering::SeqCst);
+            }
+            (copied, waiting.join())
+        });
+        let printed = printed.unwrap_or_else(|_| Err(io::Error::other("the wait for it failed")));
+        let done = self.ended(printed, MOST_SMALL);
+        match copied {
+            Ok(()) => done,
+            // The far end went away before it had read it all: what ssh said of why, or what the script said as it
+            // ended, is a better answer than a pipe that broke because of it.
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => done,
+            Err(error) => Err(format!("the copy to {} broke: {error}", self.machine.host)),
+        }
+    }
+
+    fn get(&self, script: &str, sink: &mut dyn io::Write) -> Result<Executed, String> {
+        let mut child = self.start(script, Stdio::null(), Stdio::piped())?;
+        let stdout = child.stdout.take();
+        let stop = AtomicBool::new(false);
+        let (copied, printed) = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| print_of(child, 0, MOST_EXEC_ERR, &stop));
+            let copied = match stdout {
+                Some(mut stdout) => io::copy(&mut stdout, sink).map(drop),
+                None => Ok(()),
+            };
+            if copied.is_err() {
+                stop.store(true, Ordering::SeqCst);
+            }
+            (copied, waiting.join())
+        });
+        let printed = printed.unwrap_or_else(|_| Err(io::Error::other("the wait for it failed")));
+        let done = self.ended(printed, MOST_EXEC_OUT);
+        match copied {
+            Ok(()) => done,
+            Err(error) => Err(format!("the copy from {} broke: {error}", self.machine.host)),
+        }
+    }
 }
 
 /// A connection to what a machine tells of its disk (see `far`): ssh, running
@@ -967,8 +1098,10 @@ mod tests {
     fn the_far_end_is_started_the_same_way_whatever_its_login_shell() {
         let command = remote_command(None);
         assert!(command.starts_with("sh -c '"));
-        assert!(command.ends_with("exec cursio --stdio'"));
+        assert!(command.ends_with("exec \"$c\" --stdio'"));
         assert!(command.contains("$HOME/.cargo/bin"));
+        // What an update made current is run first; without one, `cursio` is looked for as it always was.
+        assert!(command.contains("[ -x \"$c\" ] || c=cursio"));
         // A place given in the config is used as it is.
         let command = remote_command(Some("~/bin/cursio"));
         assert!(command.ends_with("exec ~/bin/cursio --stdio'"));
