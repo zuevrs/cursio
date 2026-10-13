@@ -15,6 +15,11 @@ static KEYS_LENT: AtomicBool = AtomicBool::new(false);
 static KEYS_FREE: AtomicBool = AtomicBool::new(false);
 
 pub(super) extern "C" fn ended_by(signal: libc::c_int) {
+    // A hang-up says that the terminal is closed, or is being closed by the window at this very moment: there is nothing to put
+    // back on it, and asking it anything then is what brought macOS 26.5.1 down four times (see `ttyio::gone`).
+    if signal == libc::SIGHUP {
+        ttyio::gone();
+    }
     ttyio::restore_now();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
@@ -83,10 +88,13 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
+            ttyio::gone();
             break;
         }
         let got = unsafe { libc::read(0, buffer.as_mut_ptr().cast(), buffer.len()) };
         if got <= 0 {
+            // The keys ended: the other side of the terminal is closed, and it is not asked anything after that.
+            ttyio::gone();
             break;
         }
         for key in decoder.feed(&buffer[..got as usize]) {
@@ -229,6 +237,8 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
 
 /// `cursio acp`.
 pub fn command(args: &[String]) -> i32 {
+    // Keeps the mark of a program that asks nothing of a terminal that is gone in the binary, for `lanes` to look for.
+    std::hint::black_box(ttyio::TTY_SAFE);
     let tty = ttyio::is_tty(0) && ttyio::is_tty(1);
     let color = ttyio::is_tty(1) && std::env::var_os("NO_COLOR").is_none();
     let mut options = match parse_args(args, tty, color, ttyio::columns(1)) {
