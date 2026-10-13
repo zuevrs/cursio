@@ -16,6 +16,16 @@ pub const READABLE: f32 = 4.5;
 /// How much a comment has: it is meant to recede, and it is read all the same.
 pub const MUTED: f32 = 3.2;
 
+/// How far apart two hues of the palette are at least, in the sum of the differences of red, green and blue (each from 0 to 1): less
+/// is two lamps of one colour.
+const APART: f32 = 0.2;
+
+/// How far apart two colours are: the sum of the differences of their red, green and blue.
+fn apart(one: Hsla, other: Hsla) -> f32 {
+    let (a, b) = (one.to_rgb(), other.to_rgb());
+    (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
+}
+
 /// The colours of the kinds of code, in a theme and on a ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -118,14 +128,21 @@ pub fn palette_on(theme: &Theme, ground: Hsla) -> Palette {
     let text = fit(theme.text, ground, READABLE);
     // A touch of the text in each hue keeps four colours from being four lamps.
     let hue = |color: Hsla| fit(mix(color, text, 0.10), ground, READABLE);
-    let violet = to_hsla(theme.term.ansi[5]);
+    let (keyword, string, number) = (hue(theme.accent), hue(theme.ok), hue(theme.warn));
+    // Types come in the scheme's violet, unless that is a hue taken already (in Rose Pine the accent is the violet): then its cyan,
+    // then its blue, and the violet again where none is apart from the three.
+    let kind = [5, 4, 6]
+        .into_iter()
+        .map(|at| hue(to_hsla(theme.term.ansi[at])))
+        .find(|candidate| [keyword, string, number].iter().all(|taken| apart(*candidate, *taken) > APART))
+        .unwrap_or_else(|| hue(to_hsla(theme.term.ansi[5])));
     Palette {
         ground,
         text,
-        keyword: hue(theme.accent),
-        string: hue(theme.ok),
-        number: hue(theme.warn),
-        kind: hue(violet),
+        keyword,
+        string,
+        number,
+        kind,
         comment: fit(mix(ground, text, 0.50), ground, MUTED),
         doc: fit(mix(ground, text, 0.62), ground, READABLE),
         added: hue(theme.ok),
@@ -191,8 +208,7 @@ mod tests {
             let hues = [palette.keyword, palette.string, palette.number, palette.kind];
             for (at, one) in hues.iter().enumerate() {
                 for other in &hues[at + 1..] {
-                    let (a, b) = (one.to_rgb(), other.to_rgb());
-                    let apart = (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs();
+                    let apart = apart(*one, *other);
                     assert!(apart > 0.15, "{}: two of the four hues are almost one colour ({apart:.3})", scheme.id);
                 }
             }
