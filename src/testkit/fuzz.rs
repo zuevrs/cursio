@@ -116,9 +116,7 @@ fn tsp_corpus() -> Vec<Vec<u8>> {
         'f',
         r#"{"sf":"s:1","s":2,"ops":[["text","t","append"," more"],["set","e",{"cursor":2}],["splice","t",1,2,"xy"],["del","e"]]}"#,
     );
-    let chunked = format!(
-        "\x1b_tsp;f;c=7;m=1;{{\"sf\":\"s:1\",\"s\":3,\x1b\\\x1b_tsp;f;c=7;\"ops\":[[\"text\",\"t\",\"replace\",\"done\"]]}}\x1b\\"
-    );
+    let chunked = "\x1b_tsp;f;c=7;m=1;{\"sf\":\"s:1\",\"s\":3,\x1b\\\x1b_tsp;f;c=7;\"ops\":[[\"text\",\"t\",\"replace\",\"done\"]]}\x1b\\".to_string();
     let bell = "\x1b_tsp;q;{\"q\":\"hello\"}\x07";
     let mut items = vec![open, main, more, chunked, bell.to_string()];
     items.push(apc('x', r#"{"id":"s:1"}"#));
