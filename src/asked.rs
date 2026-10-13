@@ -287,9 +287,16 @@ pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let part = file.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_vec(cache).map_err(std::io::Error::other)?)?;
-    std::fs::rename(part, file)
+    // A part of its own for each save (the process and the save in it): two windows on a project, or a window and `cursio acp --list`,
+    // keep the same answer at the same moment, and a part that they shared would be written by both and put in its place by one, the
+    // other one failing, or a half written file in its place.
+    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let part = file.with_extension(format!("json.{}.{}.part", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let kept = std::fs::write(&part, serde_json::to_vec(cache).map_err(std::io::Error::other)?).and_then(|()| std::fs::rename(&part, &file));
+    if kept.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    kept
 }
 
 // ---- what dsh keeps ----------------------------------------------------------------------------------
@@ -829,6 +836,35 @@ mod tests {
         }
         // In single quotes a dollar is a dollar.
         assert_eq!(words("agent '$HOME'"), Some(vec!["agent".into(), "$HOME".into()]));
+    }
+
+    #[test]
+    fn saves_of_one_answer_that_race_each_leave_a_whole_file_and_none_of_them_fails() {
+        let dir = std::env::temp_dir().join(format!("cursio-asked-race-{}-{}", std::process::id(), unix_now()));
+        let root = Path::new("/work/app");
+        let kept = Cache {
+            agent: "Cursor Agent".into(),
+            root: "/work/app".into(),
+            machine: None,
+            when: 1_000,
+            sessions: (0..400)
+                .map(|at| Said { title: Some(format!("A session with a title that takes a while to write {at}")), ..said("", &format!("s{at}"), "/work/app", Some(500)) })
+                .collect(),
+        };
+        // Two windows on one project, or a window and `cursio acp --list`, keep the same answer at the same moment.
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| {
+                    for _ in 0..60 {
+                        save(&dir, &kept).expect("a save that races others");
+                        assert!(load(&dir, None, "Cursor Agent", root).is_some(), "what is read meanwhile is whole");
+                    }
+                });
+            }
+        });
+        assert_eq!(load(&dir, None, "Cursor Agent", root).expect("read back").sessions.len(), 400);
+        assert_eq!(std::fs::read_dir(dir.join("asked")).unwrap().count(), 1, "no part is left beside the file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
