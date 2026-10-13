@@ -97,6 +97,7 @@ impl Workspace {
                 self.ship_stage_all(window, cx);
             }
             Command::NextWaiting => cx.emit(WorkspaceEvent::NextWaiting),
+            Command::RailOverFullScreen => cx.emit(WorkspaceEvent::RailOverFullScreen),
         }
     }
 

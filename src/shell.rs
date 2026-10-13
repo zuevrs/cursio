@@ -234,6 +234,9 @@ impl Shell {
         let window_number = None;
 
         let config_over_fullscreen = config.hotkey.over_fullscreen;
+        // The rail's windows are given their Spaces as they open: they are to know what the file says by then.
+        #[cfg(target_os = "macos")]
+        crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
         if config.terminal.tab_menu && !scripted {
@@ -716,6 +719,7 @@ impl Shell {
                 self.notifier.deliver(note.clone(), cx);
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
+            WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
         }
     }
 
@@ -961,6 +965,9 @@ impl Shell {
         if new.rail.side != old.rail.side {
             self.rail.side = new.rail.side;
             self.rail_card = None;
+        }
+        if new.rail_everywhere() != old.rail_everywhere() {
+            self.rail.set_everywhere(new.rail_everywhere());
         }
         if new.voice != old.voice {
             self.voice.reconfigure(new.voice.clone());
@@ -2393,8 +2400,8 @@ impl Shell {
         }
     }
 
-    /// Comes over full-screen apps, or stops. The system allows that only to
-    /// an app without a Dock icon, so the app's kind changes with it.
+    /// Comes over full-screen apps, or stops. The system is believed to allow that only to an app without a Dock icon
+    /// (nothing of Apple's says so, and nobody here has watched it either way), so the app's kind changes with it.
     pub fn set_over_fullscreen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         if on == self.over_fullscreen {
             return;
@@ -2422,6 +2429,47 @@ impl Shell {
         let _ = window;
         self.refresh_status();
         cx.notify();
+    }
+
+    /// The palette's "Show the Rail Over Full-Screen Apps": the switch of the menu bar's "Over Full-Screen Apps". What it
+    /// costs is said on the pill as it is done, and the same command undoes it: the Dock icon goes only because the
+    /// person asked for this, and never as a side effect of anything else.
+    fn switch_over_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = !self.over_fullscreen;
+        self.set_over_fullscreen(on, window, cx);
+        let words = if on {
+            "Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar"
+        } else {
+            "Over full-screen apps: off. The Dock icon is back"
+        };
+        self.voice.notice(words.to_string(), Instant::now());
+        self.voice_moved(None, window, cx);
+    }
+
+    /// What `cursio rail status` is told: the facts of the rail's windows, as the system has them now. A scripted run has
+    /// no window system to ask, and says so.
+    pub fn rail_answer(&self, question: &str) -> String {
+        crate::railstatus::answer(question, || self.rail_facts())
+    }
+
+    fn rail_facts(&self) -> crate::railstatus::Facts {
+        if self.scripted {
+            return crate::railstatus::Facts::scripted();
+        }
+        let panels = self.rail.panel_facts();
+        #[cfg(target_os = "macos")]
+        let (policy, meant) = (crate::macos::policy(), Some(crate::macos::rail_plan()));
+        #[cfg(not(target_os = "macos"))]
+        let (policy, meant) = (None, None);
+        crate::railstatus::Facts {
+            scripted: false,
+            policy,
+            over_fullscreen: self.over_fullscreen,
+            everywhere: self.config.rail_everywhere(),
+            shown: panels.iter().any(|panel| panel.visible),
+            meant,
+            panels,
+        }
     }
 
     /// Switches between the ordinary window and the one that drops down.

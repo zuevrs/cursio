@@ -138,6 +138,10 @@ mod rail;
 #[cfg(feature = "gui")]
 mod rail_ui;
 #[cfg(feature = "gui")]
+mod railplan;
+#[cfg(feature = "gui")]
+mod railstatus;
+#[cfg(feature = "gui")]
 mod region;
 #[cfg(feature = "gui")]
 mod region_ui;
@@ -254,6 +258,9 @@ usage: cursio                 open the window
        cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
                               the sessions that agents had before, a project's or all
                               of Codex's, newest first (cursio sessions --help)
+       cursio rail status [--json]
+                              what the rail's windows are as the system has them
+                              (Spaces, level, Dock icon), asked of the window that runs
 ";
 
 const HELP_TAIL: &str = "\
@@ -314,6 +321,8 @@ fn main() {
         Some("browser") => std::process::exit(browser::command(&rest())),
         Some("mcp") => std::process::exit(mcp::command(&rest())),
         Some("screen") => std::process::exit(screen::command(&rest())),
+        #[cfg(feature = "gui")]
+        Some("rail") => std::process::exit(railstatus::run(&rest())),
         Some("checkpoint") => std::process::exit(checkpoint::command(&rest())),
         Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
         Some("worktree") => {

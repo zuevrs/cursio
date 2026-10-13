@@ -969,9 +969,17 @@ pub struct Config {
     /// A key that works from anywhere and goes to the agent that has waited for the user longest: modifiers and a key,
     /// joined by dashes, as for the window. Empty (the default) for none.
     pub next_waiting: String,
+    /// Whether the rail's windows ask to be on every Space, which is what they do unless this says `false`
+    /// (`rail_everywhere()` is the answer; the file's own word is kept so that a default is not written out).
+    pub rail_everywhere: Option<bool>,
 }
 
 impl Config {
+    /// Whether the rail asks to be on every Space.
+    pub fn rail_everywhere(&self) -> bool {
+        self.rail_everywhere.unwrap_or(true)
+    }
+
     /// The machine called that, however it is written.
     pub fn machine(&self, name: &str) -> Option<&MachineConfig> {
         let name = name.trim();
@@ -1351,6 +1359,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Agent That Waits for You" in the palette and in the menu bar does the same.
 # next_waiting = ""
 
+# The rail (the pill of agents at the edge of the screen) is on every Space, and beside
+# an app that has the whole screen. Whether it is shown over such an app is for macOS to
+# say: it is believed to allow that only to an app without a Dock icon, which is what
+# over_fullscreen (under [hotkey]) makes Cursio. `cursio rail status` says what the
+# system has of the rail. false keeps it on the Space it was brought forward on only.
+# rail_everywhere = true
+
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
 #
@@ -1722,6 +1737,21 @@ mod tests {
         let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# next_waiting")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(Config::parse(&line).unwrap().next_waiting, "");
         assert_eq!(line.lines().count(), 1);
+    }
+
+    #[test]
+    fn the_rail_is_on_every_space_unless_the_file_says_it_is_not() {
+        assert!(Config::default().rail_everywhere());
+        assert!(Config::parse("").unwrap().rail_everywhere());
+        assert!(!Config::parse("rail_everywhere = false").unwrap().rail_everywhere());
+        assert!(Config::parse("rail_everywhere = true").unwrap().rail_everywhere());
+        assert!(Config::parse("rail_everywhere = \"no\"").is_err());
+        // The template says it, at its default. Its line is read apart from the rest: it comes after tables in the
+        // template, where a key would be one of the table's.
+        let line: String =
+            TEMPLATE.lines().filter(|line| line.starts_with("# rail_everywhere")).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1);
+        assert!(Config::parse(&line).unwrap().rail_everywhere());
     }
 
     #[test]

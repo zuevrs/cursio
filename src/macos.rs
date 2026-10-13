@@ -5,6 +5,8 @@
 //! see-through. The glass is that view.
 
 use crate::panel::Shape;
+use crate::railplan::{self, PanelPlan, Policy};
+use crate::railstatus::PanelFacts;
 use crate::summon::Frame;
 use crate::theme::Appearance;
 use gpui_kit::Window;
@@ -14,7 +16,7 @@ use objc2::{msg_send, sel, ClassType as _, MainThreadMarker};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSRunningApplication, NSScreen, NSView,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask, NSWorkspace,
 };
@@ -213,11 +215,13 @@ fn frame_of(rect: NSRect) -> Frame {
 /// Which Spaces the window may be on.
 ///
 /// Ordinarily it comes to the Space that is in front, and may sit next to an
-/// app that has the whole screen. That is as far as the system lets an app
-/// with a Dock icon go: such a window is never shown over another app's full
-/// screen. An app without one (see `Shell::set_over_fullscreen`) may, if its
-/// window is on every Space; it is shown wherever the user is, and gone
-/// everywhere when it is hidden.
+/// app that has the whole screen. That is believed to be as far as the system
+/// lets an app with a Dock icon go: such a window is believed never to be
+/// shown over another app's full screen (Apple's documentation does not say
+/// so; `cursio rail status` says what the system has of the rail). An app
+/// without a Dock icon (see `Shell::set_over_fullscreen`) may, if its window
+/// is on every Space; it is shown wherever the user is, and gone everywhere
+/// when it is hidden.
 pub fn set_spaces(window: &Window, over_fullscreen: bool) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setCollectionBehavior(if over_fullscreen {
@@ -476,10 +480,64 @@ fn set_radius(view: &NSView, radius: f64) {
     }
 }
 
+/// Whether the rail's panels are on every Space (`rail_everywhere` of the config). A panel's flags are set as it opens,
+/// in `prepare_panel`, which has no one to ask, so the shell tells it here, before the first panel and at every change
+/// of the config. On by default: the rail has always asked for it.
+static RAIL_EVERYWHERE: AtomicBool = AtomicBool::new(true);
+
+pub fn set_rail_everywhere(on: bool) {
+    RAIL_EVERYWHERE.store(on, Ordering::Relaxed);
+}
+
+/// The kind of app Cursio is now, as the system has it: with a Dock icon, or without.
+pub fn policy() -> Option<Policy> {
+    let mtm = MainThreadMarker::new()?;
+    Policy::from_number(NSApplication::sharedApplication(mtm).activationPolicy().0 as i64)
+}
+
+/// What the rail's panels are to ask of the system now.
+pub fn rail_plan() -> PanelPlan {
+    railplan::panel_plan(policy().unwrap_or(Policy::Regular), RAIL_EVERYWHERE.load(Ordering::Relaxed))
+}
+
+/// Hands a panel what `railplan` says it is to ask: how high it sits, which Spaces it is on, and that it neither goes
+/// when Cursio is not in front nor when Cursio is hidden. A floating panel is set first, because the system moves the
+/// level with it; the level that is asked for is then the last word.
+pub fn apply_plan(panel: &NSWindow, plan: &PanelPlan) {
+    if let Some(floating) = panel.downcast_ref::<NSPanel>() {
+        floating.setFloatingPanel(plan.floating);
+    }
+    panel.setLevel(plan.level as isize);
+    panel.setHidesOnDeactivate(plan.hides_on_deactivate);
+    panel.setCanHide(plan.can_hide);
+    panel.setCollectionBehavior(NSWindowCollectionBehavior(plan.behaviour as usize));
+}
+
+/// What the system has of a panel, for `cursio rail status`.
+pub fn panel_facts(native: &NSWindow, which: &str) -> PanelFacts {
+    let frame = native.frame();
+    let panel = native.downcast_ref::<NSPanel>();
+    PanelFacts {
+        which: which.to_string(),
+        class: native.class().name().to_string_lossy().into_owned(),
+        is_panel: panel.is_some(),
+        level: native.level() as i64,
+        behaviour: native.collectionBehavior().0 as u64,
+        floating: panel.is_some_and(|panel| panel.isFloatingPanel()),
+        hides_on_deactivate: native.hidesOnDeactivate(),
+        can_hide: native.canHide(),
+        visible: native.isVisible(),
+        on_active_space: native.isOnActiveSpace(),
+        frame: [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
+        screen: native.screen().map(|screen| screen.localizedName().to_string()),
+    }
+}
+
 /// What a panel at the edge of the screen asks of the system: it stays on
-/// the screen while another app is in front, in every Space, and over
-/// ordinary windows; it has no shadow of its own, which the window's margin
-/// would have outlined; and a blurred, rounded view sits behind each shape.
+/// the screen while another app is in front, in every Space (unless
+/// `rail_everywhere` is off), and over ordinary windows; it has no shadow of
+/// its own, which the window's margin would have outlined; and a blurred,
+/// rounded view sits behind each shape.
 pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) {
     let Some(panel) = ns_window(window) else {
         return;
@@ -500,18 +558,13 @@ pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) 
     // runs on the main thread, while the window is being opened.
     let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
 
-    panel.setHidesOnDeactivate(false);
     panel.setHasShadow(false);
     // GPUI makes a window without a title bar a titled one with the title
     // hidden, and the system still draws the hairline along its top edge.
     panel.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
-    // Above ordinary windows, and under what the menus open over.
-    panel.setLevel(25);
-    panel.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::FullScreenAuxiliary
-            | NSWindowCollectionBehavior::IgnoresCycle,
-    );
+    // How high it sits, which Spaces it is on and that it stays when another app is in front: `railplan` says, from
+    // `rail_everywhere` and from the kind of app Cursio is. It is given after the style, which would undo some of it.
+    apply_plan(&panel, &rail_plan());
     apply_appearance(&panel, appearance);
 
     let height = content.bounds().size.height;
@@ -591,4 +644,53 @@ pub fn primary_area() -> Option<(Frame, f64)> {
     let screen = screens.iter().next().or_else(|| NSScreen::mainScreen(mtm))?;
     let whole = screen.frame();
     Some((frame_of(screen.visibleFrame()), whole.origin.y + whole.size.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::railplan::{behaviour_words, space};
+
+    #[test]
+    fn the_numbers_the_plan_asks_with_are_the_ones_the_system_has() {
+        for (ours, theirs) in [
+            (space::ALL_SPACES, NSWindowCollectionBehavior::CanJoinAllSpaces),
+            (space::ACTIVE_SPACE, NSWindowCollectionBehavior::MoveToActiveSpace),
+            (space::STATIONARY, NSWindowCollectionBehavior::Stationary),
+            (space::IGNORES_CYCLE, NSWindowCollectionBehavior::IgnoresCycle),
+            (space::FULL_SCREEN_AUXILIARY, NSWindowCollectionBehavior::FullScreenAuxiliary),
+        ] {
+            assert_eq!(ours as usize, theirs.0);
+        }
+    }
+
+    #[test]
+    fn the_report_names_each_bit_as_the_system_does() {
+        for (bit, name) in [
+            (NSWindowCollectionBehavior::CanJoinAllSpaces, "canJoinAllSpaces"),
+            (NSWindowCollectionBehavior::MoveToActiveSpace, "moveToActiveSpace"),
+            (NSWindowCollectionBehavior::Managed, "managed"),
+            (NSWindowCollectionBehavior::Transient, "transient"),
+            (NSWindowCollectionBehavior::Stationary, "stationary"),
+            (NSWindowCollectionBehavior::ParticipatesInCycle, "participatesInCycle"),
+            (NSWindowCollectionBehavior::IgnoresCycle, "ignoresCycle"),
+            (NSWindowCollectionBehavior::FullScreenPrimary, "fullScreenPrimary"),
+            (NSWindowCollectionBehavior::FullScreenAuxiliary, "fullScreenAuxiliary"),
+            (NSWindowCollectionBehavior::FullScreenNone, "fullScreenNone"),
+            (NSWindowCollectionBehavior::FullScreenAllowsTiling, "fullScreenAllowsTiling"),
+            (NSWindowCollectionBehavior::FullScreenDisallowsTiling, "fullScreenDisallowsTiling"),
+            (NSWindowCollectionBehavior::Primary, "primary"),
+            (NSWindowCollectionBehavior::Auxiliary, "auxiliary"),
+            (NSWindowCollectionBehavior::CanJoinAllApplications, "canJoinAllApplications"),
+        ] {
+            assert_eq!(behaviour_words(bit.0 as u64), name);
+        }
+    }
+
+    #[test]
+    fn the_app_kinds_are_the_numbers_the_system_has() {
+        assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Regular.0 as i64), Some(Policy::Regular));
+        assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Accessory.0 as i64), Some(Policy::Accessory));
+        assert_eq!(Policy::from_number(objc2_app_kit::NSApplicationActivationPolicy::Prohibited.0 as i64), Some(Policy::Prohibited));
+    }
 }

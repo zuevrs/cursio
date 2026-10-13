@@ -249,6 +249,25 @@ impl Native {
         let _ = dark;
     }
 
+    /// What the panel asks of the system (which Spaces, how high) is asked again, as when `rail_everywhere` was changed.
+    pub fn apply_plan(&self) {
+        #[cfg(target_os = "macos")]
+        crate::macos::apply_plan(&self.window, &crate::macos::rail_plan());
+    }
+
+    /// What the system has of the panel, for `cursio rail status`.
+    pub fn facts(&self, which: &str) -> Option<crate::railstatus::PanelFacts> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(crate::macos::panel_facts(&self.window, which))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = which;
+            None
+        }
+    }
+
     /// The panel is going: what was kept for it is let go.
     pub fn forget(&self) {
         #[cfg(target_os = "macos")]

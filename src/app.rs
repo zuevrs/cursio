@@ -196,6 +196,38 @@ pub fn run() {
             }
         })
         .detach();
+        // `cursio rail status` asks the window what the rail's panels are. The question comes in on a thread of its own
+        // and is answered here, where the system's windows may be looked at. A scripted run listens only when it has a
+        // home of its own (`CURSIO_HOME`), so that a test never takes the place of a real window's socket.
+        if !scripted || std::env::var_os("CURSIO_HOME").is_some() {
+            let (questions, mut asked_status) =
+                futures::channel::mpsc::unbounded::<(String, std::sync::mpsc::Sender<String>)>();
+            let listening = crate::railstatus::serve(move |question| {
+                let (reply, answered) = std::sync::mpsc::channel();
+                if questions.unbounded_send((question.to_string(), reply)).is_err() {
+                    return "the window is closing\n".to_string();
+                }
+                answered
+                    .recv_timeout(std::time::Duration::from_secs(3))
+                    .unwrap_or_else(|_| "the window did not answer in time\n".to_string())
+            });
+            match listening {
+                Ok(()) => cx
+                    .spawn({
+                        let shell = shell.clone();
+                        async move |cx| {
+                            while let Some((question, reply)) = asked_status.next().await {
+                                let text = window
+                                    .update(cx, |_, _, cx| shell.update(cx, |shell, _| shell.rail_answer(&question)))
+                                    .unwrap_or_else(|_| "the window is closing\n".to_string());
+                                let _ = reply.send(text);
+                            }
+                        }
+                    })
+                    .detach(),
+                Err(error) => eprintln!("cursio: `cursio rail status` cannot be answered: {error}"),
+            }
+        }
         // A notification was clicked: the pane it was about comes to the front.
         cx.on_system_notification_response({
             let shell = shell.clone();

@@ -1625,6 +1625,28 @@ impl Host {
         }
     }
 
+    /// `rail_everywhere` was changed: what the windows that are open ask of the system is asked again, and the ones
+    /// that open later ask it too.
+    pub fn set_everywhere(&mut self, on: bool) {
+        #[cfg(target_os = "macos")]
+        crate::macos::set_rail_everywhere(on);
+        #[cfg(not(target_os = "macos"))]
+        let _ = on;
+        for panel in [&self.pill, &self.card].into_iter().flatten() {
+            if let Some(native) = &panel.native {
+                native.apply_plan();
+            }
+        }
+    }
+
+    /// What the system has of the rail's windows that are open, for `cursio rail status`.
+    pub fn panel_facts(&self) -> Vec<crate::railstatus::PanelFacts> {
+        [("pill", &self.pill), ("card", &self.card)]
+            .into_iter()
+            .filter_map(|(which, panel)| panel.as_ref()?.native.as_ref()?.facts(which))
+            .collect()
+    }
+
     /// Whether the rail is to be on the screen, given how things are.
     pub fn wanted(&mut self, agents: &[Agent], window_in_front: bool) -> bool {
         // The limits of the agents are read only while Cursio is the app in front (see `limits`), which is said here.
