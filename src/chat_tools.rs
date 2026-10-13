@@ -1,0 +1,796 @@
+//! What the rows of the tools say beyond their titles, as data and not as pictures: the verb and the object of a title, the paths, the
+//! hits of a search, the page of a fetch, the server of a tool, the lines that a read began and ended at, the tree that the calls of
+//! child agents make (`Tree`), and the plan that is pinned over the field (`Strip`). The window (`chat_ui`, `chat_ui/rich`) sets them.
+//! Everything is a function of the items of the conversation, so that it is tried without a window.
+
+use crate::acp::{Detail, StepStatus};
+use crate::chat::{Item, Tool, ToolState};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// The kind that says a call starts a child agent (see `acp::child`).
+pub const SUBAGENT: &str = "subagent";
+
+// ---- what a command printed ------------------------------------------------------------------------------------------
+
+/// What a line of output says without the escapes of the terminal that was to show it: colours, cursor moves and titles are not
+/// words (a person reads the words, and a card that kept the escapes would show their bytes), and what a progress bar wrote before
+/// a carriage return was written over by what follows it.
+pub fn strip_ansi(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // A control sequence ends at the first byte of 0x40 to 0x7e after its parameters.
+                Some('[') => {
+                    for next in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                // A command of the operating system ends at the bell or at the escape that begins the string terminator.
+                Some(']') => {
+                    while let Some(next) = chars.next() {
+                        if next == '\u{7}' {
+                            break;
+                        }
+                        if next == '\u{1b}' {
+                            chars.next_if_eq(&'\\');
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\t' => plain.push('\t'),
+            c if c.is_control() && c != '\r' => {}
+            c => plain.push(c),
+        }
+    }
+    // A line that was written over: what it comes to is what follows the last return that has something after it.
+    match plain.trim_end_matches('\r').rsplit('\r').next() {
+        Some(last) if plain.contains('\r') => last.to_string(),
+        _ => plain.trim_end_matches('\r').to_string(),
+    }
+}
+
+/// The lines that a command printed, the last `most` of them, and how many came before those: a card shows how a command ended,
+/// which is at its end.
+pub fn tail(lines: &[String], most: usize) -> (usize, &[String]) {
+    let before = lines.len().saturating_sub(most);
+    (before, &lines[before..])
+}
+
+/// The printed lines of the details, without the escapes of the terminal, and the notes that stand for lines that were left out:
+/// how many were left out, in all.
+pub fn printed(details: &[Detail]) -> (Vec<String>, usize) {
+    let mut left = 0;
+    let lines = details
+        .iter()
+        .filter_map(|detail| match detail {
+            Detail::Output(text) => Some(strip_ansi(text)),
+            Detail::Left(count) | Detail::More(count) => {
+                left += count;
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    (lines, left)
+}
+
+// ---- what a title says ---------------------------------------------------------------------------------------------
+
+/// A title as a verb and what it was done to: `Read` and `src/main.rs`. The verb is of the kind of the call and of how it is going
+/// (`Running` while it does, `Ran` when it did, `Run` when it was stopped before it did), and is not the word that the agent put first:
+/// agents word that as they like.
+pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
+    let going = state == ToolState::Running;
+    let title = tool.title.trim();
+    let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
+        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "$"], "Running", if state == ToolState::Stopped { "Run" } else { "Ran" }),
+        "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
+        "edit" => {
+            let wrote = first_word(title).is_some_and(|word| matches!(word.as_str(), "write" | "writing" | "wrote" | "create" | "creating" | "created"));
+            (
+                &["edit", "editing", "edited", "write", "writing", "wrote", "create", "creating", "created", "update", "updating", "modify", "patch", "apply"],
+                if wrote { "Writing" } else { "Editing" },
+                match (wrote, state == ToolState::Stopped) {
+                    (true, true) => "Write",
+                    (true, false) => "Wrote",
+                    (false, true) => "Edit",
+                    (false, false) => "Edited",
+                },
+            )
+        }
+        "delete" => (&["delete", "deleting", "remove", "removing", "rm"], "Deleting", "Deleted"),
+        "move" => (&["move", "moving", "rename", "renaming", "mv"], "Moving", "Moved"),
+        "search" => (&["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"], "Searching", if state == ToolState::Stopped { "Search" } else { "Searched" }),
+        "fetch" => (&["fetch", "fetching", "fetched", "webfetch", "web"], "Fetching", if state == ToolState::Stopped { "Fetch" } else { "Fetched" }),
+        _ => (&[], "", ""),
+    };
+    let object = match first_word(title) {
+        Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
+        _ => title,
+    };
+    // What a command is is its words, which the agent may put in quotes of its own.
+    let object = if tool.kind == "execute" { object.trim_matches('`').trim() } else { object };
+    let object = if object.is_empty() { title } else { object };
+    (if going { now } else { then }.to_string(), object.to_string())
+}
+
+/// The first word of a title in lower case, without the punctuation that may follow it.
+fn first_word(title: &str) -> Option<String> {
+    title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_lowercase())
+}
+
+/// A path as the folder it is in, with its last slash, and the name of the file: the folder is said quietly and the name is not.
+pub fn split_path(path: &str) -> (&str, &str) {
+    let path = path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+    match path.rfind('/') {
+        Some(at) if at + 1 < path.len() => (&path[..=at], &path[at + 1..]),
+        _ => ("", path),
+    }
+}
+
+// ---- reading, searching, fetching, calling tools of servers --------------------------------------------------------------------------
+
+/// The number that a tool put before a line of a file it printed (`cat -n`: `  12\t`, `12\u{2192}`).
+fn number_of(line: &str) -> Option<usize> {
+    let digits = line.trim_start_matches(' ');
+    let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+    match digits[count..].chars().next() {
+        Some('\t' | '\u{2192}') if count > 0 => digits[..count].parse().ok(),
+        _ => None,
+    }
+}
+
+/// The lines of a file that a read printed, from the number of the first to that of the last, when the tool numbered them.
+pub fn range(lines: &[String]) -> Option<(usize, usize)> {
+    let first = lines.iter().find_map(|line| number_of(line))?;
+    let last = lines.iter().rev().find_map(|line| number_of(line))?;
+    (first <= last).then_some((first, last))
+}
+
+/// A place in a file that a search found: the path, and the line when the tool said it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub path: String,
+    pub line: Option<usize>,
+}
+
+/// The places that a search found among what it printed, and the lines that were not places (what it says of itself: `No matches`).
+/// A place is `path:line:text`, `path:line` or a path of its own on a line; a line of words is not one.
+pub fn hits(lines: &[String]) -> (Vec<Hit>, Vec<String>) {
+    let (mut found, mut others) = (Vec::new(), Vec::new());
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        match hit_of(line) {
+            Some(hit) => found.push(hit),
+            None => others.push(line.to_string()),
+        }
+    }
+    (found, others)
+}
+
+fn hit_of(line: &str) -> Option<Hit> {
+    // A path has a folder in it or a name that ends in an extension; a word that ends a sentence is not one.
+    let pathy = |path: &str| {
+        !path.is_empty()
+            && path.len() < 300
+            && !path.contains(char::is_whitespace)
+            && (path.contains('/') || path.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && (1..=8).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric())))
+    };
+    if let Some((path, rest)) = line.split_once(':') {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if pathy(path) && digits > 0 && rest[digits..].chars().next().is_none_or(|next| next == ':') {
+            return Some(Hit { path: path.to_string(), line: rest[..digits].parse().ok() });
+        }
+    }
+    pathy(line).then(|| Hit { path: line.to_string(), line: None })
+}
+
+/// The page that a fetch was of: where, in words that are quick to read, and what it is called when what it printed says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub url: String,
+    pub host: String,
+    pub path: String,
+    pub title: Option<String>,
+    /// How the server answered, when what the tool printed says it.
+    pub status: Option<u16>,
+}
+
+/// The page of a fetch: the address in its title (only `http` and `https` are addresses that are opened), and, among the lines that it
+/// printed, its title (`<title>`, a first heading, a `Title:` line) and the status (`HTTP/1.1 200 OK`, `Status: 404`).
+pub fn page(title: &str, lines: &[String]) -> Option<Page> {
+    let word = title.split_whitespace().find(|word| word.contains("://"))?;
+    let url = word.trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | '(' | ')' | '<' | '>' | ',' | '.' | ';'));
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = match rest.find(['/', '?', '#']) {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let host = host.rsplit('@').next().unwrap_or(host);
+    if host.is_empty() {
+        return None;
+    }
+    let mut name = None;
+    let mut status = None;
+    for line in lines.iter().take(40) {
+        let line = line.trim();
+        let lower = line.to_lowercase();
+        if status.is_none() {
+            let code = lower
+                .strip_prefix("http/")
+                .and_then(|rest| rest.split_whitespace().nth(1))
+                .or_else(|| lower.strip_prefix("status:").or_else(|| lower.strip_prefix("status code:")).map(str::trim));
+            status = code.and_then(|code| code.split_whitespace().next()).and_then(|code| code.parse::<u16>().ok()).filter(|code| (100..600).contains(code));
+        }
+        if name.is_none() {
+            let found = if let (Some(open), Some(close)) = (lower.find("<title>"), lower.find("</title>")) {
+                line.get(open + 7..close)
+            } else if let Some(heading) = line.strip_prefix("# ") {
+                Some(heading)
+            } else {
+                lower.strip_prefix("title:").map(|_| line[6..].trim())
+            };
+            name = found.map(str::trim).filter(|found| !found.is_empty()).map(|found| found.chars().take(120).collect());
+        }
+    }
+    Some(Page { url: url.to_string(), host: host.to_string(), path: path.to_string(), title: name, status })
+}
+
+/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB`.
+pub fn size_words(bytes: usize) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..102_400 => format!("{:.1} KB", bytes as f64 / 1024.0).replace(".0 KB", " KB"),
+        102_400..1_048_576 => format!("{} KB", bytes / 1024),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
+
+/// The server and the tool of a call of a tool of a server, as agents word it: `mcp__github__search_issues` (Claude Code, omp),
+/// `Tool: github/search_issues` (Codex).
+pub fn server_of(title: &str) -> Option<(String, String)> {
+    if let Some(rest) = title.trim().strip_prefix("mcp__") {
+        let (server, tool) = rest.split_once("__")?;
+        return (!server.is_empty() && !tool.is_empty()).then(|| (server.to_string(), tool.to_string()));
+    }
+    let rest = title.trim().strip_prefix("Tool: ")?;
+    let (server, tool) = rest.split_once('/')?;
+    (!server.is_empty() && !tool.is_empty()).then(|| (server.trim().to_string(), tool.trim().to_string()))
+}
+
+// ---- the tree of child agents ---------------------------------------------------------------------------------------------
+
+/// How the calls of the conversation belong to each other: a call of a child agent is a step of the call that began the child, which
+/// is shown with it and not among the others. It is by the turn: an agent may number its calls again in the next turn.
+#[derive(Clone, Debug, Default)]
+pub struct Tree {
+    /// For each item, the item it is a step of.
+    parent: Vec<Option<usize>>,
+    /// The steps of each item that has some, in the order that they came.
+    steps: HashMap<usize, Vec<usize>>,
+    /// For each item, whether the turn it is of is over: a call that is at work in a turn that is over is not.
+    over: Vec<bool>,
+}
+
+/// How many levels of calls are shown inside each other: what is deeper is shown flat, in the last.
+pub const DEPTH: usize = 3;
+
+impl Tree {
+    pub fn of(items: &[Item]) -> Tree {
+        let mut tree = Tree { parent: vec![None; items.len()], steps: HashMap::new(), over: vec![false; items.len()] };
+        // The calls that start a child agent, by turn and id.
+        let mut starts: HashMap<(usize, &str), usize> = HashMap::new();
+        let mut turn_of = vec![0usize; items.len()];
+        let mut turn = 0;
+        for (at, item) in items.iter().enumerate() {
+            turn_of[at] = turn;
+            match item {
+                Item::User { queued: false, .. } => turn = at + 1,
+                Item::Tool(tool) if starts_child(tool) => {
+                    starts.insert((turn, tool.id.as_str()), at);
+                }
+                _ => {}
+            }
+        }
+        // A step is of the call that began the child, wherever it is in the turn: the call may have been told of after its steps.
+        for (at, item) in items.iter().enumerate() {
+            let Item::Tool(tool) = item else { continue };
+            let Some(parent) = tool.parent.as_deref().and_then(|id| starts.get(&(turn_of[at], id))).copied() else { continue };
+            if parent != at {
+                tree.parent[at] = Some(parent);
+            }
+        }
+        // Calls that are steps of each other round and round are of no call: they are shown, where they are, one by one.
+        for at in 0..items.len() {
+            let (mut up, mut hops) = (tree.parent[at], 0);
+            while let Some(parent) = up {
+                hops += 1;
+                if parent == at || hops > 32 {
+                    tree.parent[at] = None;
+                    break;
+                }
+                up = tree.parent[parent];
+            }
+        }
+        for (at, parent) in tree.parent.iter().enumerate() {
+            if let Some(parent) = parent {
+                tree.steps.entry(*parent).or_default().push(at);
+            }
+        }
+        let mut closed = false;
+        for (at, item) in items.iter().enumerate().rev() {
+            tree.over[at] = closed;
+            match item {
+                Item::Footer { .. } => closed = true,
+                Item::User { queued: false, .. } => closed = false,
+                _ => {}
+            }
+        }
+        tree
+    }
+
+    /// The call that the item is a step of.
+    pub fn parent(&self, at: usize) -> Option<usize> {
+        self.parent.get(at).copied().flatten()
+    }
+
+    /// The steps of a call that started a child, in the order that they came.
+    pub fn steps(&self, at: usize) -> &[usize] {
+        self.steps.get(&at).map_or(&[], Vec::as_slice)
+    }
+
+    /// How a call is, as far as it can be told: a call that is at work in a turn that is over is not (the agent never said that it
+    /// ended: the turn was cut, or the agent forgot), and is shown as stopped, not as a wheel that turns for good.
+    pub fn state(&self, items: &[Item], at: usize) -> ToolState {
+        match items.get(at) {
+            Some(Item::Tool(tool)) if tool.state == ToolState::Running && self.over.get(at).copied().unwrap_or(false) => ToolState::Stopped,
+            Some(Item::Tool(tool)) => tool.state,
+            _ => ToolState::Done,
+        }
+    }
+
+    /// What a call that started a child came to, counting every call of it, and of its own children, down to `DEPTH` levels and no
+    /// further (a loop that is not seen by `of` cannot make it go on).
+    pub fn family(&self, items: &[Item], at: usize) -> Family {
+        let mut family = Family::default();
+        let mut stack: Vec<(usize, usize)> = self.steps(at).iter().map(|step| (*step, 1)).collect();
+        while let Some((step, level)) = stack.pop() {
+            if family.calls >= 100_000 {
+                break;
+            }
+            family.calls += 1;
+            match self.state(items, step) {
+                ToolState::Running => family.running += 1,
+                ToolState::Failed => family.failed += 1,
+                _ => {}
+            }
+            if level < 16 {
+                stack.extend(self.steps(step).iter().map(|next| (*next, level + 1)));
+            }
+        }
+        family
+    }
+
+    /// How many child agents are at work: calls that started one and are not ended, in a turn that is not over.
+    pub fn running(&self, items: &[Item]) -> usize {
+        items
+            .iter()
+            .enumerate()
+            .filter(|(at, item)| matches!(item, Item::Tool(tool) if starts_child(tool) && self.state(items, *at) == ToolState::Running))
+            .count()
+    }
+
+    /// What tells a call that started a child from what it was, when its steps changed: the row of it is of all that it holds.
+    pub fn signature(&self, items: &[Item], at: usize) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        let mut stack: Vec<usize> = self.steps(at).to_vec();
+        let mut seen = 0;
+        while let Some(step) = stack.pop() {
+            seen += 1;
+            if seen > 100_000 {
+                break;
+            }
+            if let Some(Item::Tool(tool)) = items.get(step) {
+                (&tool.title, tool.details.len(), tool.whole.len(), self.state(items, step) as u8, &tool.args).hash(&mut hasher);
+            }
+            stack.extend_from_slice(self.steps(step));
+        }
+        (self.state(items, at) as u8).hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// Whether a call starts a child agent.
+pub fn starts_child(tool: &Tool) -> bool {
+    tool.kind == SUBAGENT || tool.agent.is_some()
+}
+
+/// What the steps of a call that started a child came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Family {
+    pub calls: usize,
+    pub running: usize,
+    pub failed: usize,
+}
+
+/// `3 subagents running`, for the line that says the agent is at work; nothing when none is.
+pub fn running_words(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 subagent running".to_string()),
+        _ => Some(format!("{count} subagents running")),
+    }
+}
+
+/// How many calls a child agent made, in words: `1 call`, `12 calls`.
+pub fn calls_words(count: usize) -> String {
+    if count == 1 { "1 call".to_string() } else { format!("{count} calls") }
+}
+
+// ---- the plan that is pinned over the field --------------------------------------------------------------------------
+
+/// How long `Plan done` is said, before the strip is gone.
+pub const DONE_FOR: Duration = Duration::from_secs(4);
+
+/// What the strip over the field says of the plan of the turn that was last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Strip {
+    /// The item of the plan, which the row of it in the conversation is.
+    pub item: usize,
+    pub done: usize,
+    pub of: usize,
+    /// The step at work, if one is.
+    pub doing: Option<String>,
+    /// All of it is done: the strip says so for a moment.
+    pub finished: bool,
+}
+
+impl Strip {
+    /// `Plan 2/5`, or `Plan done`.
+    pub fn words(&self) -> String {
+        if self.finished { "Plan done".to_string() } else { format!("Plan {}/{}", self.done, self.of) }
+    }
+}
+
+/// What the window has seen of the plan: for the moment that `Plan done` is said, it is to have seen a plan that was not done.
+#[derive(Clone, Debug, Default)]
+pub struct Seen {
+    /// The plan that was seen with steps still to take.
+    unfinished: Option<usize>,
+    /// When the plan that is all done was first seen to be, when it was seen that it was not before.
+    finished: Option<(usize, Instant)>,
+}
+
+impl Seen {
+    /// Whether a strip is still to go (the moment of `Plan done` is on): the window is to look again then.
+    pub fn flashing(&self, now: Instant) -> bool {
+        self.finished.is_some_and(|(_, at)| now.saturating_duration_since(at) < DONE_FOR)
+    }
+}
+
+/// The strip: the plan of the turn that was last (the last that the user began), while the agent is at it (`working`) and it has steps to
+/// take; and, for a moment, where it was seen to be done. A plan of a turn that is over with steps not taken is not at work any more
+/// (the chip over the field was gone then, too), and one of a turn before is not pinned: it is a row of the conversation, as it was.
+pub fn strip(items: &[Item], working: bool, seen: &mut Seen, now: Instant) -> Option<Strip> {
+    let turn = items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let (item, steps) = items.iter().enumerate().skip(turn).rev().find_map(|(at, item)| match item {
+        Item::Plan(steps) => Some((at, steps)),
+        _ => None,
+    })?;
+    if steps.is_empty() {
+        return None;
+    }
+    let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
+    let doing = steps.iter().find(|step| step.status == StepStatus::Doing).map(|step| step.what.clone());
+    let strip = Strip { item, done, of: steps.len(), doing, finished: done == steps.len() };
+    if !strip.finished {
+        seen.unfinished = Some(item);
+        seen.finished = None;
+        return working.then_some(strip);
+    }
+    // All of it is done: said for a moment, when it was seen at work before.
+    if seen.unfinished == Some(item) && seen.finished.is_none_or(|(was, _)| was != item) {
+        seen.finished = Some((item, now));
+    }
+    seen.finished.filter(|(was, at)| *was == item && now.saturating_duration_since(*at) < DONE_FOR).map(|_| strip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::Step;
+    use crate::chat::How;
+
+    fn tool(id: &str, kind: &str, parent: Option<&str>, state: ToolState) -> Item {
+        Item::Tool(Tool {
+            id: id.into(),
+            title: format!("{kind} {id}"),
+            kind: kind.into(),
+            state,
+            details: vec![],
+            whole: vec![],
+            parent: parent.map(Into::into),
+            agent: None,
+            args: None,
+        })
+    }
+
+    fn user() -> Item {
+        Item::User { text: "go".into(), queued: false, files: vec![] }
+    }
+
+    fn done() -> Item {
+        Item::Footer { how: How::Fine, words: "done".into(), secs: 1 }
+    }
+
+    fn lines(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    #[test]
+    fn the_escapes_of_a_terminal_are_not_words_and_a_line_that_was_written_over_is_what_it_came_to() {
+        assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m and \u{1b}[1;4mbold\u{1b}[m"), "red and bold");
+        assert_eq!(strip_ansi("\u{1b}]0;title\u{7}ready\u{1b}]8;;http://x\u{1b}\\link\u{1b}]8;;\u{1b}\\"), "readylink");
+        assert_eq!(strip_ansi("\u{1b}[2K\u{1b}[1Gbuilding 30%\rbuilding 60%\rbuilding 100%"), "building 100%");
+        assert_eq!(strip_ansi("plain\r"), "plain");
+        assert_eq!(strip_ansi("tab\there\u{7}"), "tab\there");
+        assert_eq!(strip_ansi("cut \u{1b}"), "cut ");
+        assert_eq!(strip_ansi("\u{1b}[31"), "");
+        assert_eq!(strip_ansi("caf\u{e9} \u{2192} ok"), "caf\u{e9} \u{2192} ok");
+    }
+
+    #[test]
+    fn the_tail_of_what_a_command_printed_and_how_much_came_before_it() {
+        let all = lines(&["1", "2", "3", "4", "5"]);
+        assert_eq!(tail(&all, 3), (2, &all[2..]));
+        assert_eq!(tail(&all, 9), (0, &all[..]));
+        assert_eq!(tail(&all, 0), (5, &all[5..]));
+        let (printed, left) = printed(&[Detail::Output("a".into()), Detail::Left(40), Detail::Output("\u{1b}[32mz\u{1b}[0m".into()), Detail::Exit(1), Detail::More(2)]);
+        assert_eq!((printed, left), (lines(&["a", "z"]), 42));
+    }
+
+    fn call(kind: &str, title: &str) -> Tool {
+        let Item::Tool(tool) = tool("t", kind, None, ToolState::Done) else { unreachable!() };
+        Tool { title: title.into(), ..tool }
+    }
+
+    #[test]
+    fn a_title_is_a_verb_of_the_kind_and_how_it_goes_and_what_it_was_done_to() {
+        let said = |kind: &str, title: &str, state| words(&call(kind, title), state);
+        assert_eq!(said("read", "Read src/main.rs", ToolState::Done), ("Read".into(), "src/main.rs".into()));
+        assert_eq!(said("read", "src/main.rs", ToolState::Running), ("Reading".into(), "src/main.rs".into()));
+        assert_eq!(said("execute", "`cargo test --release`", ToolState::Done), ("Ran".into(), "cargo test --release".into()));
+        assert_eq!(said("execute", "Run cargo build", ToolState::Running), ("Running".into(), "cargo build".into()));
+        assert_eq!(said("execute", "Bash: ls -la", ToolState::Failed), ("Ran".into(), "ls -la".into()));
+        // A call that was stopped did not do it: the verb says what it was to do.
+        assert_eq!(said("execute", "cargo build", ToolState::Stopped), ("Run".into(), "cargo build".into()));
+        assert_eq!(said("fetch", "Fetch https://a.io", ToolState::Stopped).0, "Fetch");
+        assert_eq!(said("edit", "Edit src/chat.rs", ToolState::Done), ("Edited".into(), "src/chat.rs".into()));
+        assert_eq!(said("edit", "Write NOTES.md", ToolState::Done), ("Wrote".into(), "NOTES.md".into()));
+        assert_eq!(said("edit", "Write NOTES.md", ToolState::Running), ("Writing".into(), "NOTES.md".into()));
+        assert_eq!(said("search", "grep \"fn main\" src", ToolState::Done), ("Searched".into(), "\"fn main\" src".into()));
+        assert_eq!(said("fetch", "Fetch https://example.com/docs", ToolState::Done), ("Fetched".into(), "https://example.com/docs".into()));
+        assert_eq!(said("delete", "Delete old.rs", ToolState::Done), ("Deleted".into(), "old.rs".into()));
+        // A title that is only the verb is its own object; a word that is not a verb of the kind stays.
+        assert_eq!(said("read", "Read", ToolState::Done).1, "Read");
+        assert_eq!(said("read", "Reader of files", ToolState::Done).1, "Reader of files");
+        assert_eq!(said("execute", "", ToolState::Done).1, "");
+    }
+
+    #[test]
+    fn a_path_is_a_folder_said_quietly_and_a_name() {
+        assert_eq!(split_path("src/workspace/card.rs"), ("src/workspace/", "card.rs"));
+        assert_eq!(split_path("/Users/me/p/NOTES.md"), ("/Users/me/p/", "NOTES.md"));
+        assert_eq!(split_path("Cargo.toml"), ("", "Cargo.toml"));
+        assert_eq!(split_path("`src/a.rs`"), ("src/", "a.rs"));
+        assert_eq!(split_path("src/"), ("", "src/"));
+        assert_eq!(split_path(""), ("", ""));
+    }
+
+    #[test]
+    fn the_lines_that_a_read_began_and_ended_at_are_told_by_the_numbers_the_tool_put_before_them() {
+        assert_eq!(range(&lines(&["    10\tfn a() {", "    11\t}", "    12\t"])), Some((10, 12)));
+        assert_eq!(range(&lines(&["     1\u{2192}use x;", "     2\u{2192}"])), Some((1, 2)));
+        assert_eq!(range(&lines(&["fn a() {", "}"])), None);
+        assert_eq!(range(&lines(&["3 apples", "4 pears"])), None);
+        assert_eq!(range(&lines(&["    12\ta", "    11\tb"])), None);
+        assert_eq!(range(&[]), None);
+    }
+
+    #[test]
+    fn a_search_that_prints_places_has_them_as_places_and_what_else_it_says_as_words() {
+        let (found, others) = hits(&lines(&["src/chat.rs:12:fn main() {", "src/chat_ui.rs:340", "README.md", "", "No matches in docs", "a:b", "weird path/with space.rs:3:x"]));
+        assert_eq!(
+            found,
+            [
+                Hit { path: "src/chat.rs".into(), line: Some(12) },
+                Hit { path: "src/chat_ui.rs".into(), line: Some(340) },
+                Hit { path: "README.md".into(), line: None },
+            ]
+        );
+        assert_eq!(others, ["No matches in docs", "a:b", "weird path/with space.rs:3:x"]);
+        // A time is not a place, nor is a sentence that has a dot in it.
+        assert!(hits(&lines(&["12:30:45 started", "Done."])).0.is_empty());
+        assert_eq!(hits(&lines(&["src/x.rs:7:"])).0, [Hit { path: "src/x.rs".into(), line: Some(7) }]);
+    }
+
+    #[test]
+    fn a_fetch_is_a_host_a_path_and_what_the_page_is_called_when_it_says() {
+        let got = page("Fetch https://docs.example.com/guide/start?x=1#top", &lines(&["HTTP/1.1 404 Not Found", "<title> The Guide </title>", "body"])).unwrap();
+        assert_eq!((got.host.as_str(), got.path.as_str()), ("docs.example.com", "/guide/start?x=1#top"));
+        assert_eq!((got.title.as_deref(), got.status), (Some("The Guide"), Some(404)));
+        let got = page("WebFetch `https://example.com`.", &lines(&["# Example Domain", "text"])).unwrap();
+        assert_eq!((got.url.as_str(), got.host.as_str(), got.path.as_str(), got.title.as_deref(), got.status), ("https://example.com", "example.com", "", Some("Example Domain"), None));
+        assert_eq!(page("Fetch https://u:p@host.io:8080/x", &lines(&["Status: 200 OK", "Title: Hi"])).map(|got| (got.host, got.status, got.title)), Some(("host.io:8080".into(), Some(200), Some("Hi".into()))));
+        // What is not a web address is not opened.
+        assert_eq!(page("Fetch ftp://example.com/x", &[]), None);
+        assert_eq!(page("Fetch example.com", &[]), None);
+        assert_eq!(page("Fetch https://", &[]), None);
+        assert_eq!(page("Fetch https://example.com/", &lines(&["HTTP/2 99999", "Status: 700"])).map(|got| got.status), Some(None));
+    }
+
+    #[test]
+    fn sizes_are_said_in_the_units_that_a_person_reads() {
+        assert_eq!([0, 812, 1024, 2048, 12_800, 150_000, 2_000_000].map(size_words), ["0 B", "812 B", "1 KB", "2 KB", "12.5 KB", "146 KB", "1.9 MB"]);
+    }
+
+    #[test]
+    fn a_tool_of_a_server_is_its_server_and_its_tool() {
+        assert_eq!(server_of("mcp__github__search_issues"), Some(("github".into(), "search_issues".into())));
+        assert_eq!(server_of("mcp__fs__read__file"), Some(("fs".into(), "read__file".into())));
+        assert_eq!(server_of("Tool: github/get_issue"), Some(("github".into(), "get_issue".into())));
+        for none in ["mcp__github", "mcp____x", "Tool: nothing", "Read a.rs", ""] {
+            assert_eq!(server_of(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn the_steps_of_a_child_are_with_the_call_that_began_it_in_the_order_they_came() {
+        let items = vec![
+            user(),
+            tool("t1", SUBAGENT, None, ToolState::Running),
+            tool("t2", SUBAGENT, None, ToolState::Running),
+            tool("a", "read", Some("t1"), ToolState::Done),
+            tool("b", "read", Some("t2"), ToolState::Running),
+            tool("c", "execute", Some("t1"), ToolState::Failed),
+            tool("plain", "read", None, ToolState::Done),
+        ];
+        let tree = Tree::of(&items);
+        assert_eq!((tree.steps(1), tree.steps(2)), (&[3, 5][..], &[4][..]));
+        assert_eq!((tree.parent(3), tree.parent(4), tree.parent(1), tree.parent(6)), (Some(1), Some(2), None, None));
+        assert_eq!(tree.family(&items, 1), Family { calls: 2, running: 0, failed: 1 });
+        assert_eq!(tree.family(&items, 2), Family { calls: 1, running: 1, failed: 0 });
+        assert_eq!(tree.family(&items, 6), Family::default());
+        assert_eq!(tree.running(&items), 2);
+        assert_eq!(running_words(tree.running(&items)).as_deref(), Some("2 subagents running"));
+    }
+
+    #[test]
+    fn a_step_that_is_told_before_its_call_is_still_its_step_and_a_step_of_another_turn_is_not() {
+        let items = vec![
+            user(),
+            tool("late", "read", Some("t1"), ToolState::Running),
+            tool("t1", SUBAGENT, None, ToolState::Running),
+            done(),
+            user(),
+            // The next turn numbers its calls again: this one is of no call of the turn before.
+            tool("x", "read", Some("t1"), ToolState::Done),
+        ];
+        let tree = Tree::of(&items);
+        assert_eq!((tree.parent(1), tree.steps(2)), (Some(2), &[1][..]));
+        assert_eq!(tree.parent(5), None);
+        // A step of a call that is not one that starts a child is shown where it is.
+        let items = vec![user(), tool("r", "read", None, ToolState::Done), tool("s", "read", Some("r"), ToolState::Done), tool("m", "read", Some("nobody"), ToolState::Done)];
+        let tree = Tree::of(&items);
+        assert_eq!((tree.parent(2), tree.parent(3)), (None, None));
+    }
+
+    #[test]
+    fn calls_that_are_steps_of_each_other_round_and_round_are_shown_as_they_are_and_a_call_is_not_its_own_step() {
+        let items = vec![tool("a", SUBAGENT, Some("b"), ToolState::Running), tool("b", SUBAGENT, Some("a"), ToolState::Running), tool("c", SUBAGENT, Some("c"), ToolState::Running)];
+        let tree = Tree::of(&items);
+        // Each is of no call that holds it; no row is lost.
+        assert!((0..3).all(|at| tree.parent(at).is_none() || tree.parent(tree.parent(at).unwrap()).is_none()), "{tree:?}");
+        assert_eq!(tree.parent(2), None);
+        assert!(tree.family(&items, 0).calls <= 1);
+        assert!(tree.running(&items) >= 1);
+        // A chain of children of children has the calls of all its levels.
+        let mut deep = vec![user(), tool("t0", SUBAGENT, None, ToolState::Running)];
+        for level in 1..6 {
+            deep.push(tool(&format!("t{level}"), SUBAGENT, Some(&format!("t{}", level - 1)), ToolState::Running));
+        }
+        deep.push(tool("leaf", "read", Some("t5"), ToolState::Done));
+        let tree = Tree::of(&deep);
+        assert_eq!(tree.family(&deep, 1), Family { calls: 6, running: 5, failed: 0 });
+    }
+
+    #[test]
+    fn a_call_that_never_ended_is_not_at_work_in_a_turn_that_is_over() {
+        let items = vec![user(), tool("t1", SUBAGENT, None, ToolState::Running), tool("a", "read", Some("t1"), ToolState::Running), done(), user(), tool("t2", SUBAGENT, None, ToolState::Running)];
+        let tree = Tree::of(&items);
+        assert_eq!((tree.state(&items, 1), tree.state(&items, 2)), (ToolState::Stopped, ToolState::Stopped));
+        // The turn that goes on has its calls at work.
+        assert_eq!(tree.state(&items, 5), ToolState::Running);
+        assert_eq!(tree.family(&items, 1), Family { calls: 1, running: 0, failed: 0 });
+        assert_eq!(tree.running(&items), 1);
+        // What came to its end is as it ended.
+        let items = vec![user(), tool("t", SUBAGENT, None, ToolState::Failed), done()];
+        assert_eq!(Tree::of(&items).state(&items, 1), ToolState::Failed);
+    }
+
+    #[test]
+    fn what_a_child_holds_changes_the_signature_of_its_call_and_nothing_else_does() {
+        let items = |state| vec![user(), tool("t1", SUBAGENT, None, ToolState::Running), tool("a", "read", Some("t1"), state), tool("z", "read", None, ToolState::Running)];
+        let one = items(ToolState::Running);
+        let (tree, other) = (Tree::of(&one), items(ToolState::Done));
+        let changed = Tree::of(&other);
+        assert_ne!(tree.signature(&one, 1), changed.signature(&other, 1));
+        assert_eq!(tree.signature(&one, 1), Tree::of(&one).signature(&one, 1));
+        assert_eq!(tree.signature(&one, 3), changed.signature(&other, 3));
+    }
+
+    #[test]
+    fn the_words_for_what_is_at_work() {
+        assert_eq!((running_words(0), running_words(1).as_deref(), running_words(12).as_deref()), (None, Some("1 subagent running"), Some("12 subagents running")));
+        assert_eq!((calls_words(1), calls_words(0), calls_words(14)), ("1 call".into(), "0 calls".into(), "14 calls".into()));
+    }
+
+    fn plan(steps: &[(&str, StepStatus)]) -> Item {
+        Item::Plan(steps.iter().map(|(what, status)| Step { what: (*what).into(), status: *status }).collect())
+    }
+
+    #[test]
+    fn the_plan_is_pinned_while_it_has_steps_to_take_and_says_it_is_done_for_a_moment() {
+        let now = Instant::now();
+        let mut seen = Seen::default();
+        let begun = vec![user(), plan(&[("Read", StepStatus::Doing), ("Change", StepStatus::Pending)])];
+        let got = strip(&begun, true, &mut seen, now).unwrap();
+        assert_eq!((got.words().as_str(), got.item, got.doing.as_deref(), got.finished), ("Plan 0/2", 1, Some("Read"), false));
+        let half = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Doing)])];
+        assert_eq!(strip(&half, true, &mut seen, now).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
+        // All of it done: said, then gone.
+        let all = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Done)])];
+        let got = strip(&all, true, &mut seen, now + Duration::from_secs(1)).unwrap();
+        assert_eq!((got.words().as_str(), got.finished), ("Plan done", true));
+        assert!(seen.flashing(now + Duration::from_secs(2)));
+        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(3)).is_some());
+        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(1) + DONE_FOR).is_none());
+        assert!(!seen.flashing(now + Duration::from_secs(1) + DONE_FOR));
+        // And it does not come again for the same plan.
+        assert!(strip(&all, true, &mut seen, now + Duration::from_secs(60)).is_none());
+    }
+
+    #[test]
+    fn a_plan_that_was_never_seen_at_work_is_not_pinned_and_neither_is_one_of_a_turn_before_or_without_steps() {
+        let now = Instant::now();
+        let done_plan = vec![user(), plan(&[("Read", StepStatus::Done)])];
+        assert!(strip(&done_plan, true, &mut Seen::default(), now).is_none(), "a conversation taken up again has no plan to say done");
+        let old = vec![user(), plan(&[("Read", StepStatus::Doing)]), done(), user(), Item::Said("hi".into())];
+        assert!(strip(&old, true, &mut Seen::default(), now).is_none());
+        assert!(strip(&[user(), plan(&[])], true, &mut Seen::default(), now).is_none());
+        assert!(strip(&[], true, &mut Seen::default(), now).is_none());
+        // The last of the plans of a turn is the one; a turn that is over with a step not taken has no strip.
+        let two = vec![user(), plan(&[("A", StepStatus::Doing)]), plan(&[("A", StepStatus::Done), ("B", StepStatus::Pending)])];
+        let got = strip(&two, true, &mut Seen::default(), now).unwrap();
+        assert_eq!((got.item, got.done, got.of, got.doing), (2, 1, 2, None));
+        assert!(strip(&two, false, &mut Seen::default(), now).is_none(), "the agent is not at it");
+        // Another plan of the same turn that is not done begins again what is said.
+        let mut seen = Seen::default();
+        strip(&[user(), plan(&[("A", StepStatus::Doing), ("B", StepStatus::Pending)])], true, &mut seen, now);
+        let finished = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)])];
+        assert!(strip(&finished, true, &mut seen, now).is_some());
+        let next = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)]), plan(&[("C", StepStatus::Doing)])];
+        assert_eq!(strip(&next, true, &mut seen, now).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
+    }
+}

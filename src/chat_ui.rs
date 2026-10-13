@@ -21,6 +21,7 @@ use crate::chat::{self, Ask, AskKind, How, Item, Tool, ToolState};
 use crate::chat_msgs::{self, Action};
 use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_states::{self, States, Way};
+use crate::chat_tools;
 use crate::highlight;
 use crate::probe::{forget_named, named};
 use crate::terminal::Terminal;
@@ -48,6 +49,8 @@ use std::path::{Path, PathBuf};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+mod rich;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -289,6 +292,12 @@ pub struct ChatView {
     spoke: bool,
     /// How long the tools took that were seen at work, by their place among the items.
     took: HashMap<usize, Took>,
+    /// How the calls belong to each other (the calls of child agents are in the call that began the child), when it was last looked at.
+    tree: chat_tools::Tree,
+    /// What was seen of the plan, for the moment that the strip over the field says it is done; and whether the strip is open: both
+    /// are of this conversation, for as long as it is shown.
+    seen: chat_tools::Seen,
+    strip_open: bool,
     /// How many messages the agent wrote while the reader was away from the end of the conversation.
     unread: usize,
     /// How much of the conversation was told when it was last looked at.
@@ -369,6 +378,7 @@ impl ChatView {
         let heads = if count > 0 { vec![0] } else { Vec::new() };
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let slots = terminal.read(cx).chat().map(|log| slots(&log.items, &heads)).unwrap_or_default();
+        let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from(log, &slots, from)).unwrap_or_default();
         let mut took = HashMap::new();
         if let Some(log) = terminal.read(cx).chat() {
@@ -411,7 +421,8 @@ impl ChatView {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
+                    // The strip over the field goes a moment after the plan is done, and the turn may be over by then.
+                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) || this.seen.flashing(Instant::now()) {
                         cx.notify();
                     }
                 });
@@ -435,6 +446,9 @@ impl ChatView {
             who,
             spoke: false,
             took,
+            tree,
+            seen: chat_tools::Seen::default(),
+            strip_open: false,
             unread: 0,
             told,
             flipped: HashSet::new(),
@@ -558,6 +572,7 @@ impl ChatView {
             self.heads.insert(0, 0);
         }
         let slots = slots(&log.items, &self.heads);
+        self.tree = chat_tools::Tree::of(&log.items);
         let from = self.from;
         let sigs = signatures_from(log, &slots, from);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
@@ -1355,39 +1370,28 @@ impl ChatView {
 
     // ---- the line under the messages
 
-    /// How far the plan has come and which step is at work, as a pill on the edge of the field, while the plan has steps to take:
-    /// it takes the list to the plan, which has scrolled out of sight by then.
-    fn plan_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Some(progress) = self.terminal.read(cx).chat().and_then(chat::ChatLog::progress) else {
-            forget_named("chat-plan-chip");
+    /// The plan of the turn, pinned over the field while the agent is at it and it has steps to take, and for a moment after it is done (`chat_tools::strip`):
+    /// how far it has come and which step is at work, in a line, that opens to all of it (`rich::plan_strip`).
+    fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let found = self.terminal.read(cx).chat().and_then(|log| {
+            let strip = chat_tools::strip(&log.items, log.working.is_some(), &mut self.seen, Instant::now())?;
+            match log.items.get(strip.item) {
+                Some(Item::Plan(steps)) => Some((strip, steps.clone())),
+                _ => None,
+            }
+        });
+        let Some((strip, steps)) = found else {
+            forget_named("plan-strip");
+            forget_named("plan-toggle");
             return None;
         };
-        let theme = self.theme;
-        let item = progress.item;
-        let percent = (progress.done * 100 / progress.of.max(1)) as u32;
-        let ground = field_ground(theme);
-        let chip = div()
-            .id("chat-plan-chip")
-            .min_w_0()
-            .h(px(CHIP))
-            .px(px(S3))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .rounded(px(CHIP / 2.0))
-            .bg(ground)
-            .border_1()
-            .border_color(theme.card_border)
-            .cursor_pointer()
-            .hover(move |style| style.bg(mix(ground, theme.text, 0.07)))
-            .text_size(px(META))
-            .text_color(dim(theme))
-            .tooltip(widgets::tip("Plan", Some("Go to the plan in the conversation"), None, theme))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.reveal(item, cx)))
-            .child(widgets::ring(percent, 14.0, theme.accent))
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(progress.words())))
-            .when_some(progress.step(), |this, step| this.child(div().min_w_0().truncate().child(SharedString::from(step))));
-        Some(named(chip, || "chat-plan-chip".to_string()).into_any_element())
+        Some(rich::plan_strip(&strip, &steps, self.strip_open && !strip.finished, self.theme, &cx.entity().downgrade()))
+    }
+
+    /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this conversation.
+    fn toggle_strip(&mut self, cx: &mut Context<Self>) {
+        self.strip_open = !self.strip_open;
+        cx.notify();
     }
 
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (for how long, and how to stop it), it
@@ -1435,7 +1439,10 @@ impl ChatView {
                     .into_any_element(),
             );
         }
-        let working = log.working.as_ref()?;
+        let Some(working) = log.working.as_ref() else {
+            forget_named("chat-subagents");
+            return None;
+        };
         let secs = working.for_how_long().as_secs();
         let label = if widgets::moves() {
             ShimmerText::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
@@ -1448,6 +1455,9 @@ impl ChatView {
                 .when_some(working.doing.clone(), |this, doing| {
                     this.child(div().min_w_0().max_w(px(280.0)).truncate().child(SharedString::from(format!("\u{b7} {doing}"))))
                 })
+                .children(chat_tools::running_words(self.tree.running(&log.items)).map(|words| {
+                    named(div().flex_none().text_color(legible(theme.accent, theme)).child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
+                }))
                 .child(div().flex_none().child(SharedString::from(format!("\u{b7} {secs}s"))))
                 .child(div().flex_none().child("\u{b7} esc to stop"))
                 .into_any_element(),
@@ -1666,8 +1676,9 @@ impl Render for ChatView {
         // What is going on, and the plan, are pills that sit on the top edge of the field (the column the field is in is what they
         // are placed in).
         let pins = self.pins_chip(cx);
-        let (status, plan) = (self.edge(cx), self.plan_pill(cx));
-        let edge = (status.is_some() || plan.is_some()).then(|| {
+        let status = self.edge(cx);
+        let strip = self.plan_strip(cx);
+        let edge = status.is_some().then(|| {
             div()
                 .absolute()
                 .top(px(-CHIP / 2.0))
@@ -1677,7 +1688,6 @@ impl Render for ChatView {
                 .items_center()
                 .gap(px(S2))
                 .children(status)
-                .children(plan)
         });
         // The field is one card: a fill, a hairline, and, while the keyboard is in it, a ring in the accent, which comes and goes by fading.
         let focused = self.focus.is_focused(window);
@@ -1722,7 +1732,16 @@ impl Render for ChatView {
             .px(px(S4))
             .pb(px(S3))
             // The pills come after the field, so that they are drawn over its border.
-            .child(div().w_full().max_w(px(COLUMN)).relative().children(offers).child(field).children(edge));
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(COLUMN))
+                    .flex()
+                    .flex_col()
+                    // The plan is over the field, and the pills that sit on the field's edge reach up into the room under it.
+                    .children(strip)
+                    .child(div().w_full().relative().children(offers).child(field).children(edge)),
+            );
 
         named(
             div()
@@ -1740,6 +1759,11 @@ impl Render for ChatView {
                     let interrupt = keys.key == "c" && keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt;
                     if escape || interrupt {
                         this.stop(cx);
+                        cx.stop_propagation();
+                    }
+                    // Option-Command-P opens the plan over the field, or shuts it.
+                    if keys.key == "p" && keys.modifiers.platform && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift {
+                        this.toggle_strip(cx);
                         cx.stop_propagation();
                     }
                 }))
@@ -2067,15 +2091,19 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
             began = at + 1;
         }
     }
+    // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
+    // (the call is the work; the run goes on over them).
+    let tree = chat_tools::Tree::of(items);
+    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
     // The runs of work: a thought or a tool, and the next, with nothing else between.
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
-        if paired(items, at) {
+        if paired(items, at) || nested[at] {
             shown[at] = Shown::Hidden;
         }
         let mut end = at;
-        while works(items, end) {
+        while works(items, end) && (end > at || !nested[end]) {
             end += 1;
         }
         if end > at {
@@ -2104,6 +2132,11 @@ fn slots(items: &[Item], heads: &[usize]) -> Vec<Slot> {
         let alone = in_turn[&turns[first]] == 1;
         shown[first] = Shown::Run(end - first);
         shown[first + 1..end].fill(Shown::Inside(first));
+        for (inside, hidden) in shown[first + 1..end].iter_mut().zip(&nested[first + 1..end]) {
+            if *hidden {
+                *inside = Shown::Hidden;
+            }
+        }
         shut[first..end].fill(over.is_some() && said);
         worked[first] = over.filter(|_| alone);
     }
@@ -2201,7 +2234,7 @@ fn fold_words(kinds: &[&str]) -> String {
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for kind in kinds {
         let key = match *kind {
-            "execute" | "read" | "search" | "fetch" | "think" => *kind,
+            "execute" | "read" | "search" | "fetch" | "think" | chat_tools::SUBAGENT => *kind,
             "edit" | "delete" | "move" => "edit",
             _ => "other",
         };
@@ -2220,6 +2253,7 @@ fn fold_words(kinds: &[&str]) -> String {
                 "search" => ("searched", "time", "times"),
                 "fetch" => ("fetched", "page", "pages"),
                 "think" => ("thought", "time", "times"),
+                chat_tools::SUBAGENT => ("started", "subagent", "subagents"),
                 _ => ("used", "other tool", "other tools"),
             };
             format!("{verb} {count} {}", if *count == 1 { one } else { many })
@@ -2506,6 +2540,8 @@ fn signatures(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
 /// items, so that how a row is set does not depend on how many rows before it are built.
 fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64> {
     let again = log.retry().map(|retry| retry.row);
+    let tree = chat_tools::Tree::of(&log.items);
+    let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
     log.items
         .iter()
         .enumerate()
@@ -2519,6 +2555,17 @@ fn signatures_from(log: &chat::ChatLog, slots: &[Slot], from: usize) -> Vec<u64>
                 turn_counts(&log.items, at).hash(&mut hasher);
             }
             (again == Some(at)).hash(&mut hasher);
+            // The last plan is open while it is at work, and the ones before are shut: it is set otherwise when another comes.
+            if matches!(item, Item::Plan(_)) {
+                (last_plan == Some(at)).hash(&mut hasher);
+            }
+            // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
+            if let Item::Tool(tool) = item {
+                if chat_tools::starts_child(tool) {
+                    tree.signature(&log.items, at).hash(&mut hasher);
+                }
+                (tree.state(&log.items, at) as u8).hash(&mut hasher);
+            }
             hasher.finish()
         })
         .collect()
@@ -2828,7 +2875,7 @@ fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEnt
             }
             Item::Said(text) => said_row(text, ix, theme, mono, view, cx),
             Item::Thought(text) => thought_row(text, ix, theme, view, cx),
-            Item::Tool(tool) => tool_row(tool, ix, theme, mono, view, cx),
+            Item::Tool(tool) => tool_row(tool, ix, ix, theme, mono, view, cx),
             Item::Plan(steps) => plan_row(steps, ix, theme, view, cx),
             Item::Ask(ask) => ask_row(ask, ix, theme, mono, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, *secs, theme, mono, view, cx),
@@ -4009,7 +4056,11 @@ impl Reading {
 
 /// What the agent did: a line with a picture of what kind of thing it was, its title, what came of it in a line, and how long it took;
 /// it opens to show what came of it. While it is at work its picture is the spinner.
-fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+fn tool_row(tool: &Tool, ix: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    // The kinds of tool that have a look of their own are set in `rich`; the others are set as they always were.
+    if let Some(row) = rich::row(tool, (ix, root, 0), theme, mono, view, cx) {
+        return row;
+    }
     let dim = dim(theme);
     // By its place in the conversation: an agent may number its tools again in the next turn.
     let key = format!("tool-{ix}");
@@ -4051,7 +4102,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
                 let key = key.clone();
                 move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                    toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
                 }
             })
         })
@@ -4111,7 +4162,7 @@ fn tool_row(tool: &Tool, ix: usize, theme: Theme, mono: &SharedString, view: &We
         card = card.child(div().w_full().px(px(S2)).py(px(S1)).child(if all { details_lit(whole, usize::MAX, theme, mono, lang) } else { details_lit(lines, cut, theme, mono, lang) }));
     }
     let words = if all { "Show less".to_string() } else { all_words(kept, left) };
-    card = card.children(all_control(ix, open && can_open, all, words, theme, view));
+    card = card.children(all_control(ix, root, open && can_open, all, words, theme, view));
     card.into_any_element()
 }
 
@@ -4128,9 +4179,11 @@ fn fold_row(ix: usize, count: usize, open: bool, worked: Option<u64>, theme: The
                 .map(|log| {
                     log.items
                         .iter()
+                        .enumerate()
                         .skip(ix)
                         .take(count)
-                        .filter_map(|item| match item {
+                        .filter_map(|(at, item)| match item {
+                            Item::Tool(_) if this.tree.parent(at).is_some() => None,
                             Item::Tool(tool) => Some(tool.kind.clone()),
                             Item::Thought(_) => Some("think".to_string()),
                             _ => None,
@@ -4310,7 +4363,7 @@ fn all_words(kept: usize, left: usize) -> String {
 
 /// The way to the whole of what a tool printed or changed, under the lines that its card shows of it, and the way back. A script
 /// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there.
-fn all_control(ix: usize, shown: bool, all: bool, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
     let (way, other) = if all { ("less", "all") } else { ("all", "less") };
     forget_named(&format!("chat-tool-{other}-{ix}"));
     if !shown {
@@ -4332,7 +4385,7 @@ fn all_control(ix: usize, shown: bool, all: bool, words: String, theme: Theme, v
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();
-            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+            toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
         });
     Some(div().w_full().flex().px(px(S2)).child(named(control, move || format!("chat-tool-{way}-{ix}"))).into_any_element())
 }
@@ -4344,7 +4397,11 @@ fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>
     let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
     let percent = (done * 100 / steps.len().max(1)) as u32;
     let key = format!("plan-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, done < steps.len())).unwrap_or(true);
+    // The last plan is the one at work: it is open while it has steps to take. The plans before it are a line each.
+    let latest = view
+        .read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Plan(_))) == Some(ix)))
+        .unwrap_or(true);
+    let open = view.read_with(cx, |this, _| this.is_open(&key, latest && done < steps.len())).unwrap_or(true);
     let toggle = view.clone();
     let head = div()
         .id(("plan", ix))
@@ -4474,7 +4531,7 @@ fn answered_row(ask: &Ask, answer: &chat::Answer, ix: usize, theme: Theme, mono:
         .when(open, |this| {
             this.child(div().w_full().px(px(S2)).py(px(S1)).child(details_most(&ask.details, if all { usize::MAX } else { cut }, theme, mono)))
         })
-        .children(all_control(ix, open && can_open, all, words, theme, view))
+        .children(all_control(ix, ix, open && can_open, all, words, theme, view))
         .into_any_element()
 }
 
