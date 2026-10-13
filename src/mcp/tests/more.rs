@@ -147,7 +147,7 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
         (
             "worktree_new",
             json!({ "name": "fix login", "base": "main", "agent": "claude", "setup": true }),
-            vec!["worktree", "new", "--json", "--base", "main", "--agent", "claude", "--", "fix login"],
+            vec!["worktree", "new", "--json", "--base", "main", "--agent", "claude", "--setup", "--", "fix login"],
         ),
         ("worktree_new", json!({ "name": "-x", "setup": "no" }), vec!["worktree", "new", "--json", "--no-setup", "--", "-x"]),
         ("worktree_archive", json!({ "name": "fix-login" }), vec!["worktree", "archive", "--json", "--", "fix-login"]),
