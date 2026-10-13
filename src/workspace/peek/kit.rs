@@ -438,7 +438,7 @@ impl Workspace {
         let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
         let Some(to) = neighbour(&paths, &peek.path, forward) else { return };
         let Some(change) = tree.changes().get(to).cloned() else { return };
-        self.card_peek(change, window, cx);
+        self.card_peek(change, None, window, cx);
     }
 
     /// The lines of the change that are picked out in the kit's viewer, as lines of ours.
