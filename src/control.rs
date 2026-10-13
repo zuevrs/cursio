@@ -33,8 +33,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio answer PANE [OPTION [--label TEXT]]
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
-                              option (or yes, no), the keys that choose it, and with
-                              --label only when that option is TEXT (else exit 1)
+                              option (or yes, no), the keys that choose it; with
+                              --label, only when that option is TEXT (else exit 1)
        cursio wait PANE [--for STATE] [--timeout SECONDS]
                               wait until the agent is done, waiting for you or has
                               failed (or --for working, exit, quiet)
@@ -914,7 +914,8 @@ pub(crate) fn answering(screen: &str, option: Option<&str>, label: Option<&str>)
         Err(_) if label.is_some() && word.trim().parse::<usize>().is_ok() => return Ok(Answering::Another),
         Err(error) => return Err(error),
     };
-    if label.is_some_and(|label| menu.options[at - 1] != label) {
+    // The label is what the window read of the lines this prints (`farwatch::menu_of`, which trims), so the option is compared trimmed too.
+    if label.is_some_and(|label| menu.options[at - 1].trim() != label.trim()) {
         return Ok(Answering::Another);
     }
     let keys = names_of(&menu::answer(&menu, at - 1));
