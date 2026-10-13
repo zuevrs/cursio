@@ -298,6 +298,7 @@ impl Workspace {
         let theme = self.theme;
         let font_size = gpui_kit::px(self.font_size);
         let family = SharedString::from(self.config.font.family.clone());
+        let look = crate::termfont::Look::of(&self.config.font, crate::termfont::installed(cx));
         let option_as_meta = self.config.terminal.option_as_meta;
         let copy_on_select = self.config.terminal.copy_on_select;
         let (command_blocks, notify_commands) = (self.config.terminal.command_blocks, self.config.terminal.notify_commands);
@@ -310,6 +311,7 @@ impl Workspace {
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         view.update(cx, |view, _| {
             view.font_family = family;
+            view.look = look;
             view.option_as_meta = option_as_meta;
             view.copy_on_select = copy_on_select;
             view.suggest = suggest;

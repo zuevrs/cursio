@@ -12,16 +12,14 @@ use alacritty_terminal::index::Line;
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use crate::termfont::{self, Look};
 use gpui_kit::{
     App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
-    ElementInputHandler, Entity, FocusHandle, Font, GlobalElementId, Hitbox, HitboxBehavior,
+    ElementInputHandler, Entity, FocusHandle, Font, FontFallbacks, FontFeatures, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, IntoElement, LayoutId, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle,
     Window, fill, font, outline, point, px, quad, relative, size, BorderStyle,
 };
-
-/// Line height as a multiple of the font size.
-const LINE_HEIGHT: f32 = 1.32;
 
 /// What a cell is drawn as. A tab that was moved over is kept in the first cell
 /// of its gap, to be copied as a tab; it has no glyph, and a line shaped with
@@ -72,6 +70,8 @@ pub struct Layout {
     link: Vec<Bounds<Pixels>>,
     link_color: Hsla,
     lines: Vec<(Point<Pixels>, ShapedLine)>,
+    /// Glyphs drawn on their own, each held to the cells it was given.
+    fitted: Vec<(Bounds<Pixels>, Point<Pixels>, ShapedLine)>,
     blocks: Vec<(Bounds<Pixels>, char, Hsla)>,
     cursor: Option<CursorPaint>,
     /// The rest of a command that could follow what is typed, in pieces that
@@ -90,12 +90,69 @@ struct StyleKey {
     strike: bool,
 }
 
+/// A glyph that is drawn on its own, to fit the cell it is in: a symbol of a symbol font, or an emoji that the grid gives
+/// one cell. It is a blank in the text of its row.
+struct Fit {
+    col: usize,
+    text: String,
+    color: Hsla,
+    bold: bool,
+    /// The cells it has to itself: two for a flag (the two letters of one are two cells of the grid, and the font makes
+    /// one glyph of them), one for the rest.
+    span: usize,
+}
+
+/// The four faces of one setting of the font's features.
+struct Faces {
+    regular: Font,
+    bold: Font,
+    italic: Font,
+    bold_italic: Font,
+}
+
+impl Faces {
+    fn new(family: &SharedString, look: &Look, features: &[(&str, u32)]) -> Faces {
+        let mut regular = font(family.clone());
+        regular.weight = match look.weight {
+            crate::config::FontWeight::Light => FontWeight::LIGHT,
+            crate::config::FontWeight::Regular => FontWeight::NORMAL,
+            crate::config::FontWeight::Medium => FontWeight::MEDIUM,
+        };
+        regular.features = FontFeatures(std::sync::Arc::new(features.iter().map(|(tag, value)| (tag.to_string(), *value)).collect()));
+        regular.fallbacks = (!look.fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(look.fallbacks.clone()));
+        let bold = regular.clone().bold();
+        Faces { italic: regular.clone().italic(), bold_italic: bold.clone().italic(), bold, regular }
+    }
+
+    /// Which of the four a cell is drawn in: 0 regular, 1 bold, 2 italic, 3 both.
+    fn kind(bold: bool, italic: bool) -> u8 {
+        u8::from(bold) + 2 * u8::from(italic)
+    }
+
+    fn get(&self, kind: u8) -> &Font {
+        match kind {
+            0 => &self.regular,
+            1 => &self.bold,
+            2 => &self.italic,
+            _ => &self.bold_italic,
+        }
+    }
+}
+
 struct RowBuild {
     text: String,
     runs: Vec<TextRun>,
     key: Option<StyleKey>,
     bg: Vec<Option<Hsla>>,
     selected: Vec<bool>,
+    /// Which of the four faces each run is in.
+    kinds: Vec<u8>,
+    /// Which of the two spellings of the font's features the last run has: neighbouring runs alternate, which is what
+    /// stops a ligature at the edge of a run.
+    parity: bool,
+    /// The cells that were put in the text, and the character of each (a blank for a glyph drawn on its own).
+    chars: Vec<char>,
+    fits: Vec<Fit>,
 }
 
 impl RowBuild {
@@ -106,6 +163,10 @@ impl RowBuild {
             key: None,
             bg: vec![None; cols],
             selected: vec![false; cols],
+            kinds: Vec::new(),
+            parity: false,
+            chars: Vec::with_capacity(cols),
+            fits: Vec::new(),
         }
     }
 }
@@ -162,7 +223,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text) = {
+        let (terminal, theme, font_size, family, marked_text, look) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -170,16 +231,23 @@ impl Element for TerminalElement {
                 view.font_size,
                 view.font_family.clone(),
                 view.marked_text.clone(),
+                view.look.clone(),
             )
         };
         let palette = theme.term;
         let focused = self.focus.is_focused(window);
 
         let text_system = window.text_system().clone();
-        let regular = font(family);
-        let bold = regular.clone().bold();
-        let italic = regular.clone().italic();
-        let bold_italic = bold.clone().italic();
+        // With ligatures off the font is told to form none. With them on, it is left to do what it does, and a second
+        // spelling of the same words (which the font reads the same) is what two neighbouring runs alternate in: the
+        // toolkit ends a ligature where the font of the next run is another, and a change of colour alone is not that.
+        let ligatures = look.ligatures;
+        let main = Faces::new(&family, &look, if ligatures { &[] } else { &termfont::LIGATURES_OFF });
+        let alt = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_ON));
+        // What a row is drawn in when the font turned out to merge characters into one glyph.
+        let plain = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_OFF));
+        let regular = main.regular.clone();
+        let bold = main.bold.clone();
         let font_id = text_system.resolve_font(&regular);
 
         // Cell size is snapped to whole device pixels so that rectangles of
@@ -190,7 +258,7 @@ impl Element for TerminalElement {
             .map(|size| f32::from(size.width))
             .unwrap_or(f32::from(font_size) * 0.6);
         let cell_w = (advance * scale).round().max(1.0) / scale;
-        let cell_h = (f32::from(font_size) * LINE_HEIGHT * scale).round().max(1.0) / scale;
+        let cell_h = termfont::cell_height(f32::from(font_size), look.line_height, scale);
 
         let cols = ((f32::from(bounds.size.width) / cell_w).floor() as i64).max(2) as usize;
         let rows = ((f32::from(bounds.size.height) / cell_h).floor() as i64).max(1) as usize;
@@ -235,6 +303,10 @@ impl Element for TerminalElement {
             mode = content.mode;
             let selection = content.selection;
             let cursor = content.cursor;
+
+            // Where a ligature is broken, so that what is edited there is seen as the letters it is.
+            let cursor_cell = (ligatures && mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden)
+                .then(|| (cursor.point.line.0 + display_offset, cursor.point.column.0));
 
             let mut last_fg: Option<(Color, Hsla)> = None;
             for indexed in content.display_iter {
@@ -282,9 +354,29 @@ impl Element for TerminalElement {
                     ch = ' ';
                 }
 
+                // A symbol of a symbol font, or an emoji that took one cell, is drawn on its own to fit what it has.
+                let regional = termfont::is_regional(ch);
+                let fit_alone = !flags.contains(Flags::WIDE_CHAR)
+                    && ch != ' '
+                    && (termfont::is_private_use(ch) || regional || cell.zerowidth().is_some_and(|extra| extra.contains(&'\u{fe0f}')));
+                if fit_alone {
+                    let mut text = String::from(ch);
+                    text.extend(cell.zerowidth().into_iter().flatten());
+                    match build.fits.last_mut() {
+                        // The second letter of a flag joins the first one's glyph.
+                        Some(last) if regional && last.span == 1 && last.col + 1 == col && last.text.chars().all(termfont::is_regional) => {
+                            last.text.push_str(&text);
+                            last.span = 2;
+                        }
+                        _ => build.fits.push(Fit { col, text, color: fg, bold: flags.contains(Flags::BOLD), span: 1 }),
+                    }
+                    ch = ' ';
+                }
+
                 let start = build.text.len();
                 build.text.push(ch);
-                if let Some(extra) = cell.zerowidth() {
+                build.chars.push(ch);
+                if !fit_alone && let Some(extra) = cell.zerowidth() {
                     build.text.extend(extra.iter());
                 }
                 let added = build.text.len() - start;
@@ -297,21 +389,24 @@ impl Element for TerminalElement {
                     wavy: flags.contains(Flags::UNDERCURL),
                     strike: flags.contains(Flags::STRIKEOUT),
                 };
+                let split_here = cursor_cell.is_some_and(|(at_row, at_col)| at_row == row_signed && (col == at_col || col == at_col + 1));
                 if build.key == Some(key)
+                    && !split_here
                     && let Some(run) = build.runs.last_mut() {
                         run.len += added;
                         continue;
                     }
                 build.key = Some(key);
-                let run_font: &Font = match (key.bold, key.italic) {
-                    (false, false) => &regular,
-                    (true, false) => &bold,
-                    (false, true) => &italic,
-                    (true, true) => &bold_italic,
+                let kind = Faces::kind(key.bold, key.italic);
+                build.parity = !build.parity;
+                let faces = match &alt {
+                    Some(alt) if build.parity => alt,
+                    _ => &main,
                 };
+                build.kinds.push(kind);
                 build.runs.push(TextRun {
                     len: added,
-                    font: run_font.clone(),
+                    font: faces.get(kind).clone(),
                     color: fg,
                     background_color: None,
                     underline: key.underline.then(|| UnderlineStyle {
@@ -421,7 +516,33 @@ impl Element for TerminalElement {
 
         // Text.
         let mut lines = Vec::new();
+        let mut fitted = Vec::new();
         for (row, build) in builds.into_iter().enumerate() {
+            // The glyphs that are drawn on their own: as wide as the font makes them, and no wider than the cell they are
+            // in, or the two when the cell after is blank; a narrower one is centred; none spills into the next cell.
+            for fit in &build.fits {
+                let face = if fit.bold { &bold } else { &regular };
+                let run_at = |font_size: Pixels| {
+                    let run = TextRun {
+                        len: fit.text.len(),
+                        font: face.clone(),
+                        color: fit.color,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    text_system.shape_line(SharedString::from(fit.text.clone()), font_size, &[run], None)
+                };
+                let natural = run_at(font_size);
+                let next_blank = build.chars.get(fit.col + 1).is_none_or(|next| *next == ' ');
+                let cells = if fit.span > 1 { fit.span } else { termfont::symbol_cells(f32::from(natural.width()), cell_w, next_blank) };
+                let room = cells as f32 * cell_w;
+                let fit_size = termfont::fit_size(f32::from(font_size), f32::from(natural.width()), room);
+                let line = if fit_size == f32::from(font_size) { natural } else { run_at(px(fit_size)) };
+                let left = ((room - f32::from(line.width())) / 2.0).max(0.0);
+                let cell = cell_at(row, fit.col);
+                fitted.push((Bounds::new(cell, size(px(room), px(cell_h))), point(cell.x + px(left), cell.y), line));
+            }
             let decorated = build
                 .runs
                 .iter()
@@ -429,12 +550,27 @@ impl Element for TerminalElement {
             if build.text.trim().is_empty() && !decorated {
                 continue;
             }
-            let shaped = text_system.shape_line(
-                SharedString::from(build.text),
+            let cells = build.chars.len();
+            let mut shaped = text_system.shape_line(
+                SharedString::from(build.text.clone()),
                 font_size,
                 &build.runs,
                 Some(px(cell_w)),
             );
+            // A font that makes one glyph of several characters leaves the cells after it one place too far to the left
+            // (the toolkit hands cells out by glyph): such a row is drawn again with no ligatures, in its own cells.
+            if let Some(plain) = &plain {
+                let glyphs: usize = shaped.runs.iter().map(|run| run.glyphs.len()).sum();
+                if termfont::lost_cells(glyphs, cells) {
+                    let runs: Vec<TextRun> = build
+                        .runs
+                        .iter()
+                        .zip(&build.kinds)
+                        .map(|(run, kind)| TextRun { font: plain.get(*kind).clone(), ..run.clone() })
+                        .collect();
+                    shaped = text_system.shape_line(SharedString::from(build.text), font_size, &runs, Some(px(cell_w)));
+                }
+            }
             lines.push((cell_at(row, 0), shaped));
         }
 
@@ -552,6 +688,7 @@ impl Element for TerminalElement {
             link,
             link_color: theme.accent,
             lines,
+            fitted,
             blocks: blocks_out,
             cursor,
             hint,
@@ -628,6 +765,11 @@ impl Element for TerminalElement {
 
             for (origin, line) in &layout.lines {
                 let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+            }
+            for (room, origin, line) in &layout.fitted {
+                window.with_content_mask(Some(ContentMask { bounds: *room }), |window| {
+                    let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                });
             }
             for (cell, ch, color) in &layout.blocks {
                 blocks::paint(window, *cell, *ch, *color);
