@@ -36,7 +36,7 @@ fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> S
         .bg(if on { theme.accent } else { gpui_kit::transparent_black() })
         .when(!locked, |tick| tick.cursor_pointer())
         .when(locked, |tick| tick.opacity(controls::DISABLED).cursor_default())
-        .when(on, |tick| tick.child(glyph(assets::CHECK, 11.0, gpui_kit::white())))
+        .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())))
 }
 
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
@@ -306,7 +306,11 @@ impl Workspace {
         let scope = ship::scope_of(entry.group);
         let tick = entry.clone();
         let discard = entry.clone();
-        let line = row(("change", ix), theme).min_h(px(34.0)).py(px(3.0)).gap(px(8.0)).group(group_name.clone());
+        let line = row(("change", ix), theme)
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Change)))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Change)))
+            .gap(px(8.0))
+            .group(group_name.clone());
         let line = if picked { picked_row(line, theme) } else { line };
         let tick_box = probe::named(
             tick_box(("ship-stage", ix), staged, locked, theme)
@@ -472,7 +476,7 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .items_start()
-                .min_h(px(34.0))
+                .min_h(px(crate::scale::row_height(crate::scale::Row::Change)))
                 .px(px(8.0))
                 .py(px(5.0))
                 .rounded(px(widgets::RADIUS))
@@ -607,7 +611,7 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .hover(|style| style.text_color(theme.text))
-                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 10.0, theme.text_dim))
+                    .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_dim))
                     .child(if open { "Hide what it said" } else { "Show what it said" })
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_open_problem(cx))),
                 || "ship-output-toggle".to_string(),
@@ -648,7 +652,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(glyph(assets::GIT_BRANCH, 12.0, theme.text_dim))
+            .child(glyph(assets::GIT_BRANCH, controls::ICON_SMALL, theme.text_dim))
             .child(
                 div()
                     .min_w_0()
@@ -839,7 +843,7 @@ impl Workspace {
                 div()
                     .id(("ship-ci-check", ix))
                     .flex_none()
-                    .h(px(24.0))
+                    .h(px(crate::scale::row_height(crate::scale::Row::File)))
                     .px(px(8.0))
                     .flex()
                     .items_center()

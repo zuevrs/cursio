@@ -213,4 +213,87 @@ mod tests {
         assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
         assert_eq!(Density::Comfortable.row_height(Row::File), 24.0);
     }
+
+    /// The sources that were written after the scale and the density were made, and that draw icons.
+    const DRAWN_AFTER: [(&str, &str); 13] = [
+        ("workspace/card/ship_view.rs", include_str!("workspace/card/ship_view.rs")),
+        ("workspace/card/session_rows.rs", include_str!("workspace/card/session_rows.rs")),
+        ("workspace/card/preview.rs", include_str!("workspace/card/preview.rs")),
+        ("workspace/card/session_marks.rs", include_str!("workspace/card/session_marks.rs")),
+        ("workspace/peek.rs", include_str!("workspace/peek.rs")),
+        ("workspace/peek/kit.rs", include_str!("workspace/peek/kit.rs")),
+        ("workspace/tab_facts.rs", include_str!("workspace/tab_facts.rs")),
+        ("workspace/bar.rs", include_str!("workspace/bar.rs")),
+        ("settings_ui.rs", include_str!("settings_ui.rs")),
+        ("settings_ui/computers.rs", include_str!("settings_ui/computers.rs")),
+        ("chat_msgs.rs", include_str!("chat_msgs.rs")),
+        ("welcome_ui.rs", include_str!("welcome_ui.rs")),
+        ("view.rs", include_str!("view.rs")),
+    ];
+
+    /// The icons that are drawn at a size of their own, and why: one that is not a control's picture but a picture on its own.
+    const OWN_SIZE: [(&str, &str, &str); 1] = [(
+        "workspace/card/preview.rs",
+        "glyph(icon, 30.0",
+        "the large picture over the words of a file that cannot be shown: it is the page's, and no button's",
+    )];
+
+    /// The calls of `glyph(` in `source` whose size, the second argument, is a number written out: the line, and the call as far
+    /// as the size.
+    fn icons_of_a_number(source: &str) -> Vec<(usize, String)> {
+        let mut found = Vec::new();
+        for (at, _) in source.match_indices("glyph(") {
+            let before = &source[..at];
+            // The definition of a function of that name, and a method or a longer name that ends so, are no calls.
+            if before.trim_end().ends_with("fn") || before.ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.') {
+                continue;
+            }
+            let args = &source[at + "glyph(".len()..];
+            let (mut depth, mut commas, mut end) = (0, Vec::new(), args.len());
+            for (ix, c) in args.char_indices() {
+                match c {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' if depth == 0 => {
+                        end = ix;
+                        break;
+                    }
+                    ')' | ']' | '}' => depth -= 1,
+                    ',' if depth == 0 => commas.push(ix),
+                    _ => {}
+                }
+            }
+            let Some(&first) = commas.first() else { continue };
+            let to = commas.get(1).copied().unwrap_or(end);
+            if args[first + 1..to].trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                let line = before.matches('\n').count() + 1;
+                found.push((line, format!("glyph({}", args[..to].split_whitespace().collect::<Vec<_>>().join(" "))));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn an_icon_in_the_files_that_came_after_the_scale_is_the_size_of_a_control_and_not_a_number_of_its_own() {
+        // What is looked for is found, and what is not looked for is let be.
+        let sample = "fn glyph(path: &str, size: f32) {}\nglyph(assets::A, 9.0, c)\nglyph(assets::B, controls::ICON, c)\n\
+                      x.glyph(a, 5.0, c)\nglyph(if open { assets::C } else { assets::D }, 12.0, c)\nglyph(\n    assets::E,\n    14.0,\n    c)";
+        let calls: Vec<_> = icons_of_a_number(sample).into_iter().map(|(line, call)| format!("{line}: {call}")).collect();
+        assert_eq!(
+            calls,
+            ["2: glyph(assets::A, 9.0", "5: glyph(if open { assets::C } else { assets::D }, 12.0", "6: glyph(assets::E, 14.0"]
+        );
+        // None of the files has one, but the ones that are said to, and each of those is still there.
+        let mut left = Vec::new();
+        let mut used = [false; OWN_SIZE.len()];
+        for (file, source) in DRAWN_AFTER {
+            for (line, call) in icons_of_a_number(source) {
+                match OWN_SIZE.iter().position(|(name, allowed, _)| *name == file && call.starts_with(allowed)) {
+                    Some(ix) => used[ix] = true,
+                    None => left.push(format!("src/{file}:{line}: {call}")),
+                }
+            }
+        }
+        assert!(left.is_empty(), "an icon has a size of `controls` (ICON_SMALL, ICON, ICON_LARGE), not a number: {left:#?}");
+        assert!(used.iter().all(|&used| used), "a reason that is no longer needed: {OWN_SIZE:?}");
+    }
 }
