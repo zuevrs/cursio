@@ -367,6 +367,8 @@ pub enum WorkspaceEvent {
     Setting(Pick),
     /// The agent that has waited for the user longest is to be gone to, as its key asks for it.
     NextWaiting,
+    /// Cursio is to be shown over full-screen apps, or not any more (the palette's way to the menu bar's switch).
+    RailOverFullScreen,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

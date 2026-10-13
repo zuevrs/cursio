@@ -130,6 +130,9 @@ pub enum Command {
     /// The agent that has waited for the user longest, on any computer: Cursio comes forward on its tab and pane, and
     /// the next time on the next one that waits.
     NextWaiting,
+    /// The switch of the menu bar's "Over Full-Screen Apps": Cursio, and the rail with it, may be shown over an app that
+    /// has the whole screen, at the price of its Dock icon.
+    RailOverFullScreen,
 }
 
 impl Command {
@@ -189,6 +192,7 @@ impl Command {
         Command::CreatePullRequest,
         Command::StageAll,
         Command::NextWaiting,
+        Command::RailOverFullScreen,
     ];
 
     pub fn title(self) -> &'static str {
@@ -248,6 +252,15 @@ impl Command {
             Command::CreatePullRequest => "Create Pull Request...",
             Command::StageAll => "Stage All",
             Command::NextWaiting => "Go to the Next Agent That Waits for You",
+            Command::RailOverFullScreen => "Show the Rail Over Full-Screen Apps",
+        }
+    }
+
+    /// A second line under the title, for what the title does not say. Only what has a price says it.
+    pub fn detail(self) -> Option<&'static str> {
+        match self {
+            Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon: it lives in the menu bar. Again to bring it back"),
+            _ => None,
         }
     }
 
@@ -305,6 +318,7 @@ impl Command {
             | Command::CreatePullRequest
             | Command::StageAll
             | Command::NextWaiting
+            | Command::RailOverFullScreen
             | Command::PointAtScreen => return None,
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
@@ -389,6 +403,9 @@ impl Command {
             Command::StageAll => "git stage add all files changes index next commit everything",
             Command::NextWaiting => {
                 "jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer"
+            }
+            Command::RailOverFullScreen => {
+                "rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above"
             }
         }
     }
@@ -559,7 +576,7 @@ impl Entry {
         Entry {
             choice: Choice::Command(command),
             title: command.title().to_string(),
-            detail: None,
+            detail: command.detail().map(str::to_string),
             keywords: command.keywords().to_string(),
             urgent: false,
             tint: None,
@@ -2475,8 +2492,10 @@ mod tests {
     #[test]
     fn the_agent_that_waits_longest_is_found_by_what_it_is_called_and_by_the_words_for_it_and_comes_last() {
         assert_eq!(Command::NextWaiting.title(), "Go to the Next Agent That Waits for You");
-        // At the end of the list, after what was there; it has no key of the window's own (the global one is in the config).
-        assert_eq!(Command::ALL.last(), Some(&Command::NextWaiting));
+        // Near the end of the list, after what was there; it has no key of the window's own (the global one is in the
+        // config).
+        let at = |wanted: Command| Command::ALL.iter().position(|command| *command == wanted);
+        assert!(at(Command::NextWaiting) > at(Command::ArchiveTask));
         assert_eq!(Command::ALL.iter().filter(|command| **command == Command::NextWaiting).count(), 1);
         assert!(Command::NextWaiting.shortcut().is_none() && !Command::NextWaiting.opens_a_list());
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
@@ -2488,6 +2507,23 @@ mod tests {
             scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
             Some("Go to the Next Agent That Waits for You")
         );
+    }
+
+    #[test]
+    fn showing_the_rail_over_full_screen_apps_is_found_by_the_words_for_it_and_says_what_it_costs() {
+        assert_eq!(Command::RailOverFullScreen.title(), "Show the Rail Over Full-Screen Apps");
+        assert_eq!(Command::ALL.last(), Some(&Command::RailOverFullScreen));
+        assert!(Command::RailOverFullScreen.shortcut().is_none() && !Command::RailOverFullScreen.opens_a_list());
+        let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
+        for query in ["rail over full", "full screen", "dock", "spaces"] {
+            assert!(
+                scheme_titles(&entries, query).iter().any(|title| title == "Show the Rail Over Full-Screen Apps"),
+                "{query}"
+            );
+        }
+        // The price is on the row, so that it is not found out afterwards.
+        let row = Entry::command(Command::RailOverFullScreen);
+        assert!(row.detail.as_deref().is_some_and(|detail| detail.contains("Dock icon")), "{:?}", row.detail);
     }
 
     #[test]
