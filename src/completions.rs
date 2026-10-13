@@ -1,0 +1,751 @@
+//! Shell completions for the `cursio` command line: ONE list of the verbs, the words that may follow each and the flags it
+//! takes, from which the scripts for zsh, bash and fish are made. The usage text (`help` in main.rs) says the same in words;
+//! a test in main.rs holds the two together, so that a verb that is added to one and not to the other is caught.
+//!
+//! `cursio completions install` writes the script where the shell looks. It never edits a person's rc file without
+//! printing the line first and asking (`--yes` answers for them).
+
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What may follow a verb besides its own words and flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum More {
+    /// Nothing the shell can offer: whatever is typed is the person's.
+    Nothing,
+    /// These words (the agents `hooks install` is told of).
+    Words(&'static [&'static str]),
+    /// Files and folders.
+    Paths,
+}
+
+/// One verb of the command line.
+#[derive(Debug)]
+pub struct Verb {
+    pub name: &'static str,
+    /// What it does, in a line: the menus of zsh and fish show it.
+    pub about: &'static str,
+    /// The words that may come first after it (`install` of `hooks`).
+    pub then: &'static [&'static str],
+    /// The flags it takes, as they are typed.
+    pub flags: &'static [&'static str],
+    pub more: More,
+}
+
+/// The agents `cursio hooks install` knows by name.
+pub const HOOK_AGENTS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"];
+/// The agents `cursio mcp install` knows by name.
+pub const MCP_AGENTS: &[&str] = &["claude", "codex", "omp", "pi", "opencode", "all"];
+
+const fn verb(
+    name: &'static str,
+    about: &'static str,
+    then: &'static [&'static str],
+    flags: &'static [&'static str],
+    more: More,
+) -> Verb {
+    Verb { name, about, then, flags, more }
+}
+
+/// Every verb the usage text names, in the order it names them.
+pub const VERBS: &[Verb] = &[
+    verb("--list", "list the panes the session server is running", &[], &[], More::Nothing),
+    verb("--kill-server", "end the session server and everything it runs", &[], &[], More::Nothing),
+    verb("--daemon", "run the session server in this terminal", &[], &[], More::Nothing),
+    verb("--stdio", "join this computer's session server to standard input and output", &[], &[], More::Nothing),
+    verb("--far", "answer a window on another computer about this one's disk", &[], &[], More::Nothing),
+    verb("--version", "the version", &[], &[], More::Nothing),
+    verb("--build", "which build this is, the commit it was made from", &[], &[], More::Nothing),
+    verb("--voice", "whether dictation can work", &[], &[], More::Nothing),
+    verb("status", "say how the agent in this pane is", &["working", "waiting", "done", "error"], &[], More::Nothing),
+    verb(
+        "hooks",
+        "have agents say how they are by themselves",
+        &["install", "uninstall", "status", "look"],
+        &["--dry-run", "--no-trust", "--machine", "--usage"],
+        More::Words(HOOK_AGENTS),
+    ),
+    verb("statusline", "what Claude Code's status line runs", &[], &[], More::Nothing),
+    verb("acp", "talk with an agent that speaks the Agent Client Protocol", &[], &["--approve", "--prompt", "--once", "--help"], More::Paths),
+    verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
+    verb("browser", "a browser of its own for agents", &["open", "snapshot", "click", "type", "shot"], &["--help"], More::Nothing),
+    verb(
+        "mcp",
+        "Cursio's panes and browser as tools for any agent",
+        &["install", "status", "tools", "config"],
+        &["--read-only", "--all", "--help"],
+        More::Words(MCP_AGENTS),
+    ),
+    verb(
+        "screen",
+        "look at windows and use the mouse and keyboard",
+        &["windows", "shot", "click", "type", "key", "check"],
+        &["--only", "--help"],
+        More::Nothing,
+    ),
+    verb(
+        "git",
+        "what a person does with git before the work leaves the machine",
+        &["status", "stage", "unstage", "commit", "push", "pr", "checks"],
+        &["--root", "--json", "--machine", "--help"],
+        More::Paths,
+    ),
+    verb(
+        "checkpoint",
+        "the files of a project at the start and end of each turn of an agent",
+        &["save", "list", "diff", "undo", "prune"],
+        &["--scope", "--json", "--help"],
+        More::Nothing,
+    ),
+    verb(
+        "schedule",
+        "runs that start by themselves, on a time or an event",
+        &["list", "run", "history", "enable", "disable", "check"],
+        &["--machine", "--json", "--help"],
+        More::Nothing,
+    ),
+    verb(
+        "worktree",
+        "a git worktree of its own for a task",
+        &["new", "list", "archive"],
+        &["--agent", "--base", "--branch", "--no-setup", "--repo", "--force"],
+        More::Nothing,
+    ),
+    verb("ps", "the panes, and how the agents in them are", &[], &["--json"], More::Nothing),
+    verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run"], More::Nothing),
+    verb("read", "what a pane shows", &[], &["-n"], More::Nothing),
+    verb("send", "type text into a pane and press Return", &[], &["--no-enter"], More::Nothing),
+    verb("keys", "press keys in a pane", &[], &[], More::Nothing),
+    verb("answer", "what the agent in a pane is asking, or answer it", &[], &[], More::Nothing),
+    verb("wait", "wait until the agent in a pane is done, waiting or has failed", &[], &["--for", "--timeout"], More::Nothing),
+    verb("name", "name a pane, or take its name away", &[], &[], More::Nothing),
+    verb("close", "end a pane", &[], &[], More::Nothing),
+    verb(
+        "agent",
+        "start an agent in a new pane, or give the one in a pane work",
+        &["start", "prompt"],
+        &["--name", "--cwd", "--prompt", "--wait", "--timeout"],
+        More::Paths,
+    ),
+    verb("rig", "agents started together", &["up", "down", "ps"], &[], More::Nothing),
+    verb(
+        "completions",
+        "a completion script for zsh, bash or fish, or put in place",
+        &["zsh", "bash", "fish", "install"],
+        &["--yes", "--dir"],
+        More::Nothing,
+    ),
+];
+
+/// The shells there are scripts for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    Zsh,
+    Bash,
+    Fish,
+}
+
+impl Shell {
+    pub fn of_word(word: &str) -> Option<Shell> {
+        match word {
+            "zsh" => Some(Shell::Zsh),
+            "bash" => Some(Shell::Bash),
+            "fish" => Some(Shell::Fish),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Shell::Zsh => "zsh",
+            Shell::Bash => "bash",
+            Shell::Fish => "fish",
+        }
+    }
+
+    /// The shell this person uses, from `$SHELL`.
+    pub fn of_environment() -> Option<Shell> {
+        let shell = std::env::var_os("SHELL")?;
+        Shell::of_word(Path::new(&shell).file_name()?.to_str()?)
+    }
+}
+
+fn words(list: &[&str]) -> String {
+    list.join(" ")
+}
+
+/// A word in single quotes, for a shell that takes the quotes of `sh`.
+fn single_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// A word in single quotes for fish, where only a quote and a backslash need a backslash.
+fn fish_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// What a verb that is a flag (`--list`) is called as a flag of fish's `complete`: `list`.
+fn flag_name(flag: &str) -> &str {
+    flag.trim_start_matches('-')
+}
+
+/// What the script of a shell says, for every verb.
+pub fn script(shell: Shell) -> String {
+    match shell {
+        Shell::Zsh => zsh(),
+        Shell::Bash => bash(),
+        Shell::Fish => fish(),
+    }
+}
+
+fn bash() -> String {
+    let mut text = String::from(
+        "# bash completion for cursio.\n\
+         # Made by `cursio completions bash`; `cursio completions install bash` puts it where bash can find it.\n\
+         _cursio() {\n\
+         \x20   local cur verb\n\
+         \x20   cur=\"${COMP_WORDS[COMP_CWORD]}\"\n\
+         \x20   COMPREPLY=()\n\
+         \x20   if [ \"$COMP_CWORD\" -eq 1 ]; then\n",
+    );
+    let names: Vec<&str> = VERBS.iter().map(|verb| verb.name).collect();
+    text.push_str(&format!("        COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n        return 0\n    fi\n", words(&names)));
+    text.push_str("    verb=\"${COMP_WORDS[1]}\"\n    case \"$verb\" in\n");
+    for verb in VERBS.iter().filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_))) {
+        text.push_str(&format!("        {})\n", verb.name));
+        text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
+        text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(verb.flags)));
+        let mut later: Vec<&str> = Vec::new();
+        if let More::Words(list) = verb.more {
+            later.extend(list);
+        }
+        if !verb.then.is_empty() {
+            let mut first: Vec<&str> = verb.then.to_vec();
+            first.extend(&later);
+            text.push_str("            elif [ \"$COMP_CWORD\" -eq 2 ]; then\n");
+            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(&first)));
+        }
+        if !later.is_empty() {
+            text.push_str("            else\n");
+            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(&later)));
+        }
+        text.push_str("            fi\n            ;;\n");
+    }
+    text.push_str("    esac\n    return 0\n}\n");
+    // Where nothing is offered, the shell goes on to complete files, as it does for any command.
+    text.push_str("complete -o default -F _cursio cursio\n");
+    text
+}
+
+fn zsh() -> String {
+    let mut text = String::from(
+        "#compdef cursio\n\
+         # zsh completion for cursio.\n\
+         # Made by `cursio completions zsh`; `cursio completions install zsh` puts it where zsh can find it.\n\
+         _cursio() {\n\
+         \x20   local cur=\"${words[CURRENT]}\"\n\
+         \x20   if (( CURRENT == 2 )); then\n\
+         \x20       local -a verbs\n\
+         \x20       verbs=(\n",
+    );
+    for verb in VERBS {
+        text.push_str(&format!("            {}\n", single_quoted(&format!("{}:{}", verb.name, verb.about))));
+    }
+    text.push_str("        )\n        _describe -t commands 'cursio command' verbs\n        return\n    fi\n");
+    text.push_str("    case \"${words[2]}\" in\n");
+    for verb in VERBS.iter().filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || verb.more != More::Nothing) {
+        text.push_str(&format!("        {})\n", verb.name));
+        let mut later: Vec<&str> = Vec::new();
+        if let More::Words(list) = verb.more {
+            later.extend(list);
+        }
+        text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
+        text.push_str(&format!("                compadd -- {}\n", words(&verb.flags.iter().copied().collect::<Vec<_>>())));
+        if !verb.then.is_empty() {
+            let mut first: Vec<&str> = verb.then.to_vec();
+            first.extend(&later);
+            text.push_str("            elif (( CURRENT == 3 )); then\n");
+            text.push_str(&format!("                compadd -- {}\n", words(&first)));
+        }
+        if !later.is_empty() {
+            text.push_str("            else\n");
+            text.push_str(&format!("                compadd -- {}\n", words(&later)));
+        } else if verb.more == More::Paths {
+            text.push_str("            else\n                _files\n");
+        }
+        text.push_str("            fi\n            ;;\n");
+    }
+    text.push_str("    esac\n}\n");
+    // Loaded as a file of the fpath, the file is the function and runs it; read by `source`, it tells zsh about it.
+    text.push_str(
+        "if [ \"$funcstack[1]\" = \"_cursio\" ]; then\n\
+         \x20   _cursio \"$@\"\n\
+         elif (( $+functions[compdef] )); then\n\
+         \x20   compdef _cursio cursio\n\
+         fi\n",
+    );
+    text
+}
+
+fn fish() -> String {
+    let mut text = String::from(
+        "# fish completion for cursio.\n\
+         # Made by `cursio completions fish`; `cursio completions install fish` puts it where fish can find it.\n\
+         complete -c cursio -f\n",
+    );
+    for verb in VERBS {
+        if verb.name.starts_with("--") {
+            text.push_str(&format!(
+                "complete -c cursio -n '__fish_use_subcommand' -l {} -d {}\n",
+                flag_name(verb.name),
+                fish_quoted(verb.about)
+            ));
+        } else {
+            text.push_str(&format!(
+                "complete -c cursio -n '__fish_use_subcommand' -a {} -d {}\n",
+                verb.name,
+                fish_quoted(verb.about)
+            ));
+        }
+    }
+    for verb in VERBS.iter().filter(|verb| !verb.name.starts_with("--")) {
+        let here = format!("__fish_seen_subcommand_from {}", verb.name);
+        if !verb.then.is_empty() {
+            text.push_str(&format!(
+                "complete -c cursio -n '{here}; and not __fish_seen_subcommand_from {}' -a '{}'\n",
+                words(verb.then),
+                words(verb.then)
+            ));
+        }
+        if let More::Words(list) = verb.more {
+            let after = if verb.then.is_empty() { here.clone() } else { format!("{here}; and __fish_seen_subcommand_from {}", words(verb.then)) };
+            text.push_str(&format!("complete -c cursio -n '{after}' -a '{}'\n", words(list)));
+        }
+        for flag in verb.flags {
+            let option = match flag.strip_prefix("--") {
+                Some(long) => format!("-l {long}"),
+                None => format!("-s {}", flag.trim_start_matches('-')),
+            };
+            text.push_str(&format!("complete -c cursio -n '{here}' {option}\n"));
+        }
+        if verb.more == More::Paths {
+            text.push_str(&format!("complete -c cursio -n '{here}' -F\n"));
+        }
+    }
+    text
+}
+
+// ---- putting it in place ---------------------------------------------------------------------
+
+/// A line that has to be in a shell's rc file for the script to be found, and the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RcLines {
+    pub file: PathBuf,
+    pub lines: Vec<String>,
+}
+
+/// Where a script goes, and what the shell has to be told for it to be found there (nothing, when it looks there by itself).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub file: PathBuf,
+    pub rc: Option<RcLines>,
+}
+
+fn under(home: &Path, path: &str) -> String {
+    match Path::new(path).strip_prefix(home) {
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.to_string(),
+    }
+}
+
+/// The folder of zsh's `fpath` that the script is to go in: one of the person's own that they can write to, else
+/// Homebrew's `site-functions` where it is in the `fpath` and theirs. None when there is no such folder.
+pub fn zsh_folder(home: &Path, fpath: &[PathBuf], writable: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let mine = fpath.iter().find(|dir| dir.starts_with(home) && writable(dir));
+    let brews = || fpath.iter().find(|dir| dir.ends_with("share/zsh/site-functions") && writable(dir));
+    mine.or_else(brews).cloned()
+}
+
+/// Where the script of a shell goes for this person, from what is known of the machine: their home folder, the folders of
+/// zsh's `fpath` when it was asked, and whether a folder can be written to. A folder that was asked for goes first and
+/// leaves the rc files alone: the line is only said.
+pub fn plan(
+    shell: Shell,
+    home: &Path,
+    folder: Option<&Path>,
+    fpath: &[PathBuf],
+    writable: &dyn Fn(&Path) -> bool,
+) -> Plan {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    match shell {
+        Shell::Zsh => {
+            let asked = folder.is_some();
+            let dir = match folder {
+                Some(dir) => dir.to_path_buf(),
+                None => zsh_folder(home, fpath, writable).unwrap_or_else(|| home.join(".zsh/completions")),
+            };
+            let known = fpath.contains(&dir);
+            let file = dir.join("_cursio");
+            let rc = (!asked && !known).then(|| RcLines {
+                file: home.join(".zshrc"),
+                lines: vec![
+                    format!("fpath=({} $fpath)", under(home, &dir.display().to_string())),
+                    "autoload -Uz compinit && compinit".to_string(),
+                ],
+            });
+            Plan { file, rc }
+        }
+        Shell::Bash => {
+            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| data.join("bash-completion/completions")).join("cursio");
+            let shown = under(home, &file.display().to_string());
+            // Terminal.app opens a login shell, which reads .bash_profile and not .bashrc.
+            let rc_file = home.join(if cfg!(target_os = "macos") { ".bash_profile" } else { ".bashrc" });
+            let rc = folder.is_none().then(|| RcLines {
+                file: rc_file,
+                lines: vec![format!("[ -f {shown} ] && . {shown}")],
+            });
+            Plan { file, rc }
+        }
+        Shell::Fish => {
+            // fish loads what is in this folder by itself.
+            let file = folder.map(Path::to_path_buf).unwrap_or_else(|| config.join("fish/completions")).join("cursio.fish");
+            Plan { file, rc: None }
+        }
+    }
+}
+
+/// Whether the folder can be written to by this person.
+fn can_write(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    dir.is_dir() && unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+}
+
+/// The folders of zsh's `fpath` as this person's zsh has them (its rc files are read: that is where they add to it).
+/// Slow, as any shell that is started for its rc files is; anything that is not a folder is left out.
+fn ask_zsh_fpath() -> Vec<PathBuf> {
+    let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.ends_with("zsh")) else {
+        return Vec::new();
+    };
+    crate::agents::login_shell_output(&shell, "print -rl -- $fpath", Duration::from_secs(8))
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('/'))
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .collect()
+}
+
+/// Whether a file already has this line (as a line of its own).
+fn has_line(text: &str, line: &str) -> bool {
+    text.lines().any(|have| have.trim() == line)
+}
+
+/// What is said and done to put the script in place: the file is written, and if the shell has to be told where to look,
+/// the lines are said first and added to its rc file only after a yes (or `yes`). Says what it did.
+pub fn put_in_place(
+    shell: Shell,
+    plan: &Plan,
+    yes: bool,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let to = |error: std::io::Error| error.to_string();
+    if let Some(dir) = plan.file.parent() {
+        std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    }
+    std::fs::write(&plan.file, script(shell)).map_err(|error| format!("{}: {error}", plan.file.display()))?;
+    writeln!(out, "Wrote the {} completions to {}", shell.word(), plan.file.display()).map_err(to)?;
+    let Some(rc) = &plan.rc else {
+        writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
+        return Ok(());
+    };
+    let old = std::fs::read_to_string(&rc.file).unwrap_or_default();
+    if rc.lines.iter().all(|line| has_line(&old, line)) {
+        writeln!(out, "{} already has the lines that find them: open a new terminal to use them.", rc.file.display())
+            .map_err(to)?;
+        return Ok(());
+    }
+    writeln!(out, "{} needs to be told where they are. This is added at the end of {}:", shell.word(), rc.file.display())
+        .map_err(to)?;
+    for line in &rc.lines {
+        writeln!(out, "    {line}").map_err(to)?;
+    }
+    let answer = if yes {
+        true
+    } else {
+        write!(out, "Add it? [y/N] ").map_err(to)?;
+        out.flush().map_err(to)?;
+        let mut reply = String::new();
+        input.read_line(&mut reply).map_err(to)?;
+        matches!(reply.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+    };
+    if !answer {
+        writeln!(out, "{} was not changed. Add those lines when you like.", rc.file.display()).map_err(to)?;
+        return Ok(());
+    }
+    let mut new = old;
+    if !new.is_empty() && !new.ends_with('\n') {
+        new.push('\n');
+    }
+    new.push_str("\n# Added by `cursio completions install`\n");
+    for line in &rc.lines {
+        new.push_str(line);
+        new.push('\n');
+    }
+    std::fs::write(&rc.file, new).map_err(|error| format!("{}: {error}", rc.file.display()))?;
+    writeln!(out, "Added to {}: open a new terminal to use the completions.", rc.file.display()).map_err(to)?;
+    Ok(())
+}
+
+pub const USAGE: &str = "usage: cursio completions zsh|bash|fish
+       cursio completions install [zsh|bash|fish] [--yes] [--dir DIR]
+       the completions of the whole command line for a shell, printed; or put where
+       the shell looks (zsh: a folder of your fpath that you can write to; bash and
+       fish: their usual folders). A line that has to go into ~/.zshrc or
+       ~/.bash_profile is shown first and added only if you say yes (--yes says it).
+       --dir puts the file in that folder and leaves the rc files alone
+";
+
+/// `cursio completions ...`.
+pub fn command(args: &[String]) -> i32 {
+    let mut free: Vec<&str> = Vec::new();
+    let (mut yes, mut folder) = (false, None);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                return 0;
+            }
+            "--yes" | "-y" => yes = true,
+            "--dir" => match rest.next() {
+                Some(dir) => folder = Some(PathBuf::from(dir)),
+                None => {
+                    eprintln!("cursio: completions: --dir needs a folder\n{USAGE}");
+                    return 2;
+                }
+            },
+            other if other.starts_with('-') => {
+                eprintln!("cursio: completions: {other}?\n{USAGE}");
+                return 2;
+            }
+            other => free.push(other),
+        }
+    }
+    match free.as_slice() {
+        [word] if Shell::of_word(word).is_some() && folder.is_none() && !yes => {
+            print!("{}", script(Shell::of_word(word).unwrap_or(Shell::Zsh)));
+            0
+        }
+        ["install", rest @ ..] if rest.len() <= 1 => {
+            let shell = match rest.first() {
+                Some(word) => Shell::of_word(word),
+                None => Shell::of_environment(),
+            };
+            let Some(shell) = shell else {
+                eprintln!("cursio: completions: which shell? zsh, bash or fish ($SHELL says {})\n{USAGE}",
+                    std::env::var("SHELL").unwrap_or_default());
+                return 2;
+            };
+            let home = crate::procinfo::home().unwrap_or_else(|| PathBuf::from("/"));
+            let fpath = if shell == Shell::Zsh && folder.is_none() { ask_zsh_fpath() } else { Vec::new() };
+            let plan = plan(shell, &home, folder.as_deref(), &fpath, &can_write);
+            let stdin = std::io::stdin();
+            match put_in_place(shell, &plan, yes, &mut stdin.lock(), &mut std::io::stdout()) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("cursio: completions: {error}");
+                    1
+                }
+            }
+        }
+        _ => {
+            eprint!("{USAGE}");
+            2
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-completions-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn every_script_names_every_verb_and_the_words_and_flags_after_it() {
+        for shell in [Shell::Zsh, Shell::Bash, Shell::Fish] {
+            let text = script(shell);
+            for verb in VERBS {
+                assert!(text.contains(verb.name) || text.contains(flag_name(verb.name)), "{shell:?}: {}", verb.name);
+                for word in verb.then.iter().chain(verb.flags) {
+                    assert!(text.contains(flag_name(word)), "{shell:?}: {} {word}", verb.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_verb_is_listed_once() {
+        let mut names: Vec<&str> = VERBS.iter().map(|verb| verb.name).collect();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(before, names.len());
+    }
+
+    #[test]
+    fn what_the_scripts_say_of_a_quote_is_safe() {
+        assert_eq!(single_quoted("a'b"), "'a'\\''b'");
+        assert_eq!(fish_quoted("a'b\\c"), "'a\\'b\\\\c'");
+        // The menus of zsh split a line at its first colon: no verb has one in its name.
+        assert!(VERBS.iter().all(|verb| !verb.name.contains(':')));
+    }
+
+    #[test]
+    fn zsh_is_given_a_folder_of_its_own_before_homebrews() {
+        let home = PathBuf::from("/Users/me");
+        let fpath: Vec<PathBuf> = ["/usr/share/zsh/site-functions", "/opt/homebrew/share/zsh/site-functions", "/Users/me/.zfunc"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        let all = |_: &Path| true;
+        assert_eq!(zsh_folder(&home, &fpath, &all), Some(PathBuf::from("/Users/me/.zfunc")));
+        let only_brew = |dir: &Path| dir.starts_with("/opt/homebrew");
+        assert_eq!(zsh_folder(&home, &fpath, &only_brew), Some(PathBuf::from("/opt/homebrew/share/zsh/site-functions")));
+        let none = |_: &Path| false;
+        assert_eq!(zsh_folder(&home, &fpath, &none), None);
+        // A folder of the system that is writable by chance is not taken.
+        let system = vec![PathBuf::from("/usr/share/zsh/site-functions")];
+        assert_eq!(zsh_folder(&home, &system, &all), None);
+    }
+
+    #[test]
+    fn a_folder_the_fpath_has_needs_no_line_and_one_it_does_not_have_says_what_to_add() {
+        let home = PathBuf::from("/Users/me");
+        let all = |_: &Path| true;
+        let fpath = vec![PathBuf::from("/Users/me/.zfunc")];
+        let known = plan(Shell::Zsh, &home, None, &fpath, &all);
+        assert_eq!(known, Plan { file: PathBuf::from("/Users/me/.zfunc/_cursio"), rc: None });
+        let fresh = plan(Shell::Zsh, &home, None, &[], &all);
+        assert_eq!(fresh.file, PathBuf::from("/Users/me/.zsh/completions/_cursio"));
+        let rc = fresh.rc.unwrap();
+        assert_eq!(rc.file, PathBuf::from("/Users/me/.zshrc"));
+        assert_eq!(rc.lines, ["fpath=(~/.zsh/completions $fpath)", "autoload -Uz compinit && compinit"]);
+        // A folder that was asked for is where it goes, and no rc file is spoken of.
+        let asked = plan(Shell::Zsh, &home, Some(Path::new("/tmp/x")), &[], &all);
+        assert_eq!((asked.file, asked.rc), (PathBuf::from("/tmp/x/_cursio"), None));
+    }
+
+    #[test]
+    fn bash_and_fish_have_their_usual_places() {
+        let home = PathBuf::from("/Users/me");
+        let all = |_: &Path| true;
+        // These two read the environment, which a test does not change: what follows holds for a person who has not either.
+        if std::env::var_os("XDG_DATA_HOME").is_none() {
+            let bash = plan(Shell::Bash, &home, None, &[], &all);
+            assert_eq!(bash.file, PathBuf::from("/Users/me/.local/share/bash-completion/completions/cursio"));
+            let line = &bash.rc.unwrap().lines[0];
+            assert_eq!(line, "[ -f ~/.local/share/bash-completion/completions/cursio ] && . ~/.local/share/bash-completion/completions/cursio");
+        }
+        if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+            let fish = plan(Shell::Fish, &home, None, &[], &all);
+            assert_eq!((fish.file, fish.rc), (PathBuf::from("/Users/me/.config/fish/completions/cursio.fish"), None));
+        }
+    }
+
+    #[test]
+    fn the_rc_file_is_not_touched_without_a_yes_and_is_not_touched_twice() {
+        let home = temp("rc");
+        let plan = Plan {
+            file: home.join("comp/_cursio"),
+            rc: Some(RcLines { file: home.join(".zshrc"), lines: vec!["fpath=(~/comp $fpath)".into()] }),
+        };
+        std::fs::write(home.join(".zshrc"), "# mine\nexport A=1").unwrap();
+
+        // No answer, or no: the script is written, and the rc file is as it was.
+        let mut said = Vec::new();
+        put_in_place(Shell::Zsh, &plan, false, &mut "n\n".as_bytes(), &mut said).unwrap();
+        let said = String::from_utf8(said).unwrap();
+        assert!(said.contains("    fpath=(~/comp $fpath)") && said.contains("Add it? [y/N]"), "{said}");
+        assert_eq!(std::fs::read_to_string(home.join(".zshrc")).unwrap(), "# mine\nexport A=1");
+        assert_eq!(std::fs::read_to_string(home.join("comp/_cursio")).unwrap(), script(Shell::Zsh));
+        put_in_place(Shell::Zsh, &plan, false, &mut "".as_bytes(), &mut Vec::new()).unwrap();
+        assert_eq!(std::fs::read_to_string(home.join(".zshrc")).unwrap(), "# mine\nexport A=1");
+
+        // A yes: the line is added at the end, after what was there, with a note of where it came from.
+        put_in_place(Shell::Zsh, &plan, false, &mut "Y\n".as_bytes(), &mut Vec::new()).unwrap();
+        let rc = std::fs::read_to_string(home.join(".zshrc")).unwrap();
+        assert!(rc.starts_with("# mine\nexport A=1\n"), "{rc}");
+        assert!(rc.ends_with("# Added by `cursio completions install`\nfpath=(~/comp $fpath)\n"), "{rc}");
+
+        // It is there now: nothing is asked and nothing is added again.
+        let mut said = Vec::new();
+        put_in_place(Shell::Zsh, &plan, true, &mut "".as_bytes(), &mut said).unwrap();
+        assert!(String::from_utf8(said).unwrap().contains("already has the lines"));
+        assert_eq!(std::fs::read_to_string(home.join(".zshrc")).unwrap(), rc);
+
+        // --yes says yes for a person who has not got the line yet.
+        let other = Plan { rc: Some(RcLines { file: home.join(".other"), lines: vec!["x".into()] }), ..plan };
+        put_in_place(Shell::Zsh, &other, true, &mut "".as_bytes(), &mut Vec::new()).unwrap();
+        assert!(std::fs::read_to_string(home.join(".other")).unwrap().contains("\nx\n"));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// The scripts are for real shells: each one reads its own, where there is one on this computer.
+    #[test]
+    fn the_shells_that_are_here_read_their_scripts() {
+        let dir = temp("syntax");
+        for (shell, program, check) in [(Shell::Zsh, "zsh", "-n"), (Shell::Bash, "bash", "-n"), (Shell::Fish, "fish", "--no-execute")] {
+            let file = dir.join(format!("script.{}", shell.word()));
+            std::fs::write(&file, script(shell)).unwrap();
+            match std::process::Command::new(program).arg(check).arg(&file).output() {
+                Ok(done) => assert!(done.status.success(), "{program}: {}", String::from_utf8_lossy(&done.stderr)),
+                Err(_) => eprintln!("SKIPPED: no {program} here to read its script"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What bash would offer, asked as bash asks: the words typed so far, and which of them is being typed.
+    fn bash_offers(typed: &[&str]) -> Option<Vec<String>> {
+        let dir = temp(&format!("bash{}", typed.join("_").replace(['-', '/'], "")));
+        let file = dir.join("cursio.bash");
+        std::fs::write(&file, script(Shell::Bash)).unwrap();
+        let line = format!(
+            "source {}; COMP_WORDS=({}); COMP_CWORD={}; _cursio; printf '%s\\n' \"${{COMPREPLY[@]}}\"",
+            file.display(),
+            typed.join(" "),
+            typed.len() - 1
+        );
+        let done = std::process::Command::new("bash").arg("-c").arg(line).output().ok()?;
+        let _ = std::fs::remove_dir_all(dir);
+        Some(String::from_utf8_lossy(&done.stdout).lines().map(str::to_string).collect())
+    }
+
+    #[test]
+    fn bash_offers_the_verbs_then_the_words_then_the_flags() {
+        let Some(verbs) = bash_offers(&["cursio", "ho"]) else {
+            eprintln!("SKIPPED: no bash here");
+            return;
+        };
+        assert_eq!(verbs, ["hooks"]);
+        assert_eq!(bash_offers(&["cursio", "hooks", ""]).unwrap(), ["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"]);
+        assert_eq!(bash_offers(&["cursio", "hooks", "install", "c"]).unwrap(), ["claude", "codex", "cursor"]);
+        assert_eq!(bash_offers(&["cursio", "hooks", "install", "claude", "--d"]).unwrap(), ["--dry-run"]);
+        assert_eq!(bash_offers(&["cursio", "worktree", "n"]).unwrap(), ["new"]);
+        assert_eq!(bash_offers(&["cursio", "completions", ""]).unwrap(), ["zsh", "bash", "fish", "install"]);
+        // Where there is nothing to offer, nothing is: the shell then offers files.
+        assert!(bash_offers(&["cursio", "ps", ""]).unwrap().is_empty());
+    }
+}
