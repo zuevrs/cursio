@@ -193,6 +193,9 @@ pub enum Command {
     UnzoomPane,
     /// The pane that has the keyboard taken out of its tab into a tab of its own (shown when the tab has more than one pane).
     BreakPaneOut,
+    /// The last turn of the chat in front taken back, from the sheet that its Undo opens (shown only for a chat whose last turn was kept
+    /// with checkpoints and changed files).
+    UndoLastTurn,
 }
 
 impl Command {
@@ -282,6 +285,7 @@ impl Command {
         Command::ZoomPane,
         Command::UnzoomPane,
         Command::BreakPaneOut,
+        Command::UndoLastTurn,
     ];
 
     pub fn title(self) -> &'static str {
@@ -371,6 +375,7 @@ impl Command {
             Command::ZoomPane => "Zoom Pane",
             Command::UnzoomPane => "Unzoom Pane",
             Command::BreakPaneOut => "Break Pane Out to a Tab",
+            Command::UndoLastTurn => "Undo the Last Turn",
         }
     }
 
@@ -459,6 +464,7 @@ impl Command {
             | Command::RunSchedule
             | Command::ShowScheduleRuns
             | Command::BreakPaneOut
+            | Command::UndoLastTurn
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -584,6 +590,7 @@ impl Command {
             Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",
             Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
             Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
+            Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent chat files changes last put",
         }
     }
 }

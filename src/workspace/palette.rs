@@ -424,6 +424,7 @@ impl Workspace {
                     Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.leaves().len() > 1),
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
                     Command::BreakPaneOut => front.is_some_and(|tab| tab.root.leaves().len() > 1),
+                    Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command)),

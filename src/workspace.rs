@@ -35,6 +35,7 @@ mod tasks;
 mod move_pane;
 mod zoom;
 mod confirm;
+mod turn_undo;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
