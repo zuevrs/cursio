@@ -471,7 +471,16 @@ mod tests {
         let after = listening_ports(std::process::id() as libc::pid_t);
         assert!(!after.contains(&client.local_addr().unwrap().port()), "{after:?}");
         drop(listener);
-        assert!(!listening_ports(std::process::id() as libc::pid_t).contains(&port), "a port that was let go of is gone");
+        // A program that another test started while the socket was open holds a copy of it until it has been run (the tree of this
+        // process is looked at, and the tests start programs all the time), so it is waited for, a few seconds at most.
+        let gone = (0..500).any(|_| {
+            let held = listening_ports(std::process::id() as libc::pid_t).contains(&port);
+            if held {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            !held
+        });
+        assert!(gone, "a port that was let go of is gone");
         // A process that does not exist has none.
         assert!(listening_ports(0x7fff_fff0).is_empty());
     }
