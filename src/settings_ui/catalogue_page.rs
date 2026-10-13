@@ -455,7 +455,8 @@ impl SettingsView {
     // ---- what is drawn ---------------------------------------------------------------------------
 
     pub(super) fn catalogue_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items: Vec<Item> = vec![Item::Heading("Chat agents")];
+        // The list's own title is the heading: a caption above it said the same words twice.
+        let mut items: Vec<Item> = Vec::new();
         for problem in &self.catalogue.merged.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
