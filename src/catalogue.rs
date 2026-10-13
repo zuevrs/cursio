@@ -1,0 +1,1613 @@
+//! The catalogue of the agents that Cursio can chat with over the Agent Client Protocol: each one's name, how it is run, how to
+//! get it, what it needs to be signed in, and how it stands on this Mac (not found, found, needs sign-in, ready).
+//!
+//! It is data and decisions, with no window. The agents are the ones `agents` knows by name (its table is the one place that
+//! says what `cursio acp` runs for each), with what is known of getting each; the user adds their own as `[[acp_agent]]` in the
+//! config, which is checked word by word, because what is in it is typed into a shell: a program and a list of arguments, never a
+//! line, and the names of the variables an agent reads, never their values.
+//!
+//! Whether an agent is here is a few `stat` calls. Whether it is ready is learned only by asking it, and that is the person's to
+//! start (the Check button): `check` runs the agent's program, says `initialize` (and, where the agent says it can, `auth/status`,
+//! which is only a question), and ends it, with a time limit. It never sends a prompt, never opens a session, and nothing here
+//! installs anything: the lines that install an agent are text to show and to copy.
+
+use crate::agents::{self, Agent, Form};
+use crate::config::{AcpAgentConfig, Config};
+use crate::firstrun;
+use crate::welcome;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+// ---- what an entry is ---------------------------------------------------------------------------------------------------
+
+/// How an agent can be talked with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// It speaks the Agent Client Protocol: Cursio draws the conversation as a chat.
+    Acp,
+    /// It has a screen of its own and no more: it is run in a pane, as any program of a terminal is.
+    TerminalOnly,
+}
+
+/// A line that gets an agent, as text to show and to copy: Cursio never runs it for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallHint {
+    /// What it goes through: `npm`, `curl`, `brew`.
+    pub label: String,
+    pub command: String,
+}
+
+/// What an agent needs to be signed in, as far as is known of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuthHint {
+    /// It asks for nothing.
+    None,
+    /// A variable of the environment that holds a key: its name, never its value.
+    EnvVar(String),
+    /// A sign-in that is gone through at a terminal: the command that starts it.
+    Terminal(String),
+}
+
+impl AuthHint {
+    /// What it says to a person.
+    pub fn words(&self) -> String {
+        match self {
+            AuthHint::None => "none known".to_string(),
+            AuthHint::EnvVar(name) => format!("a key in {name}"),
+            AuthHint::Terminal(command) => format!("sign in at a terminal: {command}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// What scripts and the config know it by: its name in lower case, in words joined by `-`.
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    /// The program and its words: what `cursio acp` runs for a chat; for an agent with only its own screen, what runs there.
+    pub command: Vec<String>,
+    pub how_to_install: Vec<InstallHint>,
+    pub homepage: String,
+    pub auth: Vec<AuthHint>,
+    pub notes: String,
+    /// The folder a chat with it opens in, when the user said one.
+    pub cwd: Option<String>,
+    /// What has to be installed for it to start: its own program, or `npx` where a chat runs through an adapter.
+    pub needs: String,
+    /// Written by the user as an `[[acp_agent]]`, and so one that can be removed.
+    pub own: bool,
+}
+
+/// An id for a name: lower case, the words joined by `-`.
+pub fn slug(name: &str) -> String {
+    name.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join("-")
+}
+
+/// A word as a shell takes it as it is, or in quotes where it has to be.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty() && word.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_./:=@%+,".contains(ch));
+    if plain { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+}
+
+/// `~/x` as a path of the home folder; any other path as it is.
+fn expand_home(path: &str) -> PathBuf {
+    match (path.strip_prefix("~/"), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        (None, Some(home)) if path == "~" => home,
+        _ => PathBuf::from(path),
+    }
+}
+
+impl Entry {
+    /// What is typed into a new shell to start it: a chat through `cursio acp` for an agent that speaks ACP (the same line the
+    /// palette starts it with), and its own command for one that has a screen only.
+    pub fn start_line(&self) -> String {
+        let words: Vec<String> = self.command.iter().map(|word| shell_word(word)).collect();
+        if self.kind == Kind::TerminalOnly {
+            return words.join(" ");
+        }
+        let cwd = self.cwd.as_deref().map(|cwd| format!(" --cwd {}", shell_word(&expand_home(cwd).to_string_lossy()))).unwrap_or_default();
+        format!("\"$CURSIO_BIN\" acp --name \"{}\"{cwd} -- {}", self.name, words.join(" "))
+    }
+
+    /// The same, signing in first by the way that is the first the agent said it has that is gone through at a terminal, and
+    /// else the first that it does itself (`--auth`, see `cursio acp --help`): the route of the chat, run in a pane. Without a
+    /// way known, it is the chat itself, which asks the agent for them.
+    pub fn sign_in_line(&self, ways: &[Way]) -> String {
+        let line = self.start_line();
+        let Some(way) = ways.iter().find(|way| way.terminal).or_else(|| ways.first()) else {
+            return line;
+        };
+        match line.find(" -- ") {
+            Some(at) => format!("{} --auth {}{}", &line[..at], shell_word(&way.id), &line[at..]),
+            None => line,
+        }
+    }
+
+    /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for.
+    pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
+        let word = self.needs.as_str();
+        if word.contains('/') {
+            let path = expand_home(word);
+            return is_executable(&path).then_some(path);
+        }
+        agents::find(word, dirs)
+    }
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0).unwrap_or(false)
+}
+
+// ---- what is known of the agents ----------------------------------------------------------------------------------------
+
+/// What is known of getting an agent and signing in to it, by the name `agents` knows it by. What is not here is left out and
+/// is not guessed: an agent with no line has none that is known to be right, and its homepage is where to look.
+struct Meta {
+    name: &'static str,
+    homepage: &'static str,
+    install: &'static [(&'static str, &'static str)],
+    /// The variables that hold a key for it, besides those that the first run knows.
+    env: &'static [&'static str],
+    notes: &'static str,
+}
+
+const META: &[Meta] = &[
+    Meta {
+        name: "Claude Code",
+        homepage: "https://www.anthropic.com/claude-code",
+        install: &[("npm", "npm install -g @anthropic-ai/claude-code")],
+        env: &[],
+        notes: "The chat runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.",
+    },
+    Meta {
+        name: "Codex",
+        homepage: "https://github.com/openai/codex",
+        install: &[],
+        env: &[],
+        notes: "The chat runs through an adapter that npx fetches, and uses the sign-in Codex already has.",
+    },
+    Meta { name: "omp", homepage: "https://github.com/can1357/oh-my-pi", install: &[], env: &[], notes: "Speaks ACP itself." },
+    Meta {
+        name: "pi",
+        homepage: "https://github.com/badlogic/pi-mono",
+        install: &[],
+        env: &[],
+        notes: "The chat runs through an adapter that npx fetches, around the pi that is installed.",
+    },
+    Meta { name: "OpenCode", homepage: "https://opencode.ai", install: &[("npm", "npm install -g opencode-ai")], env: &[], notes: "" },
+    Meta { name: "Gemini CLI", homepage: "https://github.com/google-gemini/gemini-cli", install: &[("brew", "brew install gemini-cli")], env: &[], notes: "" },
+    Meta { name: "Cursor Agent", homepage: "https://cursor.com/cli", install: &[], env: &[], notes: "" },
+    Meta {
+        name: "GitHub Copilot",
+        homepage: "https://github.com/features/copilot/cli",
+        install: &[("npm", "npm install -g @github/copilot"), ("brew", "brew install copilot-cli")],
+        env: &[],
+        notes: "",
+    },
+    Meta {
+        name: "Qwen Code",
+        homepage: "https://github.com/QwenLM/qwen-code",
+        install: &[("npm", "npm install -g @qwen-code/qwen-code@latest")],
+        env: &[],
+        notes: "",
+    },
+    Meta {
+        name: "Kimi CLI",
+        homepage: "https://github.com/MoonshotAI/kimi-cli",
+        install: &[("uv", "uv tool install --python 3.13 kimi-cli")],
+        env: &[],
+        notes: "",
+    },
+    Meta { name: "Kilo", homepage: "https://kilo.ai", install: &[("npm", "npm install -g @kilocode/cli")], env: &[], notes: "" },
+    Meta { name: "Cline", homepage: "https://cline.bot", install: &[("npm", "npm install -g cline")], env: &[], notes: "" },
+    Meta {
+        name: "Auggie",
+        homepage: "https://www.augmentcode.com",
+        install: &[("npm", "npm install -g @augmentcode/auggie")],
+        env: &[],
+        notes: "",
+    },
+    Meta {
+        name: "Mistral Vibe",
+        homepage: "https://github.com/mistralai/mistral-vibe",
+        install: &[("uv", "uv tool install mistral-vibe")],
+        env: &["MISTRAL_API_KEY"],
+        notes: "The chat is run by vibe-acp, which comes with it.",
+    },
+    Meta { name: "Goose", homepage: "https://block.github.io/goose", install: &[("brew", "brew install block-goose-cli")], env: &[], notes: "" },
+    Meta { name: "Amp", homepage: "https://ampcode.com", install: &[("npm", "npm install -g @sourcegraph/amp")], env: &["AMP_API_KEY"], notes: "" },
+    Meta { name: "Droid", homepage: "https://factory.ai", install: &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")], env: &["FACTORY_API_KEY"], notes: "" },
+    Meta {
+        name: "Crush",
+        homepage: "https://github.com/charmbracelet/crush",
+        install: &[("brew", "brew install charmbracelet/tap/crush"), ("npm", "npm install -g @charmland/crush")],
+        env: &[],
+        notes: "",
+    },
+    Meta {
+        name: "Aider",
+        homepage: "https://aider.chat",
+        install: &[("pip", "python -m pip install aider-install"), ("then", "aider-install")],
+        env: &[],
+        notes: "",
+    },
+];
+
+/// The word that opens a line that installs: `npm`, `curl`.
+fn label_of(command: &str) -> String {
+    command.split_whitespace().next().unwrap_or_default().to_string()
+}
+
+/// What the first run knows of an agent, by the name it goes by: how to install it, the variables that hold its key and the
+/// command that signs in to it. These are the same lines the first run shows, so that the two say one thing.
+fn known_to_the_first_run(name: &str) -> Option<welcome::Agent> {
+    welcome::Agent::ALL.into_iter().find(|agent| agent.title() == name)
+}
+
+/// The entry for an agent that `agents` knows.
+fn from_known(agent: &Agent) -> Entry {
+    // The form that runs through `cursio acp`, whether it is the agent's command or its twin.
+    let chat = [Some(agent.command.as_str()), agent.twin.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|command| agents::form_of(command) == Form::Chat)
+        .and_then(agents::acp_command_of);
+    let (kind, text) = match chat {
+        Some(chat) => (Kind::Acp, chat),
+        None => (Kind::TerminalOnly, agent.command.as_str()),
+    };
+    let command: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    let needs = match kind {
+        Kind::Acp => agents::needs_over_acp(&agent.name).map(str::to_string).or_else(|| command.first().cloned()),
+        Kind::TerminalOnly => command.first().cloned(),
+    }
+    .unwrap_or_default();
+    let meta = META.iter().find(|meta| meta.name == agent.name);
+    let first_run = known_to_the_first_run(&agent.name);
+    let mut how_to_install: Vec<InstallHint> = Vec::new();
+    let mut push = |command: &str, label: &str| {
+        if !command.is_empty() && !how_to_install.iter().any(|hint| hint.command == command) {
+            how_to_install.push(InstallHint { label: label.to_string(), command: command.to_string() });
+        }
+    };
+    if let Some(line) = first_run.and_then(firstrun::install_line) {
+        push(line, &label_of(line));
+    }
+    for (label, command) in meta.map(|meta| meta.install).unwrap_or_default() {
+        push(command, label);
+    }
+    let mut auth: Vec<AuthHint> = Vec::new();
+    if let Some(agent) = first_run {
+        auth.extend(firstrun::check_of(agent).vars.iter().take(2).map(|name| AuthHint::EnvVar((*name).to_string())));
+    }
+    for name in meta.map(|meta| meta.env).unwrap_or_default() {
+        if !auth.contains(&AuthHint::EnvVar((*name).to_string())) {
+            auth.push(AuthHint::EnvVar((*name).to_string()));
+        }
+    }
+    if let Some(agent) = first_run {
+        auth.push(AuthHint::Terminal(firstrun::sign_in_line(agent)));
+    }
+    Entry {
+        id: slug(&agent.name),
+        name: agent.name.clone(),
+        kind,
+        command,
+        how_to_install,
+        homepage: meta.map(|meta| meta.homepage).unwrap_or_default().to_string(),
+        auth,
+        notes: meta.map(|meta| meta.notes).unwrap_or_default().to_string(),
+        cwd: None,
+        needs,
+        own: false,
+    }
+}
+
+/// The agents Cursio knows by name, as the catalogue lists them: the ones that speak ACP, which is a chat, and then those that
+/// have a screen only.
+pub fn builtin() -> Vec<Entry> {
+    let mut entries: Vec<Entry> = agents::candidates(&Config::default()).iter().map(from_known).collect();
+    entries.sort_by_key(|entry| entry.kind == Kind::TerminalOnly);
+    entries
+}
+
+// ---- what the user adds -------------------------------------------------------------------------------------------------
+
+const MOST_NAME: usize = 40;
+const MOST_WORD: usize = 400;
+const MOST_ARGS: usize = 40;
+const MOST_ENV: usize = 16;
+
+/// Whether a character is one that a shell does something with when it is not quoted.
+fn is_shell_syntax(ch: char) -> bool {
+    matches!(ch, ';' | '|' | '&' | '<' | '>' | '$' | '`' | '(' | ')' | '\n' | '\r' | '\\' | '*' | '?' | '!' | '#' | '{' | '}' | '[' | ']' | '~')
+}
+
+/// A name as the user may give it: what a person would call an agent, and what can be put in quotes with nothing happening.
+pub fn check_name(name: &str) -> Result<String, String> {
+    if name.chars().any(char::is_control) {
+        return Err("A name has letters, digits, spaces and - _ . ( ) + only".to_string());
+    }
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return Err("It needs a name".to_string());
+    }
+    if name.chars().count() > MOST_NAME {
+        return Err(format!("A name is at most {MOST_NAME} characters"));
+    }
+    if !name.chars().all(|ch| ch.is_alphanumeric() || " -_.()+".contains(ch)) || name.contains("--") {
+        return Err("A name has letters, digits, spaces and - _ . ( ) + only".to_string());
+    }
+    Ok(name)
+}
+
+/// The program of a command: one word, a name to look for or a path. Not an option, not an assignment, nothing for a shell.
+pub fn check_program(word: &str) -> Result<(), String> {
+    if word.is_empty() {
+        return Err("It needs a program to run".to_string());
+    }
+    if word.chars().count() > MOST_WORD {
+        return Err("The program is too long".to_string());
+    }
+    if word.starts_with('-') || word.contains('=') {
+        return Err("The program comes first: a name or a path, before its words".to_string());
+    }
+    if !word.chars().all(|ch| ch.is_alphanumeric() || "-_./+@:,%~".contains(ch)) || word.contains("..") {
+        return Err("The program is a name or a path: letters, digits and - _ . / + @ only".to_string());
+    }
+    Ok(())
+}
+
+/// A word that an agent is run with: anything but control characters.
+fn check_word(word: &str) -> Result<(), String> {
+    if word.chars().count() > MOST_WORD || word.chars().any(char::is_control) {
+        return Err("A word of the command is too long or has a control character in it".to_string());
+    }
+    Ok(())
+}
+
+/// The name of a variable: capital letters, digits and `_`, not beginning with a digit. What is wrong is said without a word of
+/// what follows an `=`, for that is what a key looks like.
+pub fn check_env_name(name: &str) -> Result<(), String> {
+    if name.contains('=') {
+        let before = name.split('=').next().unwrap_or_default();
+        return Err(format!("Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell"));
+    }
+    let mut chars = name.chars();
+    let ok = chars.next().is_some_and(|first| first.is_ascii_uppercase() || first == '_')
+        && chars.all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
+        && name.len() <= 64;
+    if ok { Ok(()) } else { Err(format!("{name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY")) }
+}
+
+/// The names in what a person typed, which are separated by spaces or commas.
+pub fn env_names(text: &str) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in text.split(|ch: char| ch.is_whitespace() || ch == ',').filter(|name| !name.is_empty()) {
+        check_env_name(name)?;
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+    }
+    if names.len() > MOST_ENV {
+        return Err(format!("At most {MOST_ENV} variables"));
+    }
+    Ok(names)
+}
+
+/// What a line the person typed comes to as words: split where there is a space that is not in quotes, a quote taking what is in
+/// it as it is (a backslash escapes `"` and itself in double quotes only). A line that is for a shell (a pipe, a list, a
+/// redirection, a variable, a substitution) is refused, for it is not a program and its words, and is never given to a shell.
+pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some(open) if ch == open => quote = None,
+            Some('"') if ch == '\\' && matches!(chars.peek(), Some('"' | '\\')) => current.push(chars.next().unwrap_or_default()),
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                started = true;
+            }
+            None if ch.is_whitespace() && ch != '\n' && ch != '\r' => {
+                if started || !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            None if is_shell_syntax(ch) => {
+                return Err(format!("That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes"));
+            }
+            None => current.push(ch),
+        }
+    }
+    if quote.is_some() {
+        return Err("A quote was opened and not closed".to_string());
+    }
+    if started || !current.is_empty() {
+        words.push(current);
+    }
+    Ok(words)
+}
+
+/// The words of a launch as one line to read: a word with a space, a quote or a shell character in it is put in double quotes, so
+/// that the line reads back (`split_command_line`) as the same words and nobody takes `two words` for two.
+pub fn shown_line(words: &[String]) -> String {
+    let shown = |word: &String| {
+        let plain = !word.is_empty() && !word.chars().any(|ch| ch.is_whitespace() || ch == '"' || ch == '\'' || is_shell_syntax(ch));
+        if plain { word.clone() } else { format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\"")) }
+    };
+    words.iter().map(shown).collect::<Vec<_>>().join(" ")
+}
+
+/// What the form of an agent asks: its name, the line that runs it and the variables it reads, checked against the entries
+/// that are there. What comes back is what is written to the config; what is wrong is said in a line for the form.
+pub fn from_form(name: &str, line: &str, env: &str, existing: &[Entry]) -> Result<AcpAgentConfig, String> {
+    let name = check_name(name)?;
+    let id = slug(&name);
+    if existing.iter().any(|entry| entry.own && (entry.id == id || entry.name.eq_ignore_ascii_case(&name))) {
+        return Err(format!("An agent called {name} is there already"));
+    }
+    let words = split_command_line(line)?;
+    let Some((command, args)) = words.split_first() else {
+        return Err("It needs the program that runs the agent, like my-agent --acp".to_string());
+    };
+    check_program(command)?;
+    args.iter().try_for_each(|word| check_word(word))?;
+    if args.len() > MOST_ARGS {
+        return Err(format!("At most {MOST_ARGS} words after the program"));
+    }
+    Ok(AcpAgentConfig { name, command: command.clone(), args: args.to_vec(), env: env_names(env)?, cwd: None })
+}
+
+/// The entry that an `[[acp_agent]]` is, or what is wrong with it.
+pub fn from_config(own: &AcpAgentConfig) -> Result<Entry, String> {
+    let name = check_name(&own.name)?;
+    check_program(own.command.trim())?;
+    own.args.iter().try_for_each(|word| check_word(word))?;
+    if own.args.len() > MOST_ARGS {
+        return Err(format!("it has more than {MOST_ARGS} args"));
+    }
+    own.env.iter().try_for_each(|name| check_env_name(name))?;
+    if own.env.len() > MOST_ENV {
+        return Err(format!("it has more than {MOST_ENV} variables in env"));
+    }
+    let cwd = own.cwd.as_deref().map(str::trim).filter(|cwd| !cwd.is_empty());
+    if let Some(cwd) = cwd
+        && (cwd.chars().any(char::is_control) || cwd.contains(" -- ") || cwd.chars().count() > MOST_WORD)
+    {
+        return Err("its cwd is not a folder's name".to_string());
+    }
+    let program = own.command.trim().to_string();
+    let command: Vec<String> = std::iter::once(program.clone()).chain(own.args.iter().cloned()).collect();
+    Ok(Entry {
+        id: slug(&name),
+        name,
+        kind: Kind::Acp,
+        command,
+        how_to_install: Vec::new(),
+        homepage: String::new(),
+        auth: if own.env.is_empty() { vec![AuthHint::None] } else { own.env.iter().map(|name| AuthHint::EnvVar(name.clone())).collect() },
+        notes: String::new(),
+        cwd: cwd.map(str::to_string),
+        needs: program,
+        own: true,
+    })
+}
+
+/// The catalogue: the agents that are known, then the user's own, each of which is read by itself, so that one that is wrong is
+/// told and left out and the others stay.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Merged {
+    pub entries: Vec<Entry>,
+    /// What is wrong with the `[[acp_agent]]` that were left out, a line each. Never a variable's value: there is none.
+    pub problems: Vec<String>,
+}
+
+/// The built-in entries (unless the config hides them: `builtin_agents = false`) with the user's merged over them: an entry of
+/// the same name, or the same id, takes the place of a known one.
+pub fn merged(config: &Config) -> Merged {
+    let mut entries = if config.builtin_agents == Some(false) { Vec::new() } else { builtin() };
+    let mut problems: Vec<String> = Vec::new();
+    let mut mine: HashSet<String> = HashSet::new();
+    for (n, own) in config.own_acp.iter().enumerate() {
+        let label = if own.name.trim().is_empty() { format!("acp_agent number {}", n + 1) } else { format!("acp_agent \"{}\"", own.name.trim()) };
+        match from_config(own) {
+            Err(why) => problems.push(format!("{label}: {why}")),
+            Ok(entry) if !mine.insert(entry.id.clone()) => problems.push(format!("{label}: is a second agent of that name")),
+            Ok(entry) => {
+                entries.retain(|known| known.id != entry.id && !known.name.eq_ignore_ascii_case(&entry.name));
+                entries.insert(0, entry);
+            }
+        }
+    }
+    // The user's own, in the order they wrote them, before the rest.
+    let own = entries.iter().take_while(|entry| entry.own).count();
+    entries[..own].sort_by_key(|entry| config.own_acp.iter().position(|one| slug(&one.name) == entry.id));
+    Merged { entries, problems }
+}
+
+// ---- how an agent stands ------------------------------------------------------------------------------------------------
+
+/// How an agent stands, in one word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Its program is not where programs are looked for.
+    NotFound,
+    /// Its program is here. Nothing has been asked of it.
+    Found,
+    /// It was asked, and it says that it wants signing in (or it offers ways to and there is no sign that it is).
+    NeedsSignIn,
+    /// It was asked, and it wants nothing more.
+    Ready,
+    /// It was asked and did not answer as an agent of ACP does: why, in a line.
+    Failed(String),
+}
+
+impl State {
+    pub fn word(&self) -> &'static str {
+        match self {
+            State::NotFound => "not found",
+            State::Found => "found",
+            State::NeedsSignIn => "needs sign-in",
+            State::Ready => "ready",
+            State::Failed(_) => "check failed",
+        }
+    }
+
+    /// Where it is in the list: the agents that can be used are first.
+    pub fn rank(&self) -> u8 {
+        match self {
+            State::Ready => 0,
+            State::NeedsSignIn => 1,
+            State::Found => 2,
+            State::Failed(_) => 3,
+            State::NotFound => 4,
+        }
+    }
+
+    /// Whether a chat can be started: its program is here (a chat that fails says why, and signs in where it can).
+    pub fn can_start(&self) -> bool {
+        !matches!(self, State::NotFound)
+    }
+}
+
+/// The quick look: whether the program is here (a few `stat` calls; and what the person's own shell says it has, which is what
+/// version managers make of a PATH). It starts nothing.
+pub fn probe(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> State {
+    if entry.program_in(dirs).is_some() || by_shell.contains(&entry.needs) {
+        State::Found
+    } else {
+        State::NotFound
+    }
+}
+
+/// One of the ways that an agent says it can be signed in to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Way {
+    pub id: String,
+    pub name: String,
+    /// Gone through at a terminal, by running the agent's own program (`type: terminal`).
+    pub terminal: bool,
+}
+
+/// What an agent said to the handshake.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// It answered `initialize`: what it calls itself, the ways it offers to sign in, and (where it said that it can, and was
+    /// asked) whether it is signed in.
+    Initialized { who: Option<String>, ways: Vec<Way>, signed_in: Option<bool> },
+    /// It refused, and said that it wants signing in.
+    AuthRequired(String),
+    /// It refused.
+    Refused(String),
+    /// It did not answer in time.
+    Silent,
+    /// It ended without an answer: how, and the first line it printed.
+    Ended { code: Option<i32>, printed: String },
+    /// It printed something that is not a message of the protocol, and nothing that is: the first line.
+    NotAcp(String),
+    /// It could not be started.
+    Unstarted(String),
+}
+
+/// How an agent stands from what it said. `signed_here` is what is known besides: that the person signed in through Cursio, or a
+/// sign of it on this Mac (a file the agent keeps, a variable set). ACP has no question that every agent answers, and most list
+/// their ways to sign in whether or not they are: with ways and no sign, it is taken that they need one.
+pub fn state_after(reply: &Reply, signed_here: bool) -> State {
+    match reply {
+        Reply::Initialized { signed_in: Some(true), .. } => State::Ready,
+        Reply::Initialized { signed_in: Some(false), .. } => State::NeedsSignIn,
+        Reply::Initialized { ways, .. } if ways.is_empty() => State::Ready,
+        Reply::Initialized { .. } if signed_here => State::Ready,
+        Reply::Initialized { .. } | Reply::AuthRequired(_) => State::NeedsSignIn,
+        Reply::Refused(why) | Reply::Unstarted(why) => State::Failed(why.clone()),
+        Reply::Silent => State::Failed(format!("it did not answer `initialize` in {} seconds", HANDSHAKE_WITHIN.as_secs())),
+        Reply::Ended { code, printed } => {
+            let how = match code {
+                Some(code) => format!("it ended with exit code {code}"),
+                None => "it ended".to_string(),
+            };
+            State::Failed(if printed.is_empty() { how } else { format!("{how}; it printed: {printed}") })
+        }
+        Reply::NotAcp(first) => State::Failed(format!("it does not seem to speak the Agent Client Protocol; the first it printed was: {first}")),
+    }
+}
+
+/// Whether a refusal is the agent wanting to be signed in: by the code ACP has for it, or in words, as some agents do under
+/// another code. A word of its own says it: the letters inside another ("author") do not.
+pub fn wants_signing_in(code: i64, message: &str) -> bool {
+    const WORDS: [&str; 12] = [
+        "auth", "oauth", "authenticate", "authenticating", "authenticated", "unauthenticated", "authentication", "authorize", "authorized",
+        "unauthorized", "authorise", "unauthorised",
+    ];
+    code == -32000 || message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+}
+
+/// What an agent said, made safe to put on a screen: no control characters, one line, cut short.
+fn tidy(text: &str, most: usize) -> String {
+    text.split_whitespace()
+        .map(|word| word.chars().filter(|ch| !ch.is_control()).collect::<String>())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(most)
+        .collect()
+}
+
+/// A way's id is typed in a line that signs in: it has to be a word with nothing in it for a shell.
+fn is_plain_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().count() <= 64 && id.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.:/@+".contains(ch))
+}
+
+/// The ways of the answer to `initialize`. A way with no id, or an id that is not a plain word, is no way to sign in.
+pub fn ways_of(result: &Value) -> Vec<Way> {
+    result
+        .get("authMethods")
+        .and_then(Value::as_array)
+        .map(|methods| {
+            methods
+                .iter()
+                .filter_map(|method| {
+                    let id = method.get("id")?.as_str()?;
+                    is_plain_id(id).then(|| Way {
+                        id: id.to_string(),
+                        name: method.get("name").and_then(Value::as_str).map(|name| tidy(name, 80)).filter(|name| !name.is_empty()).unwrap_or_else(|| id.to_string()),
+                        terminal: method.get("type").and_then(Value::as_str) == Some("terminal"),
+                    })
+                })
+                .take(8)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the agent says that it answers `auth/status`.
+fn answers_status(result: &Value) -> bool {
+    result.get("agentCapabilities").and_then(|can| can.get("auth")).and_then(|auth| auth.get("status")).and_then(Value::as_bool) == Some(true)
+}
+
+/// What the agent calls itself in the answer to `initialize`.
+fn who_of(result: &Value) -> Option<String> {
+    let info = result.get("agentInfo")?;
+    let name = info.get("title").or_else(|| info.get("name")).and_then(Value::as_str).map(|name| tidy(name, 60)).filter(|name| !name.is_empty())?;
+    Some(match info.get("version").and_then(Value::as_str).map(|version| tidy(version, 24)).filter(|version| !version.is_empty()) {
+        Some(version) if !name.contains(&version) => format!("{name} {version}"),
+        _ => name,
+    })
+}
+
+// ---- asking: the handshake ----------------------------------------------------------------------------------------------
+
+/// How long an agent has to say hello before it is given up on and ended.
+pub const HANDSHAKE_WITHIN: Duration = Duration::from_secs(15);
+
+/// What is run to ask an agent: a program, its words, and the folder it is in. Where the program is only on the person's own
+/// shell's PATH, it is the shell, which runs it as a terminal would.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+}
+
+/// How the agent is to be run for the handshake.
+pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> Result<Launch, String> {
+    let cwd = crate::procinfo::home().filter(|home| home.is_dir()).unwrap_or_else(std::env::temp_dir);
+    let rest: Vec<String> = entry.command.iter().skip(1).cloned().collect();
+    let first = entry.command.first().cloned().unwrap_or_default();
+    // The program of the command, which is not always the one that has to be installed (`npx` runs an adapter).
+    let own = if first.contains('/') { is_executable(&expand_home(&first)).then(|| expand_home(&first)) } else { agents::find(&first, dirs) };
+    if let Some(program) = own {
+        return Ok(Launch { program, args: rest, cwd });
+    }
+    if by_shell.contains(&first) && let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) {
+        let posix = shell.file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh" | "dash"));
+        if posix {
+            let mut args = vec!["-l".to_string(), "-i".to_string(), "-c".to_string(), "exec \"$0\" \"$@\"".to_string(), first];
+            args.extend(rest);
+            return Ok(Launch { program: shell, args, cwd });
+        }
+    }
+    Err(format!("{first} was not found where programs are looked for"))
+}
+
+/// The two requests of the handshake, as lines.
+fn request(id: u64, method: &str, params: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
+}
+
+/// What `initialize` says of this side: that nothing is read or written for the agent, and that a sign-in at a terminal can be
+/// gone through (so that the agent offers it, which is what the catalogue wants to learn).
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": crate::acp::PROTOCOL,
+        "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false, "auth": {"terminal": true}},
+        "clientInfo": {"name": "cursio", "title": "Cursio", "version": env!("CARGO_PKG_VERSION")},
+    })
+}
+
+/// What a line of the agent's output is: its answer to request `id`, or something else.
+enum Said {
+    Answer(Result<Value, (i64, String)>),
+    Other,
+    Printed(String),
+}
+
+fn read_line(line: &str, id: u64) -> Said {
+    let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+        return Said::Printed(tidy(line, 200));
+    };
+    if !value.is_object() {
+        return Said::Printed(tidy(line, 200));
+    }
+    if value.get("id").and_then(Value::as_u64) != Some(id) || value.get("method").is_some() {
+        return Said::Other;
+    }
+    match value.get("error") {
+        Some(error) => Said::Answer(Err((
+            error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            tidy(error.get("message").and_then(Value::as_str).unwrap_or("it refused"), 200),
+        ))),
+        None => Said::Answer(Ok(value.get("result").cloned().unwrap_or(Value::Null))),
+    }
+}
+
+/// What the program printed at its start, which is how a program that is not an agent of ACP shows: the first line of each.
+struct Heard {
+    out: mpsc::Receiver<Option<String>>,
+    errors: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+fn first_line_of(text: &str) -> String {
+    text.lines().map(|line| tidy(line, 200)).find(|line| !line.is_empty()).unwrap_or_default()
+}
+
+/// The handshake itself: runs the program with no terminal, in a group of its own, says `initialize` and (where the agent says that
+/// it answers it) `auth/status`, and ends the program and what it started. Nothing else is said to it: no session is asked for and
+/// no prompt is sent. Gives up after `within`.
+pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
+    let mut command = Command::new(&launch.program);
+    command
+        .args(&launch.args)
+        .current_dir(&launch.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
+        .env("PATH", path_for_agents());
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. A program with
+    // no terminal of its own cannot disturb ours, and its group can be ended whole.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return Reply::Unstarted(format!("it could not be run: {error}")),
+    };
+    let pid = child.id() as libc::pid_t;
+    let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Reply::Unstarted("it could not be run".to_string());
+    };
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout.take(64 * 1024)).lines() {
+            let Ok(line) = line else { break };
+            if tx.send(Some(line)).is_err() {
+                break;
+            }
+        }
+        let _ = tx.send(None);
+    });
+    let errors = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = errors.clone();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.take(16 * 1024).read_to_string(&mut text);
+        if let Ok(mut kept) = kept.lock() {
+            *kept = text;
+        }
+    });
+    let heard = Heard { out: rx, errors };
+    let reply = converse(&mut stdin, &heard, within, &mut child);
+    drop(stdin);
+    // What the program started is ended with it, and what is left holding a pipe is not waited for.
+    // SAFETY: a negative pid is the group that `setsid` made of the child; signalling it touches nothing else.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    reply
+}
+
+/// The conversation: what is said to the agent, and what is made of what it says.
+fn converse(stdin: &mut std::process::ChildStdin, heard: &Heard, within: Duration, child: &mut std::process::Child) -> Reply {
+    let deadline = Instant::now() + within;
+    if writeln!(stdin, "{}", request(1, "initialize", initialize_params())).and_then(|()| stdin.flush()).is_err() {
+        return ended(heard, child);
+    }
+    let mut printed = String::new();
+    let answer = match wait_for_answer(heard, 1, deadline, &mut printed) {
+        Wait::Answer(answer) => answer,
+        Wait::Closed => return if printed.is_empty() { ended(heard, child) } else { Reply::NotAcp(printed) },
+        Wait::Late => return Reply::Silent,
+    };
+    let result = match answer {
+        Ok(result) => result,
+        Err((code, message)) if wants_signing_in(code, &message) => return Reply::AuthRequired(message),
+        Err((_, message)) => return Reply::Refused(message),
+    };
+    let ways = ways_of(&result);
+    let who = who_of(&result);
+    // An agent that says that it can say whether it is signed in is asked, which is a question and changes nothing.
+    let mut signed_in = None;
+    if answers_status(&result)
+        && writeln!(stdin, "{}", request(2, "auth/status", json!({}))).and_then(|()| stdin.flush()).is_ok()
+        && let Wait::Answer(Ok(status)) = wait_for_answer(heard, 2, deadline, &mut printed)
+    {
+        signed_in = status.get("authenticated").and_then(Value::as_bool);
+    }
+    Reply::Initialized { who, ways, signed_in }
+}
+
+enum Wait {
+    Answer(Result<Value, (i64, String)>),
+    /// The agent's output ended.
+    Closed,
+    Late,
+}
+
+fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut String) -> Wait {
+    loop {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return Wait::Late;
+        };
+        match heard.out.recv_timeout(left) {
+            Ok(Some(line)) => match read_line(&line, id) {
+                Said::Answer(answer) => return Wait::Answer(answer),
+                Said::Printed(text) => {
+                    if printed.is_empty() {
+                        *printed = text;
+                    }
+                }
+                Said::Other => {}
+            },
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return Wait::Closed,
+            Err(mpsc::RecvTimeoutError::Timeout) => return Wait::Late,
+        }
+    }
+}
+
+/// The agent ended before it answered: how, and what it printed on its error output (given a moment to arrive).
+fn ended(heard: &Heard, child: &mut std::process::Child) -> Reply {
+    let until = Instant::now() + Duration::from_millis(300);
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            _ => break None,
+        }
+    };
+    std::thread::sleep(Duration::from_millis(50));
+    let printed = heard.errors.lock().map(|text| first_line_of(&text)).unwrap_or_default();
+    Reply::Ended { code, printed }
+}
+
+/// The PATH an agent is asked with: this program's, and the places that tools of this kind install to (a window that was opened
+/// from the Dock has a bare one).
+fn path_for_agents() -> std::ffi::OsString {
+    std::env::join_paths(agents::search_dirs()).unwrap_or_default()
+}
+
+/// The handshake with the time that is allowed.
+pub fn talk(launch: &Launch) -> Reply {
+    talk_within(launch, HANDSHAKE_WITHIN)
+}
+
+/// What a check found: how the agent stands, and what it said (the ways it offers to sign in are what Sign in uses).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub state: State,
+    pub reply: Option<Reply>,
+    /// What the agent calls itself, with its version, where it said.
+    pub who: Option<String>,
+    pub ways: Vec<Way>,
+}
+
+/// Asks an agent, when the person pressed Check. An agent that is not here, and one that has a screen only (it has no ACP to
+/// ask), is not asked. `talk` is what asks: `talk` above, or a stand-in in a test.
+pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed_here: bool, talk: &dyn Fn(&Launch) -> Reply) -> Checked {
+    let nothing = |state: State| Checked { state, reply: None, who: None, ways: Vec::new() };
+    let here = probe(entry, dirs, by_shell);
+    if here == State::NotFound || entry.kind == Kind::TerminalOnly {
+        return nothing(here);
+    }
+    let launch = match launch_of(entry, dirs, by_shell) {
+        Ok(launch) => launch,
+        Err(why) => return nothing(State::Failed(why)),
+    };
+    let reply = talk(&launch);
+    let (who, ways) = match &reply {
+        Reply::Initialized { who, ways, .. } => (who.clone(), ways.clone()),
+        _ => (None, Vec::new()),
+    };
+    Checked { state: state_after(&reply, signed_here), reply: Some(reply), who, ways }
+}
+
+/// What Check learned of each agent, kept while Cursio runs: the window of the settings is made new each time it is opened, and
+/// the palette lists the agents that are ready first by what was learned.
+static LEARNED: std::sync::Mutex<Vec<(String, Checked)>> = std::sync::Mutex::new(Vec::new());
+
+/// Keeps what a check found, in the place of what was found before for that agent.
+pub fn remember(id: &str, checked: &Checked) {
+    if let Ok(mut learned) = LEARNED.lock() {
+        learned.retain(|(known, _)| known != id);
+        learned.push((id.to_string(), checked.clone()));
+    }
+}
+
+/// What the checks of this run found, by id.
+pub fn remembered() -> Vec<(String, Checked)> {
+    LEARNED.lock().map(|learned| learned.clone()).unwrap_or_default()
+}
+
+/// How an agent stands: not found where its program is not, else what a check learned of it, else that it is found.
+pub fn standing(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> State {
+    let seen = probe(entry, dirs, by_shell);
+    if seen == State::NotFound {
+        return seen;
+    }
+    remembered().into_iter().find(|(id, _)| id == &entry.id).map(|(_, checked)| checked.state).unwrap_or(seen)
+}
+
+/// A sign on this Mac that an agent is signed in: a file it keeps or a variable it reads is there, for the agents that the first
+/// run knows how to look for. Nothing is opened or read.
+pub fn signed_in_evidence(entry: &Entry, home: Option<&Path>) -> bool {
+    let Some(agent) = known_to_the_first_run(&entry.name) else {
+        return false;
+    };
+    let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let file_there = |file: &str| home.is_some_and(|home| home.join(file).exists());
+    firstrun::signed_in_from(&firstrun::check_of(agent), &var_set, &file_there, None) == Some(true)
+}
+
+/// Whether the config names this entry as the default chat agent: by its name, however it is cased, or by its id.
+pub fn is_default(entry: &Entry, config: &Config) -> bool {
+    let named = config.default_chat_agent.as_deref().map(str::trim).unwrap_or_default();
+    !named.is_empty() && (slug(named) == entry.id || entry.name.eq_ignore_ascii_case(named))
+}
+
+/// The agent that New Chat starts: the one the config names (by name or id), when it is in the catalogue and speaks ACP; else
+/// the first that is ready, and else the first that is found.
+pub fn default_of<'a>(entries: &'a [Entry], config: &Config, state_of: &dyn Fn(&Entry) -> State) -> Option<&'a Entry> {
+    let usable = |entry: &&Entry| entry.kind == Kind::Acp && state_of(entry).can_start();
+    entries.iter().filter(usable).find(|entry| is_default(entry, config)).or_else(|| entries.iter().filter(usable).min_by_key(|entry| state_of(entry).rank()))
+}
+
+/// The agents a chat can be picked from (New Chat with... in the palette), best first: the default, then the ones that are ready,
+/// then those that wait for a sign-in, then those that are only found; what is equally good keeps the order of the catalogue.
+/// An agent that is not here, or has no chat, is not offered. Each comes with its state and whether it is the default.
+pub fn picking_order<'a>(entries: &'a [Entry], config: &Config, state_of: &dyn Fn(&Entry) -> State) -> Vec<(&'a Entry, State, bool)> {
+    let mut rows: Vec<(&Entry, State, bool)> = entries
+        .iter()
+        .filter(|entry| entry.kind == Kind::Acp)
+        .map(|entry| (entry, state_of(entry), is_default(entry, config)))
+        .filter(|(_, state, _)| state.can_start())
+        .collect();
+    rows.sort_by_key(|(_, state, default)| (!*default, state.rank()));
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cursio-catalogue-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A program of a test's own: a shell script, never an agent.
+    fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn own(name: &str, command: &str, args: &[&str], env: &[&str]) -> AcpAgentConfig {
+        AcpAgentConfig {
+            name: name.into(),
+            command: command.into(),
+            args: args.iter().map(|word| word.to_string()).collect(),
+            env: env.iter().map(|word| word.to_string()).collect(),
+            cwd: None,
+        }
+    }
+
+    fn config_with(own_acp: Vec<AcpAgentConfig>) -> Config {
+        Config { own_acp, ..Config::default() }
+    }
+
+    #[test]
+    fn the_agents_cursio_knows_are_in_the_catalogue_once_each_with_what_runs_a_chat_with_them() {
+        let entries = builtin();
+        assert!(entries.len() >= 40, "{}", entries.len());
+        let mut ids = HashSet::new();
+        for entry in &entries {
+            assert!(ids.insert(entry.id.clone()), "{} is there twice", entry.id);
+            assert!(!entry.command.is_empty() && !entry.needs.is_empty(), "{}", entry.name);
+            assert!(!entry.own);
+            assert_eq!(entry.id, slug(&entry.name));
+        }
+        let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!((by("Gemini CLI").kind, by("Gemini CLI").command.join(" ")), (Kind::Acp, "gemini --acp".to_string()));
+        assert_eq!((by("Cursor Agent").kind, by("Cursor Agent").needs.as_str()), (Kind::Acp, "cursor-agent"));
+        assert_eq!(by("Claude Code").command.join(" "), "npx -y @agentclientprotocol/claude-agent-acp");
+        assert_eq!(by("Claude Code").needs, "npx", "an adapter is fetched by npx");
+        assert_eq!(by("pi").needs, "pi", "the adapter of pi is of no use without pi");
+        assert_eq!(by("dsh").command.join(" "), "dsh --profile acp");
+        // An agent with a screen and no ACP is that, and its command is what runs there.
+        assert_eq!((by("Aider").kind, by("Aider").command.join(" ")), (Kind::TerminalOnly, "aider".to_string()));
+        // The chats are listed before the screens.
+        let first_screen = entries.iter().position(|entry| entry.kind == Kind::TerminalOnly).unwrap();
+        assert!(entries[first_screen..].iter().all(|entry| entry.kind == Kind::TerminalOnly));
+    }
+
+    #[test]
+    fn the_line_that_starts_a_chat_is_the_one_the_palette_starts_it_with() {
+        let known = agents::candidates(&Config::default());
+        for entry in builtin().iter().filter(|entry| entry.kind == Kind::Acp) {
+            let agent = known.iter().find(|agent| agent.name == entry.name).unwrap();
+            let chat = [Some(agent.command.as_str()), agent.twin.as_deref()].into_iter().flatten().find(|command| agents::form_of(command) == Form::Chat).unwrap();
+            // Only what `--name` says differs for the adapters of the registry, which name the agent and not the form.
+            assert_eq!(agents::acp_command_of(&entry.start_line()), agents::acp_command_of(chat), "{}", entry.name);
+            assert_eq!(entry.start_line(), chat, "{}", entry.name);
+            assert_eq!(agents::form_of(&entry.start_line()), Form::Chat);
+        }
+        let aider = builtin().into_iter().find(|entry| entry.name == "Aider").unwrap();
+        assert_eq!(aider.start_line(), "aider");
+    }
+
+    #[test]
+    fn what_is_known_of_getting_and_signing_in_is_text_with_the_first_runs_lines_in_it() {
+        let entries = builtin();
+        let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
+        let claude = by("Claude Code");
+        assert_eq!(claude.how_to_install[0], InstallHint { label: "curl".into(), command: "curl -fsSL https://claude.ai/install.sh | bash".into() });
+        assert!(claude.how_to_install.iter().any(|hint| hint.command == "npm install -g @anthropic-ai/claude-code"));
+        assert!(claude.auth.contains(&AuthHint::EnvVar("ANTHROPIC_API_KEY".into())));
+        assert!(claude.auth.contains(&AuthHint::Terminal("claude auth login".into())));
+        assert_eq!(by("Gemini CLI").how_to_install[0].command, "npm install -g @google/gemini-cli");
+        // Nothing is made up: an agent with no line that is known has none, and says where to look.
+        let junie = by("Junie");
+        assert!(junie.how_to_install.is_empty() && junie.homepage.is_empty());
+        for entry in &entries {
+            let mut commands = HashSet::new();
+            for hint in &entry.how_to_install {
+                assert!(commands.insert(hint.command.clone()), "{}: {} twice", entry.name, hint.command);
+                assert!(!hint.command.contains('\n') && !hint.label.is_empty(), "{}", entry.name);
+            }
+            assert!(entry.homepage.is_empty() || entry.homepage.starts_with("https://"), "{}", entry.name);
+            for hint in &entry.auth {
+                if let AuthHint::EnvVar(name) = hint {
+                    assert!(check_env_name(name).is_ok(), "{}: {name}", entry.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_a_program_and_the_variables_are_checked_word_by_word() {
+        assert_eq!(check_name("  My   Agent (work) "), Ok("My Agent (work)".to_string()));
+        for bad in ["", "   ", "a;b", "a\"b", "$x", "a--b", "`x`", "a\nb", &"x".repeat(41)] {
+            assert!(check_name(bad).is_err(), "{bad:?}");
+        }
+        for good in ["my-agent", "/opt/bin/my-agent", "~/bin/agent", "agent.py", "a_b"] {
+            assert_eq!(check_program(good), Ok(()), "{good}");
+        }
+        for bad in ["", "-x", "FOO=1", "a b", "a;b", "a|b", "$HOME/x", "`x`", "a&b", "../x", "x\ny", "a'b", "(a)"] {
+            assert!(check_program(bad).is_err(), "{bad:?}");
+        }
+        for good in ["MY_KEY", "_X", "A1", "ANTHROPIC_API_KEY"] {
+            assert_eq!(check_env_name(good), Ok(()), "{good}");
+        }
+        for bad in ["my_key", "1A", "", "A-B", "A B", "A;B", "a1", "A.B"] {
+            assert!(check_env_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(env_names("MY_KEY, OTHER  MY_KEY\tTHIRD"), Ok(vec!["MY_KEY".to_string(), "OTHER".to_string(), "THIRD".to_string()]));
+        assert_eq!(env_names("   "), Ok(Vec::new()));
+        assert!(env_names("A b").is_err());
+    }
+
+    #[test]
+    fn a_variable_given_with_a_value_is_refused_and_the_value_is_never_said() {
+        let said = check_env_name("MY_KEY=sk-secret-123").unwrap_err();
+        assert!(said.contains("MY_KEY") && !said.contains("sk-secret") && !said.contains("123"), "{said}");
+        let said = env_names("A_B C=hunter2").unwrap_err();
+        assert!(!said.contains("hunter2"), "{said}");
+        let said = from_form("Mine", "mine --acp", "KEY=topsecret", &[]).unwrap_err();
+        assert!(!said.contains("topsecret"), "{said}");
+        let said = from_config(&own("Mine", "mine", &[], &["KEY=topsecret"])).unwrap_err();
+        assert!(!said.contains("topsecret"), "{said}");
+    }
+
+    #[test]
+    fn a_line_is_split_into_words_and_a_line_for_a_shell_is_refused() {
+        let go = |line: &str| split_command_line(line);
+        assert_eq!(go("my-agent --acp"), Ok(vec!["my-agent".to_string(), "--acp".to_string()]));
+        assert_eq!(go("  node  \"/my agents/a.js\"  --x 'y z' "), Ok(vec!["node".into(), "/my agents/a.js".into(), "--x".into(), "y z".into()]));
+        assert_eq!(go("a \"say \\\"hi\\\"\" ''"), Ok(vec!["a".into(), "say \"hi\"".into(), String::new()]));
+        assert_eq!(go(""), Ok(Vec::new()));
+        for shell in ["a; rm x", "a | b", "a && b", "a > out", "a < in", "echo $HOME", "echo `x`", "a (b)", "a\nb", "a * b", "a ~ b", "a #c", "a \\ b", "a ! b"] {
+            assert!(go(shell).is_err(), "{shell:?}");
+        }
+        // What has them in quotes is only a word.
+        assert_eq!(go("a 'x; y' \"$HOME\""), Ok(vec!["a".into(), "x; y".into(), "$HOME".into()]));
+        assert!(go("a 'unclosed").is_err() && go("a \"unclosed").is_err());
+    }
+
+    #[test]
+    fn the_form_makes_the_entry_for_the_config_and_says_what_is_wrong_in_a_line() {
+        let made = from_form("My Agent", "my-agent --acp --model \"fast one\"", "MY_KEY OTHER", &[]).unwrap();
+        assert_eq!(made, own("My Agent", "my-agent", &["--acp", "--model", "fast one"], &["MY_KEY", "OTHER"]));
+        let entry = from_config(&made).unwrap();
+        assert_eq!(entry.id, "my-agent");
+        assert_eq!(entry.start_line(), "\"$CURSIO_BIN\" acp --name \"My Agent\" -- my-agent --acp --model 'fast one'");
+        assert_eq!(agents::acp_command_of(&entry.start_line()), Some("my-agent --acp --model 'fast one'"));
+        assert_eq!(agents::needs_of(&entry.start_line()), Some("my-agent"));
+        assert_eq!(entry.auth, vec![AuthHint::EnvVar("MY_KEY".into()), AuthHint::EnvVar("OTHER".into())]);
+        for (name, line, env, wants) in [
+            ("", "x", "", "needs a name"),
+            ("x;y", "x", "", "letters, digits"),
+            ("A", "", "", "needs the program"),
+            ("A", "x; y", "", "line for a shell"),
+            ("A", "-x", "", "program comes first"),
+            ("A", "FOO=1 x", "", "program comes first"),
+            ("A", "$HOME/x", "", "line for a shell"),
+            ("A", "x", "bad name", "not the name of a variable"),
+        ] {
+            let said = from_form(name, line, env, &[]).unwrap_err();
+            assert!(said.contains(wants), "{name:?} {line:?}: {said}");
+        }
+        // The same name twice is said, however it is cased and spaced.
+        let existing = vec![entry];
+        for again in ["My Agent", "my agent", "MY  AGENT", "my-agent"] {
+            assert!(from_form(again, "x", "", &existing).unwrap_err().contains("there already"), "{again}");
+        }
+        assert!(from_form("Another", "x", "", &existing).is_ok());
+    }
+
+    #[test]
+    fn the_users_agents_are_merged_over_the_known_ones_and_each_is_read_by_itself() {
+        let config = config_with(vec![
+            own("Mine", "mine", &["--acp"], &["MINE_KEY"]),
+            own("gemini cli", "my-gemini", &["--acp"], &[]),
+            own("Bad One", "bad;one", &[], &[]),
+            own("Worse", "ok", &[], &["lower"]),
+            own("mine", "again", &[], &[]),
+            own("", "x", &[], &[]),
+            own("Last", "last", &[], &[]),
+        ]);
+        let merged = merged(&config);
+        let names: Vec<&str> = merged.entries.iter().map(|entry| entry.name.as_str()).collect();
+        // The user's own, in the order they were written, before the rest, and one of the same name takes a known one's place.
+        assert_eq!(&names[..3], ["Mine", "gemini cli", "Last"]);
+        assert_eq!(names.iter().filter(|name| name.eq_ignore_ascii_case("gemini cli")).count(), 1);
+        assert!(merged.entries[..3].iter().all(|entry| entry.own) && merged.entries[3..].iter().all(|entry| !entry.own));
+        assert!(names.contains(&"Claude Code"));
+        assert_eq!(merged.problems.len(), 4, "{:?}", merged.problems);
+        assert!(merged.problems[0].starts_with("acp_agent \"Bad One\": The program is a name or a path"), "{:?}", merged.problems);
+        assert!(merged.problems.iter().any(|line| line.contains("\"Worse\"") && line.contains("not the name of a variable")));
+        assert!(merged.problems.iter().any(|line| line.contains("\"mine\"") && line.contains("second agent of that name")));
+        assert!(merged.problems.iter().any(|line| line.starts_with("acp_agent number 6: It needs a name")));
+        // Hidden built-in list: only what the user wrote is left.
+        let only = Config { builtin_agents: Some(false), ..config_with(vec![own("Mine", "mine", &[], &[])]) };
+        assert_eq!(super::merged(&only).entries.len(), 1);
+    }
+
+    #[test]
+    fn the_config_reads_acp_agent_tables_and_the_default_chat_agent() {
+        let config = Config::parse(
+            "default_chat_agent = \"Mine\"\n\n[[acp_agent]]\nname = \"Mine\"\ncommand = \"mine\"\nargs = [\"--acp\", \"-v\"]\nenv = [\"MINE_KEY\"]\ncwd = \"~/work\"\n\n\
+             [[acp_agent]]\nname = \"Plain\"\ncommand = \"plain\"\n",
+        )
+        .unwrap();
+        assert_eq!(config.default_chat_agent.as_deref(), Some("Mine"));
+        assert_eq!(config.own_acp.len(), 2);
+        assert_eq!(config.own_acp[0], AcpAgentConfig { name: "Mine".into(), command: "mine".into(), args: vec!["--acp".into(), "-v".into()], env: vec!["MINE_KEY".into()], cwd: Some("~/work".into()) });
+        assert_eq!((config.own_acp[1].args.len(), config.own_acp[1].env.len(), config.own_acp[1].cwd.clone()), (0, 0, None));
+        let merged = merged(&config);
+        assert!(merged.problems.is_empty(), "{:?}", merged.problems);
+        assert_eq!(merged.entries[0].cwd.as_deref(), Some("~/work"));
+        assert!(merged.entries[0].start_line().contains(" --cwd "), "{}", merged.entries[0].start_line());
+        assert!(Config::parse("[[acp_agent]]\nname = 3\n").is_err(), "a table of the wrong shape is the file's mistake, said where it is");
+        assert!(Config::default().own_acp.is_empty() && Config::default().default_chat_agent.is_none());
+    }
+
+    #[test]
+    fn a_program_is_here_when_a_file_says_so_or_the_persons_shell_does() {
+        let dir = temp("probe");
+        stand_in(&dir, "an-agent", "exit 0");
+        let dirs = vec![dir.clone()];
+        let entry = from_config(&own("A", "an-agent", &["--acp"], &[])).unwrap();
+        assert_eq!(probe(&entry, &dirs, &HashSet::new()), State::Found);
+        assert_eq!(probe(&entry, &[], &HashSet::new()), State::NotFound);
+        assert_eq!(probe(&entry, &[], &HashSet::from(["an-agent".to_string()])), State::Found);
+        let by_path = from_config(&own("B", &dir.join("an-agent").to_string_lossy(), &[], &[])).unwrap();
+        assert_eq!(probe(&by_path, &[], &HashSet::new()), State::Found);
+        let gone = from_config(&own("C", &dir.join("nope").to_string_lossy(), &[], &[])).unwrap();
+        assert_eq!(probe(&gone, &dirs, &HashSet::new()), State::NotFound);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn init(ways: &[(&str, bool)], signed_in: Option<bool>) -> Reply {
+        Reply::Initialized {
+            who: None,
+            ways: ways.iter().map(|(id, terminal)| Way { id: id.to_string(), name: id.to_string(), terminal: *terminal }).collect(),
+            signed_in,
+        }
+    }
+
+    #[test]
+    fn what_an_agent_said_to_the_handshake_is_one_of_five_states() {
+        let table = [
+            // It says whether it is signed in: that is the answer, whatever else it lists.
+            (init(&[("login", true)], Some(true)), false, State::Ready),
+            (init(&[], Some(false)), true, State::NeedsSignIn),
+            // It lists no way: nothing is asked of the person.
+            (init(&[], None), false, State::Ready),
+            // It lists ways and says nothing of being signed in: it needs one, unless there is a sign that it is.
+            (init(&[("login", true)], None), false, State::NeedsSignIn),
+            (init(&[("login", true)], None), true, State::Ready),
+            (Reply::AuthRequired("authentication required".into()), true, State::NeedsSignIn),
+            (Reply::Refused("nope".into()), false, State::Failed("nope".into())),
+            (Reply::Unstarted("no".into()), false, State::Failed("no".into())),
+        ];
+        for (reply, here, state) in table {
+            assert_eq!(state_after(&reply, here), state, "{reply:?} {here}");
+        }
+        let State::Failed(silent) = state_after(&Reply::Silent, false) else { panic!("a failure") };
+        assert!(silent.contains("15 seconds"), "{silent}");
+        let State::Failed(ended) = state_after(&Reply::Ended { code: Some(2), printed: "boom".into() }, false) else { panic!("a failure") };
+        assert_eq!(ended, "it ended with exit code 2; it printed: boom");
+        let State::Failed(plain) = state_after(&Reply::NotAcp("hello".into()), false) else { panic!("a failure") };
+        assert!(plain.ends_with("the first it printed was: hello"), "{plain}");
+        assert_eq!(
+            [State::NotFound, State::Found, State::NeedsSignIn, State::Ready, State::Failed(String::new())].map(|state| state.word()),
+            ["not found", "found", "needs sign-in", "ready", "check failed"]
+        );
+    }
+
+    #[test]
+    fn a_refusal_is_a_wish_to_sign_in_by_its_code_or_by_a_word_of_its_own() {
+        assert!(wants_signing_in(-32000, "anything"));
+        for said in ["Authentication required", "please authenticate", "OAuth token expired", "401 Unauthorized", "not authorized"] {
+            assert!(wants_signing_in(-32603, said), "{said}");
+        }
+        for said in ["author unknown", "authority missing", "internal error", "bad request"] {
+            assert!(!wants_signing_in(-32603, said), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_ways_an_agent_offers_are_read_and_one_that_cannot_be_typed_is_left_out() {
+        let result = json!({"authMethods": [
+            {"id": "login", "name": "Log in", "type": "terminal", "args": ["--login"]},
+            {"id": "key", "name": "A key\u{1b}[31m in the environment"},
+            {"id": "bad id;touch x", "name": "x"},
+            {"id": "$(x)"},
+            {"name": "no id"},
+            {"id": ""},
+            {"id": "plain"},
+        ]});
+        let ways = ways_of(&result);
+        assert_eq!(ways.iter().map(|way| way.id.as_str()).collect::<Vec<_>>(), ["login", "key", "plain"]);
+        assert_eq!(ways.iter().map(|way| way.terminal).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(ways[1].name, "A key[31m in the environment", "control characters are taken out of what an agent says");
+        assert_eq!(ways[2].name, "plain");
+        assert!(ways_of(&json!({})).is_empty() && ways_of(&json!({"authMethods": 3})).is_empty());
+        assert_eq!(who_of(&json!({"agentInfo": {"name": "gem", "title": "Gemini", "version": "1.2"}})).as_deref(), Some("Gemini 1.2"));
+        assert_eq!(who_of(&json!({"agentInfo": {"name": "gem 1.2", "version": "1.2"}})).as_deref(), Some("gem 1.2"));
+        assert_eq!(who_of(&json!({})), None);
+        assert!(answers_status(&json!({"agentCapabilities": {"auth": {"status": true}}})));
+        assert!(!answers_status(&json!({"agentCapabilities": {"auth": {}}})) && !answers_status(&json!({})));
+    }
+
+    #[test]
+    fn signing_in_is_the_chat_with_the_way_that_is_gone_through_at_a_terminal_first() {
+        let entry = from_config(&own("My Agent", "my-agent", &["--acp"], &[])).unwrap();
+        let way = |id: &str, terminal: bool| Way { id: id.into(), name: id.into(), terminal };
+        let start = entry.start_line();
+        assert_eq!(entry.sign_in_line(&[]), start, "no way is known: the chat asks the agent for them");
+        assert_eq!(
+            entry.sign_in_line(&[way("key", false), way("login", true)]),
+            "\"$CURSIO_BIN\" acp --name \"My Agent\" --auth login -- my-agent --acp"
+        );
+        assert_eq!(entry.sign_in_line(&[way("key", false)]), "\"$CURSIO_BIN\" acp --name \"My Agent\" --auth key -- my-agent --acp");
+        // It is still a chat that Cursio knows by what follows the `--`, and what is typed is the same program.
+        let line = entry.sign_in_line(&[way("login", true)]);
+        assert_eq!(agents::acp_command_of(&line), Some("my-agent --acp"));
+        assert_eq!(agents::needs_of(&line), Some("my-agent"));
+        assert_eq!(agents::form_of(&line), Form::Chat);
+    }
+
+    #[test]
+    fn check_asks_only_an_agent_that_is_here_and_speaks_acp_and_says_what_it_learned() {
+        let dir = temp("check");
+        stand_in(&dir, "agent-a", "exit 0");
+        let dirs = vec![dir.clone()];
+        let asked = std::cell::RefCell::new(Vec::<Launch>::new());
+        let reply = Reply::Initialized {
+            who: Some("Stand-in 1.0".into()),
+            ways: vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }],
+            signed_in: None,
+        };
+        let talk = |launch: &Launch| {
+            asked.borrow_mut().push(launch.clone());
+            reply.clone()
+        };
+        let here = from_config(&own("A", "agent-a", &["--acp", "-v"], &[])).unwrap();
+        let checked = check(&here, &dirs, &HashSet::new(), false, &talk);
+        assert_eq!(checked.state, State::NeedsSignIn);
+        assert_eq!((checked.who.as_deref(), checked.ways.len()), (Some("Stand-in 1.0"), 1));
+        let launches = asked.borrow().clone();
+        assert_eq!(launches.len(), 1);
+        assert_eq!(launches[0].program, dir.join("agent-a"));
+        assert_eq!(launches[0].args, ["--acp", "-v"]);
+        // The same, once the person has signed in through Cursio.
+        assert_eq!(check(&here, &dirs, &HashSet::new(), true, &talk).state, State::Ready);
+        // Not here: not asked. A screen only: not asked either.
+        let missing = from_config(&own("M", "agent-missing", &[], &[])).unwrap();
+        let before = asked.borrow().len();
+        assert_eq!(check(&missing, &dirs, &HashSet::new(), false, &talk).state, State::NotFound);
+        let screen = builtin().into_iter().find(|entry| entry.kind == Kind::TerminalOnly).unwrap();
+        let on_path = vec![dir.clone()];
+        stand_in(&dir, &screen.needs, "exit 0");
+        assert_eq!(check(&screen, &on_path, &HashSet::new(), false, &talk).state, State::Found);
+        assert_eq!(asked.borrow().len(), before, "nothing was run for either");
+        // Found only by the person's shell, which is run to run it (a POSIX one), or not at all.
+        let by_shell = HashSet::from(["agent-elsewhere".to_string()]);
+        let elsewhere = from_config(&own("E", "agent-elsewhere", &["--acp"], &[])).unwrap();
+        match launch_of(&elsewhere, &[], &by_shell) {
+            Ok(launch) => {
+                assert_eq!(&launch.args[..4], ["-l", "-i", "-c", "exec \"$0\" \"$@\""]);
+                assert_eq!(&launch.args[4..], ["agent-elsewhere", "--acp"]);
+            }
+            Err(why) => assert!(why.contains("was not found"), "{why}"),
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"Stand-in","version":"1.0"},"authMethods":[{"id":"login","name":"Log in","type":"terminal","args":["--login"]}]}}"#;
+
+    fn launch(program: &Path, args: &[&str]) -> Launch {
+        Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir() }
+    }
+
+    #[test]
+    fn a_stand_in_that_answers_initialize_is_asked_once_and_ended() {
+        let dir = temp("talk");
+        let log = dir.join("log");
+        // It writes down every line that is said to it, and answers `initialize` as an agent does.
+        let agent = stand_in(
+            &dir,
+            "agent",
+            &format!("while read line; do echo \"$line\" >> '{}'; echo '{INIT}'; done", log.display()),
+        );
+        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        let Reply::Initialized { who, ways, signed_in } = reply else { panic!("{reply:?}") };
+        assert_eq!((who.as_deref(), signed_in), (Some("Stand-in 1.0"), None));
+        assert_eq!(ways, vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }]);
+        let said = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<Value> = said.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(lines.len(), 1, "only `initialize` was said: {said}");
+        assert_eq!(lines[0]["method"], "initialize");
+        assert_eq!(lines[0]["params"]["clientCapabilities"]["auth"]["terminal"], true);
+        for method in ["session/new", "session/prompt", "authenticate"] {
+            assert!(!said.contains(method), "{method} was never to be said: {said}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_agent_that_can_say_whether_it_is_signed_in_is_asked_that_and_nothing_else() {
+        let dir = temp("status");
+        let log = dir.join("log");
+        let init = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"status":true}},"authMethods":[{"id":"login","name":"Log in"}]}}"#;
+        let status = r#"{"jsonrpc":"2.0","id":2,"result":{"authenticated":true,"message":"Credentials are configured"}}"#;
+        let agent = stand_in(
+            &dir,
+            "agent",
+            &format!("read a; echo \"$a\" >> '{log}'; echo '{init}'; read b; echo \"$b\" >> '{log}'; echo '{status}'; sleep 20", log = log.display()),
+        );
+        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        let Reply::Initialized { signed_in, ways, .. } = &reply else { panic!("{reply:?}") };
+        assert_eq!((*signed_in, ways.len()), (Some(true), 1));
+        assert_eq!(state_after(&reply, false), State::Ready, "it says so, whatever it lists");
+        let said = std::fs::read_to_string(&log).unwrap();
+        let methods: Vec<String> = said.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["method"].as_str().unwrap().to_string()).collect();
+        assert_eq!(methods, ["initialize", "auth/status"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_agent_that_refuses_to_say_hello_for_want_of_a_sign_in_needs_one() {
+        let dir = temp("refuse");
+        let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required"}}"#;
+        let agent = stand_in(&dir, "agent", &format!("read a; echo '{error}'"));
+        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        assert_eq!(reply, Reply::AuthRequired("Authentication required".into()));
+        assert_eq!(state_after(&reply, false), State::NeedsSignIn);
+        let other = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"it broke"}}"#;
+        let agent = stand_in(&dir, "broken", &format!("read a; echo '{other}'"));
+        assert_eq!(talk_within(&launch(&agent, &[]), Duration::from_secs(10)), Reply::Refused("it broke".into()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_not_an_agent_ends_a_check_in_a_failure_that_says_why() {
+        let dir = temp("notacp");
+        // Prints a line that is no message, and waits.
+        let chatty = stand_in(&dir, "chatty", "echo 'hello, I am a shell script'; echo '{\"id\":7}'; sleep 20");
+        let started = Instant::now();
+        let reply = talk_within(&launch(&chatty, &[]), Duration::from_millis(600));
+        assert_eq!(reply, Reply::Silent, "it printed no answer, and was given up on");
+        assert!(started.elapsed() < Duration::from_secs(5), "it was ended and not waited for");
+        // Ends at once without a word: its exit code, and what it said on its error output.
+        let dies = stand_in(&dir, "dies", "echo 'no such thing' >&2; exit 3");
+        let reply = talk_within(&launch(&dies, &[]), Duration::from_secs(10));
+        assert_eq!(reply, Reply::Ended { code: Some(3), printed: "no such thing".into() });
+        // Prints something that is no message, and ends.
+        let says = stand_in(&dir, "says", "echo 'usage: says [options]'");
+        assert_eq!(talk_within(&launch(&says, &[]), Duration::from_secs(10)), Reply::NotAcp("usage: says [options]".into()));
+        // Cannot be run at all.
+        let reply = talk_within(&launch(&dir.join("not-there"), &[]), Duration::from_secs(2));
+        assert!(matches!(reply, Reply::Unstarted(_)), "{reply:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_that_hangs_leaves_nothing_behind() {
+        let dir = temp("hang");
+        let marker = dir.join("child-alive");
+        // It starts a child that would write a file after a while, and says nothing: ended with its group, the file never comes.
+        let hangs = stand_in(&dir, "hangs", &format!("(sleep 2; touch '{}') &\nsleep 30", marker.display()));
+        let reply = talk_within(&launch(&hangs, &[]), Duration::from_millis(300));
+        assert_eq!(reply, Reply::Silent);
+        std::thread::sleep(Duration::from_millis(2600));
+        assert!(!marker.exists(), "what the agent started was ended with it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sign_of_it_on_this_mac_is_looked_for_only_for_the_agents_the_first_run_knows() {
+        let home = temp("home");
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        let entries = builtin();
+        let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
+        assert!(!signed_in_evidence(by("Codex"), Some(&home)));
+        std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
+        assert!(signed_in_evidence(by("Codex"), Some(&home)));
+        assert!(!signed_in_evidence(by("Claude Code"), Some(&home)));
+        assert!(!signed_in_evidence(by("Goose"), Some(&home)), "no way to look is no evidence");
+        assert!(!signed_in_evidence(by("Codex"), None));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_launch_is_shown_so_that_it_reads_back_as_the_same_words() {
+        let words: Vec<String> = ["my-agent", "--flag", "two words", "say \"hi\"", "a|b", "", "it's"].iter().map(|word| word.to_string()).collect();
+        let line = shown_line(&words);
+        assert_eq!(line, "my-agent --flag \"two words\" \"say \\\"hi\\\"\" \"a|b\" \"\" \"it's\"");
+        assert_eq!(split_command_line(&line), Ok(words));
+        assert_eq!(shown_line(&["gemini".to_string(), "--acp".to_string()]), "gemini --acp");
+    }
+
+    #[test]
+    fn new_chat_starts_the_agent_that_was_named_else_one_that_is_ready_else_one_that_is_found() {
+        let config = config_with(vec![own("Mine", "mine", &[], &[]), own("Other", "other", &[], &[])]);
+        let merged = merged(&config);
+        let states = |ready: &[&str], found: &[&str]| {
+            let (ready, found): (Vec<String>, Vec<String>) =
+                (ready.iter().map(|id| id.to_string()).collect(), found.iter().map(|id| id.to_string()).collect());
+            move |entry: &Entry| {
+                if ready.contains(&entry.id) {
+                    State::Ready
+                } else if found.contains(&entry.id) {
+                    State::Found
+                } else {
+                    State::NotFound
+                }
+            }
+        };
+        let id_of = |config: &Config, state: &dyn Fn(&Entry) -> State| default_of(&merged.entries, config, state).map(|entry| entry.id.clone());
+        let state = states(&["goose"], &["mine", "gemini-cli"]);
+        // None named: the first that is ready.
+        assert_eq!(id_of(&config, &state).as_deref(), Some("goose"));
+        // Named by its name or its id, however it is cased.
+        let named = Config { default_chat_agent: Some("MINE".into()), ..config.clone() };
+        assert_eq!(id_of(&named, &state).as_deref(), Some("mine"));
+        let by_id = Config { default_chat_agent: Some("gemini-cli".into()), ..config.clone() };
+        assert_eq!(id_of(&by_id, &state).as_deref(), Some("gemini-cli"));
+        // Named and not here (or not a chat): the first that is ready, as if none were named.
+        let gone = Config { default_chat_agent: Some("Other".into()), ..config.clone() };
+        assert_eq!(id_of(&gone, &state).as_deref(), Some("goose"));
+        let screen = Config { default_chat_agent: Some("Aider".into()), ..config.clone() };
+        assert_eq!(id_of(&screen, &states(&["goose", "aider"], &[])).as_deref(), Some("goose"));
+        // None ready: one that is found; none at all: none.
+        assert_eq!(id_of(&config, &states(&[], &["mine"])).as_deref(), Some("mine"));
+        assert_eq!(id_of(&config, &states(&[], &[])), None);
+    }
+
+    #[test]
+    fn the_agents_to_pick_a_chat_from_are_the_default_then_the_ready_then_the_rest_and_never_what_is_not_here() {
+        let config = config_with(vec![own("Mine", "mine", &[], &[]), own("Late", "late", &[], &[]), own("Gone", "gone", &[], &[])]);
+        let merged = merged(&config);
+        let state = |entry: &Entry| match entry.id.as_str() {
+            "late" => State::NeedsSignIn,
+            "mine" | "goose" => State::Ready,
+            "gemini-cli" | "aider" => State::Found,
+            _ => State::NotFound,
+        };
+        let ids = |config: &Config| picking_order(&merged.entries, config, &state).iter().map(|(entry, _, _)| entry.id.clone()).collect::<Vec<_>>();
+        // Nothing named: the ready ones (the person's own before the known ones, as the catalogue has them), then the one that wants
+        // a sign-in, then the one that is only found; a screen of its own (aider has no chat) and what is not here are not offered.
+        assert_eq!(ids(&config), ["mine", "goose", "late", "gemini-cli"]);
+        // Named: that one first, whatever it is, and the rest as before.
+        let named = Config { default_chat_agent: Some("Gemini CLI".into()), ..config.clone() };
+        assert_eq!(ids(&named), ["gemini-cli", "mine", "goose", "late"]);
+        let rows = picking_order(&merged.entries, &named, &state);
+        assert_eq!(rows.iter().filter(|(_, _, default)| *default).count(), 1);
+        assert_eq!((rows[0].1.clone(), rows[0].2), (State::Found, true));
+        // Named and not here: as if none were named.
+        let gone = Config { default_chat_agent: Some("Gone".into()), ..config.clone() };
+        assert_eq!(ids(&gone), ids(&config));
+        assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), &Config { default_chat_agent: Some(" MINE ".into()), ..config.clone() }));
+    }
+}

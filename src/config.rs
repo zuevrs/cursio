@@ -346,6 +346,24 @@ pub struct AgentConfig {
     pub command: String,
 }
 
+/// One `[[acp_agent]]`: an agent of the user's own that speaks the Agent Client Protocol, which Cursio chats with. It is a
+/// program and its arguments as a list, never a line for a shell, so that nothing in it can be taken for anything but a word;
+/// `catalogue::merged` checks it, and leaves one that is wrong out with the reason.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AcpAgentConfig {
+    pub name: String,
+    /// The program: one word, a name that is looked for or a path.
+    pub command: String,
+    /// What it is run with.
+    pub args: Vec<String>,
+    /// The names (`MY_AGENT_API_KEY`) of the variables it reads. Only names: a key is not kept in the config, and what is set
+    /// in the person's own shell reaches the agent there. The catalogue shows them as what the agent needs to be signed in.
+    pub env: Vec<String>,
+    /// The folder it works in; the one the chat is opened in when it is not said.
+    pub cwd: Option<String>,
+}
+
 /// How the window comes when the key is pressed.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -1254,6 +1272,12 @@ pub struct Config {
     /// `auto` (the default) or `manual`: whether the browser panel comes up by itself when an agent opens a page with
     /// `cursio browser open`. `auto` never takes the keyboard, and needs the room; `manual` shows it only when asked.
     pub browser_panel: BrowserPanel,
+    /// Agents of the user's own that speak the Agent Client Protocol, one `[[acp_agent]]` each; the catalogue (Settings, Agents)
+    /// lists them with the ones Cursio knows.
+    #[serde(rename = "acp_agent")]
+    pub own_acp: Vec<AcpAgentConfig>,
+    /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready.
+    pub default_chat_agent: Option<String>,
 }
 
 impl Config {
@@ -1654,7 +1678,6 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # has it.
 # acp_agents = ["Cursor Agent", "Gemini CLI"]
 # own_screen_agents = ["omp"]
-
 # Whether the agent of a chat is given Cursio's tools (the panes, the browser: the
 # Tools settings, above, say which) when the chat begins, through the chat itself
 # and for that chat alone. "none" (the default): no tools. "read": the panes and
@@ -1839,6 +1862,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # on_overlap = "skip"
 # max_minutes = 90
 # enabled = true
+
+# Agents of your own that speak the Agent Client Protocol. The catalogue (Settings,
+# Agents, Chat agents) lists them, checks one when you press Check, and starts a chat
+# with it. `command` is the program alone (a name or a path) and `args` are its words,
+# as a list: no shell line. `env` are the names of the variables it reads, never their
+# values. A name at the top of this file in default_chat_agent is the agent that New
+# Chat starts (the catalogue's Set as default writes it).
+#
+# [[acp_agent]]
+# name = "My Agent"
+# command = "my-agent"
+# args = ["--acp"]
+# env = ["MY_AGENT_API_KEY"]
+# cwd = "~/work"
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
