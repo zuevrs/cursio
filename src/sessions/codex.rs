@@ -344,8 +344,14 @@ struct Names {
     /// The name each is shown by (`session_index.jsonl`), in a line of words.
     index: HashMap<String, String>,
     /// What the database has for each.
-    threads: Arc<HashMap<String, Thread>>,
+    threads: Threads,
 }
+
+/// The threads of a database, by their ids.
+type Threads = Arc<HashMap<String, Thread>>;
+
+/// What the database said of its threads, by the file, and when it was asked.
+type Asked = HashMap<PathBuf, (Instant, Threads)>;
 
 /// A row of the database's table `threads`, as far as it is of use here.
 struct Thread {
@@ -397,8 +403,8 @@ fn read_index(path: &Path) -> HashMap<String, String> {
 /// The threads in the newest database of Codex Desktop in `home` (`state_<n>.sqlite`, the highest `n`), read by `sqlite3` when
 /// there is one to run: none where it is not, and where anything at all goes wrong. What was read is kept for `FRESH`, failing
 /// or not (a program that is not given its answer in time is not asked again for each project).
-fn threads_in(home: &Path) -> Arc<HashMap<String, Thread>> {
-    static KNOWN: OnceLock<Mutex<HashMap<PathBuf, (Instant, Arc<HashMap<String, Thread>>)>>> = OnceLock::new();
+fn threads_in(home: &Path) -> Threads {
+    static KNOWN: OnceLock<Mutex<Asked>> = OnceLock::new();
     let known = KNOWN.get_or_init(Mutex::default);
     let Some(file) = newest_database(home) else { return Arc::default() };
     if let Ok(known) = known.lock()
