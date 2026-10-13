@@ -81,6 +81,8 @@ impl Engine {
                 self.line(out, Block::Prompt, attached.trim_start());
             }
         }
+        // The files are kept before the agent is told: what it does with them is what the checkpoint tells apart.
+        self.keep_start(out);
         let content = self.prompt_of(&prompt);
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
         let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text };
@@ -167,6 +169,8 @@ impl Engine {
             chat::How::Stopped
         };
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
+        // The line under the turn is told right after it, before what a turn that waited begins.
+        self.keep_end(out);
         self.begin(out, Block::Footer, true);
         let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", took_words(took))));
         self.put(out, &format!("{footer}\n"));

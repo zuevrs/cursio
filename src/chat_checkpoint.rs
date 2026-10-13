@@ -1,0 +1,219 @@
+//! The checkpoints of a chat's turns as the window deals with them: which turn is the last that can be taken back, what taking a
+//! turn back would do, and the words for what it did. How the checkpoints are made at a turn is `acp::engine::keep`, what they are is
+//! `checkpoint`. There is no window here, so that what is read, said and asked of git can be tested without one.
+
+use crate::chat::Item;
+use crate::checkpoint::{self, Checkpoint, Report, Why};
+use std::path::PathBuf;
+
+/// How many paths a list names before it says how many more there are.
+pub const MOST_PATHS: usize = 8;
+
+/// A turn that was kept: where its files are, and by what name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    /// The folder of the project that the checkpoints are of.
+    pub root: PathBuf,
+    pub scope: String,
+    /// The turn's number in its scope.
+    pub n: u32,
+}
+
+/// The last turn that was kept and changed files, when it is the last turn of the conversation: its place in the items, which is
+/// that of its row, and the turn. A conversation whose last turn changed nothing, or was not kept, has none: the turn before it is
+/// not what "the last turn" is.
+pub fn last_kept(items: &[Item]) -> Option<(usize, Turn)> {
+    let footer = items.iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
+    match items.get(footer + 1)? {
+        Item::Checkpoint { turn, scope, root, files } if *files > 0 => Some((footer + 1, Turn { root: PathBuf::from(root), scope: scope.clone(), n: *turn })),
+        _ => None,
+    }
+}
+
+/// What taking a turn back would do now, from what the checkpoints of the turn and the files say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub start: Checkpoint,
+    pub end: Checkpoint,
+    /// The files that go back to what they were before the turn.
+    pub put_back: Vec<String>,
+    /// The files that the turn made, which are taken away.
+    pub delete: Vec<String>,
+    /// The files that somebody changed since the turn ended: they are kept, unless the person says to put them back as well.
+    pub conflicts: Vec<String>,
+    /// How many files are left as they are for a reason that is nobody's change (too large to have been kept, a submodule, a filter).
+    pub left: usize,
+}
+
+impl Reading {
+    fn of(start: Checkpoint, end: Checkpoint, plan: &Report) -> Reading {
+        let left = plan.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
+        Reading { start, end, put_back: plan.restored.clone(), delete: plan.deleted.clone(), conflicts: plan.conflicts(), left }
+    }
+
+    /// Whether the files are as they were before the turn already: there is nothing to put back, nor anything that was changed since.
+    pub fn is_back(&self) -> bool {
+        self.put_back.is_empty() && self.delete.is_empty() && self.conflicts.is_empty() && self.left == 0
+    }
+
+    /// How many files an undo would write, when the files that were changed since are `overwrite`n or not.
+    pub fn would_write(&self, overwrite: bool) -> usize {
+        self.put_back.len() + self.delete.len() + if overwrite { self.conflicts.len() } else { 0 }
+    }
+}
+
+/// Reads the checkpoints of a turn and what an undo of it would do. This asks git, and is not for the thread of a window.
+pub fn read(turn: &Turn) -> Result<Reading, String> {
+    let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
+    let found = turns.into_iter().find(|one| one.n == turn.n);
+    let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.clone()), found.and_then(|one| one.end)) else {
+        return Err("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.".to_string());
+    };
+    let plan = checkpoint::undo_plan(&turn.root, &start, &end, &[]).map_err(|error| error.to_string())?;
+    Ok(Reading::of(start, end, &plan))
+}
+
+/// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
+/// files, and is not for the thread of a window.
+pub fn undo(root: &std::path::Path, start: &Checkpoint, end: &Checkpoint, overwrite: &[String]) -> Result<Report, String> {
+    checkpoint::undo(root, start, end, overwrite).map_err(|error| error.to_string())
+}
+
+/// What an undo did, in a line: "Put back 3 files, kept 1 you changed". `again`: the undo was the taking back of an undo, so what it did
+/// was to bring the changes of the turn back.
+pub fn done_words(report: &Report, again: bool) -> String {
+    let put = report.restored.len() + report.deleted.len();
+    let kept = report.conflicts().len();
+    let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
+    let verb = if again { "Brought back" } else { "Put back" };
+    let mut said = if put == 0 { format!("Nothing {}", if again { "brought back" } else { "put back" }) } else { format!("{verb} {put} {}", files(put)) };
+    if kept > 0 {
+        said.push_str(&format!(", kept {kept} you changed"));
+    }
+    if left > 0 {
+        said.push_str(&format!(", left {left} that could not be put back"));
+    }
+    said
+}
+
+/// The way back from an undo: the checkpoints around it, when it wrote anything and both could be made.
+pub fn way_back(report: &Report) -> Option<Box<(Checkpoint, Checkpoint)>> {
+    Some(Box::new((report.before.clone()?, report.after.clone()?)))
+}
+
+/// "file" or "files", for `count` of them.
+pub fn files(count: usize) -> &'static str {
+    if count == 1 { "file" } else { "files" }
+}
+
+/// The paths a list names, and how many more there are than it names.
+pub fn shown(paths: &[String]) -> (&[String], usize) {
+    let named = paths.len().min(MOST_PATHS);
+    (&paths[..named], paths.len() - named)
+}
+
+/// What a turn that was kept says of itself under its end: "Checkpoint kept · 3 files changed".
+pub fn row_words(changed: usize) -> String {
+    match changed {
+        0 => "Checkpoint kept \u{b7} no files changed".to_string(),
+        count => format!("Checkpoint kept \u{b7} {count} {} changed", files(count)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::How;
+    use crate::checkpoint::{Kind, Skipped};
+
+    fn footer() -> Item {
+        Item::Footer { how: How::Fine, words: "done".into(), secs: 2 }
+    }
+
+    fn kept(turn: u32, files: usize) -> Item {
+        Item::Checkpoint { turn, scope: "chat-s1".into(), root: "/p".into(), files }
+    }
+
+    fn checkpoint(n: u32) -> Checkpoint {
+        Checkpoint {
+            scope: "chat-s1".into(),
+            n,
+            label: format!("{n}"),
+            kind: Kind::Start,
+            turn: Some(1),
+            commit: "c".into(),
+            tree: "t".into(),
+            at: 0,
+            left_out: vec![],
+            notes: vec![],
+        }
+    }
+
+    #[test]
+    fn the_last_turn_is_the_one_that_can_be_taken_back_when_it_changed_files() {
+        let items = vec![footer(), kept(1, 2), Item::User { text: "again".into(), queued: false, files: vec![] }, footer(), kept(2, 3)];
+        let (at, turn) = last_kept(&items).expect("the last turn was kept");
+        assert_eq!((at, turn.n, turn.scope.as_str(), turn.root.to_str()), (4, 2, "chat-s1", Some("/p")));
+        // A last turn that changed nothing, or was not kept, leaves no turn: the one before it is not the last.
+        assert_eq!(last_kept(&[footer(), kept(1, 2), footer(), kept(2, 0)]), None);
+        assert_eq!(last_kept(&[footer(), kept(1, 2), footer()]), None);
+        assert_eq!(last_kept(&[]), None);
+        // What the window said of an undo, after the checkpoint, does not move it.
+        let said = Item::Undone { turn: 2, again: false, words: "Put back 3 files".into(), root: "/p".into(), around: None };
+        assert_eq!(last_kept(&[footer(), kept(2, 3), said]).map(|(at, _)| at), Some(1));
+    }
+
+    #[test]
+    fn a_plan_is_back_when_there_is_nothing_to_put_and_nobody_changed_anything() {
+        let back = |skipped: Vec<Skipped>| Reading::of(checkpoint(1), checkpoint(2), &Report { skipped, ..Report::default() });
+        assert!(back(vec![]).is_back());
+        assert!(back(vec![Skipped { path: "a".into(), why: Why::AlreadyBack }]).is_back());
+        assert!(!back(vec![Skipped { path: "a".into(), why: Why::Changed }]).is_back());
+        assert!(!back(vec![Skipped { path: "a".into(), why: Why::LeftOut }]).is_back());
+        let plan = Report { restored: vec!["a".into()], deleted: vec!["b".into()], skipped: vec![Skipped { path: "c".into(), why: Why::Changed }], ..Report::default() };
+        let reading = Reading::of(checkpoint(1), checkpoint(2), &plan);
+        assert_eq!((reading.would_write(false), reading.would_write(true)), (2, 3));
+        assert_eq!(reading.conflicts, ["c"]);
+    }
+
+    #[test]
+    fn what_an_undo_did_is_said_in_a_line() {
+        let report = |restored: &[&str], deleted: &[&str], skipped: Vec<Skipped>| Report {
+            restored: restored.iter().map(|path| path.to_string()).collect(),
+            deleted: deleted.iter().map(|path| path.to_string()).collect(),
+            skipped,
+            ..Report::default()
+        };
+        let changed = |path: &str| Skipped { path: path.into(), why: Why::Changed };
+        assert_eq!(done_words(&report(&["a", "b"], &["c"], vec![changed("d")]), false), "Put back 3 files, kept 1 you changed");
+        assert_eq!(done_words(&report(&["a"], &[], vec![]), false), "Put back 1 file");
+        assert_eq!(done_words(&report(&[], &[], vec![changed("a"), changed("b")]), false), "Nothing put back, kept 2 you changed");
+        assert_eq!(done_words(&report(&["a", "b"], &[], vec![]), true), "Brought back 2 files");
+        let failed = Skipped { path: "x".into(), why: Why::Failed("no".into()) };
+        assert_eq!(done_words(&report(&["a"], &[], vec![failed, Skipped { path: "y".into(), why: Why::AlreadyBack }]), false), "Put back 1 file, left 1 that could not be put back");
+    }
+
+    #[test]
+    fn a_list_names_at_most_eight_paths_and_counts_the_rest() {
+        let paths: Vec<String> = (0..11).map(|n| format!("f{n}")).collect();
+        let (named, more) = shown(&paths);
+        assert_eq!((named.len(), more), (8, 3));
+        assert_eq!(shown(&paths[..8]).1, 0);
+        assert_eq!(shown(&[]).0.len(), 0);
+    }
+
+    #[test]
+    fn the_way_back_needs_both_checkpoints_that_an_undo_made() {
+        let both = Report { before: Some(checkpoint(1)), after: Some(checkpoint(2)), ..Report::default() };
+        assert_eq!(way_back(&both).map(|pair| (pair.0.n, pair.1.n)), Some((1, 2)));
+        assert!(way_back(&Report { before: Some(checkpoint(1)), ..Report::default() }).is_none());
+        assert!(way_back(&Report::default()).is_none());
+    }
+
+    #[test]
+    fn the_row_under_a_turn_says_how_many_files_it_changed() {
+        assert_eq!(row_words(3), "Checkpoint kept \u{b7} 3 files changed");
+        assert_eq!(row_words(1), "Checkpoint kept \u{b7} 1 file changed");
+        assert_eq!(row_words(0), "Checkpoint kept \u{b7} no files changed");
+    }
+}

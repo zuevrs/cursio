@@ -2,6 +2,7 @@ mod asks;
 mod session;
 mod turns;
 mod updates;
+mod keep;
 
 use super::*;
 
@@ -617,6 +618,8 @@ pub struct Engine {
     signing: Option<Signing>,
     /// Whether it was said that the agent does not read, for the connection that is (it is said once, and not at every line).
     not_read_said: bool,
+    /// What is kept of the files of the project at the edges of the turns (see `keep`).
+    keeping: keep::Keeping,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -684,6 +687,7 @@ impl Engine {
             titled: None,
             signing: None,
             not_read_said: false,
+            keeping: keep::Keeping::default(),
         }
     }
 

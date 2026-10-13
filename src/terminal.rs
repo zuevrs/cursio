@@ -516,6 +516,22 @@ impl Terminal {
         }
     }
 
+    /// A row that the window makes for the conversation (what an undo of a turn did), which the program that tells it knows nothing of.
+    pub fn chat_put(&mut self, item: chat::Item, cx: &mut Context<Self>) {
+        if let Some(log) = self.chat.as_mut() {
+            log.put(item);
+            cx.notify();
+        }
+    }
+
+    /// The way back that the row at `at` of what an undo did had is taken: it has none now.
+    pub fn chat_spent(&mut self, at: usize, cx: &mut Context<Self>) {
+        if let Some(log) = self.chat.as_mut() {
+            log.spent(at);
+            cx.notify();
+        }
+    }
+
     /// The session of the agent in the pane, as the agent knows it by: told by its hooks (the agent in the pane's
     /// own screen), or by the program that tells the conversation. What it can be gone back to by, in either
     /// form (see `sessions::Product`). None until the agent has said so: a session begins with the first thing
