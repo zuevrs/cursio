@@ -42,6 +42,16 @@ impl EventEmitter<WelcomeEvent> for WelcomeView {}
 
 const WIDTH: f32 = 560.0;
 
+/// The end of a long path, the part that says where it is: `…/projects/cursio`.
+fn tail(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    if count <= most {
+        return text.to_string();
+    }
+    let end: String = text.chars().skip(count - (most - 1)).collect();
+    format!("\u{2026}{end}")
+}
+
 /// The three steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -743,7 +753,7 @@ impl WelcomeView {
             named(
                 widgets::chip(
                     ("folder", ix),
-                    format!("{}   {}", folder.label, crate::install::shown(&folder.path)),
+                    format!("{}   {}", folder.label, tail(&crate::install::shown(&folder.path), 40)),
                     ix == self.folder,
                     theme,
                 )
