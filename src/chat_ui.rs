@@ -225,16 +225,23 @@ fn pasted_dir() -> PathBuf {
 /// A pasted picture as a file in `dir`, which is what goes along with a message (and what a dropped picture already is).
 /// It is named by what it is made of, so that the same picture pasted twice is the one file, and is private to the user:
 /// a screenshot is not for others to read. A file of that name that is not whole (a write that was cut short) is written again.
+/// Among the temporary files, where everyone can write, another user can make the folder first: one that is not the user's own or
+/// that others can write in is refused, before anything is read from it or written in it.
 fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    let folder = std::fs::metadata(dir)?;
+    // SAFETY: geteuid takes nothing and cannot fail.
+    if !folder.is_dir() || folder.uid() != unsafe { libc::geteuid() } || folder.mode() & 0o077 != 0 {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the folder for pasted pictures is not the user's alone"));
+    }
     let mut hasher = DefaultHasher::new();
     picture.bytes.hash(&mut hasher);
     let path = dir.join(format!("pasted-{:012x}.{}", hasher.finish() & 0xffff_ffff_ffff, picture.extension));
     if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == picture.bytes.len() as u64) {
         return Ok(path);
     }
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?.write_all(&picture.bytes)?;
     Ok(path)
 }
@@ -4165,6 +4172,24 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_folder_for_pictures_that_others_can_write_in_is_no_place_to_keep_one() {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Among the temporary files, where everyone can write, another user can make the folder before the window does: a folder that
+        // is not the user's alone is refused, and nothing is written in it.
+        let dir = std::env::temp_dir().join(format!("cursio-pasted-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let picture = Picture { bytes: vec![0x89, b'P', b'N', b'G', 7], extension: "png" };
+        let kept = keep_picture(&picture, &dir);
+        assert!(kept.is_err(), "kept in a folder that anyone can write in: {kept:?}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing was written there");
+        // The same folder, shut to others, is a place for it.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(keep_picture(&picture, &dir).is_ok());
         std::fs::remove_dir_all(&dir).ok();
     }
 
